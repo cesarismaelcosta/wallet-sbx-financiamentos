@@ -32,6 +32,12 @@
  * 6. {Conta SBX Pay}: o botão "Como funciona a conta", ao lado de "Entrar na conta", abre a
  *    página pública /sbxpay registrando a navegação como VISIT (`handleSbxPayClick`,
  *    `utm_campaign=flow_sbxpay`), para a página abrir com `visit_id`/`visit_update_id` na URL.
+ * 7. {Sem login}: a home abre sem sessão. O estado dos botões vem da `public-gateway`
+ *    (`callPublicHome`) e a ida para /sbxpay grava a visita anônima (`callPublicVisit`).
+ *    No clique de um produto o servidor responde sem sessão (`UNAUTHORIZED`) com o destino
+ *    assinado e a tela leva ao login; depois do login o cliente volta para cá. Os botões que
+ *    levam direto ao formulário (empréstimos e seguros) mostram um cadeado no lugar da seta.
+ *    O botão da conta vira "Consultar ou abrir conta" (login ou cadastro na Superbid).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -46,6 +52,7 @@ import {
   User,
   UserPlus,
   ArrowRight,
+  Lock,
   TriangleAlert,
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
@@ -53,7 +60,8 @@ import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/Th
 import { PanelHeader, HeaderLink } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { USE_COOKIE } from "@/services/session";
-import { callOrchestrator, callOrchestratorConfigs } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit } from "@/features/financial-hub/core/services/gateway";
+import { SUPERBID_SIGNIN_URL } from "@/config/routes";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { UserDataContext } from "@/routes/produtos.lazy";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -132,7 +140,7 @@ type AppJourney = HeaderLink & { ativo: boolean };
 // Evita chamar a edge a cada volta para a home (rate limit compartilhado com
 // a jornada). Validade: 60s. F5 limpa (o módulo é recarregado).
 const HOME_PRODUCTS_TTL_MS = 60_000;
-let homeProductsCache: { at: number; map: Record<string, string> } | null = null;
+let homeProductsCache: { at: number; map: Record<string, string>; withSession: boolean } | null = null;
 
 // Botões de cada prateleira (seção) da home. A prateleira some -- junto com o
 // link do menu -- quando TODOS os botões dela estão ocultos (sem linha em
@@ -358,7 +366,7 @@ export function ProdutosHome() {
       }
     } catch (caught: unknown) {
       const error = caught as CaughtError;
-      if (error && error.code === "SESSION_EXPIRED" && error.fallback_url) {
+      if (error && (error.code === "SESSION_EXPIRED" || error.code === "UNAUTHORIZED") && error.fallback_url) {
         const safeUrl = new URL(error.fallback_url, window.location.origin);
         window.location.href = safeUrl.pathname + safeUrl.search;
         return;
@@ -389,6 +397,18 @@ export function ProdutosHome() {
       const existingVisitId = urlParams.get("visit_id");
       const existingVisitUpdateId = urlParams.get("visit_update_id");
 
+      // Sem login: visita anônima pela public-gateway (a /sbxpay é pública)
+      if (!sessionToken) {
+        const publicVisit = await callPublicVisit({
+          target_url: "/sbxpay",
+          origin_url: currentHref,
+          visit_id: existingVisitId,
+          interaction_context: { utm_source: "produtos_direct", utm_medium: "referral", utm_campaign: "flow_sbxpay" },
+        });
+        performNavigation(publicVisit.url);
+        return;
+      }
+
       const visitResponse = await callOrchestrator(
         {
           action: "VISIT",
@@ -410,7 +430,7 @@ export function ProdutosHome() {
       performNavigation(visitResponse.url);
     } catch (caught: unknown) {
       const error = caught as CaughtError;
-      if (error && error.code === "SESSION_EXPIRED" && error.fallback_url) {
+      if (error && (error.code === "SESSION_EXPIRED" || error.code === "UNAUTHORIZED") && error.fallback_url) {
         const safeUrl = new URL(error.fallback_url, window.location.origin);
         window.location.href = safeUrl.pathname + safeUrl.search;
         return;
@@ -424,30 +444,32 @@ export function ProdutosHome() {
 
   // Carrega o estado de exibição dos botões da home (visible / coming_soon / no_offers)
   useEffect(() => {
-    if (!isMounted || !sessionToken) return;
+    if (!isMounted) return;
     let cancelled = false;
     setHomeProductsError(false);
+    const withSession = Boolean(sessionToken);
 
-    if (homeProductsCache && Date.now() - homeProductsCache.at < HOME_PRODUCTS_TTL_MS) {
+    if (homeProductsCache && homeProductsCache.withSession === withSession && Date.now() - homeProductsCache.at < HOME_PRODUCTS_TTL_MS) {
       setHomeProducts(homeProductsCache.map);
       return;
     }
 
-    callOrchestratorConfigs({ mode: "home" })
+    // Com sessão: orchestrator-configs (filtra PF/PJ); sem sessão: public-gateway
+    (withSession ? callOrchestratorConfigs({ mode: "home" }) : callPublicHome())
       .then((res) => {
         if (cancelled) return;
         const map: Record<string, string> = {};
         (res?.products || []).forEach((p) => {
           if (p?.key) map[p.key] = p.status as string;
         });
-        homeProductsCache = { at: Date.now(), map };
+        homeProductsCache = { at: Date.now(), map, withSession };
         setHomeProducts(map);
       })
       .catch((caught: unknown) => {
         const error = caught as CaughtError;
         if (cancelled) return;
         // Sessão expirada: mesmo tratamento do clique nos botões (volta ao login)
-        if (error && error.code === "SESSION_EXPIRED" && error.fallback_url) {
+        if (error && (error.code === "SESSION_EXPIRED" || error.code === "UNAUTHORIZED") && error.fallback_url) {
           const safeUrl = new URL(error.fallback_url, window.location.origin);
           window.location.href = safeUrl.pathname + safeUrl.search;
           return;
@@ -545,9 +567,12 @@ export function ProdutosHome() {
           {isVerifying ? "Carregando..." : isCurrentLoading ? "Aguarde..." : label}
         </span>
 
-        {!isCurrentLoading && !isVerifying && (
+        {/* Sem login, os botões que levam direto ao formulário pedem login: cadeado no lugar da seta */}
+        {!isCurrentLoading && !isVerifying && (!sessionToken && config.isDirect ? (
+          <Lock className="w-4 h-4" strokeWidth={1.25} aria-label="Exige login" />
+        ) : (
           <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" strokeWidth={1.25} />
-        )}
+        ))}
       </button>
     );
   };
@@ -680,7 +705,7 @@ export function ProdutosHome() {
                           setLoginLoading(true);
                           setTimeout(() => {
                             window.open(
-                              "https://accounts.superbid.net/signin?response_type=token&client_id=dzqC3VodSoXukD45BQKg3NQU6-faststore&redirect_uri=https://www.superbid.net/&authorization_uri=https://www.superbid.net/authorization/&language=pt-BR&portal_id=2&hostName=Superbid%20BR",
+                              SUPERBID_SIGNIN_URL,
                               "_blank",
                             );
                             setLoginLoading(false);
@@ -692,7 +717,7 @@ export function ProdutosHome() {
                         {loginLoading ? (
                           <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
                         ) : (
-                          // Logado: pessoa ("Consultar a conta"); sem login: pessoa com "+" ("Entrar na conta")
+                          // Logado: pessoa ("Consultar a conta"); sem login: pessoa com "+" ("Consultar ou abrir conta")
                           sessionToken ? (
                             <User className="w-4 h-4" strokeWidth={1.25} />
                           ) : (
@@ -700,7 +725,7 @@ export function ProdutosHome() {
                           )
                         )}
                         <span className="font-jakarta tracking-tight">
-                          {loginLoading ? "Aguarde..." : sessionToken ? "Consultar a conta" : "Entrar na conta"}
+                          {loginLoading ? "Aguarde..." : sessionToken ? "Consultar a conta" : "Consultar ou abrir conta"}
                         </span>
                       </button>
                       {/* Página pública explicando a conta SBX Pay (src/routes/sbxpay.lazy.tsx), aberta com VISIT */}

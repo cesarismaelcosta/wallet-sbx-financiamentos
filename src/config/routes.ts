@@ -10,6 +10,7 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 /** Raiz do site -- redireciona pra HOME_ROUTE (ver src/routes/index.tsx). */
@@ -35,3 +36,13 @@ export function buildSigninRedirect(currentPath: string): string {
  * em que está rodando (dev, homol, produção) automaticamente.
  */
 export const PARTNER_ORIGIN_DOMAINS = ["superbid.net"];
+
+/**
+ * Login e cadastro da conta na Superbid (páginas da própria Superbid, abertas em outra aba):
+ * botão "Consultar a conta" / "Consultar ou abrir conta" da home e "abrir conta" do cabeçalho
+ * sem login. Endereços copiados da tela de login da Superbid (link "Criar conta").
+ */
+export const SUPERBID_SIGNIN_URL =
+  "https://accounts.superbid.net/signin?response_type=token&client_id=dzqC3VodSoXukD45BQKg3NQU6-faststore&redirect_uri=https://www.superbid.net/&authorization_uri=https://www.superbid.net/authorization/&language=pt-BR&portal_id=2&hostName=Superbid%20BR";
+export const SUPERBID_SIGNUP_URL =
+  "https://accounts.superbid.net/signup?response_type=token&client_id=dzqC3VodSoXukD45BQKg3NQU6-faststore&redirect_uri=https://www.superbid.net/&authorization_uri=https://www.superbid.net/authorization/&language=pt-BR&portal_id=2";

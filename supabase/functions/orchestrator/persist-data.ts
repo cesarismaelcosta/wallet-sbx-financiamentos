@@ -19,8 +19,20 @@
  *    Agrupamento dinâmico das queries filhas (ofertas, entidades, configurações)
  *    em um único `Promise.all`, reduzindo drasticamente a latência de escrita.
  *
+ * 4. {Um dono por visita}:
+ *    `visit_entities` aceita um único cliente por visita. A visita aberta sem login
+ *    (`public-gateway`) recebe o dono no login (`sbx-auth`); se já tiver dono, o INSERT não
+ *    faz nada (`ON CONFLICT (visit_id) DO NOTHING`) e o dono original é mantido.
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] visit_entities — índice único (um dono por visita) — migração 20261128220000
+ * -------------------------------------------------------------------------
+ * CREATE UNIQUE INDEX IF NOT EXISTS visit_entities_visit_id_key
+ *   ON public.visit_entities (visit_id);
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 import { debugLog } from "../_shared/logger.ts";
@@ -147,6 +159,7 @@ export async function persistVisitData(
         pendingWrites.push(t`
           INSERT INTO visit_entities (visit_id, entity_id, entity_type, document, name, phone, email, birth_date, gender, entity_details) 
           VALUES (${visitId}, ${payload.entity.entity_id.toString()}, ${payload.entity.entity_type}, ${payload.entity.document}, ${payload.entity.name}, ${payload.entity.phone}, ${payload.entity.email}, ${payload.entity.birth_date}, ${payload.entity.gender}, ${payload.entity}::jsonb)
+          ON CONFLICT (visit_id) DO NOTHING
         `);
       }
 

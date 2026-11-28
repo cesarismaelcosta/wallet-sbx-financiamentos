@@ -9,6 +9,7 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 import { createFileRoute } from "@tanstack/react-router";
@@ -16,13 +17,13 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/produtos")({
   head: () => ({
     meta: [
-      { title: "Carro e Imóvel de Leilão Financiado | Wallet SBX" },
+      { title: "Serviços Financeiros na Superbid | Wallet SBX" },
       {
         name: "description",
         content:
           "Financie carros, caminhões e imóveis de leilão da Superbid, parcele no cartão em até 18x e cote seguro auto. Simule 100% online.",
       },
-      { property: "og:title", content: "Carro e Imóvel de Leilão Financiado | Superbid | Wallet SBX" },
+      { property: "og:title", content: "Serviços Financeiros na Superbid | Wallet SBX" },
       {
         property: "og:description",
         content:

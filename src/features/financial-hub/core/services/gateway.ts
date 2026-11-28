@@ -19,10 +19,17 @@
  * 3. {Timeouts e Resiliência}: Failsafe ativo de 8s/20s. A Borda corta a
  *    requisição para impedir a "tela infinita" no navegador.
  *
- * @version 3.0.1 (Zero-Trust Sync & UI Bridge)
+ * 4. {Páginas públicas (sem login)}: `callPublicVisit`, `callPublicHome` e `callPublicOffers`
+ *    chamam a Edge Function `public-gateway` só com a chave pública do projeto (sem sessão).
+ *    `utmFromUrl` lê as UTMs da URL (ex.: banner da Superbid) para gravar na visita;
+ *    `visitSearch` monta a URL depois da visita gravada: `visit_id`/`visit_update_id` primeiro
+ *    e sem as UTMs (já gravadas na visita).
+ *
+ * @author Claude
+ * @version 3.1.0 (Páginas públicas)
  */
 
-import { authHeaders, fetchOptions } from "@/services/session";
+import { authHeaders, fetchOptions, getDefaultSbxEnvironment } from "@/services/session";
 import { buildSigninRedirect } from "@/config/routes";
 import { GatewayResult, HubData, InteractionContext, OrchestratorConfigsResult, OrchestratorPayload, OrchestratorPostResponse } from "@/features/financial-hub/components/shared/types";
 
@@ -329,6 +336,106 @@ export async function callOrchestratorConfigs(params: Record<string, unknown>): 
 
   if (!response.ok) await throwFromResponse(response, currentPath, "CONFIG_PARSING_ERROR");
 
+  const result = await response.json();
+  return result.data || result;
+}
+// =========================================================================
+// [4] PÁGINAS PÚBLICAS (public-gateway, sem login)
+// =========================================================================
+
+/** UTMs da visita: as da URL (ex.: banner da Superbid) têm prioridade sobre o padrão da tela. */
+export function utmFromUrl(defaults: { utm_source: string; utm_medium: string; utm_campaign: string }) {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    utm_source: params.get("utm_source") || defaults.utm_source,
+    utm_medium: params.get("utm_medium") || defaults.utm_medium,
+    utm_campaign: params.get("utm_campaign") || defaults.utm_campaign,
+  };
+}
+
+/**
+ * Parâmetros da URL depois de gravar a visita: `visit_id` e `visit_update_id` primeiro, depois
+ * os demais parâmetros da página, sem as UTMs (já gravadas na visita; ficam fora da URL para não
+ * serem gravadas de novo nem compartilhadas no link).
+ */
+export function visitSearch(visitUrl: string): Record<string, string> {
+  const fromVisit = new URL(visitUrl, window.location.origin).searchParams;
+  const search: Record<string, string> = {};
+  const visitId = fromVisit.get("visit_id");
+  const visitUpdateId = fromVisit.get("visit_update_id");
+  if (visitId) search.visit_id = visitId;
+  if (visitUpdateId) search.visit_update_id = visitUpdateId;
+  new URLSearchParams(window.location.search).forEach((value, key) => {
+    if (key.startsWith("utm_") || key === "visit_id" || key === "visit_update_id") return;
+    search[key] = value;
+  });
+  fromVisit.forEach((value, key) => {
+    if (!(key in search)) search[key] = value;
+  });
+  return search;
+}
+
+/** Cabeçalhos da `public-gateway`: só a chave pública do projeto, sem token de sessão. */
+function publicHeaders(): HeadersInit {
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+  };
+}
+
+/** URL da `public-gateway` com a ação e os parâmetros. */
+function publicGatewayUrl(action: string, params: Record<string, unknown> = {}): string {
+  const query = new URLSearchParams({ action });
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") query.append(key, String(value));
+  });
+  return `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/public-gateway?${query.toString()}`;
+}
+
+/** Resposta da visita anônima (mesmo formato do VISIT do orquestrador). */
+export interface PublicVisitResponse {
+  action: "REDIRECT";
+  url: string;
+  visit_id: string;
+  visit_update_id: string;
+}
+
+/**
+ * callPublicVisit
+ * Grava a visita anônima (sem login) e devolve a URL de destino com `visit_id` e
+ * `visit_update_id`. Um `visit_id` informado só continua a visita se ela for anônima.
+ */
+export async function callPublicVisit(payload: {
+  target_url: string;
+  origin_url: string;
+  visit_id?: string | null;
+  interaction_context: { utm_source: string; utm_medium: string; utm_campaign: string };
+}): Promise<PublicVisitResponse> {
+  const { currentPath } = currentContext();
+  const response = await fetchWithTimeout(
+    publicGatewayUrl("visit"),
+    { method: "POST", headers: publicHeaders(), body: JSON.stringify(payload) },
+    TIMEOUT_FAST,
+    currentPath,
+  );
+  if (!response.ok) await throwFromResponse(response, currentPath, "PUBLIC_VISIT_ERROR");
+  const result = await response.json();
+  return result.data;
+}
+
+/**
+ * callPublicHome
+ * Estado dos botões da home sem login (mesmo formato de `orchestrator-configs?mode=home`).
+ */
+export async function callPublicHome(): Promise<OrchestratorConfigsResult> {
+  const { currentPath } = currentContext();
+  const response = await fetchWithTimeout(
+    publicGatewayUrl("home", { environment: getDefaultSbxEnvironment() }),
+    { method: "GET", headers: publicHeaders() },
+    TIMEOUT_FAST,
+    currentPath,
+  );
+  if (!response.ok) await throwFromResponse(response, currentPath, "PUBLIC_HOME_ERROR");
   const result = await response.json();
   return result.data || result;
 }

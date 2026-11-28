@@ -20,9 +20,17 @@
  *    responsabilidade de hidratar a PII é do Orquestrador via JWT.
  * 4. {Secure Handoff Enforcement}: Redirecionamentos dependem estritamente da
  *    URL assinada (Handoff Token) retornada pelo backend.
+ * 5. {Home pública}: sem sessão, a home (/produtos) abre normalmente e a visita anônima é
+ *    gravada pela `public-gateway` (`callPublicVisit`), com as UTMs da URL. As outras páginas
+ *    deste layout (ex.: /produtos/ofertas) continuam exigindo login. O login é pedido no
+ *    clique de um produto (o servidor devolve o destino assinado para voltar depois).
+ * 6. {UTMs da URL}: a visita (com ou sem login) grava as UTMs da URL quando existem
+ *    (ex.: banner da Superbid); sem elas, vale o padrão da tela. Depois de gravada, a URL fica
+ *    com `visit_id`/`visit_update_id` no início e sem as UTMs (`visitSearch`).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 import { createContext, useState, useEffect, useRef } from "react";
@@ -33,9 +41,9 @@ import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
-import { callOrchestrator } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callPublicVisit, utmFromUrl, visitSearch } from "@/features/financial-hub/core/services/gateway";
 import { getDefaultSbxEnvironment, USE_COOKIE, getTokenForPayload } from "@/services/session";
-import { SIGNIN_ROUTE } from "@/config/routes";
+import { HOME_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
 import { useHandoffRedeem } from "@/features/financial-hub/core/hooks/useHandoffRedeem";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { useOrchestratorHistorySync } from "@/features/financial-hub/core/hooks/useOrchestratorHistorySync"; // 👈 NOVO IMPORT
@@ -48,6 +56,11 @@ import { useOrchestratorHistorySync } from "@/features/financial-hub/core/hooks/
 export const Route = createLazyFileRoute("/produtos")({
   component: ProdutosLayOut,
 });
+
+/** A URL atual é a home (/produtos), a única página deste layout aberta sem login. */
+function isHomePath(): boolean {
+  return (window.location.pathname.replace(/\/+$/, "") || "/") === HOME_ROUTE;
+}
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 
 /**
@@ -209,7 +222,43 @@ export function ProdutosLayOut() {
 
     if (isLoading || isExchanging) return;
 
+    // 🌐 [STEP 0]: HOME PÚBLICA (sem sessão): grava a visita anônima e abre a home.
+    if (!USE_COOKIE && !sessionToken && isHomePath()) {
+      if (isMounted) {
+        setUserData(null);
+        setIsVerifying(false);
+      }
+      const searchParams = new URLSearchParams(window.location.search);
+      const hasVisit = Boolean(searchParams.get("visit_id") && searchParams.get("visit_update_id"));
+      if (!hasVisit && !hasRunPhantomVisit.current) {
+        hasRunPhantomVisit.current = true;
+        const currentHref = window.location.href;
+        callPublicVisit({
+          target_url: HOME_ROUTE,
+          origin_url: currentHref,
+          visit_id: searchParams.get("visit_id"),
+          interaction_context: utmFromUrl({
+            utm_source: "produtos_direct",
+            utm_medium: "organic",
+            utm_campaign: "hub_layout_visit_init",
+          }),
+        })
+          .then((visit) => {
+            // Visita gravada: ids no início da URL e UTMs fora (já estão na visita)
+            const visitUrl = new URL(visit.url, window.location.origin);
+            navigate({ to: visitUrl.pathname as any, search: visitSearch(visit.url) as any, replace: true });
+          })
+          .catch((caught: unknown) => {
+            // Sem visita a home continua funcionando; nova tentativa na próxima abertura
+            hasRunPhantomVisit.current = false;
+            console.error("[Home] Falha ao gravar a visita anônima:", (caught as CaughtError)?.code);
+          });
+      }
+      return;
+    }
+
     // ⛔ [STEP 1]: ZERO-TRUST GUARD & REDIRECIONAMENTO PROATIVO
+    // (sem sessão, as páginas do layout que não são a home continuam exigindo login)
     if (!USE_COOKIE && !sessionToken) {
       if (isMounted) setIsVerifying(false);
 
@@ -255,9 +304,11 @@ export function ProdutosLayOut() {
               ...(vId ? { visit_id: vId } : {}),
               interaction_context: {
                 origin_url: currentHref,
-                utm_source: "produtos_direct",
-                utm_medium: "organic",
-                utm_campaign: "hub_layout_visit_init",
+                ...utmFromUrl({
+                  utm_source: "produtos_direct",
+                  utm_medium: "organic",
+                  utm_campaign: "hub_layout_visit_init",
+                }),
               },
             };
 
@@ -270,15 +321,12 @@ export function ProdutosLayOut() {
                   setFastPathState(postData.state);
                 }
 
-                // 🛡️ Sucesso: Aplica a nova âncora temporal
+                // 🛡️ Sucesso: Aplica a nova âncora temporal (ids no início da URL, UTMs fora)
                 const responseUrlObj = new URL(postData.url, window.location.origin);
-                const originalParams = new URLSearchParams(window.location.search);
-
-                responseUrlObj.searchParams.forEach((val, key) => originalParams.set(key, val));
 
                 navigate({
                   to: responseUrlObj.pathname as any,
-                  search: Object.fromEntries(originalParams.entries()) as any,
+                  search: visitSearch(postData.url) as any,
                   replace: true,
                 });
                 // 👇 DESTRAVAR OS BOTÕES 👇
@@ -374,7 +422,8 @@ export function ProdutosLayOut() {
     return <HomeSkeleton />;
   }
 
-  if (!USE_COOKIE && !sessionToken) return null;
+  // Sem sessão, só a home abre (as outras páginas do layout já foram mandadas ao login)
+  if (!USE_COOKIE && !sessionToken && !isHomePath()) return null;
 
   return (
     <div className="produtos-shell min-h-screen bg-white">

@@ -12,6 +12,9 @@
  *   institucional (#1D1D1B), com a orientação de consulta no site do Banco Central.
  * - Ícones: public/assets/sbxpay/*.webp (versão clara e `-dark`).
  * - Acesso: botão "Como funciona a conta", ao lado de "Entrar na conta", na home (/produtos).
+ * - Visita: chegando pela home, a URL já traz `visit_id`/`visit_update_id`. Sem login e sem
+ *   visita na URL (link direto, Google, banner), grava a visita anônima pela `public-gateway`
+ *   (`callPublicVisit`, com as UTMs da URL) e coloca os ids no início da URL, sem as UTMs.
  * - Textos para o Google em `sbxpay.tsx`.
  *
  * @author César Ismael Pereira da Costa
@@ -20,9 +23,10 @@
 
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
+import { callPublicVisit, utmFromUrl, visitSearch } from "@/features/financial-hub/core/services/gateway";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 
 export const Route = createLazyFileRoute("/sbxpay")({
@@ -169,6 +173,29 @@ function SbxPayPage() {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const nightMode = mounted && resolvedTheme === "dark";
+
+  // Sem login e sem visita na URL: grava a visita anônima (uma vez por abertura)
+  const visitRequested = useRef(false);
+  useEffect(() => {
+    if (!mounted || sessionToken || visitRequested.current) return;
+    const searchParams = new URLSearchParams(window.location.search);
+    if (searchParams.get("visit_id") && searchParams.get("visit_update_id")) return;
+    visitRequested.current = true;
+    callPublicVisit({
+      target_url: "/sbxpay",
+      origin_url: window.location.href,
+      visit_id: searchParams.get("visit_id"),
+      interaction_context: utmFromUrl({ utm_source: "direct", utm_medium: "organic", utm_campaign: "sbxpay_direct" }),
+    })
+      .then((visit) => {
+        // Visita gravada: ids no início da URL e UTMs fora (já estão na visita)
+        navigate({ to: "/sbxpay", search: visitSearch(visit.url) as any, replace: true });
+      })
+      .catch(() => {
+        // A página continua funcionando sem visita; nova tentativa na próxima abertura
+        visitRequested.current = false;
+      });
+  }, [mounted, sessionToken, navigate]);
 
   return (
     <div className="min-h-screen bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 antialiased font-sans overflow-x-hidden rounded-none transition-colors">

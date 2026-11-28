@@ -28,7 +28,8 @@
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
- * @version 1.0.0
+ * @author Claude
+ * @version 2.1.0 (destino assinado também sem sessão — home e ofertas públicas)
  */
 
 import { validateRequest, type AuthContext } from "./auth.ts";
@@ -77,21 +78,14 @@ export async function resolveSessionPerimeter(
   } catch (err: unknown) {
     const message = String((err as Error | null | undefined)?.message || "");
 
-    if (!message.includes("SESSION_EXPIRED")) {
-      // Único outro caso possível: UNAUTHORIZED (token ausente/assinatura inválida).
-      return {
-        ok: false,
-        status: 401,
-        data: {
-          success: false,
-          code: "UNAUTHORIZED",
-          message: "Falha de autenticação. Por favor, faça login novamente.",
-          fallback_url: authPath,
-        },
-      };
-    }
+    // Único outro caso possível além de SESSION_EXPIRED: UNAUTHORIZED (token ausente ou
+    // assinatura inválida). [v2.1.0]: os dois recebem o destino assinado (handoff token),
+    // para o cliente sem login (home e ofertas públicas) voltar ao que clicou depois de
+    // entrar. Quem decide se a visita do destino pode ser usada é o `sbx-auth`, que só
+    // aceita visita do próprio cliente ou visita anônima (sem dono em visit_entities).
+    const isExpired = message.includes("SESSION_EXPIRED");
 
-    // ✨ [HANDOFF TOKEN / SIGNED STATE]: A sessão expirou. Lacramos o cofre.
+    // ✨ [HANDOFF TOKEN / SIGNED STATE]: Lacramos o cofre com o destino da jornada.
     let intentVisitId: string | null = null;
     let intentUpdateId: string | null = null;
     let intentTargetUrl = originPath;
@@ -174,24 +168,34 @@ export async function resolveSessionPerimeter(
       });
 
       const cleanAuthPath = authPath.split("?")[0] || SIGNIN_ROUTE;
-      // [F26]: `reason=session_expired` faz a tela de login avisar o usuário.
-      fallbackUrl = `${cleanAuthPath}?handoff_token=${handoffToken}&reason=session_expired`;
+      // [F26]: `reason=session_expired` faz a tela de login avisar o usuário (só quando expirou;
+      // sem login nenhum não há o que avisar).
+      fallbackUrl = isExpired
+        ? `${cleanAuthPath}?handoff_token=${handoffToken}&reason=session_expired`
+        : `${cleanAuthPath}?handoff_token=${handoffToken}`;
 
       debugLog("[SessionGuard] Handoff Token emitido com sucesso.");
     } catch (jwtErr) {
       debugLog("[SessionGuard] Erro ao assinar Handoff Token. Roteando limpo.", jwtErr);
-      fallbackUrl = `${authPath.split("?")[0] || SIGNIN_ROUTE}?reason=session_expired`;
+      fallbackUrl = isExpired ? `${authPath.split("?")[0] || SIGNIN_ROUTE}?reason=session_expired` : authPath;
     }
 
     return {
       ok: false,
       status: 401,
-      data: {
-        success: false,
-        code: "SESSION_EXPIRED",
-        message: "Sua sessão expirou. Por favor, faça login novamente.",
-        fallback_url: fallbackUrl,
-      },
+      data: isExpired
+        ? {
+            success: false,
+            code: "SESSION_EXPIRED",
+            message: "Sua sessão expirou. Por favor, faça login novamente.",
+            fallback_url: fallbackUrl,
+          }
+        : {
+            success: false,
+            code: "UNAUTHORIZED",
+            message: "Falha de autenticação. Por favor, faça login novamente.",
+            fallback_url: fallbackUrl,
+          },
     };
   }
 }

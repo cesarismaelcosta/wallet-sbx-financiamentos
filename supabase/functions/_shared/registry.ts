@@ -134,7 +134,7 @@
  *   - Aberta ao público de verdade (zero credencial — ex: um health-check)?
  *       → `authMode: { type: 'public', reason: '...' }`. Documente SEMPRE o
  *         motivo, pra não parecer um esquecimento numa futura auditoria.
- *         Nenhuma das 15 funções atuais se encaixa aqui.
+ *         Exemplo: `public-gateway` (páginas públicas sem login).
  *
  * Os mecanismos com `enforcement: 'wrapper'` são checados em `server.ts`
  * (5.A → 5.B → 5.C) e são independentes entre si — nada impede combinar mais
@@ -302,6 +302,18 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     authMode: {
       type: 'session',
       enforcement: 'wrapper',
+    },
+  },
+  // [2026-11-28]: páginas públicas (home /produtos, lista de ofertas e /sbxpay sem login).
+  // Limite maior que o padrão de 10/min: uma abertura de página faz até 2 chamadas (visita +
+  // botões ou lista) e a lista pagina. Não lê nem devolve dado de cliente.
+  'public-gateway': {
+    rateLimit: { maxRequests: 30, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 30 req/min por IP -- ver _shared/rate-limit.ts
+    methods: ['GET', 'POST'],
+    requiredHeaders: [],
+    authMode: {
+      type: 'public',
+      reason: 'Páginas públicas sem login (home, lista de ofertas e /sbxpay): estado dos botões e lotes abertos (dados públicos da Superbid e de orchestrator_configs, só leitura) e gravação da visita anônima (sem dado de cliente; o dono é gravado no login pelo sbx-auth). Sem credencial porque o visitante ainda não tem sessão; protegida pelo limite por IP.',
     },
   },
 

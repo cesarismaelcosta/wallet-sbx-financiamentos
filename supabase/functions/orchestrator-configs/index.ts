@@ -34,16 +34,20 @@
  *     paralelo com limite de 8 s; se a Superbid falhar, o botão fica `visible`
  *     e o erro vai para o log (`logError`). Filtro vazio = não consulta
  *     (cartão, equity, seguros).
+ *   - O cálculo fica em `_shared/home-products.ts`, o mesmo usado pela `public-gateway`
+ *     (home sem login).
  * 
  * @author César Ismael Pereira da Costa
+ * @author Claude
  * @description Single Source of Truth para metadados e regras de páginas do ecossistema sbX.
  */
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
-import { debugLog, logError } from "../_shared/logger.ts";
+import { debugLog } from "../_shared/logger.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
+import { resolveHomeProducts } from "../_shared/home-products.ts";
 
 /**
  * ============================================================================
@@ -112,126 +116,6 @@ async function resolveOrchestratorConfigs(
   }
 
   return null;
-}
-
-/** URL da consulta de ofertas da Superbid por ambiente (mesma da sbx-offer-query). */
-const OFFER_BASE_URLS: Record<"production" | "staging", string> = {
-  production: "https://offer-query.superbid.net",
-  staging: "https://offer-query.stage.superbid.net",
-};
-
-/** Tempo máximo de espera pela Superbid na contagem da home. */
-const HOME_COUNT_TIMEOUT_MS = 8000;
-
-/**
- * @function countOpenOffers
- * @description Total de lotes abertos para um filtro da Superbid (mesmos parâmetros da
- * `sbx-offer-query`, pedindo só 1 lote). `keyword` vazia = sem palavra-chave.
- * @returns {Promise<number|null>} Total, ou null se a Superbid falhar (quem chama mantém o botão).
- */
-async function countOpenOffers(
-  environment: "production" | "staging",
-  filter: string,
-  keyword: string,
-): Promise<number | null> {
-  const params = new URLSearchParams();
-  params.append("portalId", "[2,15]");
-  params.append("locale", "pt_BR");
-  params.append("timeZoneId", "America/Sao_Paulo");
-  params.append("searchType", "opened");
-  params.append("requestOrigin", "marketplace");
-  if (keyword) params.append("keyword", keyword);
-  params.append("filter", filter);
-  params.append("pageNumber", "1");
-  params.append("pageSize", "1");
-
-  try {
-    const response = await fetch(`${OFFER_BASE_URLS[environment]}/offers/?${params.toString()}`, {
-      method: "GET",
-      signal: AbortSignal.timeout(HOME_COUNT_TIMEOUT_MS),
-      headers: {
-        Accept: "application/json",
-        Origin: "https://www.superbid.net",
-        Referer: "https://www.superbid.net/",
-      },
-    });
-    if (!response.ok) throw new Error(`Superbid respondeu ${response.status}`);
-    const data = await response.json();
-    const total = Number(data?.total ?? data?.totalElements);
-    if (!Number.isFinite(total)) throw new Error("Resposta da Superbid sem total");
-    return total;
-  } catch (err) {
-    logError("orchestrator-configs: contagem de lotes da home", err, { environment, filter, keyword });
-    return null;
-  }
-}
-
-/**
- * @function resolveHomeProducts
- * @description Estado de exibição dos botões da home (modo `?mode=home`).
- * @param {any} supabase - Cliente Supabase com privilégios de Service Role.
- * @param {string|null} [entityType] - "F" | "J" | "PF" | "PJ" (opcional).
- * @param {"production"|"staging"} environment - Ambiente da Superbid (do token da sessão).
- * @returns {Promise<Array<{key: string, status: string, order: number|null}>>}
- */
-async function resolveHomeProducts(
-  supabase: SupabaseClient,
-  entityType: string | null | undefined,
-  environment: "production" | "staging",
-) {
-  const { data, error } = await supabase
-    .from("orchestrator_configs")
-    .select("home_key, home_status, home_order, home_offer_filter, offer_query_keyword, entity_type")
-    .not("home_key", "is", null);
-
-  if (error) throw new Error(`Falha ao ler configurações da home: ${error.message}`);
-
-  const profile = entityType === "J" || entityType === "PJ"
-    ? "PJ"
-    : entityType === "F" || entityType === "PF"
-      ? "PF"
-      : null;
-
-  const rank: Record<string, number> = { hidden: 0, coming_soon: 1, visible: 2 };
-  const byKey = new Map<string, { key: string; status: string; order: number | null }>();
-  // Filtro de lotes por botão (primeira linha com filtro preenchido)
-  const filterByKey = new Map<string, string>();
-  // Keyword por botão, de todas as linhas do botão (PF e PJ): a primeira preenchida;
-  // todas vazias = "" (sem keyword). Mesma regra da sbx-offer-query.
-  const keywordByKey = new Map<string, string>();
-  for (const row of data || []) {
-    const kw = typeof row.offer_query_keyword === "string" ? row.offer_query_keyword.trim() : "";
-    if (!keywordByKey.get(row.home_key)) keywordByKey.set(row.home_key, kw);
-  }
-
-  for (const row of data || []) {
-    if (profile && row.entity_type && row.entity_type !== "PF+PJ" && row.entity_type !== profile) continue;
-    const status = rank[row.home_status] !== undefined ? row.home_status : "hidden";
-    const order = typeof row.home_order === "number" ? row.home_order : null;
-    const current = byKey.get(row.home_key);
-    const offerFilter = typeof row.home_offer_filter === "string" ? row.home_offer_filter.trim() : "";
-    if (offerFilter && !filterByKey.has(row.home_key)) filterByKey.set(row.home_key, offerFilter);
-
-    if (!current || rank[status] > rank[current.status]) {
-      byKey.set(row.home_key, { key: row.home_key, status, order });
-    } else if (rank[status] === rank[current.status] && order !== null && (current.order === null || order < current.order)) {
-      current.order = order;
-    }
-  }
-
-  const products = [...byKey.values()]
-    .filter((p) => p.status !== "hidden")
-    .sort((a, b) => (a.order ?? 9999) - (b.order ?? 9999));
-
-  // Lotes abertos: só botões visíveis com filtro; total 0 → no_offers; falha → mantém visible
-  await Promise.all(products.map(async (p) => {
-    const offerFilter = filterByKey.get(p.key);
-    if (p.status !== "visible" || !offerFilter) return;
-    const total = await countOpenOffers(environment, offerFilter, keywordByKey.get(p.key) || "");
-    if (total === 0) p.status = "no_offers";
-  }));
-
-  return products;
 }
 
 /**

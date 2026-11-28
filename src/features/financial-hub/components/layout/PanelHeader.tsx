@@ -30,6 +30,10 @@
  * 7. {Voltar opcional}: com `backTo`, mostra "Voltar" à direita (antes do sol/lua), com a
  *    mesma linha animada dos links. Navega pelo mesmo handshake VISIT do logo, mantendo
  *    `visit_id`/`visit_update_id`. Só aparece nas páginas que passam `backTo` (ex.: /sbxpay).
+ * 8. {Sem login}: sem `sessionToken`, o canto direito mostra o sol/lua e "Entrar" (nosso login)
+ *    com "ou abrir conta" (cadastro na Superbid, em outra aba); no celular, só "Entrar". O logo e
+ *    o "Voltar" gravam a visita anônima pela `public-gateway` (`callPublicVisit`), porque o
+ *    orquestrador exige sessão.
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -41,9 +45,9 @@ import React, { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { WalletLogo } from "@/components/brand/WalletLogo";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
-import { LogOut, AppWindow, Home, Sun, Moon, ArrowLeft } from "lucide-react";
-import { callOrchestrator } from "@/features/financial-hub/core/services/gateway";
-import { HOME_ROUTE } from "@/config/routes";
+import { LogOut, AppWindow, Home, Sun, Moon, ArrowLeft, User } from "lucide-react";
+import { callOrchestrator, callPublicVisit } from "@/features/financial-hub/core/services/gateway";
+import { HOME_ROUTE, SIGNIN_ROUTE, SUPERBID_SIGNUP_URL } from "@/config/routes";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
@@ -157,6 +161,7 @@ export function PanelHeader({
    * @param targetRoute - Destino (padrão: a home).
    * @param source - Quem disparou: "logo" (logo e "Início") ou "back" ("Voltar"); define
    *   `action_description` e `utm_campaign` gravados na visita.
+   * Sem sessão, a visita é gravada pela `public-gateway` (visita anônima).
    */
   const handleHeaderNavigation = async (targetRoute: string = HOME_ROUTE, source: "logo" | "back" = "logo") => {
     if (isNavigating || authPlaceholder) return;
@@ -183,7 +188,18 @@ export function PanelHeader({
         },
       };
 
-      const visitResponse = await callOrchestrator(visitPayload, "POST");
+      const visitResponse = sessionToken
+        ? await callOrchestrator(visitPayload, "POST")
+        : await callPublicVisit({
+            target_url: targetRoute,
+            origin_url: currentHref,
+            visit_id: existingVisitId,
+            interaction_context: {
+              utm_source: visitPayload.interaction_context.utm_source,
+              utm_medium: visitPayload.interaction_context.utm_medium,
+              utm_campaign: visitPayload.interaction_context.utm_campaign,
+            },
+          });
 
       // Tratamento anti-crash para URLs absolutas retornadas pelo Orquestrador
       if (visitResponse?.url) {
@@ -464,7 +480,47 @@ export function PanelHeader({
                     )}
                     <div aria-hidden="true" className="h-10 w-10 rounded-full bg-blue-100 dark:bg-blue-900/40 animate-pulse" />
                   </div>
-                ) : null}
+                ) : (
+                  /* Sem login: sol/lua + "Entrar" (nosso login) e "ou abrir conta" (cadastro na Superbid) */
+                  <div className="flex items-center gap-3">
+                    {onToggleNightMode && (
+                      <button
+                        type="button"
+                        onClick={onToggleNightMode}
+                        aria-label={nightMode ? "Desativar modo noturno" : "Ativar modo noturno"}
+                        title={nightMode ? "Desativar modo noturno" : "Ativar modo noturno"}
+                        className="flex h-9 w-9 items-center justify-center rounded-full text-neutral-500 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                      >
+                        {nightMode ? <Moon size={17} /> : <Sun size={17} />}
+                      </button>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <GradientIcon icon={User} size={20} />
+                      <div className="flex flex-col items-start leading-tight">
+                        <button
+                          type="button"
+                          onClick={() => navigate({ to: SIGNIN_ROUTE })}
+                          className="relative group text-[13px] font-medium text-neutral-900 dark:text-neutral-100 bg-transparent border-none p-0 cursor-pointer focus-visible:outline-none"
+                        >
+                          Entrar
+                          {/* Linha animada no hover e no foco (Tab), mesmo efeito dos links */}
+                          <span className="absolute -bottom-0.5 left-0 h-px w-0 bg-neutral-900 dark:bg-neutral-100 group-hover:w-full group-focus-visible:w-full transition-all duration-500 ease-out"></span>
+                        </button>
+                        <span className="hidden sm:inline text-[11px] text-neutral-500 dark:text-neutral-400">
+                          ou{" "}
+                          <a
+                            href={SUPERBID_SIGNUP_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-neutral-900 dark:text-neutral-100 hover:underline underline-offset-2"
+                          >
+                            abrir conta
+                          </a>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

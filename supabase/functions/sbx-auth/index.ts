@@ -1,7 +1,7 @@
 /**
  * @fileoverview Edge Function: sbx-auth (Proxy de Login, Emissão JWT Stateless & Hidratação de Perfil /me)
  * @path supabase/functions/sbx-auth/index.ts
- * @version 3.2.0
+ * @version 3.3.0
  *
  * ============================================================================
  * 🤖 GEMINI ARCHITECTURE SPECIFICATION: BFF ZERO-TRUST & S2S DELEGATION
@@ -16,8 +16,24 @@
  *    e `visit_update_id` para logins limpos, evitando bloqueios no Gatekeeper 
  *    e garantindo integridade das chaves estrangeiras no PostgreSQL.
  *
+ * [v3.3.0 - VISITA ANÔNIMA (home e ofertas sem login, `public-gateway`)]:
+ * 4. {Dono da visita do destino}: o handoff pode trazer uma visita aberta sem login. Antes de
+ *    usá-la, a função confere o dono em `visit_entities`:
+ *    - visita do próprio cliente → mantém (como antes);
+ *    - visita sem dono → o orquestrador grava o cliente nela (VISIT com `visit_id` e
+ *      `s2s_signed_entity`); o índice único `visit_entities_visit_id_key` garante um único dono;
+ *    - visita de outra pessoa ou inexistente → descarta e abre uma visita nova (login limpo).
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] visit_entities — índice único (um dono por visita) — migração 20261128220000
+ * -------------------------------------------------------------------------
+ * CREATE UNIQUE INDEX IF NOT EXISTS visit_entities_visit_id_key
+ *   ON public.visit_entities (visit_id);
+ * Leitura aqui pelo `db_edge_worker` (`_shared/db.ts`): select em visits e visit_entities.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -26,7 +42,8 @@ import { hasBackofficeAccess } from "../_shared/backoffice-access.ts";
 import { getEdgeClientIp, signedClientIpHeaders } from "../_shared/client-ip.ts";
 import { HOME_ROUTE, SIGNIN_ROUTE } from "../_shared/app-routes.ts";
 import { withSecurity } from "../_shared/server.ts";
-import { debugLog } from "../_shared/logger.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
+import { sql } from "../_shared/db.ts";
 import type { BFFUserProfile, UpstreamDocument, UpstreamPhone } from "../_shared/types.ts";
 
 // ✨ IMPORT DO CARTÓRIO (Zero-Trust Navigation)
@@ -254,17 +271,53 @@ serve(
       debugLog("[sbx-auth] Assinando Entidade e verificando contexto de jornada...");
 
       const s2sToken = await signS2SEntity(userProfile);
+
+      // [v3.3.0] Dono da visita do destino (ver cabeçalho, item 4).
+      let bindAnonymousVisit = false;
+      const handoffVisitId = safeVisitId;
+      if (handoffVisitId) {
+        const discardVisit = () => {
+          safeVisitId = null;
+          safeVisitUpdateId = null;
+          safeTargetUrl = safeTargetUrl.split("?")[0] || HOME_ROUTE;
+        };
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(handoffVisitId);
+        if (!isUuid) {
+          discardVisit();
+        } else {
+          try {
+            const [visit] = await sql`
+              SELECT v.id, e.entity_id
+                FROM public.visits v
+                LEFT JOIN public.visit_entities e ON e.visit_id = v.id
+               WHERE v.id = ${handoffVisitId}
+               LIMIT 1`;
+            if (!visit) discardVisit();
+            else if (visit.entity_id === null || visit.entity_id === undefined) bindAnonymousVisit = true;
+            else if (String(visit.entity_id) !== userId) discardVisit();
+          } catch (err) {
+            logError("sbx-auth: dono da visita do handoff (abre visita nova)", err);
+            discardVisit();
+          }
+        }
+      }
+
       let finalRedirectUrl = safeTargetUrl;
 
-      // ✨ REGRA DE OURO: Se o Handoff trouxe um visit_id válido, a jornada já existe.
-      const isValidVisit = Boolean(safeVisitId);
+      // ✨ REGRA DE OURO: Se o Handoff trouxe um visit_id válido do próprio cliente, a jornada já existe.
+      // Visita anônima segue pelo orquestrador (abaixo) para receber o dono.
+      const isValidVisit = Boolean(safeVisitId) && !bindAnonymousVisit;
 
       if (!isValidVisit) {
         // Acesso limpo / Login direto (Sem oferta prévia): Criamos a raiz no Orquestrador
-        debugLog("[sbx-auth] Login limpo detectado. Orquestrando nova visita raiz...");
+        debugLog(bindAnonymousVisit
+          ? "[sbx-auth] Visita anônima do handoff. Gravando o cliente nela..."
+          : "[sbx-auth] Login limpo detectado. Orquestrando nova visita raiz...");
         
         const orchestratorPayload: Record<string, unknown> = {
           action: "VISIT",
+          // Visita anônima do handoff: o orquestrador grava o cliente nela (sem isso, visita nova)
+          ...(bindAnonymousVisit && safeVisitId ? { visit_id: safeVisitId } : {}),
           origin_url: safeOriginUrl,
           target_url: safeTargetUrl,
           environment: environment,
