@@ -18,7 +18,7 @@ export const Route = createFileRoute("/financiamentos")({
     meta: [
       { title: "Financiamento de Carros, Caminhões e Imóveis de Leilão" },
       { name: "description", content: "Financie carro, caminhão ou imóvel de leilão da Superbid no CPF ou no CNPJ, para você ou sua empresa: veículos em até 60x e imóveis em até 420 meses." },
-      { property: "og:title", content: "Financiamento de Carros, Caminhões e Imóveis de Leilão | Superbid | Wallet sbX" },
+      { property: "og:title", content: "Financiamento de Carros, Caminhões e Imóveis de Leilão | Superbid | Wallet SBX" },
       { property: "og:description", content: "Financie carro, caminhão ou imóvel de leilão da Superbid no CPF ou no CNPJ, para você ou sua empresa: veículos em até 60x e imóveis em até 420 meses." },
     ],
     links: [

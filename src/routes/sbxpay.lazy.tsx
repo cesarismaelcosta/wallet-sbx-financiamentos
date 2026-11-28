@@ -2,7 +2,7 @@
  * @fileoverview Conta SBX Pay — como funciona (página pública)
  * @path src/routes/sbxpay.lazy.tsx
  *
- * Explica a conta de pagamento SBX Pay dentro da Wallet sbX: o que é, como abrir,
+ * Explica a conta de pagamento SBX Pay dentro da Wallet SBX: o que é, como abrir,
  * adicionar saldo, pagar um arremate, retirar, encerrar, segurança e perguntas frequentes.
  * Substitui o guia do blog da Superbid.
  *
@@ -102,7 +102,7 @@ const STEPS = [
 const DEPOSIT_METHODS = [
   {
     method: "Transferência bancária",
-    how: "De uma conta bancária sua para a conta SBX Pay, com os dados informados na Wallet sbX.",
+    how: "De uma conta bancária sua para a conta SBX Pay, com os dados informados na Wallet SBX.",
     note: "Só da conta com o mesmo CPF ou CNPJ. Faça com pelo menos 1 dia útil de antecedência do vencimento.",
   },
   {
@@ -142,7 +142,7 @@ const FAQ = [
   { q: "Posso pagar um arremate direto para o vendedor?", a: "Não. Todos os pagamentos são feitos pela conta SBX Pay, dentro da plataforma. Desconfie de qualquer pedido de pagamento por fora." },
   { q: "Posso transferir dinheiro da conta de outra pessoa?", a: "Não. Transferências e retiradas só são aceitas entre contas com o mesmo CPF ou CNPJ do titular." },
   { q: "Fiz uma transferência e o saldo não apareceu. E agora?", a: "O valor só fica disponível após a compensação bancária. Faça a transferência com pelo menos 1 dia útil de antecedência do vencimento. Se o prazo já passou, fale com o atendimento." },
-  { q: "Por que não consigo retirar todo o meu saldo?", a: "Provavelmente parte dele está reservada para pagar um arremate. Esse valor é liberado depois que a compra é quitada. Confira no extrato da Wallet sbX." },
+  { q: "Por que não consigo retirar todo o meu saldo?", a: "Provavelmente parte dele está reservada para pagar um arremate. Esse valor é liberado depois que a compra é quitada. Confira no extrato da Wallet SBX." },
   { q: "Tive um erro na hora de pagar o lote. O que faço?", a: "Tente novamente mais tarde e, se continuar, fale com o atendimento antes do vencimento, informando o número do evento e do lote. Nunca pague por boleto ou Pix recebido fora da plataforma." },
   { q: "A conta fica ativa para sempre?", a: "Não. A conta fica ativa por 6 meses a partir da última transação. Depois disso, é inativada, com aviso prévio." },
   { q: "Por que a SBX Pay aparece no meu Registrato?", a: "Porque a conta é criada com o cadastro e, como toda conta em instituição regulada, é informada ao Banco Central. Pode aparecer como SBX Pay Instituição de Pagamento Ltda. ou Superbid Pay IP Ltda., CNPJ 35.084.163/0001-84." },
@@ -196,7 +196,7 @@ function SbxPayPage() {
               Conta SBX Pay: <span className="serif font-normal">como funciona.</span>
             </h1>
             <p className="text-sm md:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-2xl mx-auto lg:mx-0">
-              É por ela que passam todos os pagamentos feitos na Superbid, dentro da Wallet sbX. Veja como abrir,
+              É por ela que passam todos os pagamentos feitos na Superbid, dentro da Wallet SBX. Veja como abrir,
               adicionar saldo, pagar uma compra, retirar dinheiro e, se quiser, encerrar a conta.
             </p>
           </div>
@@ -215,7 +215,7 @@ function SbxPayPage() {
         {/* 2. Wallet x conta */}
         <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className={`${boxClass} p-5 space-y-2`}>
-            <h2 className={blockTitleClass}>Wallet sbX</h2>
+            <h2 className={blockTitleClass}>Wallet SBX</h2>
             <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
               O ambiente financeiro da SBX, onde você acompanha pagamentos, saldo e o histórico das suas negociações.
             </p>

@@ -6,7 +6,7 @@
  * [ARQUITETURA & MOTIVAÇÃO]
  * ============================================================================
  * Este arquivo é a ÚNICA FONTE DE VERDADE sobre o contrato de borda de cada
- * Edge Function do ecossistema de Financiamentos e Seguros. Ele não contém
+ * Edge Function do ecossistema de Serviços Financeiros. Ele não contém
  * nenhuma lógica de execução — é somente dados declarativos (um mapa de
  * configuração). Quem LÊ esse mapa e efetivamente aplica as regras é o
  * wrapper `withSecurity` em `_shared/server.ts`.

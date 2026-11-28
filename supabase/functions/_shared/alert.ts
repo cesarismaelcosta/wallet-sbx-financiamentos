@@ -158,7 +158,7 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
                    Leitores de e-mail não alteram imagens, então o cabeçalho continua branco no modo escuro do Gmail.
                    O alt estilizado aparece no lugar do ícone enquanto a imagem carrega ou se for bloqueada. -->
               <td align="left" bgcolor="#ffffff" style="padding: 0; background-color: #ffffff; border-bottom: 1px solid ${line};">
-                <img src="${logoSrc}" alt="Wallet sbX" width="640" height="76" style="display: block; border: 0; width: 100%; max-width: 640px; height: auto; font-family: Arial, Helvetica, sans-serif; font-size: 20px; font-weight: 700; line-height: 76px; color: #1d1d1b;" />
+                <img src="${logoSrc}" alt="Wallet SBX" width="640" height="76" style="display: block; border: 0; width: 100%; max-width: 640px; height: auto; font-family: Arial, Helvetica, sans-serif; font-size: 20px; font-weight: 700; line-height: 76px; color: #1d1d1b;" />
               </td>
             </tr>
             <tr>
@@ -195,7 +195,7 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
             <tr>
               <td style="background-color: ${surfaceAlt}; padding: 24px 32px; border-top: 1px solid ${line}; text-align: center;">
                 <p style="margin: 0; font-size: 11px; color: ${muted};">
-                  © ${new Date().getFullYear()} Wallet sbX. Todos os direitos reservados.
+                  © ${new Date().getFullYear()} Wallet SBX. Todos os direitos reservados.
                 </p>
               </td>
             </tr>
@@ -295,7 +295,7 @@ export async function dispatchSystemAlert(
     template_slug: 'system-message-notification',
     recipient_type: 'INTERNAL',
     recipient: finalRecipients,
-    subject: subject || `Alerta de Erro no Gateway de Financiamentos e Seguros ⚠️`,
+    subject: subject || `Alerta de Erro no Gateway de Serviços Financeiros ⚠️`,
     rendered_content: templateResult.html,
     attachments: templateResult.attachments,
     visit_id: visit_id || null,

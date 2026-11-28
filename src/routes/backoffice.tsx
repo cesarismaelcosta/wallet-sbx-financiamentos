@@ -12,7 +12,7 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/backoffice")({
   head: () => ({
     meta: [
-      { title: "Backoffice | Wallet sbX" },
+      { title: "Backoffice | Wallet SBX" },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),

@@ -12,7 +12,7 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/produtos/ofertas")({
   head: () => ({
     meta: [
-      { title: "Ofertas | Wallet sbX" },
+      { title: "Ofertas | Wallet SBX" },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),

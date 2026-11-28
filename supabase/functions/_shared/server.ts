@@ -6,7 +6,7 @@
  * [ARQUITETURA & CLEAN ARCHITECTURE]
  * ============================================================================
  * O wrapper `withSecurity` atua como o ponto único de entrada (Perimeter Gateway)
- * para todas as Edge Functions do ecossistema de Financiamentos e Seguros.
+ * para todas as Edge Functions do ecossistema de Serviços Financeiros.
  *
  * [RESPONSABILIDADES CRÍTICAS]:
  * 1. Resolução de Contrato: Consulta o `registry.ts` para aplicar regras de método,

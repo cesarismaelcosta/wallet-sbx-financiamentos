@@ -61,7 +61,7 @@ function handoffPage(data: Handoff): Response {
 
   const html =
     '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">' +
-    '<meta name="robots" content="noindex"><title>Wallet sbX</title></head><body style="margin:0;background:#fff">' +
+    '<meta name="robots" content="noindex"><title>Wallet SBX</title></head><body style="margin:0;background:#fff">' +
     `<script>try{sessionStorage.setItem(${JSON.stringify(HANDOFF_KEY)},${JSON.stringify(json)});}catch(e){}` +
     'location.replace("/gate");</script></body></html>';
 

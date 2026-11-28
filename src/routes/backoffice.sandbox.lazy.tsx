@@ -858,7 +858,7 @@ function SandboxPage() {
       }
     } catch (caught: unknown) {
       const err = caught as CaughtError;
-      setGeneralError(err.message || "Erro de comunicação ao autenticar na sbX.");
+      setGeneralError(err.message || "Erro de comunicação ao autenticar na SBX.");
     } finally {
       setIsLoggingIn(false);
     }
@@ -1509,7 +1509,7 @@ function SandboxPage() {
                     <Search className="h-4 w-4 text-[#2246A7]" /> Consulta de Oferta (/offer)
                   </CardTitle>
                   <CardDescription className="text-xs text-neutral-500 dark:text-neutral-400">
-                    Edge Function autenticada com token interno que chama /offer na sbX.
+                    Edge Function autenticada com token interno que chama /offer na SBX.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3 text-xs">
@@ -1648,7 +1648,7 @@ function SandboxPage() {
               <Card className="rounded-none border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 shadow-sm">
                 <CardHeader className="pb-3">
                   <CardTitle className="text-sm font-bold flex items-center gap-2 text-neutral-900 dark:text-neutral-100">
-                    <UserCheck className="h-4 w-4 text-[#2246A7]" /> Perfil Carregado da sbX (Unificado)
+                    <UserCheck className="h-4 w-4 text-[#2246A7]" /> Perfil Carregado da SBX (Unificado)
                   </CardTitle>
                   <CardDescription className="text-xs text-neutral-500 dark:text-neutral-400">
                     Perfil hidratado diretamente no login (Zero chamadas adicionais de rede).
@@ -1712,7 +1712,7 @@ function SandboxPage() {
                   <div className="h-20 w-20 flex items-center justify-center mb-1 overflow-hidden">
                     <img src="/assets/home/conta-240.webp" alt="Conta SBX Pay" className="h-full w-full object-contain relative dark:hidden" /><img src="/assets/home/conta-dark-240.webp" alt="Conta SBX Pay" className="h-full w-full object-contain relative hidden dark:block" />
                   </div>
-                  <CardTitle className="text-lg text-neutral-900 dark:text-neutral-100">Landing Wallet sbX</CardTitle>
+                  <CardTitle className="text-lg text-neutral-900 dark:text-neutral-100">Landing Wallet SBX</CardTitle>
                   <CardDescription className="min-h-[2.5rem] text-xs text-neutral-500 dark:text-neutral-400">
                     Acesso ao hub de produtos e serviços financeiros (Via Gateway).
                   </CardDescription>
@@ -1883,7 +1883,7 @@ function SandboxPage() {
               <div>
                 <h2 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">Parcelamentos e Financiamentos nas Ofertas</h2>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  Chamada da Edge Function de borda do gateway com access token da sbX por form.
+                  Chamada da Edge Function de borda do gateway com access token da SBX por form.
                 </p>
               </div>
 

@@ -103,14 +103,14 @@ function render(data: AccessEmailData) {
 <body style="margin:0;padding:0;background-color:#f5f5f5;font-family:'Inter',Arial,sans-serif;">
 <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#f5f5f5;padding:20px 10px;"><tr><td align="center">
 <table width="100%" style="width:100%;max-width:640px;background-color:#ffffff;border:1px solid #e5e5e5;">
-<tr><td style="padding:0;border-bottom:1px solid #e5e5e5;"><img src="cid:logo-wallet" alt="Wallet sbX" width="640" height="76" style="display:block;border:0;width:100%;max-width:640px;height:auto;" /></td></tr>
+<tr><td style="padding:0;border-bottom:1px solid #e5e5e5;"><img src="cid:logo-wallet" alt="Wallet SBX" width="640" height="76" style="display:block;border:0;width:100%;max-width:640px;height:auto;" /></td></tr>
 <tr><td style="padding:32px;">
 <h2 style="margin:0 0 12px;color:#171717;font-size:20px;">${b.title}</h2>
 <p style="font-size:15px;line-height:1.6;color:#525252;margin:0 0 20px;">${b.intro}</p>
 <table border="0" cellspacing="0" cellpadding="0">${b.rows}</table>
 ${button}
 </td></tr>
-<tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do backoffice Wallet sbX.</p></td></tr>
+<tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do backoffice Wallet SBX.</p></td></tr>
 </table></td></tr></table></body></html>`;
   return { subject: b.subject, html };
 }

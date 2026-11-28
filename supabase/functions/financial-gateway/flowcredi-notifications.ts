@@ -170,7 +170,7 @@ export function generateUserEmailNotificationHtml(
            Leitores de e-mail não alteram imagens, então o cabeçalho continua branco no modo escuro do Gmail.
            O alt estilizado aparece no lugar do ícone enquanto a imagem carrega ou se for bloqueada. -->
       <tr><td align="left" bgcolor="#ffffff" style="padding: 0; background-color: #ffffff; border-bottom: 1px solid ${line};">
-        <img src="cid:logo-wallet" alt="Wallet sbX" width="640" height="76" style="display: block; border: 0; width: 100%; max-width: 640px; height: auto; font-family: Arial, Helvetica, sans-serif; font-size: 20px; font-weight: 700; line-height: 76px; color: #1d1d1b;" />
+        <img src="cid:logo-wallet" alt="Wallet SBX" width="640" height="76" style="display: block; border: 0; width: 100%; max-width: 640px; height: auto; font-family: Arial, Helvetica, sans-serif; font-size: 20px; font-weight: 700; line-height: 76px; color: #1d1d1b;" />
       </td></tr>
       <tr><td style="padding:36px 32px;">
         <h3 style="font-size:16px; font-weight:700; color:${ink}; text-transform:uppercase; letter-spacing:-0.3px; margin:0 0 8px 0;">${isMortgage ? "Simulação de financiamento imobiliário" : "Simulação de crédito com garantia de imóvel"}</h3>

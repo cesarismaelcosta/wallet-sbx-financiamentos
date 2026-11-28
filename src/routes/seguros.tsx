@@ -16,13 +16,13 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/seguros")({
   head: () => ({
     meta: [
-      { title: "Seguro Auto: Compare 9 Seguradoras | Wallet sbX" },
+      { title: "Seguro Auto: Compare 9 Seguradoras | Wallet SBX" },
       {
         name: "description",
         content:
           "Compare preços e coberturas de 9 seguradoras e proteja seu carro. Cotação on-line em poucos minutos, sem burocracia e sem custo.",
       },
-      { property: "og:title", content: "Seguro Auto: Compare 9 Seguradoras | Superbid | Wallet sbX" },
+      { property: "og:title", content: "Seguro Auto: Compare 9 Seguradoras | Superbid | Wallet SBX" },
       {
         property: "og:description",
         content:

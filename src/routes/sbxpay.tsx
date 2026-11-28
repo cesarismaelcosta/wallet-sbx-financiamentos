@@ -14,13 +14,13 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/sbxpay")({
   head: () => ({
     meta: [
-      { title: "Conta SBX Pay: como pagar na Superbid | Wallet sbX" },
+      { title: "Conta SBX Pay: como pagar na Superbid | Wallet SBX" },
       {
         name: "description",
         content:
           "Entenda a conta SBX Pay: como abrir, adicionar saldo, pagar um arremate, retirar dinheiro e encerrar. Conta autorizada pelo Banco Central, sem custo.",
       },
-      { property: "og:title", content: "Conta SBX Pay: como pagar na Superbid | Wallet sbX" },
+      { property: "og:title", content: "Conta SBX Pay: como pagar na Superbid | Wallet SBX" },
       {
         property: "og:description",
         content:

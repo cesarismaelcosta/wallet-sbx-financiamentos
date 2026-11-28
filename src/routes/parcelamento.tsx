@@ -16,9 +16,9 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/parcelamento")({
   head: () => ({
     meta: [
-      { title: "Leilão Parcelado no Cartão em até 18x | Wallet sbX" },
+      { title: "Leilão Parcelado no Cartão em até 18x | Wallet SBX" },
       { name: "description", content: "Encontrou um lote na Superbid? Compre no cartão de crédito, no CPF ou no CNPJ, para você ou sua empresa, e parcele em até 18x. Simule online." },
-      { property: "og:title", content: "Leilão Parcelado no Cartão em até 18x | Superbid | Wallet sbX" },
+      { property: "og:title", content: "Leilão Parcelado no Cartão em até 18x | Superbid | Wallet SBX" },
       { property: "og:description", content: "Encontrou um lote na Superbid? Compre no cartão de crédito, no CPF ou no CNPJ, para você ou sua empresa, e parcele em até 18x. Simule online." },
     ],
     links: [

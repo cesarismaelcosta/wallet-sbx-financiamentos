@@ -1,5 +1,5 @@
 -- =============================================================================
--- BASELINE — estrutura do banco Wallet sbX (gerada a partir de dev em 28/11/2026)
+-- BASELINE — estrutura do banco Wallet SBX (gerada a partir de dev em 28/11/2026)
 -- Só estrutura (sem dados). Em dev e homol NÃO executar: só registrar como aplicada.
 -- Em produção: rodar inteiro num projeto novo, depois o seed.sql.
 -- =============================================================================

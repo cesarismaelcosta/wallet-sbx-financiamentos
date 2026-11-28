@@ -623,7 +623,7 @@ export function ProdutosHome() {
                               width={240}
                               height={222}
                               {...revealOnLoad}
-                              alt="Segurança sbX Wallet"
+                              alt="Segurança SBX Wallet"
                               fetchPriority="high"
                               decoding="async"
                               className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
@@ -741,7 +741,7 @@ export function ProdutosHome() {
                           width={960}
                           height={888}
                           {...revealOnLoad}
-                          alt="Segurança sbX Wallet"
+                          alt="Segurança SBX Wallet"
                           fetchPriority="high"
                           decoding="async"
                           className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
@@ -1287,7 +1287,7 @@ export function ProdutosHome() {
                               width={240}
                               height={222}
                               {...revealOnLoad}
-                              alt="Proteção sbX"
+                              alt="Proteção SBX"
                               loading="lazy"
                               decoding="async"
                               className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
@@ -1344,7 +1344,7 @@ export function ProdutosHome() {
                           width={960}
                           height={888}
                           {...revealOnLoad}
-                          alt="Proteção sbX"
+                          alt="Proteção SBX"
                           loading="lazy"
                           decoding="async"
                           className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}

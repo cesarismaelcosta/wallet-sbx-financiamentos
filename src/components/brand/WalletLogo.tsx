@@ -5,7 +5,7 @@
  * =========================================================================
  * 🤖 ESPECIFICAÇÃO DO COMPONENTE: BRANDING GLOBAL
  * =========================================================================
- * @description Renderiza o logo da marca "Wallet sbX" com suporte a tamanhos 
+ * @description Renderiza o logo da marca "Wallet SBX" com suporte a tamanhos 
  * variáveis, tagline opcional responsiva e comportamento de navegação (Link).
  *
  * [NEUTRAL PURITY / IMUNIDADE AO TEMA]: Por padrão (`followTheme=false`) o
@@ -36,7 +36,7 @@ import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/Th
 type WalletLogoProps = {
   /** Largura base do logo. O eixo vertical auto-escala. */
   size?: "sm" | "md" | "lg";
-  /** Exibe a tagline "Financiamentos & Seguros" abaixo do logo. */
+  /** Exibe a tagline "Serviços Financeiros" abaixo do logo. */
   withTagline?: boolean;
   /** Envolve o componente em um Link para a rota raiz ("/"). */
   asLink?: boolean;
@@ -97,7 +97,7 @@ export function WalletLogo({
     >
       <img
         src={isDarkActive ? logoSrcDark : logoSrc}
-        alt="Wallet sbX"
+        alt="Wallet SBX"
         className={cn(SIZE_MAP[size], "w-auto select-none block")}
         draggable={false}
       />
@@ -110,7 +110,7 @@ export function WalletLogo({
             taglineClassName,
           )}
         >
-          Financiamentos &amp; Seguros
+          Serviços Financeiros
         </span>
       )}
     </span>

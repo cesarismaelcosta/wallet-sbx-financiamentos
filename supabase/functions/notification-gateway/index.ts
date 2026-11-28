@@ -105,7 +105,7 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
 
     // 6. DISPARO DA NOTIFICAÇÃO
     await transporter.sendMail({
-      from: { name: "Wallet sbX Financiamentos e Seguros", address: senderEmail },
+      from: { name: "Wallet SBX Serviços Financeiros", address: senderEmail },
       to: notif.recipient,
       subject: notif.subject || "Notificação Superbid",
       html: notif.channel === 'email' ? notif.rendered_content : undefined,

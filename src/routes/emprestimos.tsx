@@ -16,12 +16,12 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/emprestimos")({
   head: () => ({
     meta: [
-      { title: "Empréstimo com Garantia de Veículo ou Imóvel | Wallet sbX" },
+      { title: "Empréstimo com Garantia de Veículo ou Imóvel | Wallet SBX" },
       {
         name: "description",
         content:
           "Seu carro ou imóvel vira crédito com taxas menores para comprar em leilões da Superbid, no CPF ou no CNPJ, para você ou sua empresa. Simule online.",
-      },      { property: "og:title", content: "Empréstimo com Garantia de Veículo ou Imóvel | Superbid | Wallet sbX" },
+      },      { property: "og:title", content: "Empréstimo com Garantia de Veículo ou Imóvel | Superbid | Wallet SBX" },
       {
         property: "og:description",
         content:

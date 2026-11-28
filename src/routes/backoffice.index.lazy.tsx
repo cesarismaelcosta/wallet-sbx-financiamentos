@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * @fileoverview Wallet sbX Financiamentos — Dashboard do Backoffice
+ * @fileoverview Wallet SBX Financiamentos — Dashboard do Backoffice
  * @route /backoffice
  *
  * @description
@@ -963,7 +963,7 @@ function DashboardPage() {
             <h2 className="text-xl font-bold tracking-tight text-foreground">2. Tráfego e Topo de Funil</h2>
           </div>
           <p className="text-sm text-muted-foreground mt-1">
-            Volume de acessos ao Gateway de Financiamentos e Seguros, fontes de origem e produtos visitados.
+            Volume de acessos ao Gateway de Serviços Financeiros, fontes de origem e produtos visitados.
           </p>
         </div>
 

@@ -64,9 +64,9 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Wallet sbX — Financiamentos e Seguros" },
+      { title: "Wallet SBX — Serviços Financeiros" },
       { name: "description", content: "Financiamento de veículos e imóveis, parcelamento no cartão, empréstimo com garantia e seguro auto para clientes Superbid. Simule 100% online." },
-      { property: "og:title", content: "Wallet sbX — Financiamentos e Seguros" },
+      { property: "og:title", content: "Wallet SBX — Serviços Financeiros" },
       { property: "og:description", content: "Financiamento de veículos e imóveis, parcelamento no cartão, empréstimo com garantia e seguro auto para clientes Superbid. Simule 100% online." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
