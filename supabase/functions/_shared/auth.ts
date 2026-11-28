@@ -8,8 +8,8 @@
  * 1. Extração Híbrida: Lê o token enviado via Header (`x-session-token` ou `Authorization`), 
  *    ou via Cookie HttpOnly (`session_token`), garantindo compatibilidade total com 
  *    o ambiente de desenvolvimento (Lovable) e Produção. O `Authorization: Bearer` com a chave
- *    pública do projeto (`SUPABASE_ANON_KEY` ou chave `sb_publishable_`, enviada em toda chamada) não é sessão e é
- *    ignorado: sem sessão, a resposta é `UNAUTHORIZED` (sem login), não `SESSION_EXPIRED`.
+ *    pública do projeto (enviada em toda chamada) não é sessão e é ignorado (`isProjectPublicKey`):
+ *    sem sessão, a resposta é `UNAUTHORIZED` (sem login), não `SESSION_EXPIRED`.
  * 2. Validação Criptográfica Stateless: Verifica a assinatura do JWT localmente 
  *    via `jwt.ts`, eliminando completamente consultas à tabela SSOT (`session_tokens`).
  * 3. Selo de Ambiente Protegido: Retorna o `environment` blindado dentro do token, 
@@ -17,11 +17,29 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
- * @version 4.1.0 (Chave pública não é sessão)
+ * @version 4.2.0 (Chave pública não é sessão, reconhecida pelo conteúdo)
  */
 
 import { verifySessionToken } from "./jwt.ts";
 import { debugLog } from "./logger.ts";
+
+/**
+ * A chave do `Authorization` é a chave pública do projeto, e não uma sessão: chave `sb_publishable_`
+ * ou JWT do Supabase com `role` "anon" (lido sem validar a assinatura, só para descartar; a sessão
+ * continua validada por `verifySessionToken`).
+ */
+function isProjectPublicKey(token: string): boolean {
+  if (token === Deno.env.get("SUPABASE_ANON_KEY") || token.startsWith("sb_publishable_")) return true;
+  try {
+    const payloadPart = token.split(".")[1];
+    if (!payloadPart) return false;
+    const base64 = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4)));
+    return payload?.role === "anon";
+  } catch {
+    return false;
+  }
+}
 
 export interface AuthContext {
   session_token: string;
@@ -43,10 +61,8 @@ export async function validateRequest(req: Request): Promise<AuthContext> {
     const authHeader = req.headers.get("authorization");
     if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
       const bearerToken = authHeader.split(" ")[1];
-      // A chave pública do projeto (anon ou publishable) vai em toda chamada e não é sessão: ignorada
-      const isPublicKey =
-        bearerToken === Deno.env.get("SUPABASE_ANON_KEY") || bearerToken?.startsWith("sb_publishable_");
-      if (bearerToken && !isPublicKey) {
+      // A chave pública do projeto vai em toda chamada e não é sessão: ignorada
+      if (bearerToken && !isProjectPublicKey(bearerToken)) {
         jwtToken = bearerToken;
       }
     }
