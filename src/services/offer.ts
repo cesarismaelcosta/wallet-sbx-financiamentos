@@ -20,16 +20,30 @@
  * - Incorpora nativamente um Pattern Catch/Throw focado em Protocolo de Amnésia 
  *   (disparando Eventos em Tela de forma desacoplada sempre que a infraestrutura 
  *   remota sinaliza expiração - SESSION_EXPIRED).
+ *
+ * LISTA SEM LOGIN:
+ * - `fetchOffersQuery` com `isPublic: true` busca a mesma lista na Edge Function
+ *   `public-gateway` (`action=offers`), só com a chave pública do projeto (sem sessão).
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Gemini Pro
+ * @author Claude
  */
 
 import { BFFOfferDetails, BFFErrorResponse } from "@/features/financial-hub/components/shared/types";
-import { fetchOptions, authHeaders } from "@/services/session";
+import { fetchOptions, authHeaders, getDefaultSbxEnvironment } from "@/services/session";
 import { ROOT_ROUTE } from "@/config/routes";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 
 interface FetchOfferOptions {
   signal?: AbortSignal;
   originUrl?: string;
+}
+
+/** Opções da lista de lotes. */
+interface FetchOffersQueryOptions extends FetchOfferOptions {
+  /** Sem login: busca na `public-gateway` (sem sessão). */
+  isPublic?: boolean;
 }
 
 interface FetchOffersQueryParams {
@@ -161,10 +175,11 @@ export interface OffersQueryResult {
  * 
  * @param params Critérios de consulta: ID da Jornada Comercial e Paginadores.
  * @param options Signal de aborto autônomo acoplado ao Lifecycle do componente PAI.
+ *   `isPublic: true` (sem login) busca na `public-gateway`.
  */
 export async function fetchOffersQuery(
   params: FetchOffersQueryParams,
-  { signal, originUrl }: FetchOfferOptions = {}
+  { signal, originUrl, isPublic = false }: FetchOffersQueryOptions = {}
 ): Promise<OffersQueryResult> {
   
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -181,26 +196,45 @@ export async function fetchOffersQuery(
   if (params.propertyCategory) queryParams.set("propertyCategory", params.propertyCategory);
   if (params.state) queryParams.set("state", params.state);
 
-  const url = `${supabaseUrl}/functions/v1/sbx-offer-query?${queryParams.toString()}`;
+  // Sem login: mesma consulta pela public-gateway (o ambiente vai na URL, não há sessão)
+  if (isPublic) {
+    queryParams.set("action", "offers");
+    queryParams.set("environment", getDefaultSbxEnvironment());
+  }
+
+  const url = isPublic
+    ? `${supabaseUrl}/functions/v1/public-gateway?${queryParams.toString()}`
+    : `${supabaseUrl}/functions/v1/sbx-offer-query?${queryParams.toString()}`;
 
   const currentUrl = originUrl || (typeof window !== "undefined" ? window.location.href : "/");
   const loginFallbackUrl = `/accounts/signin?redirect_uri=${encodeURIComponent(currentUrl)}`;
 
   try {
     // [NETWORK]: Acoplamento blindado de rede post-auth
-    const response = await fetch(url, {
-      method: "GET",
-      signal,
-      ...fetchOptions, // Permite envio seguro de Cookie HTTPOnly
-      headers: {
-        "Authorization": `Bearer ${supabaseAnonKey}`,
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        ...authHeaders(), // Injeção transacional segura em dev
-        "x-original-url": currentUrl,
-        "x-auth-fallback-url": loginFallbackUrl,
-      },
-    });
+    const response = isPublic
+      ? // Sem login: só a chave pública do projeto, sem cookie nem token de sessão
+        await fetch(url, {
+          method: "GET",
+          signal,
+          headers: {
+            "Authorization": `Bearer ${supabaseAnonKey}`,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+          },
+        })
+      : await fetch(url, {
+          method: "GET",
+          signal,
+          ...fetchOptions, // Permite envio seguro de Cookie HTTPOnly
+          headers: {
+            "Authorization": `Bearer ${supabaseAnonKey}`,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            ...authHeaders(), // Injeção transacional segura em dev
+            "x-original-url": currentUrl,
+            "x-auth-fallback-url": loginFallbackUrl,
+          },
+        });
 
     // -----------------------------------------------------------------------
     // [INTERCEPTAÇÃO DE ERRO]: Tratamento Unificado de Falha de Busca

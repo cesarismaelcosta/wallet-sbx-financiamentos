@@ -38,6 +38,8 @@
  *    assinado e a tela leva ao login; depois do login o cliente volta para cá. Os botões que
  *    levam direto ao formulário (empréstimos e seguros) mostram um cadeado no lugar da seta.
  *    O botão da conta vira "Consultar ou abrir conta" (login ou cadastro na Superbid).
+ *    Os botões que levam à lista de ofertas gravam a visita anônima (`callPublicVisit`) e
+ *    abrem a lista sem login; o login é pedido no "Simular".
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -333,6 +335,25 @@ export function ProdutosHome() {
       // =========================================================================
       // 🛒 FLUXO INDIRETO (Ex: Carros). Vai para a Vitrine de Ofertas.
       // =========================================================================
+      // Sem login: visita anônima pela public-gateway (a lista de ofertas é pública)
+      if (!sessionToken) {
+        const publicVisit = await callPublicVisit({
+          target_url: `${config.route}?flow=${encodeURIComponent(config.flowKey)}`,
+          origin_url: currentHref,
+          visit_id: existingVisitId,
+          interaction_context: {
+            utm_source: "produtos_direct",
+            utm_medium: "referral",
+            utm_campaign: `flow_${configKey.toLowerCase()}`,
+          },
+        });
+        const publicUrlObj = new URL(publicVisit.url, window.location.origin);
+        publicUrlObj.searchParams.set("flow", config.flowKey);
+        setLoading(false);
+        performNavigation(publicUrlObj.toString());
+        return;
+      }
+
       const visitPayload = {
         action: "VISIT",
         target_url: config.route,

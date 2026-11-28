@@ -208,7 +208,8 @@ export function PanelHeader({
           to: urlObj.pathname as any,
           search: Object.fromEntries(urlObj.searchParams.entries()) as any
         });
-      } else if (visitResponse?.fallback_url) {
+      } else if (visitResponse && "fallback_url" in visitResponse && visitResponse.fallback_url) {
+        // Só a resposta do orquestrador tem fallback_url (a visita anônima não tem)
         const urlObj = new URL(visitResponse.fallback_url, window.location.origin);
         navigate({ 
           to: urlObj.pathname as any,

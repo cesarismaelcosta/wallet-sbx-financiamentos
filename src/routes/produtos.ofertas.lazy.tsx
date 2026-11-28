@@ -26,15 +26,24 @@
  *    garantindo continuidade da jornada sem duplicar instâncias de visita.
  * 5. {Zero-Latency Fast Path}: Hidrata o cofre efêmero da RAM (`setFastPathState`)
  *    antes da transição SPA pelo TanStack Router, permitindo montagem instantânea do Wizard.
+ * 6. {Sem login}: a lista abre sem sessão. Os lotes vêm da `public-gateway`
+ *    (`fetchOffersQuery` com `isPublic`) e o botão "Simular" mostra um cadeado: no clique o
+ *    servidor responde sem sessão (`UNAUTHORIZED`) com o destino assinado e a tela leva ao
+ *    login; depois do login o cliente volta para esta lista. A faixa de valor de imóveis
+ *    (config do produto) só é lida com sessão.
+ * 7. {Veículos}: `flow=Veículos` (ou `Veiculos`) mostra a escolha entre Carros e Caminhões.
+ *    Abre em Carros; se Carros não tiver lotes, abre em Caminhões. A opção sem lotes fica
+ *    desabilitada com "Aguarde novos lotes" (quantidades lidas com `pageSize=1`).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
- * @version 9.2.1 (Neutral Purity & Self-Contained Shelf Architecture)
+ * @author Claude
+ * @version 9.3.0 (Lista sem login e Veículos)
  */
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, createLazyFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, ChevronDown, SlidersHorizontal, ArrowUpDown, Building2, MapPin } from "lucide-react";
+import { ArrowLeft, ChevronDown, SlidersHorizontal, ArrowUpDown, Building2, MapPin, Car } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
@@ -123,6 +132,12 @@ const FLOW_MAP: Record<string, { product_id: number; category_id?: number }> = {
   MaquinasAmarelas: { product_id: 4 },
 };
 
+// Veículos: lista com a escolha entre Carros e Caminhões (os dois produtos de FLOW_MAP)
+const VEHICLE_FLOW_KEYS = ["Veículos", "Veiculos"];
+type VehicleKey = "Carros" | "Caminhões";
+const VEHICLE_KEYS: VehicleKey[] = ["Carros", "Caminhões"];
+const NO_LOTS_HINT = "Aguarde novos lotes";
+
 function OfferDetailsSBXPage() {
   const params = new URLSearchParams(window.location.search);
   const flow = params.get("flow") || "Carros";
@@ -137,11 +152,19 @@ export const Route = createLazyFileRoute("/produtos/ofertas")({
 // =========================================================================
 // [COMPONENTE DROPDOWN DESKTOP - SBX DESIGN SYSTEM]
 // =========================================================================
+/** Opção dos menus de filtro. `disabled` + `hint`: opção visível, mas sem clique. */
+interface FilterOption {
+  label: string;
+  value: string;
+  disabled?: boolean;
+  hint?: string;
+}
+
 interface DesktopDropdownProps {
   icon?: LucideIcon;
   label: string;
   value: string;
-  options: { label: string; value: string }[];
+  options: FilterOption[];
   onChange: (value: string) => void;
   align?: "left" | "right";
 }
@@ -182,17 +205,22 @@ function DesktopDropdown({ icon: Icon, label, value, options, onChange, align = 
           {options.map((opt) => (
             <div
               key={opt.value}
-              className={`px-3.5 py-2 text-xs cursor-pointer transition-colors ${
-                value === opt.value
-                  ? "bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 font-semibold"
-                  : "text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800"
+              aria-disabled={opt.disabled || undefined}
+              className={`px-3.5 py-2 text-xs transition-colors ${
+                opt.disabled
+                  ? "flex items-center justify-between gap-4 cursor-not-allowed text-neutral-400 dark:text-neutral-600"
+                  : value === opt.value
+                    ? "cursor-pointer bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 font-semibold"
+                    : "cursor-pointer text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800"
               }`}
               onClick={() => {
+                if (opt.disabled) return;
                 onChange(opt.value);
                 setIsOpen(false);
               }}
             >
               {opt.label}
+              {opt.disabled && opt.hint && <span className="text-[11px] font-normal">{opt.hint}</span>}
             </div>
           ))}
         </div>
@@ -235,14 +263,23 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   const navigate = useNavigate();
   const searchParams = Route.useSearch() as { visit_id?: string; visit_update_id?: string; redirect_uri?: string; return_uri?: string };
 
-  const currentFlow = FLOW_MAP[flowKey || "Carros"] || FLOW_MAP["Carros"];
+  // Veículos: o produto da lista é o veículo escolhido (Carros ou Caminhões)
+  const isVehicles = VEHICLE_FLOW_KEYS.includes(flowKey || "");
+  const [selectedVehicle, setSelectedVehicle] = useState<VehicleKey>("Carros");
+  // Quantidade de lotes de cada veículo (null = ainda carregando)
+  const [vehicleCounts, setVehicleCounts] = useState<Partial<Record<VehicleKey, number>> | null>(null);
+
+  const currentFlow = isVehicles
+    ? FLOW_MAP[selectedVehicle]
+    : FLOW_MAP[flowKey || "Carros"] || FLOW_MAP["Carros"];
   const isCartao = currentFlow.product_id === 8;
   const isImoveis = currentFlow.product_id === 1;
   // Faixa de valor financiável do produto (rules.min_property_value / max_property_value da config):
   // fora dela, o card mostra "Fora da faixa" e não tem botão de simular.
   const [valueRange, setValueRange] = useState<{ min?: number; max?: number } | undefined>(undefined);
   useEffect(() => {
-    if (!isImoveis) return;
+    // Sem sessão não há config do produto: os cards seguem sem a tag de faixa
+    if (!isImoveis || !sessionToken) return;
     let cancelled = false;
     callOrchestratorConfigs({ product_id: currentFlow.product_id, category_id: currentFlow.category_id })
       .then((res) => {
@@ -257,7 +294,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
     return () => {
       cancelled = true;
     };
-  }, [isImoveis, currentFlow.product_id, currentFlow.category_id]);
+  }, [isImoveis, sessionToken, currentFlow.product_id, currentFlow.category_id]);
 
   const isMobile = useIsMobile();
   const isMobileRef = useRef(isMobile);
@@ -287,6 +324,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   const [sortMenuOpen, setSortMenuOpen] = useState(false);
   const [typeMenuOpen, setTypeMenuOpen] = useState(false); // imóveis
   const [stateMenuOpen, setStateMenuOpen] = useState(false); // imóveis
+  const [vehicleMenuOpen, setVehicleMenuOpen] = useState(false); // veículos
   const mobileMenuRef = useRef<HTMLDivElement>(null);
 
   // 🌙 Tema global compartilhado com o resto do app (useTheme/ThemeProvider) --
@@ -330,7 +368,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
     }
   })();
 
-  const mainPaddingTop = isMobile && (isCartao || isImoveis) ? "pt-[136px]" : "pt-[80px]";
+  const mainPaddingTop = isMobile && (isCartao || isImoveis || isVehicles) ? "pt-[136px]" : "pt-[80px]";
 
   const handleSortChange = (value: string) => {
     setCurrentSort(value);
@@ -356,6 +394,21 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
     setPageNumber(1);
   };
 
+  /** Troca o veículo da lista (Carros/Caminhões); a opção sem lotes não chega aqui. */
+  const handleVehicleChange = (value: string) => {
+    setSelectedVehicle(value as VehicleKey);
+    setOffersList([]);
+    setPageNumber(1);
+  };
+
+  // Opções do menu de veículos: a que não tem lotes fica desabilitada
+  const vehicleOptions: FilterOption[] = VEHICLE_KEYS.map((key) => ({
+    label: key,
+    value: key,
+    disabled: vehicleCounts?.[key] === 0,
+    hint: NO_LOTS_HINT,
+  }));
+
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (mobileMenuRef.current && !mobileMenuRef.current.contains(event.target as Node)) {
@@ -363,6 +416,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         setSortMenuOpen(false);
         setTypeMenuOpen(false);
         setStateMenuOpen(false);
+        setVehicleMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -385,11 +439,34 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
     };
   }, []);
 
+  // Veículos: lê a quantidade de lotes de Carros e Caminhões (1 lote por consulta) e escolhe
+  // a lista inicial: Carros; se Carros não tiver lotes, Caminhões.
   useEffect(() => {
-    if (!sessionToken) {
-      setLoading(false);
-      return;
-    }
+    if (!isVehicles) return;
+    const controller = new AbortController();
+
+    /** Quantidade de lotes do veículo; sem resposta, fica indefinida (opção habilitada). */
+    const countLots = (key: VehicleKey) =>
+      fetchOffersQuery(
+        { productId: FLOW_MAP[key].product_id, pageNumber: 1, pageSize: 1 },
+        { signal: controller.signal, isPublic: !sessionToken },
+      )
+        .then((data) => data?.total ?? 0)
+        .catch(() => undefined);
+
+    Promise.all(VEHICLE_KEYS.map(countLots)).then(([carsTotal, trucksTotal]) => {
+      if (controller.signal.aborted) return;
+      setVehicleCounts({ Carros: carsTotal, Caminhões: trucksTotal });
+      setSelectedVehicle(carsTotal === 0 && (trucksTotal ?? 0) > 0 ? "Caminhões" : "Carros");
+    });
+
+    return () => controller.abort();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- conta só ao abrir a lista de veículos
+  }, [isVehicles]);
+
+  useEffect(() => {
+    // Veículos: espera as quantidades para saber qual lista abrir
+    if (isVehicles && vehicleCounts === null) return;
     const controller = new AbortController();
 
     const loadOffers = async () => {
@@ -407,7 +484,8 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
             propertyCategory: isImoveis ? selectedPropertyCategory || null : null,
             state: isImoveis ? selectedState || null : null,
           },
-          { signal: controller.signal },
+          // Sem login: lista pela public-gateway
+          { signal: controller.signal, isPublic: !sessionToken },
         );
 
         if (!controller.signal.aborted) {
@@ -434,7 +512,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
     loadOffers();
     return () => controller.abort();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando os filtros/página mudam
-  }, [currentFlow.product_id, currentSort, pageNumber, sessionToken, flowKey, selectedCategory, selectedPropertyCategory, selectedState]);
+  }, [currentFlow.product_id, currentSort, pageNumber, sessionToken, flowKey, selectedCategory, selectedPropertyCategory, selectedState, vehicleCounts]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -513,7 +591,8 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
       }
     } catch (caught: unknown) {
       const error = caught as CaughtError;
-      if (error?.code === "SESSION_EXPIRED" || error?.status === 401 || error?.code === 401) {
+      // Sem sessão (ou sessão expirada): o servidor devolve o login com o destino assinado
+      if (error?.code === "SESSION_EXPIRED" || error?.code === "UNAUTHORIZED" || error?.status === 401 || error?.code === 401) {
         clearSession();
         const currentPath = typeof window !== "undefined" ? window.location.pathname + window.location.search : HOME_ROUTE;
         const rawFallback = error?.fallback_url || buildSigninRedirect(currentPath);
@@ -591,6 +670,20 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
             </div>
           )}
 
+          {/* 2A''. Veículo (Mobile · veículos) */}
+          {isVehicles && (
+            <div
+              className="flex-1 h-full flex items-center justify-center gap-2 cursor-pointer text-neutral-900 dark:text-neutral-100 transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800"
+              onClick={() => {
+                setVehicleMenuOpen(!vehicleMenuOpen);
+                setSortMenuOpen(false);
+              }}
+            >
+              <Car size={15} className="text-neutral-500" />
+              <span className="text-xs font-medium select-none">{selectedVehicle}</span>
+            </div>
+          )}
+
           {/* 2A'. Tipo e Estado (Mobile · imóveis) */}
           {isImoveis && (
             <>
@@ -629,6 +722,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
               setFilterMenuOpen(false);
               setTypeMenuOpen(false);
               setStateMenuOpen(false);
+              setVehicleMenuOpen(false);
             }}
           >
             <ArrowUpDown size={15} className="text-neutral-500 dark:text-neutral-400" />
@@ -653,6 +747,32 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
                 }}
               >
                 {opt.label}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {isVehicles && vehicleMenuOpen && (
+          <div className="absolute top-[48px] left-0 w-full bg-white dark:bg-neutral-900 shadow-lg border-b border-neutral-200 dark:border-neutral-700 max-h-[75vh] overflow-y-auto z-40 rounded-none">
+            {vehicleOptions.map((opt) => (
+              <div
+                key={opt.value}
+                aria-disabled={opt.disabled || undefined}
+                className={`px-5 py-3 text-xs border-b border-neutral-100 dark:border-neutral-800 last:border-0 ${
+                  opt.disabled
+                    ? "flex items-center justify-between gap-4 cursor-not-allowed text-neutral-400 dark:text-neutral-600"
+                    : selectedVehicle === opt.value
+                      ? "cursor-pointer text-neutral-900 dark:text-neutral-100 bg-neutral-100 dark:bg-neutral-800 font-semibold"
+                      : "cursor-pointer text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                }`}
+                onClick={() => {
+                  if (opt.disabled) return;
+                  handleVehicleChange(opt.value);
+                  setVehicleMenuOpen(false);
+                }}
+              >
+                {opt.label}
+                {opt.disabled && opt.hint && <span className="text-[11px] font-normal">{opt.hint}</span>}
               </div>
             ))}
           </div>
@@ -742,6 +862,17 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
               />
             )}
 
+            {isVehicles && (
+              <DesktopDropdown
+                icon={Car}
+                label="Veículo"
+                value={selectedVehicle}
+                options={vehicleOptions}
+                onChange={handleVehicleChange}
+                align="left"
+              />
+            )}
+
             {isImoveis && (
               <>
                 <DesktopDropdown
@@ -806,6 +937,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
                 onErrorTimeout={() => setErrorIndex(null)}
                 onSimulate={handleSimulacao}
                 valueRange={valueRange}
+                requiresLogin={!sessionToken}
               />
             ))}
           </div>

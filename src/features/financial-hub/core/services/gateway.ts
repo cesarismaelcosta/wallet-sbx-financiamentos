@@ -19,8 +19,9 @@
  * 3. {Timeouts e Resiliência}: Failsafe ativo de 8s/20s. A Borda corta a
  *    requisição para impedir a "tela infinita" no navegador.
  *
- * 4. {Páginas públicas (sem login)}: `callPublicVisit`, `callPublicHome` e `callPublicOffers`
- *    chamam a Edge Function `public-gateway` só com a chave pública do projeto (sem sessão).
+ * 4. {Páginas públicas (sem login)}: `callPublicVisit` e `callPublicHome` chamam a Edge
+ *    Function `public-gateway` só com a chave pública do projeto (sem sessão). A lista de
+ *    ofertas sem login usa `fetchOffersQuery` (`src/services/offer.ts`) com `isPublic`.
  *    `utmFromUrl` lê as UTMs da URL (ex.: banner da Superbid) para gravar na visita;
  *    `visitSearch` monta a URL depois da visita gravada: `visit_id`/`visit_update_id` primeiro
  *    e sem as UTMs (já gravadas na visita).

@@ -37,8 +37,12 @@
  * sem cor de erro -- mesma convenção neutra do resto do app) com um link "Tentar novamente"
  * que já dispara `onSimulate` de novo, cancelando o preenchimento.
  *
+ * [SEM LOGIN]: prop `requiresLogin` troca a seta do botão de simular por um cadeado (o clique
+ * leva ao login e, depois dele, de volta para a lista).
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 import React, { useState, useRef, useMemo, useEffect } from "react";
@@ -53,6 +57,7 @@ import {
   Handshake,
   Plus,
   Loader2,
+  Lock,
   TriangleAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -105,6 +110,8 @@ interface CardOfferVProps {
   onSimulate: (item: CardOfferItem, idx: number) => void;
   /** Faixa de valor financiável do produto (vem do `rules` da config). Fora dela: selo "Fora da faixa" e sem botão. */
   valueRange?: { min?: number; max?: number };
+  /** Sem login: cadeado no lugar da seta do botão de simular. */
+  requiresLogin?: boolean;
 }
 
 const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
@@ -212,7 +219,7 @@ function ModalityTag({ category, formattedDate }: { category: OfferCategory; for
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: CardOfferV
 // =========================================================================
-function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange }: CardOfferVProps) {
+function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};
   const sellerData = item.seller || {};
@@ -526,11 +533,15 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
                 <span>
                   {item.is_simulated ? "Refazer Simulação" : isCartao ? "Simular parcelamento" : "Simular financiamento"}
                 </span>
-                <ArrowRight
-                  size={15}
-                  strokeWidth={1.5}
-                  className="transition-transform duration-300 group-hover:translate-x-1"
-                />
+                {requiresLogin ? (
+                  <Lock size={15} strokeWidth={1.5} aria-label="Exige login" />
+                ) : (
+                  <ArrowRight
+                    size={15}
+                    strokeWidth={1.5}
+                    className="transition-transform duration-300 group-hover:translate-x-1"
+                  />
+                )}
               </>
             )}
           </Button>

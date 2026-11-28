@@ -20,10 +20,11 @@
  *    responsabilidade de hidratar a PII é do Orquestrador via JWT.
  * 4. {Secure Handoff Enforcement}: Redirecionamentos dependem estritamente da
  *    URL assinada (Handoff Token) retornada pelo backend.
- * 5. {Home pública}: sem sessão, a home (/produtos) abre normalmente e a visita anônima é
- *    gravada pela `public-gateway` (`callPublicVisit`), com as UTMs da URL. As outras páginas
- *    deste layout (ex.: /produtos/ofertas) continuam exigindo login. O login é pedido no
- *    clique de um produto (o servidor devolve o destino assinado para voltar depois).
+ * 5. {Páginas públicas}: sem sessão, a home (/produtos) e a lista de ofertas (/produtos/ofertas)
+ *    abrem normalmente e a visita anônima é gravada pela `public-gateway` (`callPublicVisit`),
+ *    com as UTMs da URL. As outras páginas deste layout continuam exigindo login. O login é
+ *    pedido no clique de um produto ou do "Simular" (o servidor devolve o destino assinado
+ *    para voltar depois).
  * 6. {UTMs da URL}: a visita (com ou sem login) grava as UTMs da URL quando existem
  *    (ex.: banner da Superbid); sem elas, vale o padrão da tela. Depois de gravada, a URL fica
  *    com `visit_id`/`visit_update_id` no início e sem as UTMs (`visitSearch`).
@@ -57,9 +58,26 @@ export const Route = createLazyFileRoute("/produtos")({
   component: ProdutosLayOut,
 });
 
-/** A URL atual é a home (/produtos), a única página deste layout aberta sem login. */
-function isHomePath(): boolean {
-  return (window.location.pathname.replace(/\/+$/, "") || "/") === HOME_ROUTE;
+/** Páginas deste layout que abrem sem login: a home e a lista de ofertas. */
+const PUBLIC_PATHS = [HOME_ROUTE, `${HOME_ROUTE}/ofertas`];
+
+/** A URL atual é uma página deste layout aberta sem login. */
+function isPublicPath(): boolean {
+  return PUBLIC_PATHS.includes(window.location.pathname.replace(/\/+$/, "") || "/");
+}
+
+/**
+ * Destino da visita anônima: a página atual com os parâmetros dela (ex.: `flow` da lista),
+ * sem as UTMs e sem os ids de visita (gravados na própria visita).
+ */
+function publicTargetPath(): string {
+  const query = new URLSearchParams(window.location.search);
+  ["visit_id", "visit_update_id"].forEach((key) => query.delete(key));
+  Array.from(query.keys())
+    .filter((key) => key.startsWith("utm_"))
+    .forEach((key) => query.delete(key));
+  const path = window.location.pathname.replace(/\/+$/, "") || HOME_ROUTE;
+  return query.toString() ? `${path}?${query.toString()}` : path;
 }
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 
@@ -222,8 +240,8 @@ export function ProdutosLayOut() {
 
     if (isLoading || isExchanging) return;
 
-    // 🌐 [STEP 0]: HOME PÚBLICA (sem sessão): grava a visita anônima e abre a home.
-    if (!USE_COOKIE && !sessionToken && isHomePath()) {
+    // 🌐 [STEP 0]: PÁGINA PÚBLICA (sem sessão): grava a visita anônima e abre a página.
+    if (!USE_COOKIE && !sessionToken && isPublicPath()) {
       if (isMounted) {
         setUserData(null);
         setIsVerifying(false);
@@ -234,7 +252,7 @@ export function ProdutosLayOut() {
         hasRunPhantomVisit.current = true;
         const currentHref = window.location.href;
         callPublicVisit({
-          target_url: HOME_ROUTE,
+          target_url: publicTargetPath(),
           origin_url: currentHref,
           visit_id: searchParams.get("visit_id"),
           interaction_context: utmFromUrl({
@@ -251,14 +269,14 @@ export function ProdutosLayOut() {
           .catch((caught: unknown) => {
             // Sem visita a home continua funcionando; nova tentativa na próxima abertura
             hasRunPhantomVisit.current = false;
-            console.error("[Home] Falha ao gravar a visita anônima:", (caught as CaughtError)?.code);
+            console.error("[Página pública] Falha ao gravar a visita anônima:", (caught as CaughtError)?.code);
           });
       }
       return;
     }
 
     // ⛔ [STEP 1]: ZERO-TRUST GUARD & REDIRECIONAMENTO PROATIVO
-    // (sem sessão, as páginas do layout que não são a home continuam exigindo login)
+    // (sem sessão, as páginas do layout que não são públicas continuam exigindo login)
     if (!USE_COOKIE && !sessionToken) {
       if (isMounted) setIsVerifying(false);
 
@@ -422,8 +440,8 @@ export function ProdutosLayOut() {
     return <HomeSkeleton />;
   }
 
-  // Sem sessão, só a home abre (as outras páginas do layout já foram mandadas ao login)
-  if (!USE_COOKIE && !sessionToken && !isHomePath()) return null;
+  // Sem sessão, só as páginas públicas abrem (as outras já foram mandadas ao login)
+  if (!USE_COOKIE && !sessionToken && !isPublicPath()) return null;
 
   return (
     <div className="produtos-shell min-h-screen bg-white">
