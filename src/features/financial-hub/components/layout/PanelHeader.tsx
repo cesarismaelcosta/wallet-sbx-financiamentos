@@ -33,7 +33,9 @@
  * 8. {Sem login}: sem `sessionToken`, o canto direito mostra o sol/lua e "Entrar" (nosso login)
  *    com "ou abrir conta" (cadastro na Superbid, em outra aba); no celular, só "Entrar". O logo e
  *    o "Voltar" gravam a visita anônima pela `public-gateway` (`callPublicVisit`), porque o
- *    orquestrador exige sessão.
+ *    orquestrador exige sessão. O "Entrar" leva ao login com o destino assinado da página atual
+ *    (`callPublicSignin`): depois do login o cliente volta para a mesma página e a visita
+ *    anônima ganha dono. Se a chamada falhar, vai para o login simples.
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -46,7 +48,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { WalletLogo } from "@/components/brand/WalletLogo";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { LogOut, AppWindow, Home, Sun, Moon, ArrowLeft, User } from "lucide-react";
-import { callOrchestrator, callPublicVisit } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callPublicSignin, callPublicVisit } from "@/features/financial-hub/core/services/gateway";
 import { HOME_ROUTE, SIGNIN_ROUTE, SUPERBID_SIGNUP_URL } from "@/config/routes";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -163,6 +165,40 @@ export function PanelHeader({
    *   `action_description` e `utm_campaign` gravados na visita.
    * Sem sessão, a visita é gravada pela `public-gateway` (visita anônima).
    */
+  /**
+   * "Entrar" sem sessão: pede o login com o destino assinado da página atual (com a visita
+   * anônima) e vai para ele. Se a chamada falhar, vai para o login simples.
+   */
+  const handleSigninClick = async () => {
+    const currentParams = new URLSearchParams(window.location.search);
+    const targetParams = new URLSearchParams(window.location.search);
+    // Destino: a página atual sem as UTMs e sem os ids (os ids vão à parte, para o servidor validar)
+    ["visit_id", "visit_update_id"].forEach((key) => targetParams.delete(key));
+    Array.from(targetParams.keys())
+      .filter((key) => key.startsWith("utm_"))
+      .forEach((key) => targetParams.delete(key));
+    const targetUrl = targetParams.toString()
+      ? `${window.location.pathname}?${targetParams.toString()}`
+      : window.location.pathname;
+
+    try {
+      const signinUrl = new URL(
+        await callPublicSignin({
+          target_url: targetUrl,
+          visit_id: currentParams.get("visit_id"),
+          visit_update_id: currentParams.get("visit_update_id"),
+        }),
+        window.location.origin,
+      );
+      navigate({
+        to: signinUrl.pathname as any,
+        search: Object.fromEntries(signinUrl.searchParams.entries()) as any,
+      });
+    } catch {
+      navigate({ to: SIGNIN_ROUTE });
+    }
+  };
+
   const handleHeaderNavigation = async (targetRoute: string = HOME_ROUTE, source: "logo" | "back" = "logo") => {
     if (isNavigating || authPlaceholder) return;
     setIsNavigating(true);
@@ -500,7 +536,7 @@ export function PanelHeader({
                       <div className="flex flex-col items-start leading-tight">
                         <button
                           type="button"
-                          onClick={() => navigate({ to: SIGNIN_ROUTE })}
+                          onClick={handleSigninClick}
                           className="relative group text-[13px] font-medium text-neutral-900 dark:text-neutral-100 bg-transparent border-none p-0 cursor-pointer focus-visible:outline-none"
                         >
                           Entrar

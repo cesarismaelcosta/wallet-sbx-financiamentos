@@ -40,6 +40,8 @@
  *    O botão da conta vira "Consultar ou abrir conta" (login ou cadastro na Superbid).
  *    Os botões que levam à lista de ofertas gravam a visita anônima (`callPublicVisit`) e
  *    abrem a lista sem login; o login é pedido no "Simular".
+ *    Sem sessão, o login dos botões com cadeado abre sem o aviso de sessão expirada
+ *    (`signinUrlWithoutExpiredNotice`).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -62,7 +64,7 @@ import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/Th
 import { PanelHeader, HeaderLink } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { USE_COOKIE } from "@/services/session";
-import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit, signinUrlWithoutExpiredNotice } from "@/features/financial-hub/core/services/gateway";
 import { SUPERBID_SIGNIN_URL } from "@/config/routes";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { UserDataContext } from "@/routes/produtos.lazy";
@@ -389,7 +391,10 @@ export function ProdutosHome() {
       const error = caught as CaughtError;
       if (error && (error.code === "SESSION_EXPIRED" || error.code === "UNAUTHORIZED") && error.fallback_url) {
         const safeUrl = new URL(error.fallback_url, window.location.origin);
-        window.location.href = safeUrl.pathname + safeUrl.search;
+        // Sem sessão não há sessão expirada: o login abre sem esse aviso
+        window.location.href = sessionToken
+          ? safeUrl.pathname + safeUrl.search
+          : signinUrlWithoutExpiredNotice(safeUrl.pathname + safeUrl.search);
         return;
       }
 

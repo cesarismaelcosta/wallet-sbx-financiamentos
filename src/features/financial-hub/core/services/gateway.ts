@@ -22,6 +22,9 @@
  * 4. {Páginas públicas (sem login)}: `callPublicVisit` e `callPublicHome` chamam a Edge
  *    Function `public-gateway` só com a chave pública do projeto (sem sessão). A lista de
  *    ofertas sem login usa `fetchOffersQuery` (`src/services/offer.ts`) com `isPublic`.
+ *    `callPublicSignin` devolve o login com o destino assinado da página atual (botão "Entrar"
+ *    do header sem sessão). `signinUrlWithoutExpiredNotice` tira o aviso de sessão expirada da
+ *    URL do login quando a tela não tinha sessão (cliente sem login).
  *    `utmFromUrl` lê as UTMs da URL (ex.: banner da Superbid) para gravar na visita;
  *    `visitSearch` monta a URL depois da visita gravada: `visit_id`/`visit_update_id` primeiro
  *    e sem as UTMs (já gravadas na visita).
@@ -172,8 +175,9 @@ function buildGatewayError(errorData: RawGatewayError | null | undefined, status
 }
 
 /** Caminho atual usado em headers de contexto e fallback de login. */
-function currentContext() {
-  const currentPath = window.location.pathname + window.location.search;
+function currentContext(originPath?: string) {
+  // `originPath`: página de volta informada pela tela (ex.: lista com o lote a simular); padrão, a URL atual
+  const currentPath = originPath || window.location.pathname + window.location.search;
   return {
     currentPath,
     loginFallbackUrl: buildSigninRedirect(currentPath),
@@ -234,14 +238,21 @@ async function throwFromResponse(response: Response, currentPath: string, code: 
  * GET  -> hidratação (exige visit_id + visit_update_id).
  * POST -> registro de intenção (ThinPayload) e decisão de roteamento.
  */
-export async function callOrchestrator(payload: OrchestratorPayload | object, method: "GET"): Promise<HubData>;
-export async function callOrchestrator(payload: OrchestratorPayload | object, method: "POST"): Promise<OrchestratorPostResponse>;
+/** Opções da chamada ao orquestrador. */
+interface CallOrchestratorOptions {
+  /** Página de volta se o login for pedido (vai em `x-original-url`); padrão, a URL atual. */
+  originPath?: string;
+}
+
+export async function callOrchestrator(payload: OrchestratorPayload | object, method: "GET", options?: CallOrchestratorOptions): Promise<HubData>;
+export async function callOrchestrator(payload: OrchestratorPayload | object, method: "POST", options?: CallOrchestratorOptions): Promise<OrchestratorPostResponse>;
 export async function callOrchestrator(
   payload: OrchestratorPayload | object,
   method: "GET" | "POST",
+  { originPath }: CallOrchestratorOptions = {},
 ): Promise<HubData | OrchestratorPostResponse> {
   const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/orchestrator`;
-  const { currentPath, loginFallbackUrl } = currentContext();
+  const { currentPath, loginFallbackUrl } = currentContext(originPath);
 
   const options: RequestInit = {
     method,
@@ -422,6 +433,38 @@ export async function callPublicVisit(payload: {
   if (!response.ok) await throwFromResponse(response, currentPath, "PUBLIC_VISIT_ERROR");
   const result = await response.json();
   return result.data;
+}
+
+/**
+ * callPublicSignin
+ * URL do login com o destino assinado (`handoff_token`) da página atual, para o "Entrar" sem
+ * sessão: depois do login o cliente volta para a mesma página e a visita anônima ganha dono.
+ */
+export async function callPublicSignin(payload: {
+  target_url: string;
+  visit_id?: string | null;
+  visit_update_id?: string | null;
+}): Promise<string> {
+  const { currentPath } = currentContext();
+  const response = await fetchWithTimeout(
+    publicGatewayUrl("signin"),
+    { method: "POST", headers: publicHeaders(), body: JSON.stringify(payload) },
+    TIMEOUT_FAST,
+    currentPath,
+  );
+  if (!response.ok) await throwFromResponse(response, currentPath, "PUBLIC_SIGNIN_ERROR");
+  const result = await response.json();
+  return result.data.url;
+}
+
+/**
+ * URL do login sem o aviso de sessão expirada (`reason=session_expired`): usada quando a tela
+ * não tinha sessão, porque sem login não há sessão que tenha expirado.
+ */
+export function signinUrlWithoutExpiredNotice(signinUrl: string): string {
+  const url = new URL(signinUrl, window.location.origin);
+  url.searchParams.delete("reason");
+  return url.pathname + url.search;
 }
 
 /**

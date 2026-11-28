@@ -7,14 +7,17 @@
  * Gatekeeper responsável por extrair e validar a sessão de forma 100% em memória:
  * 1. Extração Híbrida: Lê o token enviado via Header (`x-session-token` ou `Authorization`), 
  *    ou via Cookie HttpOnly (`session_token`), garantindo compatibilidade total com 
- *    o ambiente de desenvolvimento (Lovable) e Produção.
+ *    o ambiente de desenvolvimento (Lovable) e Produção. O `Authorization: Bearer` com a chave
+ *    pública do projeto (`SUPABASE_ANON_KEY` ou chave `sb_publishable_`, enviada em toda chamada) não é sessão e é
+ *    ignorado: sem sessão, a resposta é `UNAUTHORIZED` (sem login), não `SESSION_EXPIRED`.
  * 2. Validação Criptográfica Stateless: Verifica a assinatura do JWT localmente 
  *    via `jwt.ts`, eliminando completamente consultas à tabela SSOT (`session_tokens`).
  * 3. Selo de Ambiente Protegido: Retorna o `environment` blindado dentro do token, 
  *    impedindo adulterações por query params.
  *
  * @author César Ismael Pereira da Costa
- * @version 4.0.0 (Stateless & Hybrid Extraction)
+ * @author Claude
+ * @version 4.1.0 (Chave pública não é sessão)
  */
 
 import { verifySessionToken } from "./jwt.ts";
@@ -39,7 +42,13 @@ export async function validateRequest(req: Request): Promise<AuthContext> {
   if (!jwtToken) {
     const authHeader = req.headers.get("authorization");
     if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
-      jwtToken = authHeader.split(" ")[1];
+      const bearerToken = authHeader.split(" ")[1];
+      // A chave pública do projeto (anon ou publishable) vai em toda chamada e não é sessão: ignorada
+      const isPublicKey =
+        bearerToken === Deno.env.get("SUPABASE_ANON_KEY") || bearerToken?.startsWith("sb_publishable_");
+      if (bearerToken && !isPublicKey) {
+        jwtToken = bearerToken;
+      }
     }
   }
 

@@ -16,6 +16,10 @@
  *   `visit_id`/`visit_update_id`. Um `visit_id` vindo da tela só continua a visita se ela
  *   existir e não tiver dono em `visit_entities`; senão, abre uma visita nova. O dono é gravado
  *   no login (`sbx-auth`).
+ * - `POST ?action=signin` — URL do login com o destino assinado (`handoff_token`) da página
+ *   atual, para o "Entrar" do header sem sessão. Os ids da visita só entram no destino se a
+ *   visita existir, o `visit_update_id` for dela e ela não tiver dono; no login o `sbx-auth`
+ *   grava o cliente como dono e volta para a mesma página com a mesma visita.
  *
  * Ambiente da Superbid: só `production` ou `staging` (padrão `production`); define de qual
  * ambiente vêm os lotes públicos.
@@ -38,6 +42,8 @@ import { sql } from "../_shared/db.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
+import { signSigninParameters } from "../_shared/s2s.ts";
+import { SIGNIN_ROUTE } from "../_shared/app-routes.ts";
 import { resolveHomeProducts } from "../_shared/home-products.ts";
 import {
   offerQueryErrorStatus,
@@ -62,6 +68,13 @@ interface PublicVisitBody {
     utm_medium?: string;
     utm_campaign?: string;
   };
+}
+
+/** Corpo do `POST ?action=signin`. */
+interface PublicSigninBody {
+  target_url?: string;
+  visit_id?: string;
+  visit_update_id?: string;
 }
 
 /** Ambiente pedido pela tela: só `production` ou `staging`; qualquer outro valor vira `production`. */
@@ -171,6 +184,52 @@ async function recordPublicVisit(req: Request, body: PublicVisitBody) {
   };
 }
 
+/**
+ * Monta a URL do login com o destino assinado (`handoff_token`): a página atual e, se a visita
+ * for anônima, os ids dela. Visita inexistente, com dono, ou update de outra visita: o destino
+ * vai sem os ids e o login abre uma visita nova.
+ */
+async function buildSigninUrl(body: PublicSigninBody): Promise<string> {
+  const targetPath = toRelativePath(getSafeRedirectUrl(cleanText(body.target_url, MAX_URL_LENGTH) || "/produtos"));
+  const informedVisitId = cleanText(body.visit_id, 64);
+  const informedUpdateId = cleanText(body.visit_update_id, 64);
+
+  // Visita informada: só vale se existir, o update for dela e ela ainda não tiver dono
+  let visitId: string | null = null;
+  let updateId: string | null = null;
+  if (informedVisitId && informedUpdateId && UUID_PATTERN.test(informedVisitId) && UUID_PATTERN.test(informedUpdateId)) {
+    const [visit] = await sql`
+      SELECT EXISTS (
+               SELECT 1 FROM public.visit_updates u
+                WHERE u.id = ${informedUpdateId} AND u.visit_id = ${informedVisitId}
+             ) AS found,
+             EXISTS (SELECT 1 FROM public.visit_entities e WHERE e.visit_id = ${informedVisitId}) AS has_owner`;
+    if (visit?.found && !visit.has_owner) {
+      visitId = informedVisitId;
+      updateId = informedUpdateId;
+    }
+  }
+
+  // Destino: a página atual com os ids da visita (quando valem) e sem os ids informados
+  const [path, query = ""] = targetPath.split("?");
+  const params = new URLSearchParams(query);
+  params.delete("visit_id");
+  params.delete("visit_update_id");
+  if (visitId && updateId) {
+    params.set("visit_id", visitId);
+    params.set("visit_update_id", updateId);
+  }
+  const targetUrl = params.toString() ? `${path}?${params.toString()}` : path;
+
+  const handoffToken = await signSigninParameters({
+    visit_id: visitId,
+    visit_update_id: updateId,
+    target_url: targetUrl,
+    origin_url: targetUrl,
+  });
+  return `${SIGNIN_ROUTE}?handoff_token=${handoffToken}`;
+}
+
 serve(withSecurity("public-gateway", async (req: Request) => {
   const searchParams = new URL(req.url).searchParams;
   const action = searchParams.get("action");
@@ -225,6 +284,24 @@ serve(withSecurity("public-gateway", async (req: Request) => {
     } catch (err) {
       logError("public-gateway: gravação da visita anônima", err);
       return { status: 500, data: { success: false, code: "VISIT_UNAVAILABLE", message: "Não foi possível registrar a visita." } };
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // POST ?action=signin — login com o destino assinado da página atual
+  // ---------------------------------------------------------------------------
+  if (req.method === "POST" && action === "signin") {
+    let body: PublicSigninBody;
+    try {
+      body = (await req.json()) as PublicSigninBody;
+    } catch {
+      return { status: 400, data: { success: false, code: "INVALID_PAYLOAD", message: "Corpo da requisição inválido." } };
+    }
+    try {
+      return { status: 200, data: { success: true, data: { url: await buildSigninUrl(body) } } };
+    } catch (err) {
+      logError("public-gateway: destino assinado do login", err);
+      return { status: 500, data: { success: false, code: "SIGNIN_UNAVAILABLE", message: "Não foi possível preparar o login." } };
     }
   }
 

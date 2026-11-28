@@ -28,6 +28,8 @@
  * 6. {UTMs da URL}: a visita (com ou sem login) grava as UTMs da URL quando existem
  *    (ex.: banner da Superbid); sem elas, vale o padrão da tela. Depois de gravada, a URL fica
  *    com `visit_id`/`visit_update_id` no início e sem as UTMs (`visitSearch`).
+ * 7. {Skeleton por página}: enquanto a sessão carrega, a lista de ofertas mostra o skeleton
+ *    da lista (cards) e as demais páginas, o skeleton da home (`LayoutSkeleton`).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -35,7 +37,7 @@
  */
 
 import { createContext, useState, useEffect, useRef } from "react";
-import { createLazyFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
+import { createLazyFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 
 // ✨ NOTA: Importamos apenas o Hook. O Componente Provider agora mora no __root.tsx
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
@@ -48,6 +50,7 @@ import { HOME_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
 import { useHandoffRedeem } from "@/features/financial-hub/core/hooks/useHandoffRedeem";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { useOrchestratorHistorySync } from "@/features/financial-hub/core/hooks/useOrchestratorHistorySync"; // 👈 NOVO IMPORT
+import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
 
 // ============================================================================
 // [REGISTRO DA ROTA TANSTACK ROUTER]
@@ -93,6 +96,42 @@ export const UserDataContext = createContext<{
   performLogout: () => {},
   isVerifying: true,
 });
+
+// ============================================================================
+// [SKELETONS DO LAYOUT]
+// ============================================================================
+
+/** Skeleton da lista de ofertas: header e a grade de cards (mesmo layout da página). */
+function OffersSkeleton() {
+  const { setTheme, resolvedTheme } = useTheme();
+  const nightMode = resolvedTheme === "dark";
+
+  return (
+    <div className="min-h-screen bg-white dark:bg-neutral-950 pb-20 transition-colors">
+      <PanelHeader showNav={false} showAuth={true} nightMode={nightMode} onToggleNightMode={() => setTheme(nightMode ? "light" : "dark")} />
+      <main className="max-w-7xl mx-auto px-4 pt-[80px] pb-8 animate-pulse">
+        <div className="pt-2 pb-6">
+          <div className="h-4 w-24 bg-neutral-100 dark:bg-neutral-800 rounded-none" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+            <CardOfferVSkeleton key={i} />
+          ))}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+/**
+ * Skeleton enquanto a sessão carrega: o da lista de ofertas nela e o da home nas demais.
+ * O caminho vem do router (igual no servidor e no navegador, sem `window`).
+ */
+function LayoutSkeleton() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isOffersPage = (pathname.replace(/\/+$/, "") || "/") === `${HOME_ROUTE}/ofertas`;
+  return isOffersPage ? <OffersSkeleton /> : <HomeSkeleton />;
+}
 
 /**
  * 🎨 [PLACEHOLDER ESTRUTURAL]
@@ -430,14 +469,14 @@ export function ProdutosLayOut() {
   }, [isLoading, isExchanging, sessionToken, contextProfile, navigate, reason]);
 
   if (!isClientMounted || isExchanging) {
-    return <HomeSkeleton />;
+    return <LayoutSkeleton />;
   }
 
   // 🔒 ZERO PII: a presença de sessão é decidida apenas pelo token (storage em DEV / cookie em PROD).
   const hasLocalSession = Boolean(sessionToken);
 
   if (isLoading && !hasLocalSession) {
-    return <HomeSkeleton />;
+    return <LayoutSkeleton />;
   }
 
   // Sem sessão, só as páginas públicas abrem (as outras já foram mandadas ao login)

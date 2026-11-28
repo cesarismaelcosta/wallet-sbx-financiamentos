@@ -34,6 +34,12 @@
  * 7. {Veículos}: `flow=Veículos` (ou `Veiculos`) mostra a escolha entre Carros e Caminhões.
  *    Abre em Carros; se Carros não tiver lotes, abre em Caminhões. A opção sem lotes fica
  *    desabilitada com "Aguarde novos lotes" (quantidades lidas com `pageSize=1`).
+ * 8. {Simulação depois do login}: no "Simular", a página de volta enviada ao servidor
+ *    (`origin_url` do corpo, de onde sai o destino assinado, e `x-original-url`, opção
+ *    `originPath` de `callOrchestrator`) leva o lote e o produto (`simulate_offer`/`simulate_product`). Se o login for pedido (sem sessão ou sessão
+ *    expirada), o destino assinado volta para esta lista com esses parâmetros; já logado, a tela
+ *    os tira da URL e dispara a simulação do lote. Sem sessão, o login abre sem o aviso de
+ *    sessão expirada (`signinUrlWithoutExpiredNotice`).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -53,7 +59,7 @@ import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { fetchOffersQuery } from "@/services/offer";
 import { logSystemError } from "@/services/systemNotification";
 import { clearSession } from "@/services/session";
-import { callOrchestrator, callOrchestratorConfigs } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callOrchestratorConfigs, signinUrlWithoutExpiredNotice } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { CardOfferV } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
@@ -137,6 +143,10 @@ const VEHICLE_FLOW_KEYS = ["Veículos", "Veiculos"];
 type VehicleKey = "Carros" | "Caminhões";
 const VEHICLE_KEYS: VehicleKey[] = ["Carros", "Caminhões"];
 const NO_LOTS_HINT = "Aguarde novos lotes";
+
+// Simulação pedida antes do login: lote e produto na URL de volta (tirados da URL ao voltar)
+const RESUME_OFFER_PARAM = "simulate_offer";
+const RESUME_PRODUCT_PARAM = "simulate_product";
 
 function OfferDetailsSBXPage() {
   const params = new URLSearchParams(window.location.search);
@@ -541,12 +551,13 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   // 🚀 [PERFORMANCE]: useCallback — precisa chegar estável em CardOfferV pra
   // que o React.memo do card funcione (ver CardOfferV.tsx). Sem isso, cada
   // render do pai criava uma função nova e o memo nunca "pegava".
-  const handleSimulacao = useCallback(async (offerItem: CardOfferItem, idx: number) => {
+  const handleSimulacao = useCallback(async (offerItem: CardOfferItem, idx: number, productIdOverride?: number) => {
     setSimulatingIndex(idx);
     setErrorIndex(null);
 
     try {
       const currentHref = window.location.href;
+      const productId = productIdOverride || currentFlow.product_id;
 
       const cartVisitId = visitCursorRef.current.visitId;
       const cartVisitUpdateId = visitCursorRef.current.visitUpdateId;
@@ -554,13 +565,23 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
       const rawOffer = offerItem?.offer || offerItem;
       const targetOfferId = rawOffer?.offer_id || rawOffer?.id;
 
+      // URL de volta com o lote e o produto: se o login for pedido, a simulação continua depois dele
+      const resumeUrl = new URL(currentHref);
+      resumeUrl.searchParams.delete(RESUME_OFFER_PARAM);
+      resumeUrl.searchParams.delete(RESUME_PRODUCT_PARAM);
+      if (targetOfferId) {
+        resumeUrl.searchParams.set(RESUME_OFFER_PARAM, String(targetOfferId));
+        resumeUrl.searchParams.set(RESUME_PRODUCT_PARAM, String(productId));
+      }
+
       const payload = {
         action: "CONSULT",
-        ...(currentFlow.product_id && { product_id: String(currentFlow.product_id) }),
+        ...(productId && { product_id: String(productId) }),
         ...(cartVisitId ? { visit_id: cartVisitId } : {}),
         ...(cartVisitUpdateId ? { visit_update_id: cartVisitUpdateId } : {}),
         ...(targetOfferId ? { offer_id: String(targetOfferId) } : {}),
-        origin_url: currentHref,
+        // Página de volta com o lote: é dela que o servidor monta o destino assinado do login
+        origin_url: resumeUrl.toString(),
         interaction_context: {
           origin_url: currentHref,
           utm_source: "offer_list",
@@ -569,7 +590,9 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         },
       };
 
-      const response = await callOrchestrator(payload, "POST");
+      const response = await callOrchestrator(payload, "POST", {
+        originPath: resumeUrl.pathname + resumeUrl.search,
+      });
 
       if (response?.url) {
         if (response.state) {
@@ -597,13 +620,34 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         const currentPath = typeof window !== "undefined" ? window.location.pathname + window.location.search : HOME_ROUTE;
         const rawFallback = error?.fallback_url || buildSigninRedirect(currentPath);
         const safeUrl = new URL(rawFallback, window.location.origin);
-        window.location.href = safeUrl.pathname + safeUrl.search;
+        // Sem sessão não há sessão expirada: o login abre sem esse aviso
+        window.location.href = sessionToken
+          ? safeUrl.pathname + safeUrl.search
+          : signinUrlWithoutExpiredNotice(safeUrl.pathname + safeUrl.search);
         return;
       }
       setSimulatingIndex(null);
       setErrorIndex(idx);
     }
-  }, [currentFlow.product_id, flowKey, navigate]);
+  }, [currentFlow.product_id, flowKey, navigate, sessionToken]);
+
+  // Volta do login com uma simulação pedida antes dele: tira lote e produto da URL e simula
+  const hasResumedSimulation = useRef(false);
+  useEffect(() => {
+    if (!sessionToken || hasResumedSimulation.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const offerId = params.get(RESUME_OFFER_PARAM);
+    if (!offerId) return;
+    hasResumedSimulation.current = true;
+
+    const productId = Number(params.get(RESUME_PRODUCT_PARAM)) || undefined;
+    params.delete(RESUME_OFFER_PARAM);
+    params.delete(RESUME_PRODUCT_PARAM);
+    navigate({ to: window.location.pathname as any, search: Object.fromEntries(params.entries()) as any, replace: true });
+
+    // Sem card na tela para esse lote: índice -1 (os cards ficam bloqueados enquanto simula)
+    handleSimulacao({ offer: { offer_id: offerId } } as CardOfferItem, -1, productId);
+  }, [sessionToken, handleSimulacao, navigate]);
 
   // =========================================================================
   // RENDERIZAÇÃO: Estado Crítico (Catastrófico)
