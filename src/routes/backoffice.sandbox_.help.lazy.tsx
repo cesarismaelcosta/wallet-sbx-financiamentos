@@ -498,7 +498,7 @@ function SandboxHelpPage() {
                         q: "Quais mecanismos de autenticação existem, e quando usar cada um?",
                         a: "Cada authMode.type nomeado cobre um padrão real do sistema — nada fica escondido atrás de um \"custom\" genérico:",
                         bullets: [
-                          <><code className={codeBadge}>session</code> — usuário logado no app (sbXPay/Financial Hub) via token de sessão (<code className={codeBadge}>_shared/jwt.ts</code>). Ex: <code className={codeBadge}>orchestrator</code>, <code className={codeBadge}>sbx-offer</code>.</>,
+                          <><code className={codeBadge}>session</code> — usuário logado no app (SBX Pay/Financial Hub) via token de sessão (<code className={codeBadge}>_shared/jwt.ts</code>). Ex: <code className={codeBadge}>orchestrator</code>, <code className={codeBadge}>sbx-offer</code>.</>,
                           <><code className={codeBadge}>secret</code> — outra Edge Function que PODE guardar segredo estático em texto no próprio ambiente. Ex: <code className={codeBadge}>notification-gateway</code>.</>,
                           <><code className={codeBadge}>hmac</code> — chamador que NÃO pode guardar segredo em texto (ex: um job do <code className={codeBadge}>pg_cron</code>, visível via <code className={codeBadge}>select * from cron.job</code>). Ex: <code className={codeBadge}>notification-dispatcher</code>, <code className={codeBadge}>log-access</code> (worker de geo).</>,
                           <><code className={codeBadge}>sbx-access-token</code> — porta de entrada que recebe o token OAuth bruto da Superbid e é quem EMITE nossa sessão (não pode exigir de volta algo que ainda não existe). Ex: <code className={codeBadge}>sbx-auth</code>, <code className={codeBadge}>financial-gateway-gate</code>.</>,
@@ -561,7 +561,7 @@ function SandboxHelpPage() {
                       },
                       {
                         q: "O que o JWT_SECRET assina, e por que rotacionar é perigoso?",
-                        a: <>Segredo simétrico usado por <code className={codeBadge}>_shared/jwt.ts</code>/<code className={codeBadge}>s2s.ts</code> pra assinar os JWTs de sessão que o PRÓPRIO sistema emite (sbXPay/Financial Hub) — não confundir com as chaves da Supabase.</>,
+                        a: <>Segredo simétrico usado por <code className={codeBadge}>_shared/jwt.ts</code>/<code className={codeBadge}>s2s.ts</code> pra assinar os JWTs de sessão que o PRÓPRIO sistema emite (SBX Pay/Financial Hub) — não confundir com as chaves da Supabase.</>,
                         bullets: [
                           <>⚠️ Rotacionar invalida INSTANTANEAMENTE toda sessão ativa de todo usuário — todo mundo é deslogado ao mesmo tempo. Não é rotação de rotina, só em caso de suspeita concreta de vazamento.</>
                         ]

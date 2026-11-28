@@ -1,0 +1,406 @@
+/**
+ * @fileoverview Conta SBX Pay — como funciona (página pública)
+ * @path src/routes/sbxpay.lazy.tsx
+ *
+ * Explica a conta de pagamento SBX Pay dentro da Wallet sbX: o que é, como abrir,
+ * adicionar saldo, pagar um arremate, retirar, encerrar, segurança e perguntas frequentes.
+ * Substitui o guia do blog da Superbid.
+ *
+ * - Página pública: abre com ou sem login. Usa o cabeçalho padrão (`PanelHeader`), com "Voltar"
+ *   para a home (`backTo`); com sessão, mostra o avatar e o sol/lua.
+ * - Layout no padrão da home: conteúdo `max-w-7xl px-6` abaixo do cabeçalho fixo e rodapé
+ *   institucional (#1D1D1B), com a orientação de consulta no site do Banco Central.
+ * - Ícones: public/assets/sbxpay/*.webp (versão clara e `-dark`).
+ * - Acesso: botão "Como funciona a conta", ao lado de "Entrar na conta", na home (/produtos).
+ * - Textos para o Google em `sbxpay.tsx`.
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Claude
+ */
+
+import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useState } from "react";
+import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
+import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
+import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
+
+export const Route = createLazyFileRoute("/sbxpay")({
+  component: SbxPayPage,
+});
+
+// =========================================================================
+// [CONTEÚDO] Textos da página
+// =========================================================================
+
+/** Consulta de instituições autorizadas no site do Banco Central. */
+const BCB_URL = "https://www.bcb.gov.br/meubc/encontreinstituicao";
+
+/** Caminho do ícone em public/assets/sbxpay, com a versão `-dark` no modo noturno. */
+const iconSrc = (name: string, dark: boolean) => `/assets/sbxpay/${name}${dark ? "-dark" : ""}.webp`;
+
+/** Características da conta. */
+const FEATURES = [
+  { icon: "conta_pre_paga", title: "Pré-paga", text: "Você só movimenta o saldo que colocou na conta." },
+  { icon: "conta_uma_finalidade", title: "Uma finalidade", text: "Serve para pagar e receber valores de negociações na Superbid." },
+  { icon: "conta_titularidade_unica", title: "Titularidade única", text: "Só pode ser usada pelo próprio titular." },
+  { icon: "conta_sem_custo", title: "Sem custo", text: "Abertura e manutenção sem custo. O saldo parado não rende juros." },
+  { icon: "conta_regulada", title: "Regulada", text: "Emitida pela SBX Pay Instituição de Pagamento Ltda., autorizada pelo Banco Central." },
+];
+
+/** Ciclo da conta, em passos. */
+const STEPS = [
+  {
+    title: "Abrir a conta",
+    summary: "A conta é criada no cadastro da Superbid, ao aceitar os Termos e Condições de Uso.",
+    details: [
+      "Pessoa física: maior de 18 anos e residente no Brasil.",
+      "Pessoa jurídica: CNPJ ativo, representada por quem tem poderes (sócio, diretor ou procurador).",
+      "Prova de vida: verificação facial por foto ou vídeo do rosto.",
+      "Depois da aprovação, o acesso é liberado em até 1 dia útil.",
+    ],
+  },
+  {
+    title: "Adicionar saldo",
+    summary: "Transferência, boleto ou cartão de crédito, conforme as opções de cada evento.",
+    details: [
+      "O valor só fica disponível depois da compensação: não deixe para a última hora.",
+      "O aporte pode ter tarifas conforme a forma escolhida (tabela no Fale Conosco).",
+    ],
+  },
+  {
+    title: "Pagar o arremate",
+    summary: "Todo pagamento é feito pela conta SBX Pay, em \"Minha Conta\". Nunca por fora nem direto ao vendedor.",
+    details: [
+      "Leia as Condições de Venda e Pagamento antes do lance: prazo, formas aceitas, comissão e encargos.",
+      "Com saldo suficiente, a confirmação é imediata.",
+      "Sem saldo total, o checkout permite completar com outra forma disponível.",
+      "Fora do prazo, a compra é cancelada e valem as penalidades do evento.",
+    ],
+  },
+  {
+    title: "Retirar dinheiro",
+    summary: "Em \"Minha Conta\" › \"Retirar dinheiro\", informe o valor e confirme.",
+    details: [
+      "Só para conta bancária no seu nome, com o mesmo CPF ou CNPJ.",
+      "Valores reservados para pagar um arremate só são liberados depois da quitação.",
+    ],
+  },
+  {
+    title: "Encerrar a conta",
+    summary: "A qualquer momento, sem justificar e sem custo.",
+    details: [
+      "Esqueceu a senha? Troque na hora para entrar na conta, sem esforço, pelo computador ou pelo celular, validando sua identidade com biometria facial.",
+      "\"Minha Conta\" › \"Acessar Conta Digital\" › iniciais do nome › \"Configurações\" › \"Encerrar conta\".",
+      "O Registrato do Banco Central pode levar até 30 dias para atualizar.",
+      "Encerrar a conta também encerra o acesso à plataforma.",
+    ],
+  },
+];
+
+/** Formas de aporte. */
+const DEPOSIT_METHODS = [
+  {
+    method: "Transferência bancária",
+    how: "De uma conta bancária sua para a conta SBX Pay, com os dados informados na Wallet sbX.",
+    note: "Só da conta com o mesmo CPF ou CNPJ. Faça com pelo menos 1 dia útil de antecedência do vencimento.",
+  },
+  {
+    method: "Boleto bancário",
+    how: "Gere o boleto na plataforma e pague no seu banco.",
+    note: "Gere sempre dentro da plataforma, em \"Minha Conta\".",
+  },
+  {
+    method: "Cartão de crédito",
+    how: "Visa ou Mastercard do próprio titular, em até 18x quando disponível no evento.",
+    note: "O cartão precisa estar no nome do titular da conta.",
+  },
+];
+
+/** O que a SBX Pay nunca faz. */
+const NEVER_ASKS = [
+  "Pede senha, dados de cartão ou dados bancários por e-mail, telefone ou outro canal.",
+  "Solicita Pix ou pagamento de boleto por WhatsApp.",
+  "Envia boleto ou QR Code fora da plataforma.",
+];
+
+/** O que o cliente deve fazer. */
+const YOUR_PART = [
+  "Confira se o endereço é o oficial: www.superbid.net.",
+  "Não compartilhe login e senha.",
+  "Evite redes Wi-Fi públicas para acessar a conta.",
+  "Acompanhe o extrato e avise o atendimento se notar algo que não reconhece.",
+];
+
+/** Perguntas frequentes. */
+const FAQ = [
+  { q: "A SBX Pay é a mesma coisa que a Superbid Pay?", a: "Sim. A Superbid Pay mudou de nome para SBX Pay Instituição de Pagamento Ltda. A empresa, o CNPJ e a conta são os mesmos." },
+  { q: "A conta SBX Pay é segura?", a: "Sim. É emitida por instituição de pagamento autorizada pelo Banco Central, exige verificação de identidade com prova de vida e todas as transações acontecem dentro da plataforma." },
+  { q: "Não lembro de ter aberto uma conta. Isso é golpe?", a: "Não. A conta é criada junto com o cadastro na Superbid, mesmo que você nunca tenha dado um lance. Se não pretende usar a plataforma, pode encerrá-la quando quiser." },
+  { q: "Quanto custa ter a conta?", a: "A abertura e a manutenção não têm custo. Algumas formas de aporte podem ter tarifas, conforme a tabela vigente no Fale Conosco." },
+  { q: "A conta SBX Pay é uma conta corrente?", a: "Não. É uma conta de pagamento pré-paga, só para pagar e receber valores de negociações na Superbid. Não oferece crédito e o saldo não rende juros." },
+  { q: "Posso pagar um arremate direto para o vendedor?", a: "Não. Todos os pagamentos são feitos pela conta SBX Pay, dentro da plataforma. Desconfie de qualquer pedido de pagamento por fora." },
+  { q: "Posso transferir dinheiro da conta de outra pessoa?", a: "Não. Transferências e retiradas só são aceitas entre contas com o mesmo CPF ou CNPJ do titular." },
+  { q: "Fiz uma transferência e o saldo não apareceu. E agora?", a: "O valor só fica disponível após a compensação bancária. Faça a transferência com pelo menos 1 dia útil de antecedência do vencimento. Se o prazo já passou, fale com o atendimento." },
+  { q: "Por que não consigo retirar todo o meu saldo?", a: "Provavelmente parte dele está reservada para pagar um arremate. Esse valor é liberado depois que a compra é quitada. Confira no extrato da Wallet sbX." },
+  { q: "Tive um erro na hora de pagar o lote. O que faço?", a: "Tente novamente mais tarde e, se continuar, fale com o atendimento antes do vencimento, informando o número do evento e do lote. Nunca pague por boleto ou Pix recebido fora da plataforma." },
+  { q: "A conta fica ativa para sempre?", a: "Não. A conta fica ativa por 6 meses a partir da última transação. Depois disso, é inativada, com aviso prévio." },
+  { q: "Por que a SBX Pay aparece no meu Registrato?", a: "Porque a conta é criada com o cadastro e, como toda conta em instituição regulada, é informada ao Banco Central. Pode aparecer como SBX Pay Instituição de Pagamento Ltda. ou Superbid Pay IP Ltda., CNPJ 35.084.163/0001-84." },
+  { q: "Encerrei a conta, mas ela ainda aparece no Registrato.", a: "O Banco Central pode levar até 30 dias para atualizar a data de término. Depois desse prazo, a conta aparece como encerrada." },
+];
+
+// =========================================================================
+// [ESTILO] Classes repetidas (mesmo padrão da home)
+// =========================================================================
+
+/** Título de bloco em caixa-alta e caixa cinza dos cartões. */
+const blockTitleClass = "font-mono text-[11px] md:text-[13px] uppercase tracking-[0.18em] text-neutral-900 dark:text-neutral-100";
+const boxClass = "bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-none";
+
+// =========================================================================
+// [PÁGINA]
+// =========================================================================
+
+/** Página pública "Conta SBX Pay: como funciona". */
+function SbxPayPage() {
+  const navigate = useNavigate();
+  const { sessionToken, userProfile, logout } = useFinancialAuth();
+  const { setTheme, resolvedTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const nightMode = mounted && resolvedTheme === "dark";
+
+  return (
+    <div className="min-h-screen bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 antialiased font-sans overflow-x-hidden rounded-none transition-colors">
+      {/* Cabeçalho padrão do app (logo leva à home; avatar e sol/lua com sessão) */}
+      <PanelHeader
+        showNav={false}
+        showAuth={true}
+        backTo="/produtos"
+        sessionToken={mounted ? sessionToken : undefined}
+        userData={userProfile}
+        onLogout={() => logout({ purgeEnv: true })}
+        onNavigate={(path) => navigate({ to: path as any })}
+        nightMode={nightMode}
+        onToggleNightMode={() => setTheme(nightMode ? "light" : "dark")}
+      />
+
+      <main className="max-w-7xl mx-auto px-6 pt-28 pb-14 md:pt-32 md:pb-20 space-y-14 md:space-y-20">
+        {/* 1. Abertura */}
+        <section className="flex flex-col lg:flex-row items-center gap-8">
+          <div className="flex-1 space-y-4 text-center lg:text-left">
+            <div className="inline-flex items-center space-x-2 fill-gradient px-3 py-1 rounded-full text-white text-[10px] font-bold uppercase tracking-wider">
+              <span>AUTORIZADA PELO BANCO CENTRAL</span>
+            </div>
+            <h1 className="text-2xl md:text-4xl font-bold tracking-tight leading-[1.15]">
+              Conta SBX Pay: <span className="serif font-normal">como funciona.</span>
+            </h1>
+            <p className="text-sm md:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-2xl mx-auto lg:mx-0">
+              É por ela que passam todos os pagamentos feitos na Superbid, dentro da Wallet sbX. Veja como abrir,
+              adicionar saldo, pagar uma compra, retirar dinheiro e, se quiser, encerrar a conta.
+            </p>
+          </div>
+          <div className="w-56 md:w-64 shrink-0">
+            <img
+              src={nightMode ? "/assets/home/conta-dark-240.webp" : "/assets/home/conta-240.webp"}
+              width={240}
+              height={222}
+              alt="Conta SBX Pay"
+              decoding="async"
+              className={nightMode ? "w-full h-auto object-contain" : "mix-blend-multiply w-full h-auto object-contain"}
+            />
+          </div>
+        </section>
+
+        {/* 2. Wallet x conta */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className={`${boxClass} p-5 space-y-2`}>
+            <h2 className={blockTitleClass}>Wallet sbX</h2>
+            <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
+              O ambiente financeiro da SBX, onde você acompanha pagamentos, saldo e o histórico das suas negociações.
+            </p>
+          </div>
+          <div className={`${boxClass} p-5 space-y-2`}>
+            <h2 className={blockTitleClass}>Conta SBX Pay</h2>
+            <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
+              A conta de pagamento que funciona dentro da Wallet, emitida pela SBX Pay Instituição de Pagamento Ltda.
+              (antiga Superbid Pay), autorizada pelo Banco Central do Brasil.
+            </p>
+          </div>
+        </section>
+
+        {/* 3. Características */}
+        <section className="space-y-5">
+          <h2 className="text-xl md:text-2xl font-bold tracking-tight">
+            O que você <span className="serif font-normal">precisa saber.</span>
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {FEATURES.map(({ icon, title, text }) => (
+              <div key={title} className={`${boxClass} p-4 space-y-2`}>
+                {/* Ícones com a mesma altura (48px); a largura acompanha o desenho (o "Sem custo" é mais largo) */}
+                <img src={iconSrc(icon, nightMode)} height={48} alt="" aria-hidden="true" decoding="async" className="h-12 w-auto" />
+                <h3 className="text-sm font-semibold">{title}</h3>
+                <p className="text-[13px] text-neutral-600 dark:text-neutral-400 leading-relaxed">{text}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 4. Ciclo em 5 passos */}
+        <section className="space-y-5">
+          <h2 className="text-xl md:text-2xl font-bold tracking-tight">
+            Da <span className="serif font-normal">abertura</span> ao <span className="serif font-normal">encerramento.</span>
+          </h2>
+          <ol className="space-y-3">
+            {STEPS.map((p, i) => (
+              <li key={p.title}>
+                <details className={`${boxClass} group`}>
+                  <summary className="flex items-start gap-4 p-4 cursor-pointer list-none">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full fill-gradient text-white text-sm font-bold">
+                      {i + 1}
+                    </span>
+                    <span className="flex-1">
+                      <span className="block text-sm md:text-base font-semibold">{p.title}</span>
+                      <span className="block text-[13px] text-neutral-600 dark:text-neutral-400 mt-0.5">{p.summary}</span>
+                    </span>
+                    <ChevronDown className="w-4 h-4 mt-1 text-neutral-500 transition-transform group-open:rotate-180" strokeWidth={1.5} />
+                  </summary>
+                  <ul className="px-4 pb-4 pl-16 space-y-1.5 list-disc text-[13px] text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                    {p.details.map((d) => (
+                      <li key={d}>{d}</li>
+                    ))}
+                  </ul>
+                </details>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* 5. Como adicionar saldo */}
+        <section className="space-y-5">
+          <h2 className="text-xl md:text-2xl font-bold tracking-tight">
+            Como adicionar <span className="serif font-normal">saldo.</span>
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {DEPOSIT_METHODS.map((a) => (
+              <div key={a.method} className={`${boxClass} p-4 space-y-3`}>
+                <h3 className={blockTitleClass}>{a.method}</h3>
+                <p className="text-[13px] text-neutral-600 dark:text-neutral-400 leading-relaxed">{a.how}</p>
+                <p className="text-[12px] text-neutral-900 dark:text-neutral-100 border-l-2 border-[#2246A7] pl-2 leading-relaxed">
+                  {a.note}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 6. Saldo reservado */}
+        <section className={`${boxClass} p-5 md:p-6 flex gap-4`}>
+          <img src={iconSrc("conta_saldo_reservado", nightMode)} width={40} height={40} alt="" aria-hidden="true" decoding="async" className="w-10 h-10 shrink-0" />
+          <div className="space-y-2">
+            <h2 className="text-base md:text-lg font-bold">Por que parte do saldo fica reservada depois do arremate?</h2>
+            <p className="text-[13px] md:text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
+              Ao arrematar, o valor da compra, das comissões e dos encargos fica reservado automaticamente; o restante
+              continua livre. É uma garantia para o vendedor, liberada assim que a compra é quitada. Acompanhe em
+              "Minha Conta" › "Acessar conta digital" › "Extrato".
+            </p>
+          </div>
+        </section>
+
+        {/* 7. Segurança */}
+        <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 rounded-none p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <img src={iconSrc("conta_sbxpay_nunca", nightMode)} width={40} height={40} alt="" aria-hidden="true" decoding="async" className="w-10 h-10" />
+              <h2 className={blockTitleClass}>A SBX Pay nunca</h2>
+            </div>
+            <ul className="space-y-2 text-[13px] text-neutral-700 dark:text-neutral-300 leading-relaxed list-disc pl-5">
+              {NEVER_ASKS.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+            <p className="text-[12px] text-neutral-600 dark:text-neutral-400">
+              Recebeu algo assim? Não responda e denuncie pelo Canal de Ética do Grupo Superbid.
+            </p>
+          </div>
+          <div className={`${boxClass} p-5 space-y-3`}>
+            <div className="flex items-center gap-2">
+              <img src={iconSrc("conta_sua_parte", nightMode)} width={40} height={40} alt="" aria-hidden="true" decoding="async" className="w-10 h-10" />
+              <h2 className={blockTitleClass}>Faça a sua parte</h2>
+            </div>
+            <ul className="space-y-2 text-[13px] text-neutral-600 dark:text-neutral-400 leading-relaxed list-disc pl-5">
+              {YOUR_PART.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* 8. Perguntas frequentes */}
+        <section className="space-y-5">
+          <h2 className="text-xl md:text-2xl font-bold tracking-tight">
+            Perguntas <span className="serif font-normal">frequentes.</span>
+          </h2>
+          <div className="divide-y divide-neutral-200 dark:divide-neutral-800 border-y border-neutral-200 dark:border-neutral-800">
+            {FAQ.map((f) => (
+              <details key={f.q} className="group">
+                <summary className="flex items-center justify-between gap-4 py-4 cursor-pointer list-none text-sm md:text-[15px] font-medium">
+                  {f.q}
+                  <ChevronDown className="w-4 h-4 shrink-0 text-neutral-500 transition-transform group-open:rotate-180" strokeWidth={1.5} />
+                </summary>
+                <p className="pb-4 text-[13px] md:text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {/* 9. Ajuda */}
+        <section className={`${boxClass} p-5 md:p-6`}>
+          <div className="flex gap-4">
+            <img src={iconSrc("conta_duvidas", nightMode)} width={40} height={40} alt="" aria-hidden="true" decoding="async" className="w-10 h-10 shrink-0" />
+            <div className="space-y-1">
+              <h2 className="text-base md:text-lg font-bold">Ainda com dúvidas?</h2>
+              <p className="text-[13px] md:text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                Comece pela Central de Ajuda da SBX. Se já foi atendido e o problema não foi resolvido, fale com a
+                Ouvidoria SBX Pay: <strong className="text-neutral-900 dark:text-neutral-100 whitespace-nowrap">0800 800 0044</strong>, em dias
+                úteis, das 9h às 17h, com o protocolo do último atendimento.
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Rodapé institucional (#1D1D1B), mesmo da home, com a orientação do Banco Central */}
+      <footer className="w-full py-10 mt-auto bg-[#1D1D1B] border-t border-neutral-800 text-white rounded-none">
+        <div className="container mx-auto px-6 flex flex-col items-center gap-4 text-center">
+          <img
+            src="/assets/home/sbx-e-trade-white.png"
+            alt="SBX e-trade"
+            loading="lazy"
+            decoding="async"
+            className="h-16 w-16 md:h-20 md:w-20 object-contain"
+          />
+          <div className="flex flex-col gap-1 max-w-xl text-[11px] font-mono text-neutral-400">
+            <p className="font-medium text-white">&copy; 2026 SBX Pay. Todos os direitos reservados.</p>
+            <p className="leading-relaxed">
+              SBX Pay Instituição de Pagamento Ltda. é uma instituição autorizada e regulada pelo Banco Central do
+              Brasil.
+            </p>
+            <p className="leading-relaxed">
+              Em caso de dúvida, confira no site do Banco Central, em{" "}
+              <a
+                href={BCB_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-white underline underline-offset-2 decoration-neutral-500 hover:decoration-white"
+              >
+                Encontre uma instituição
+              </a>
+              : procure por "SBX Pay".
+            </p>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

@@ -27,9 +27,13 @@
  *    login da Superbid cadastrado em usuário ativo do backoffice) e Sair. Itens escritos uma
  *    vez (`renderMenuItems`) e usados no Popover (desktop) e no Sheet (celular). O Sandbox
  *    fica dentro do backoffice (/backoffice/sandbox, só admin).
+ * 7. {Voltar opcional}: com `backTo`, mostra "Voltar" à direita (antes do sol/lua), com a
+ *    mesma linha animada dos links. Navega pelo mesmo handshake VISIT do logo, mantendo
+ *    `visit_id`/`visit_update_id`. Só aparece nas páginas que passam `backTo` (ex.: /sbxpay).
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
+ * @author Claude
  * @version 9.2.0 (Gemini Pro Architecture Enforcement & Neutral Shading)
  */
 
@@ -37,7 +41,7 @@ import React, { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { WalletLogo } from "@/components/brand/WalletLogo";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
-import { LogOut, AppWindow, Home, Sun, Moon } from "lucide-react";
+import { LogOut, AppWindow, Home, Sun, Moon, ArrowLeft } from "lucide-react";
 import { callOrchestrator } from "@/features/financial-hub/core/services/gateway";
 import { HOME_ROUTE } from "@/config/routes";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
@@ -91,6 +95,8 @@ interface PanelHeaderProps {
    * de carregamento. O menu aparece como texto, sem clique. Usado pelo
    * AuthGateSkeleton (jornadas e /gate). */
   authPlaceholder?: boolean;
+  /** Rota do "Voltar" (opcional). Sem ela, o cabeçalho não mostra "Voltar". */
+  backTo?: string;
 }
 
 // =========================================================================
@@ -107,6 +113,7 @@ export function PanelHeader({
   nightMode = false,
   onToggleNightMode,
   authPlaceholder = false,
+  backTo,
 }: PanelHeaderProps) {
   
   const navigate = useNavigate();
@@ -141,8 +148,17 @@ export function PanelHeader({
   
   // =========================================================================
   // ⚡ [DETERMINISTIC ROUTING]: Disparo Transacional e Handshake OLAP
+  // Usado pelo logo, pelo "Início" do menu do avatar e pelo "Voltar" (`backTo`).
   // =========================================================================
-  const handleLogoClick = async () => {
+
+  /**
+   * Navega pelo cabeçalho registrando a visita (VISIT) antes de trocar de rota, com o
+   * `visit_id`/`visit_update_id` da URL atual, para não abrir a página seguinte sem visita.
+   * @param targetRoute - Destino (padrão: a home).
+   * @param source - Quem disparou: "logo" (logo e "Início") ou "back" ("Voltar"); define
+   *   `action_description` e `utm_campaign` gravados na visita.
+   */
+  const handleHeaderNavigation = async (targetRoute: string = HOME_ROUTE, source: "logo" | "back" = "logo") => {
     if (isNavigating || authPlaceholder) return;
     setIsNavigating(true);
 
@@ -154,8 +170,8 @@ export function PanelHeader({
 
       const visitPayload = {
         action: "VISIT",
-        action_description: "HEADER_LOGO_CLICK",
-        target_url: HOME_ROUTE,
+        action_description: source === "back" ? "HEADER_BACK_CLICK" : "HEADER_LOGO_CLICK",
+        target_url: targetRoute,
         origin_url: currentHref,
         ...(existingVisitId && { visit_id: existingVisitId }),
         ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),        
@@ -163,7 +179,7 @@ export function PanelHeader({
           origin_url: currentHref,
           utm_source: "produtos_logo",
           utm_medium: "navigation",
-          utm_campaign: "header_home_click",
+          utm_campaign: source === "back" ? "header_back_click" : "header_home_click",
         },
       };
 
@@ -183,7 +199,7 @@ export function PanelHeader({
           search: Object.fromEntries(urlObj.searchParams.entries()) as any
         });
       } else {
-        navigate({ to: HOME_ROUTE });
+        navigate({ to: targetRoute as any });
       }
     } catch (caught: unknown) {
       const error = caught as {
@@ -205,7 +221,7 @@ export function PanelHeader({
           search: Object.fromEntries(urlObj.searchParams.entries()) as any
         });
       } else {
-        navigate({ to: HOME_ROUTE }); 
+        navigate({ to: targetRoute as any });
       }
     } finally {
       setIsNavigating(false);
@@ -224,7 +240,7 @@ export function PanelHeader({
         type="button"
         onClick={() => {
           close?.();
-          handleLogoClick();
+          handleHeaderNavigation();
         }}
         className={menuItemClass}
       >
@@ -270,7 +286,7 @@ export function PanelHeader({
           {/* Lado Esquerdo: Logo Oficial Superbid */}
           <div className="flex items-center shrink-0 h-full">
             <button 
-              onClick={handleLogoClick}
+              onClick={() => handleHeaderNavigation()}
               disabled={isNavigating || authPlaceholder}
               className={`flex items-center outline-none border-none focus:outline-none focus:ring-0 bg-transparent p-0 transition-opacity ${
                 authPlaceholder ? "cursor-default opacity-50" : isNavigating ? "cursor-pointer opacity-50" : "cursor-pointer hover:opacity-80"
@@ -289,6 +305,22 @@ export function PanelHeader({
 
           {/* Lado Direito: Navegação e Controles de Sessão */}
           <div className="flex items-center gap-6">
+            {/* Voltar (opcional): mesma linha animada dos links; mesmo handshake VISIT do logo */}
+            {backTo && !authPlaceholder && (
+              <button
+                type="button"
+                onClick={() => handleHeaderNavigation(backTo, "back")}
+                disabled={isNavigating}
+                className="flex items-center gap-1.5 text-[13px] font-medium text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 focus-visible:text-neutral-900 dark:focus-visible:text-neutral-100 focus-visible:outline-none transition-colors group cursor-pointer bg-transparent border-none p-0"
+              >
+                <ArrowLeft className="w-4 h-4" strokeWidth={1.25} />
+                <span className="hidden sm:inline relative">
+                  Voltar
+                  {/* Linha animada que expande no Hover e no Focus (Tab) */}
+                  <span className="absolute -bottom-1 left-0 h-px w-0 bg-neutral-900 dark:bg-neutral-100 group-hover:w-full group-focus-visible:w-full transition-all duration-500 ease-out"></span>
+                </span>
+              </button>
+            )}
             {showNav && links.length > 0 && (
               <nav className="hidden md:flex items-center gap-6">
                 {links.map((link) => authPlaceholder ? (

@@ -29,9 +29,13 @@
  * 5. {Neutral Purity & Serif Focus Governance}: Aplicação rigorosa de tons institucionais
  *    monocromáticos (`neutral-900`, `neutral-50`, `border-neutral-200`) e introdução
  *    da tipografia editorial em destaque (`serif`) alinhada ao design system oficial da SBX.
+ * 6. {Conta SBX Pay}: o botão "Como funciona a conta", ao lado de "Entrar na conta", abre a
+ *    página pública /sbxpay registrando a navegação como VISIT (`handleSbxPayClick`,
+ *    `utm_campaign=flow_sbxpay`), para a página abrir com `visit_id`/`visit_update_id` na URL.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
+ * @author Claude
  */
 
 import React, { useState, useEffect, useContext, useRef } from "react";
@@ -39,6 +43,7 @@ import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   Loader2,
   Plus,
+  User,
   UserPlus,
   ArrowRight,
   TriangleAlert,
@@ -367,6 +372,56 @@ export function ProdutosHome() {
     }
   };
 
+  /**
+   * Abre a página da conta SBX Pay (/sbxpay) registrando a navegação como VISIT,
+   * igual aos botões que levam à vitrine: a URL de destino volta do orquestrador com
+   * `visit_id` e `visit_update_id`, que a página precisa para o clique no logo e
+   * para continuar a mesma visita.
+   */
+  const handleSbxPayClick = async () => {
+    setLoading(true);
+    setActiveKey("sbxpay");
+    setErrorKey(null);
+
+    try {
+      const currentHref = window.location.href;
+      const urlParams = new URLSearchParams(window.location.search);
+      const existingVisitId = urlParams.get("visit_id");
+      const existingVisitUpdateId = urlParams.get("visit_update_id");
+
+      const visitResponse = await callOrchestrator(
+        {
+          action: "VISIT",
+          target_url: "/sbxpay",
+          origin_url: currentHref,
+          ...(existingVisitId && { visit_id: existingVisitId }),
+          ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),
+          interaction_context: {
+            origin_url: currentHref,
+            utm_source: "produtos_direct",
+            utm_medium: "referral",
+            utm_campaign: "flow_sbxpay",
+          },
+        },
+        "POST",
+      );
+
+      if (!visitResponse?.url) throw new Error("URL de visita ausente na resposta do orquestrador.");
+      performNavigation(visitResponse.url);
+    } catch (caught: unknown) {
+      const error = caught as CaughtError;
+      if (error && error.code === "SESSION_EXPIRED" && error.fallback_url) {
+        const safeUrl = new URL(error.fallback_url, window.location.origin);
+        window.location.href = safeUrl.pathname + safeUrl.search;
+        return;
+      }
+      setErrorKey("sbxpay");
+    } finally {
+      setLoading(false);
+      setActiveKey(null);
+    }
+  };
+
   // Carrega o estado de exibição dos botões da home (visible / coming_soon / no_offers)
   useEffect(() => {
     if (!isMounted || !sessionToken) return;
@@ -579,7 +634,7 @@ export function ProdutosHome() {
 
                       <div className="space-y-2 flex-1 text-left">
                         <div className="inline-flex items-center space-x-2 fill-gradient px-3 py-1 rounded-full text-white text-[10px] font-bold uppercase tracking-wider">
-                          <span>CONTA SBXPAY</span>
+                          <span>CONTA SBX PAY</span>
                         </div>
                         <h1 className="text-2xl md:text-4xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100 leading-[1.15]">
                           Segurança para <span className="serif font-normal text-neutral-900 dark:text-neutral-100">comprar e vender.</span>
@@ -618,7 +673,7 @@ export function ProdutosHome() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start pt-2">
+                    <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-2">
                       <button
                         disabled={loginLoading || loading}
                         onClick={() => {
@@ -637,11 +692,31 @@ export function ProdutosHome() {
                         {loginLoading ? (
                           <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
                         ) : (
-                          <UserPlus className="w-4 h-4" strokeWidth={1.25} />
+                          // Logado: pessoa ("Consultar a conta"); sem login: pessoa com "+" ("Entrar na conta")
+                          sessionToken ? (
+                            <User className="w-4 h-4" strokeWidth={1.25} />
+                          ) : (
+                            <UserPlus className="w-4 h-4" strokeWidth={1.25} />
+                          )
                         )}
                         <span className="font-jakarta tracking-tight">
-                          {loginLoading ? "Aguarde..." : "Entrar na conta"}
+                          {loginLoading ? "Aguarde..." : sessionToken ? "Consultar a conta" : "Entrar na conta"}
                         </span>
+                      </button>
+                      {/* Página pública explicando a conta SBX Pay (src/routes/sbxpay.lazy.tsx), aberta com VISIT */}
+                      <button
+                        type="button"
+                        disabled={loginLoading || loading}
+                        onClick={handleSbxPayClick}
+                        className={`group ${baseButtonClasses} border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 dark:hover:bg-white hover:text-white dark:hover:text-neutral-900 hover:border-neutral-900 dark:hover:border-white shadow-xs ${(loginLoading || loading) ? "opacity-50 cursor-not-allowed shadow-none" : ""}`}
+                      >
+                        {activeKey === "sbxpay" ? (
+                          <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
+                        ) : null}
+                        <span className="font-jakarta tracking-tight">
+                          {errorKey === "sbxpay" ? "Tentar novamente" : "Como funciona a conta"}
+                        </span>
+                        <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" strokeWidth={1.25} />
                       </button>
                     </div>
                   </div>
@@ -1297,9 +1372,9 @@ export function ProdutosHome() {
             className="h-16 w-16 md:h-20 md:w-20 object-contain"
           />
           <div className="flex flex-col gap-1 max-w-xl text-[11px] font-mono text-neutral-400">
-            <p className="font-medium text-white">&copy; 2026 sbXPAY. Todos os direitos reservados.</p>
+            <p className="font-medium text-white">&copy; 2026 SBX Pay. Todos os direitos reservados.</p>
             <p className="leading-relaxed">
-              sbXPAY Instituição de Pagamento Ltda. é uma instituição autorizada e regulada pelo Banco Central do
+              SBX Pay Instituição de Pagamento Ltda. é uma instituição autorizada e regulada pelo Banco Central do
               Brasil.
             </p>
           </div>

@@ -1710,7 +1710,7 @@ function SandboxPage() {
               <Card className="rounded-none border-neutral-200 dark:border-neutral-800 hover:shadow-md transition-shadow flex flex-col justify-start bg-white dark:bg-neutral-950">
                 <CardHeader>
                   <div className="h-20 w-20 flex items-center justify-center mb-1 overflow-hidden">
-                    <img src="/assets/home/conta-240.webp" alt="Conta sbXPAY" className="h-full w-full object-contain relative dark:hidden" /><img src="/assets/home/conta-dark-240.webp" alt="Conta sbXPAY" className="h-full w-full object-contain relative hidden dark:block" />
+                    <img src="/assets/home/conta-240.webp" alt="Conta SBX Pay" className="h-full w-full object-contain relative dark:hidden" /><img src="/assets/home/conta-dark-240.webp" alt="Conta SBX Pay" className="h-full w-full object-contain relative hidden dark:block" />
                   </div>
                   <CardTitle className="text-lg text-neutral-900 dark:text-neutral-100">Landing Wallet sbX</CardTitle>
                   <CardDescription className="min-h-[2.5rem] text-xs text-neutral-500 dark:text-neutral-400">

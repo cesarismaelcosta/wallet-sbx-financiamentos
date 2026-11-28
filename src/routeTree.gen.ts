@@ -19,6 +19,7 @@ import { Route as FinanciamentosRouteImport } from './routes/financiamentos'
 import { Route as GateRouteImport } from './routes/gate'
 import { Route as ParcelamentoRouteImport } from './routes/parcelamento'
 import { Route as ProdutosRouteImport } from './routes/produtos'
+import { Route as SbxpayRouteImport } from './routes/sbxpay'
 import { Route as SegurosRouteImport } from './routes/seguros'
 import { Route as AccountsSigninRouteImport } from './routes/accounts.signin'
 import { Route as ProdutosOfertasRouteImport } from './routes/produtos.ofertas'
@@ -53,9 +54,6 @@ const EmprestimosAutoEquityLazyRouteImport = createFileRoute(
 const EmprestimosHomeEquityLazyRouteImport = createFileRoute(
   '/emprestimos/home-equity',
 )()
-const FinanciamentosCartaoLazyRouteImport = createFileRoute(
-  '/financiamentos/cartao',
-)()
 const FinanciamentosImoveisLazyRouteImport = createFileRoute(
   '/financiamentos/imoveis',
 )()
@@ -69,7 +67,6 @@ const ParcelamentoCartaoLazyRouteImport = createFileRoute(
   '/parcelamento/cartao',
 )()
 const ProdutosIndexLazyRouteImport = createFileRoute('/produtos/')()
-const ProdutosOfferLazyRouteImport = createFileRoute('/produtos/offer')()
 const SegurosAutoLazyRouteImport = createFileRoute('/seguros/auto')()
 const BackofficeSandboxHelpLazyRouteImport = createFileRoute(
   '/backoffice/sandbox_/help',
@@ -117,6 +114,11 @@ const ProdutosRoute = ProdutosRouteImport.update({
   path: '/produtos',
   getParentRoute: () => rootRouteImport,
 } as any).lazy(() => import('./routes/produtos.lazy').then((d) => d.Route))
+const SbxpayRoute = SbxpayRouteImport.update({
+  id: '/sbxpay',
+  path: '/sbxpay',
+  getParentRoute: () => rootRouteImport,
+} as any).lazy(() => import('./routes/sbxpay.lazy').then((d) => d.Route))
 const SegurosRoute = SegurosRouteImport.update({
   id: '/seguros',
   path: '/seguros',
@@ -230,14 +232,6 @@ const EmprestimosHomeEquityLazyRoute =
   } as any).lazy(() =>
     import('./routes/emprestimos.home-equity.lazy').then((d) => d.Route),
   )
-const FinanciamentosCartaoLazyRoute =
-  FinanciamentosCartaoLazyRouteImport.update({
-    id: '/cartao',
-    path: '/cartao',
-    getParentRoute: () => FinanciamentosRoute,
-  } as any).lazy(() =>
-    import('./routes/financiamentos.cartao.lazy').then((d) => d.Route),
-  )
 const FinanciamentosImoveisLazyRoute =
   FinanciamentosImoveisLazyRouteImport.update({
     id: '/imoveis',
@@ -283,13 +277,6 @@ const ProdutosOfertasRoute = ProdutosOfertasRouteImport.update({
 } as any).lazy(() =>
   import('./routes/produtos.ofertas.lazy').then((d) => d.Route),
 )
-const ProdutosOfferLazyRoute = ProdutosOfferLazyRouteImport.update({
-  id: '/offer',
-  path: '/offer',
-  getParentRoute: () => ProdutosRoute,
-} as any).lazy(() =>
-  import('./routes/produtos.offer.lazy').then((d) => d.Route),
-)
 const SegurosAutoLazyRoute = SegurosAutoLazyRouteImport.update({
   id: '/auto',
   path: '/auto',
@@ -313,6 +300,7 @@ export interface FileRoutesByFullPath {
   '/gate': typeof GateRoute
   '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/produtos': typeof ProdutosRouteWithChildren
+  '/sbxpay': typeof SbxpayRoute
   '/seguros': typeof SegurosRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
   '/produtos/ofertas': typeof ProdutosOfertasRoute
@@ -329,12 +317,10 @@ export interface FileRoutesByFullPath {
   '/backoffice/users': typeof BackofficeUsersLazyRoute
   '/emprestimos/auto-equity': typeof EmprestimosAutoEquityLazyRoute
   '/emprestimos/home-equity': typeof EmprestimosHomeEquityLazyRoute
-  '/financiamentos/cartao': typeof FinanciamentosCartaoLazyRoute
   '/financiamentos/imoveis': typeof FinanciamentosImoveisLazyRoute
   '/financiamentos/simulacao': typeof FinanciamentosSimulacaoLazyRoute
   '/financiamentos/veiculos': typeof FinanciamentosVeiculosLazyRoute
   '/parcelamento/cartao': typeof ParcelamentoCartaoLazyRoute
-  '/produtos/offer': typeof ProdutosOfferLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice/': typeof BackofficeIndexLazyRoute
   '/produtos/': typeof ProdutosIndexLazyRoute
@@ -347,6 +333,7 @@ export interface FileRoutesByTo {
   '/financiamentos': typeof FinanciamentosRouteWithChildren
   '/gate': typeof GateRoute
   '/parcelamento': typeof ParcelamentoRouteWithChildren
+  '/sbxpay': typeof SbxpayRoute
   '/seguros': typeof SegurosRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
   '/produtos/ofertas': typeof ProdutosOfertasRoute
@@ -363,12 +350,10 @@ export interface FileRoutesByTo {
   '/backoffice/users': typeof BackofficeUsersLazyRoute
   '/emprestimos/auto-equity': typeof EmprestimosAutoEquityLazyRoute
   '/emprestimos/home-equity': typeof EmprestimosHomeEquityLazyRoute
-  '/financiamentos/cartao': typeof FinanciamentosCartaoLazyRoute
   '/financiamentos/imoveis': typeof FinanciamentosImoveisLazyRoute
   '/financiamentos/simulacao': typeof FinanciamentosSimulacaoLazyRoute
   '/financiamentos/veiculos': typeof FinanciamentosVeiculosLazyRoute
   '/parcelamento/cartao': typeof ParcelamentoCartaoLazyRoute
-  '/produtos/offer': typeof ProdutosOfferLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice': typeof BackofficeIndexLazyRoute
   '/produtos': typeof ProdutosIndexLazyRoute
@@ -384,6 +369,7 @@ export interface FileRoutesById {
   '/gate': typeof GateRoute
   '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/produtos': typeof ProdutosRouteWithChildren
+  '/sbxpay': typeof SbxpayRoute
   '/seguros': typeof SegurosRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
   '/produtos/ofertas': typeof ProdutosOfertasRoute
@@ -400,12 +386,10 @@ export interface FileRoutesById {
   '/backoffice/users': typeof BackofficeUsersLazyRoute
   '/emprestimos/auto-equity': typeof EmprestimosAutoEquityLazyRoute
   '/emprestimos/home-equity': typeof EmprestimosHomeEquityLazyRoute
-  '/financiamentos/cartao': typeof FinanciamentosCartaoLazyRoute
   '/financiamentos/imoveis': typeof FinanciamentosImoveisLazyRoute
   '/financiamentos/simulacao': typeof FinanciamentosSimulacaoLazyRoute
   '/financiamentos/veiculos': typeof FinanciamentosVeiculosLazyRoute
   '/parcelamento/cartao': typeof ParcelamentoCartaoLazyRoute
-  '/produtos/offer': typeof ProdutosOfferLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice/': typeof BackofficeIndexLazyRoute
   '/produtos/': typeof ProdutosIndexLazyRoute
@@ -422,6 +406,7 @@ export interface FileRouteTypes {
     | '/gate'
     | '/parcelamento'
     | '/produtos'
+    | '/sbxpay'
     | '/seguros'
     | '/accounts/signin'
     | '/produtos/ofertas'
@@ -438,12 +423,10 @@ export interface FileRouteTypes {
     | '/backoffice/users'
     | '/emprestimos/auto-equity'
     | '/emprestimos/home-equity'
-    | '/financiamentos/cartao'
     | '/financiamentos/imoveis'
     | '/financiamentos/simulacao'
     | '/financiamentos/veiculos'
     | '/parcelamento/cartao'
-    | '/produtos/offer'
     | '/seguros/auto'
     | '/backoffice/'
     | '/produtos/'
@@ -456,6 +439,7 @@ export interface FileRouteTypes {
     | '/financiamentos'
     | '/gate'
     | '/parcelamento'
+    | '/sbxpay'
     | '/seguros'
     | '/accounts/signin'
     | '/produtos/ofertas'
@@ -472,12 +456,10 @@ export interface FileRouteTypes {
     | '/backoffice/users'
     | '/emprestimos/auto-equity'
     | '/emprestimos/home-equity'
-    | '/financiamentos/cartao'
     | '/financiamentos/imoveis'
     | '/financiamentos/simulacao'
     | '/financiamentos/veiculos'
     | '/parcelamento/cartao'
-    | '/produtos/offer'
     | '/seguros/auto'
     | '/backoffice'
     | '/produtos'
@@ -492,6 +474,7 @@ export interface FileRouteTypes {
     | '/gate'
     | '/parcelamento'
     | '/produtos'
+    | '/sbxpay'
     | '/seguros'
     | '/accounts/signin'
     | '/produtos/ofertas'
@@ -508,12 +491,10 @@ export interface FileRouteTypes {
     | '/backoffice/users'
     | '/emprestimos/auto-equity'
     | '/emprestimos/home-equity'
-    | '/financiamentos/cartao'
     | '/financiamentos/imoveis'
     | '/financiamentos/simulacao'
     | '/financiamentos/veiculos'
     | '/parcelamento/cartao'
-    | '/produtos/offer'
     | '/seguros/auto'
     | '/backoffice/'
     | '/produtos/'
@@ -529,6 +510,7 @@ export interface RootRouteChildren {
   GateRoute: typeof GateRoute
   ParcelamentoRoute: typeof ParcelamentoRouteWithChildren
   ProdutosRoute: typeof ProdutosRouteWithChildren
+  SbxpayRoute: typeof SbxpayRoute
   SegurosRoute: typeof SegurosRouteWithChildren
   AccountsSigninRoute: typeof AccountsSigninRoute
 }
@@ -589,6 +571,13 @@ declare module '@tanstack/react-router' {
       path: '/produtos'
       fullPath: '/produtos'
       preLoaderRoute: typeof ProdutosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sbxpay': {
+      id: '/sbxpay'
+      path: '/sbxpay'
+      fullPath: '/sbxpay'
+      preLoaderRoute: typeof SbxpayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/seguros': {
@@ -703,13 +692,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EmprestimosHomeEquityLazyRouteImport
       parentRoute: typeof EmprestimosRoute
     }
-    '/financiamentos/cartao': {
-      id: '/financiamentos/cartao'
-      path: '/cartao'
-      fullPath: '/financiamentos/cartao'
-      preLoaderRoute: typeof FinanciamentosCartaoLazyRouteImport
-      parentRoute: typeof FinanciamentosRoute
-    }
     '/financiamentos/imoveis': {
       id: '/financiamentos/imoveis'
       path: '/imoveis'
@@ -750,13 +732,6 @@ declare module '@tanstack/react-router' {
       path: '/ofertas'
       fullPath: '/produtos/ofertas'
       preLoaderRoute: typeof ProdutosOfertasRouteImport
-      parentRoute: typeof ProdutosRoute
-    }
-    '/produtos/offer': {
-      id: '/produtos/offer'
-      path: '/offer'
-      fullPath: '/produtos/offer'
-      preLoaderRoute: typeof ProdutosOfferLazyRouteImport
       parentRoute: typeof ProdutosRoute
     }
     '/seguros/auto': {
@@ -827,14 +802,12 @@ const EmprestimosRouteWithChildren = EmprestimosRoute._addFileChildren(
 )
 
 interface FinanciamentosRouteChildren {
-  FinanciamentosCartaoLazyRoute: typeof FinanciamentosCartaoLazyRoute
   FinanciamentosImoveisLazyRoute: typeof FinanciamentosImoveisLazyRoute
   FinanciamentosSimulacaoLazyRoute: typeof FinanciamentosSimulacaoLazyRoute
   FinanciamentosVeiculosLazyRoute: typeof FinanciamentosVeiculosLazyRoute
 }
 
 const FinanciamentosRouteChildren: FinanciamentosRouteChildren = {
-  FinanciamentosCartaoLazyRoute: FinanciamentosCartaoLazyRoute,
   FinanciamentosImoveisLazyRoute: FinanciamentosImoveisLazyRoute,
   FinanciamentosSimulacaoLazyRoute: FinanciamentosSimulacaoLazyRoute,
   FinanciamentosVeiculosLazyRoute: FinanciamentosVeiculosLazyRoute,
@@ -858,13 +831,11 @@ const ParcelamentoRouteWithChildren = ParcelamentoRoute._addFileChildren(
 
 interface ProdutosRouteChildren {
   ProdutosOfertasRoute: typeof ProdutosOfertasRoute
-  ProdutosOfferLazyRoute: typeof ProdutosOfferLazyRoute
   ProdutosIndexLazyRoute: typeof ProdutosIndexLazyRoute
 }
 
 const ProdutosRouteChildren: ProdutosRouteChildren = {
   ProdutosOfertasRoute: ProdutosOfertasRoute,
-  ProdutosOfferLazyRoute: ProdutosOfferLazyRoute,
   ProdutosIndexLazyRoute: ProdutosIndexLazyRoute,
 }
 
@@ -892,6 +863,7 @@ const rootRouteChildren: RootRouteChildren = {
   GateRoute: GateRoute,
   ParcelamentoRoute: ParcelamentoRouteWithChildren,
   ProdutosRoute: ProdutosRouteWithChildren,
+  SbxpayRoute: SbxpayRoute,
   SegurosRoute: SegurosRouteWithChildren,
   AccountsSigninRoute: AccountsSigninRoute,
 }
