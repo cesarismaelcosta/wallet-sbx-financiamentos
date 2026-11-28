@@ -104,9 +104,10 @@ const revealOnLoad = {
   },
 };
 
-// Exibição de cada botão (visible / coming_soon / oculto) vem do banco:
+// Exibição de cada botão (visible / coming_soon / no_offers / oculto) vem do banco:
 // orchestrator_configs.home_key / home_status / home_order, lidos pela edge
-// `orchestrator-configs?mode=home` (ver cabeçalho daquela função).
+// `orchestrator-configs?mode=home` (ver cabeçalho daquela função). `no_offers`:
+// a edge conferiu na Superbid (home_offer_filter) e não há lote aberto.
 // Botão sem linha na tabela (ou com home_status = hidden) não aparece.
 const flowsConfig: Record<string, FlowConfig> = {
   cartao: { isDirect: false, route: "/produtos/offer", flowKey: "Cartão" },
@@ -366,7 +367,7 @@ export function ProdutosHome() {
     }
   };
 
-  // Carrega o estado de exibição dos botões da home (visible / coming_soon)
+  // Carrega o estado de exibição dos botões da home (visible / coming_soon / no_offers)
   useEffect(() => {
     if (!isMounted || !sessionToken) return;
     let cancelled = false;
@@ -447,13 +448,18 @@ export function ProdutosHome() {
 
     // Exibição vinda do banco (orchestrator-configs?mode=home):
     // carregando ou erro -> desabilitado | sem status -> não aparece |
-    // coming_soon -> desabilitado com "Em breve" | visible -> ativo
+    // coming_soon -> desabilitado com "Em breve" |
+    // no_offers -> desabilitado com "Aguarde novos lotes" | visible -> ativo
     const homeStatus = homeProducts?.[configKey];
     const isHomeLoading = homeProducts === null || homeProductsError;
     if (!isHomeLoading && !homeStatus) return null;
 
-    if (isHomeLoading || homeStatus === "coming_soon") {
-      const isComingSoon = !isHomeLoading && homeStatus === "coming_soon";
+    if (isHomeLoading || homeStatus === "coming_soon" || homeStatus === "no_offers") {
+      const disabledTag = isHomeLoading
+        ? null
+        : homeStatus === "coming_soon"
+          ? "Em breve"
+          : "Aguarde novos lotes";
       return (
         <button 
           disabled 
@@ -461,9 +467,9 @@ export function ProdutosHome() {
           className={`${baseButtonClasses} border border-neutral-200 dark:border-neutral-800 text-neutral-400 dark:text-neutral-600 bg-neutral-50 dark:bg-neutral-900 cursor-not-allowed`}
         >
           <span className="font-jakarta tracking-tight text-center">{label}</span>
-          {isComingSoon ? (
+          {disabledTag ? (
             <span className="shrink-0 border border-neutral-300 dark:border-neutral-700 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-              Em breve
+              {disabledTag}
             </span>
           ) : (
             <ArrowRight className="w-4 h-4" strokeWidth={1.25} />

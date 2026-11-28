@@ -14,9 +14,10 @@ import { withSecurity } from "../_shared/server.ts";
 
 /**
  * FUNÇÃO DE LOG PADRONIZADA
- * Centraliza o rastreio do pipeline respeitando a flag DEBUG_MODE.
+ * logError: erro com contexto, código e mensagem curta (sem payload).
  */
-import { debugLog, logError } from "../_shared/logger.ts";
+import { logError } from "../_shared/logger.ts";
+import { sendSystemAlert } from "../_shared/alert.ts";
 
 /**
  * Anexo só do bucket `logos`, com nome simples (letras, números, ponto, hífen, sublinhado).
@@ -26,7 +27,6 @@ import { debugLog, logError } from "../_shared/logger.ts";
 const SAFE_ATTACHMENT_PATH = /^logos\/[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
 const isSafeAttachmentPath = (path: unknown): path is string =>
   typeof path === "string" && SAFE_ATTACHMENT_PATH.test(path) && !path.includes("..");
-import { sendSystemAlert } from "../_shared/alert.ts";
 
 serve(withSecurity('notification-gateway', async (req: Request) => {
   // 1. AUTENTICAÇÃO E SEGURANÇA
@@ -105,7 +105,7 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
 
     // 6. DISPARO DA NOTIFICAÇÃO
     await transporter.sendMail({
-      from: senderEmail,
+      from: { name: "Wallet sbX Financiamentos e Seguros", address: senderEmail },
       to: notif.recipient,
       subject: notif.subject || "Notificação Superbid",
       html: notif.channel === 'email' ? notif.rendered_content : undefined,
@@ -115,7 +115,9 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
 
     // 7. MIGRAÇÃO PARA O HISTÓRICO (Auditoria)
     // Garante um snapshot exato de tudo que foi disparado, preservando os metadados.
-    await supabase
+    // Depois do envio nada pode lançar erro: o catch voltaria a notificação para 'pending'
+    // e o cliente receberia o e-mail de novo. Falha aqui só é registrada.
+    const { error: archiveError } = await supabase
       .from('notifications')
       .insert({ 
         id: notif.id,
@@ -136,19 +138,33 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
         created_at: notif.created_at
       });
 
+    if (archiveError) {
+      // Não apaga da Outbox: o registro fica como prova do envio (status 'processing',
+      // o dispatcher não reenvia) com o motivo em error_message.
+      logError("notification-gateway: enviada, mas falhou ao arquivar no histórico", archiveError, { notification_id: targetId });
+      await supabase
+        .from('notification_outbox')
+        .update({ error_message: `Enviada; falha ao arquivar: ${archiveError.message}`, updated_at: new Date().toISOString() })
+        .eq('id', targetId);
+      return { status: 200, data: { status: "sent_not_archived", id: targetId } };
+    }
+
     // 8. FAXINA DA FILA QUENTE
     // Remove o registro processado da Outbox para manter a fila enxuta.
-    await supabase
+    const { error: cleanupError } = await supabase
       .from('notification_outbox')
       .delete()
       .eq('id', targetId);
+    if (cleanupError) {
+      logError("notification-gateway: enviada e arquivada, mas falhou ao remover da Outbox", cleanupError, { notification_id: targetId });
+    }
 
     console.log(`SUCESSO: Notificação ${targetId} enviada e arquivada.`);
     return { status: 200, data: { status: "success", id: targetId } };
 
   } catch (caught: unknown) {
     const err = caught as Error;
-    debugLog("[GATEWAY FATAL]:", err.message);
+    logError("notification-gateway", err, { notification_id: targetId });
     
     // 9. CONTROLE DE RETRY E DEAD LETTER QUEUE (DLQ)
     // Evita loop infinito incrementando o contador e definindo morte térmica (dead_letter) se necessário.

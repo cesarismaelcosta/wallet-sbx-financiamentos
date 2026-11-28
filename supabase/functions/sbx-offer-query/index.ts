@@ -34,7 +34,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
-import { debugLog } from "../_shared/logger.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
 import type { Vehicle } from "../_shared/types.ts";
 import type { UpstreamOffer, UpstreamAuction, UpstreamGroup, UpstreamProperty, UpstreamPhoto } from "../_shared/hydrate-data.ts";
 
@@ -182,9 +182,9 @@ serve(
           filter = "product.subCategory.category.description:maquinas_pesadas";
           break;
         case "Fin. Imobiliário":
-          // Sem a keyword "financiamentosuperbidpay" por enquanto: o financiamento de
-          // imóveis é da FlowCredi e vale para qualquer imóvel aberto da categoria.
-          keyword = "";
+          // Mesma marcação dos veículos: só imóveis com "financiamentosuperbidpay"
+          // na descrição do lote (padrão; configurável em offer_query_keyword, abaixo).
+          keyword = "financiamentosuperbidpay";
           filter = "product.productType.description:imoveis";
           if (propertyCategory) filter += `;product.subCategory.category.description:${propertyCategory}`;
           if (stateName) filter += `;product.location.state:${stateName}`;
@@ -204,6 +204,39 @@ serve(
           throw Object.assign(new Error(`Regra de filtro não mapeada para: ${productName}`), {
             errorCode: "UNMAPPED_PRODUCT_RULE",
           });
+      }
+
+      // Keyword configurável (orchestrator_configs.offer_query_keyword, migração 20261128120000):
+      // linhas do botão da home da categoria do produto (category_types.product_id).
+      // A primeira preenchida vale; todas vazias = sem keyword (todos os lotes abertos,
+      // para teste). Sem linha ou erro na leitura: mantém o padrão acima. Mesma regra
+      // da contagem da home (orchestrator-configs ?mode=home).
+      if (keyword) {
+        try {
+          const { data: categories, error: catError } = await supabase
+            .from("category_types")
+            .select("id")
+            .eq("product_id", Number(productId));
+          if (catError) throw catError;
+          const categoryIds = (categories || []).map((c: { id: number }) => c.id);
+          if (categoryIds.length > 0) {
+            const { data: rows, error: cfgError } = await supabase
+              .from("orchestrator_configs")
+              .select("offer_query_keyword")
+              .eq("config_type", "CATEGORY")
+              .in("lookup_id", categoryIds)
+              .not("home_key", "is", null);
+            if (cfgError) throw cfgError;
+            if (rows && rows.length > 0) {
+              const configured = rows
+                .map((r: { offer_query_keyword: string | null }) => (r.offer_query_keyword || "").trim())
+                .find((kw: string) => kw !== "");
+              keyword = configured || "";
+            }
+          }
+        } catch (cfgErr) {
+          logError("sbx-offer-query: leitura de offer_query_keyword (mantém o padrão)", cfgErr, { productId });
+        }
       }
 
       debugLog(

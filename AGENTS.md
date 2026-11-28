@@ -56,6 +56,18 @@ Edge Functions principais:
 - Textos de página em `page_configs`, FAQs em `page_faqs`, aceites em `consent_configs`.
 - **Toda chave nova em `rules`/`page_configs` precisa estar editável no Backoffice**
   (`src/routes/backoffice.routes.lazy.tsx`).
+- **Botões da home**: colunas `home_key`, `home_status` (`visible`/`coming_soon`/`hidden`),
+  `home_order` e `home_offer_filter` (migração 20261128100000), lidas pela `orchestrator-configs`
+  (`?mode=home`). Botão `visible` com `home_offer_filter` é conferido na Superbid (keyword
+  `financiamentosuperbidpay` + o filtro, `pageSize=1`, ambiente do token): total 0 → `no_offers`,
+  botão desabilitado com "Aguarde novos lotes". Falha da Superbid mantém `visible`. Filtro vazio
+  não confere (cartão, equity, seguros). O filtro é o mesmo da lista (`sbx-offer-query`).
+- **Lotes com financiamento**: carros, caminhões, máquinas e imóveis só listam lotes com
+  `financiamentosuperbidpay` na descrição (marcação da Superbid). A palavra é configurável em
+  `orchestrator_configs.offer_query_keyword` (migração 20261128120000, campo "Palavra-chave dos
+  lotes" no backoffice), lida pela contagem da home e pela lista (`sbx-offer-query`) com a mesma
+  regra: a primeira preenchida entre as linhas do botão (PF e PJ); todas vazias = todos os lotes
+  abertos (teste). Sem linha configurada, vale `financiamentosuperbidpay`.
 
 ## 5. Nomes
 

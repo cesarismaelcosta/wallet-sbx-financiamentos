@@ -36,6 +36,13 @@
  * - home_key: botão da home (chave do flowsConfig em produtos.index.lazy.tsx).
  * - home_status: visible | coming_soon (Em breve, desabilitado) | hidden.
  * - home_order: ordem do botão. Migração: 20261003120000_orchestrator_configs_home_fields.sql
+ * - home_offer_filter: filtro da Superbid para contar os lotes do botão (com a palavra
+ *   financiamentosuperbidpay). Com filtro e total 0, a home mostra o botão desabilitado
+ *   com "Aguarde novos lotes". Vazio = não conta. Migração: 20261128100000_home_offer_filter.sql
+ * - offer_query_keyword: palavra (keyword) da consulta de lotes na Superbid, usada na contagem
+ *   da home e na lista (sbx-offer-query). Padrão financiamentosuperbidpay; vazio = todos os
+ *   lotes abertos (teste). Vale a primeira preenchida entre as linhas do botão (PF e PJ).
+ *   Migração: 20261128120000_offer_query_keyword.sql
  *
  * ---------------------------------------------------------------------------
  * SQL DAS RPCs (referência — manter sincronizado com o banco)
@@ -94,6 +101,12 @@
  *       home_key = NULLIF(TRIM(p_payload->>'home_key'), ''),
  *       home_status = COALESCE(NULLIF(p_payload->>'home_status', ''), 'hidden'),
  *       home_order = NULLIF(p_payload->>'home_order', '')::INT,
+ *       home_offer_filter = CASE WHEN p_payload ? 'home_offer_filter'
+ *                                THEN NULLIF(TRIM(p_payload->>'home_offer_filter'), '')
+ *                                ELSE home_offer_filter END,
+ *       offer_query_keyword = CASE WHEN p_payload ? 'offer_query_keyword'
+ *                                  THEN NULLIF(TRIM(p_payload->>'offer_query_keyword'), '')
+ *                                  ELSE offer_query_keyword END,
  *       is_integrated = (p_payload->>'is_integrated')::BOOLEAN,
  *       integration_details = p_payload->'integration_details',
  *       rules = p_payload->'rules',
@@ -105,13 +118,14 @@
  *   ELSE
  *     INSERT INTO orchestrator_configs (
  *       lookup_id, config_type, entity_type, page_url, integration_method, partner_id, is_active,
- *       home_key, home_status, home_order, is_integrated,
+ *       home_key, home_status, home_order, home_offer_filter, offer_query_keyword, is_integrated,
  *       integration_details, rules, page_configs, consent_configs, page_faqs
  *     ) VALUES (
  *       (p_payload->>'lookup_id')::BIGINT, p_payload->>'config_type', p_payload->>'entity_type', p_payload->>'page_url',
  *       p_payload->>'integration_method', (p_payload->>'partner_id')::BIGINT, COALESCE((p_payload->>'is_active')::BOOLEAN, true),
  *       NULLIF(TRIM(p_payload->>'home_key'), ''), COALESCE(NULLIF(p_payload->>'home_status', ''), 'hidden'),
- *       NULLIF(p_payload->>'home_order', '')::INT,
+ *       NULLIF(p_payload->>'home_order', '')::INT, NULLIF(TRIM(p_payload->>'home_offer_filter'), ''),
+ *       NULLIF(TRIM(p_payload->>'offer_query_keyword'), ''),
  *       COALESCE((p_payload->>'is_integrated')::BOOLEAN, true), p_payload->'integration_details', p_payload->'rules',
  *       p_payload->'page_configs', p_payload->'consent_configs', p_payload->'page_faqs'
  *     );
@@ -187,6 +201,8 @@ type OrchestratorRow = {
   home_key?: string | null;
   home_status?: string;
   home_order?: number | null;
+  home_offer_filter?: string | null;
+  offer_query_keyword?: string | null;
   is_integrated?: boolean;
   page_configs?: PageConfigs | null;
   integration_details?: IntegrationDetails | null;
@@ -681,6 +697,8 @@ function OrchestratorConfigEditor({
     home_key: initialData?.home_key || "none",
     home_status: initialData?.home_status || "hidden",
     home_order: initialData?.home_order != null ? String(initialData.home_order) : "",
+    home_offer_filter: initialData?.home_offer_filter || "",
+    offer_query_keyword: initialData?.offer_query_keyword || "",
     is_integrated: initialData?.is_integrated ?? true,
   });
 
@@ -747,6 +765,8 @@ function OrchestratorConfigEditor({
         home_key: formData.home_key === "none" ? null : formData.home_key,
         home_status: formData.home_key === "none" ? "hidden" : formData.home_status,
         home_order: formData.home_key === "none" || formData.home_order === "" ? null : Number(formData.home_order),
+        home_offer_filter: formData.home_key === "none" || !formData.home_offer_filter.trim() ? null : formData.home_offer_filter.trim(),
+        offer_query_keyword: formData.home_key === "none" || !formData.offer_query_keyword.trim() ? null : formData.offer_query_keyword.trim(),
         is_integrated: formData.is_integrated,
         integration_details: integrationDetailsToSave,
         rules: parsedPreview.rules || JSON.parse(jsonEditors.rules || "{}"),
@@ -892,8 +912,16 @@ function OrchestratorConfigEditor({
                         <label className="text-[10px] font-medium text-muted-foreground uppercase">Ordem</label>
                         <Input type="number" min={1} value={formData.home_order} onChange={(e) => setFormData({ ...formData, home_order: e.target.value })} disabled={formData.home_key === "none"} className="h-10 rounded-none text-xs border-border bg-background focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" placeholder="Ex: 1" />
                       </div>
+                      <div className="space-y-1.5 sm:col-span-2">
+                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Filtro de lotes (Superbid)</label>
+                        <Input value={formData.home_offer_filter} onChange={(e) => setFormData({ ...formData, home_offer_filter: e.target.value })} disabled={formData.home_key === "none"} className="h-10 rounded-none text-xs border-border bg-background focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground font-mono" placeholder="Ex: product.subCategory.category.description:carros" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Palavra-chave dos lotes</label>
+                        <Input value={formData.offer_query_keyword} onChange={(e) => setFormData({ ...formData, offer_query_keyword: e.target.value })} disabled={formData.home_key === "none"} className="h-10 rounded-none text-xs border-border bg-background focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground font-mono" placeholder="Ex: financiamentosuperbidpay" />
+                      </div>
                     </div>
-                    <p className="text-[10px] text-muted-foreground">Visível: aparece e pode clicar · Em breve: aparece desabilitado · Oculto: não aparece.</p>
+                    <p className="text-[10px] text-muted-foreground">Visível: aparece e pode clicar · Em breve: aparece desabilitado · Oculto: não aparece · Filtro de lotes: sem lote aberto com financiamento, aparece desabilitado com "Aguarde novos lotes" (vazio = não confere) · Palavra-chave: só lotes com a palavra, na home e na lista (vazio = todos os lotes abertos).</p>
                   </div>
                   <div className="col-span-2 grid grid-cols-2 gap-4 pt-2">
                     <div className="p-3.5 bg-muted border border-border rounded-none flex items-center justify-between">
