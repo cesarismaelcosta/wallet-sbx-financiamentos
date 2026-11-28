@@ -65,14 +65,18 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Wallet sbX — Financiamentos e Seguros" },
-      { name: "description", content: "Simule 100% online, sem compromisso, financiamentos, linhas de crédito com garantia e seguros. Condições exclusivas para clientes da Superbid." },
+      { name: "description", content: "Financiamento de veículos e imóveis, parcelamento no cartão, empréstimo com garantia e seguro auto para clientes Superbid. Simule 100% online." },
       { property: "og:title", content: "Wallet sbX — Financiamentos e Seguros" },
-      { property: "og:description", content: "Simule sem compromisso e negocie as melhores condições com um especialista." },
+      { property: "og:description", content: "Financiamento de veículos e imóveis, parcelamento no cartão, empréstimo com garantia e seguro auto para clientes Superbid. Simule 100% online." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
-      { rel: "icon", href: "data:," },
+      // Favicon: pastilha sbX e-trade (public/assets/home/sbx-e-trade-dark.png), em public/
+      { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
+      { rel: "icon", type: "image/png", href: "/favicon-32.png", sizes: "32x32" },
+      { rel: "icon", type: "image/png", href: "/favicon-192.png", sizes: "192x192" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
       { rel: "stylesheet", href: appCss },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
@@ -132,7 +136,7 @@ function RootComponent() {
             // ===================================================================
             // 🟢 TRILHA CLIENTES (Financial Auth Injection)
             // ===================================================================
-            // Protege rotas como /produtos, /financiamentos, /seguros, /emprestimos e /accounts/signin.
+            // Protege rotas como /produtos, /financiamentos, /parcelamento, /seguros, /emprestimos e /accounts/signin.
             // Envelopar aqui previne a destruição da sessão durante transições de URL.
             <FinancialAuthProvider>
               <Outlet />

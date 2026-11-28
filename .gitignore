@@ -34,3 +34,7 @@ dist-ssr
 # Locais (não versionar)
 Claude outputs/
 test-db.mjs
+
+Claude outputs/
+
+supabase/.temp/

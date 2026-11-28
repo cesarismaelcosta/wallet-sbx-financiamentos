@@ -19,6 +19,12 @@
  *    A função é imune a adulterações de URL via Query String, pois o ambiente 
  *    (`production` | `staging`) é lido estritamente do token JWT assinado.
  * 
+ * 2.1. ENTRADA E ERROS:
+ *    `event_id` só com números (1 a 12 dígitos); fora disso, 400 sem chamar a Superbid
+ *    (o valor entra no filtro da consulta deles). Chamada à Superbid com limite de 8 s
+ *    (504 `UPSTREAM_TIMEOUT`). O cliente recebe só o código e uma mensagem fixa;
+ *    o detalhe do erro vai para o log (`logError`).
+ * 
  * 3. NORMALIZAÇÃO DE CONTRATO (SNAKE_CASE):
  *    Transforma o payload heterogêneo da Superbid em um contrato previsível, 
  *    facilmente consumível pelo front-end, garantindo que campos como 
@@ -30,7 +36,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
-import { debugLog } from "../_shared/logger.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
 
 /** Estágio do pipeline do evento na API da Superbid. */
 type UpstreamStage = {
@@ -44,6 +50,21 @@ type UpstreamStage = {
   initialBidValue?: number | null;
   formattedInitialBidValue?: string | null;
 };
+
+/** `event_id` aceito: só números (vai no filtro da consulta da Superbid). */
+const EVENT_ID_RE = /^\d{1,12}$/;
+
+/** Tempo máximo de espera pela Superbid. */
+const UPSTREAM_TIMEOUT_MS = 8000;
+
+/** Status HTTP e mensagem devolvidos ao cliente por código de erro (o detalhe fica só no log). */
+const CLIENT_ERRORS: Record<string, { status: number; message: string }> = {
+  MISSING_EVENT_ID: { status: 400, message: "O parâmetro 'event_id' é obrigatório." },
+  INVALID_EVENT_ID: { status: 400, message: "O parâmetro 'event_id' é inválido." },
+  EVENT_NOT_FOUND: { status: 404, message: "Evento não encontrado." },
+  UPSTREAM_TIMEOUT: { status: 504, message: "Erro interno no processamento do evento." },
+};
+const DEFAULT_CLIENT_ERROR = { status: 500, message: "Erro interno no processamento do evento." };
 
 const EVENT_BASE_URLS = {
   production: "https://event-query.superbid.net",
@@ -75,6 +96,10 @@ serve(withSecurity('sbx-event', async (req: Request, ctx?: RequestContext) => {
       throw Object.assign(new Error("O parâmetro 'event_id' é obrigatório."), { errorCode: "MISSING_EVENT_ID" });
     }
 
+    if (!EVENT_ID_RE.test(eventId)) {
+      throw Object.assign(new Error("event_id fora do formato numérico."), { errorCode: "INVALID_EVENT_ID" });
+    }
+
     const env = auth?.environment || "staging";
     const eventBaseUrl = EVENT_BASE_URLS[env] || EVENT_BASE_URLS.staging;
 
@@ -83,15 +108,23 @@ serve(withSecurity('sbx-event', async (req: Request, ctx?: RequestContext) => {
     
     debugLog(`[sbx-event] Buscando evento ID: ${eventId} [${env}]`);
 
-    const response = await fetch(upstreamUrl, {
-      method: "GET",
-      headers: { 
-        "Accept": "application/json", 
-        "Content-Type": "application/json",
-        "Origin": "https://www.superbid.net",
-        "Referer": "https://www.superbid.net/"
-      },
-    });
+    let response: Response;
+    try {
+      response = await fetch(upstreamUrl, {
+        method: "GET",
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        headers: {
+          "Accept": "application/json",
+          "Content-Type": "application/json",
+          "Origin": "https://www.superbid.net",
+          "Referer": "https://www.superbid.net/"
+        },
+      });
+    } catch (fetchErr: unknown) {
+      const name = (fetchErr as Error | null)?.name;
+      const errorCode = name === "TimeoutError" || name === "AbortError" ? "UPSTREAM_TIMEOUT" : "UPSTREAM_ERROR";
+      throw Object.assign(new Error(`Falha ao chamar a Superbid: ${(fetchErr as Error | null)?.message || name}`), { errorCode });
+    }
 
     if (!response.ok) {
       throw Object.assign(new Error(`Falha Upstream API: Status ${response.status}`), { errorCode: "UPSTREAM_ERROR" });
@@ -116,7 +149,8 @@ serve(withSecurity('sbx-event', async (req: Request, ctx?: RequestContext) => {
         event: {
           event_id: String(rawEvento.id || ""),
           event_description: rawEvento.fullDescription || rawEvento.desc || "",
-          event_start_date: rawEvento.eventPipeline?.stages?.[0]?.beginDate || rawEvento.firstOfferCloseDate || "",
+          // Início do evento só do pipeline; sem pipeline fica vazio (firstOfferCloseDate é data de ENCERRAMENTO do 1º lote, não de início)
+          event_start_date: rawEvento.eventPipeline?.stages?.[0]?.beginDate || "",
           event_end_date: rawEvento.endDate || "",
           modality_id: rawEvento.modalityId ?? null,
           modality_desc: rawEvento.modalityDesc || "",
@@ -169,15 +203,17 @@ serve(withSecurity('sbx-event', async (req: Request, ctx?: RequestContext) => {
 
   } catch (caught: unknown) {
     const err = caught as Error & { errorCode?: string };
-    debugLog(`[sbx-event] 💥 Falha: ${err.message} | Code: ${err.errorCode || 'UNKNOWN'}`);
-    const statusCode = ["MISSING_EVENT_ID", "EVENT_NOT_FOUND"].includes(err.errorCode as string) ? (err.errorCode === "EVENT_NOT_FOUND" ? 404 : 400) : 500;
-    
+    const code = err.errorCode || "UNKNOWN_ERROR";
+    // Detalhe só no log (sem dados pessoais); o cliente recebe código + mensagem fixa.
+    logError("sbx-event", err, { code });
+    const clientError = CLIENT_ERRORS[code] || DEFAULT_CLIENT_ERROR;
+
     return {
-      status: statusCode,
-      data: { 
-        success: false, 
-        code: err.errorCode || "UNKNOWN_ERROR", 
-        message: err.message || "Erro interno no processamento do evento." 
+      status: clientError.status,
+      data: {
+        success: false,
+        code,
+        message: clientError.message
       }
     };
   }

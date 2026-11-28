@@ -110,11 +110,11 @@ const revealOnLoad = {
 // a edge conferiu na Superbid (home_offer_filter) e não há lote aberto.
 // Botão sem linha na tabela (ou com home_status = hidden) não aparece.
 const flowsConfig: Record<string, FlowConfig> = {
-  cartao: { isDirect: false, route: "/produtos/offer", flowKey: "Cartão" },
-  carros: { isDirect: false, route: "/produtos/offer", flowKey: "Carros" },
-  caminhoes: { isDirect: false, route: "/produtos/offer", flowKey: "Caminhões" },
-  imoveis: { isDirect: false, route: "/produtos/offer", flowKey: "Imóveis" },
-  floorPlan: { isDirect: false, route: "/produtos/offer", flowKey: "Vendedor" },
+  cartao: { isDirect: false, route: "/produtos/ofertas", flowKey: "Cartão" },
+  carros: { isDirect: false, route: "/produtos/ofertas", flowKey: "Carros" },
+  caminhoes: { isDirect: false, route: "/produtos/ofertas", flowKey: "Caminhões" },
+  imoveis: { isDirect: false, route: "/produtos/ofertas", flowKey: "Imóveis" },
+  floorPlan: { isDirect: false, route: "/produtos/ofertas", flowKey: "Vendedor" },
   equityCarro: { isDirect: true, productId: "7" },
   equityImovel: { isDirect: true, productId: "6" },
   seguroResidencial: { isDirect: true, productId: "10" },
@@ -449,25 +449,22 @@ export function ProdutosHome() {
     // Exibição vinda do banco (orchestrator-configs?mode=home):
     // carregando ou erro -> desabilitado | sem status -> não aparece |
     // coming_soon -> desabilitado com "Em breve" |
-    // no_offers -> desabilitado com "Aguarde novos lotes" | visible -> ativo
+    // no_offers -> desabilitado, rótulo trocado por "Aguarde novos lotes" | visible -> ativo
     const homeStatus = homeProducts?.[configKey];
     const isHomeLoading = homeProducts === null || homeProductsError;
     if (!isHomeLoading && !homeStatus) return null;
 
     if (isHomeLoading || homeStatus === "coming_soon" || homeStatus === "no_offers") {
-      const disabledTag = isHomeLoading
-        ? null
-        : homeStatus === "coming_soon"
-          ? "Em breve"
-          : "Aguarde novos lotes";
+      const isNoOffers = !isHomeLoading && homeStatus === "no_offers";
+      const disabledTag = !isHomeLoading && homeStatus === "coming_soon" ? "Em breve" : null;
       return (
         <button 
           disabled 
           // Mantém a mesma base, apenas muda a cor para o padrão "desabilitado"
           className={`${baseButtonClasses} border border-neutral-200 dark:border-neutral-800 text-neutral-400 dark:text-neutral-600 bg-neutral-50 dark:bg-neutral-900 cursor-not-allowed`}
         >
-          <span className="font-jakarta tracking-tight text-center">{label}</span>
-          {disabledTag ? (
+          <span className="font-jakarta tracking-tight text-center">{isNoOffers ? "Aguarde novos lotes" : label}</span>
+          {isNoOffers ? null : disabledTag ? (
             <span className="shrink-0 border border-neutral-300 dark:border-neutral-700 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
               {disabledTag}
             </span>
@@ -1055,7 +1052,7 @@ export function ProdutosHome() {
                     </div>
                     <p className="text-sm md:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-2xl">
                       Use seu carro ou imóvel como garantia e consiga um empréstimo com taxas menores e prazo de até
-                      120x. É um jeito de aproveitar novas oportunidades sem se descapitalizar.
+                      240x. É um jeito de aproveitar novas oportunidades sem se descapitalizar.
                     </p>
                     <div className="flex flex-col md:flex-row gap-4 w-full max-w-2xl">
                       {renderButton("Crédito com seu carro", "equityCarro")}

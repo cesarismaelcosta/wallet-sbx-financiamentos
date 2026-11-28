@@ -16,19 +16,19 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/produtos")({
   head: () => ({
     meta: [
-      { title: "Cartão, Veículos, Imóveis e Empréstimos | Wallet sbX" },
+      { title: "Carro e Imóvel de Leilão Financiado | Wallet sbX" },
       {
         name: "description",
         content:
-          "Simule cartão de crédito, empréstimo com garantia de carro ou imóvel e seguros. Financie carros e caminhões anunciados na Superbid, 100% online, com sua Wallet sbX.",
+          "Financie carros, caminhões e imóveis de leilão da Superbid, parcele no cartão em até 18x e cote seguro auto. Simule 100% online.",
       },
-      { property: "og:title", content: "Cartão, Veículos, Imóveis e Empréstimos | Superbid | Wallet sbX" },
+      { property: "og:title", content: "Carro e Imóvel de Leilão Financiado | Superbid | Wallet sbX" },
       {
         property: "og:description",
         content:
-          "Simule cartão de crédito, empréstimo com garantia de carro ou imóvel e seguros. Financie carros e caminhões anunciados na Superbid, 100% online, com sua Wallet sbX.",
+          "Financie carros, caminhões e imóveis de leilão da Superbid, parcele no cartão em até 18x e cote seguro auto. Simule 100% online.",
       },
     ],
-    links: [{ rel: "canonical", href: "https://wallet.sbx.com.br/produtos" }],
+    links: [{ rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/produtos" }],
   }),
 });

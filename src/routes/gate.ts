@@ -193,6 +193,8 @@ function GateBridge() {
 }
 
 export const Route = createFileRoute("/gate")({
+  // Página interna: fora do Google
+  head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   server: {
     handlers: {
       POST: ({ request }) => handlePost(request),

@@ -16,13 +16,13 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/financiamentos")({
   head: () => ({
     meta: [
-      { title: "Financiamento de Veículos e Cartão | Wallet sbX" },
-      { name: "description", content: "Simule financiamento de veículos e cartão de crédito 100% online, sem compromisso. Condições exclusivas para clientes Superbid com a sua Wallet sbX." },
-      { property: "og:title", content: "Financiamento de Veículos e Cartão | Superbid | Wallet sbX" },
-      { property: "og:description", content: "Simule financiamento de veículos e cartão de crédito 100% online, sem compromisso. Condições exclusivas para clientes Superbid com a sua Wallet sbX." },
+      { title: "Financiamento de Carros, Caminhões e Imóveis de Leilão" },
+      { name: "description", content: "Financie carro, caminhão ou imóvel de leilão da Superbid no CPF ou no CNPJ, para você ou sua empresa: veículos em até 60x e imóveis em até 420 meses." },
+      { property: "og:title", content: "Financiamento de Carros, Caminhões e Imóveis de Leilão | Superbid | Wallet sbX" },
+      { property: "og:description", content: "Financie carro, caminhão ou imóvel de leilão da Superbid no CPF ou no CNPJ, para você ou sua empresa: veículos em até 60x e imóveis em até 420 meses." },
     ],
     links: [
-      { rel: "canonical", href: "https://wallet.sbx.com.br/financiamentos" },
+      { rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/financiamentos" },
     ],
   }),
 });

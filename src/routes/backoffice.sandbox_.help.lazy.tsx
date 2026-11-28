@@ -150,9 +150,9 @@ function SandboxHelpPage() {
                         a: "Mapeado através do diretório 'routes/', o sistema emprega roteamento baseado em arquivos com carregamento assíncrono (.lazy.tsx):",
                         bullets: [
                           <><b>Sandbox & Ajuda:</b> rotas <code className={codeBadge}>/backoffice/sandbox</code> e <code className={codeBadge}>/backoffice/sandbox/help</code> (arquivos <code className={codeBadge}>backoffice.sandbox.lazy.tsx</code> e <code className={codeBadge}>backoffice.sandbox_.help.lazy.tsx</code>), dentro do backoffice e só para admin: passam pelo login do backoffice e pela checagem de perfil em <code className={codeBadge}>backoffice.lazy.tsx</code>. Abrem em nova aba pelo menu Configuração. Não existe mais <code className={codeBadge}>/sandbox</code>.</>,
-                          <><b>Portal do Cliente:</b> <code className={codeBadge}>produtos.*.lazy.tsx</code> — vitrine (<code className={codeBadge}>/produtos</code>) e detalhe da oferta (<code className={codeBadge}>/produtos/offer</code>).</>,
+                          <><b>Portal do Cliente:</b> <code className={codeBadge}>produtos.*.lazy.tsx</code> — vitrine (<code className={codeBadge}>/produtos</code>) e ofertas (<code className={codeBadge}>/produtos/ofertas</code>).</>,
                           <><b>Backoffice Administrativo:</b> Módulos isolados em <code className={codeBadge}>backoffice.*.lazy.tsx</code> cobrindo alertas, auditorias, configurações, domínios, relatórios, rotas, simulações e controle de usuários.</>,
-                          <><b>Jornadas Verticais:</b> <code className={codeBadge}>emprestimos.*</code> (Home Equity, Car Equity), <code className={codeBadge}>financiamentos.*</code> (Imóveis, Veículos, Cartão, Simulação) e <code className={codeBadge}>seguros.*</code> (Seguro Auto).</>
+                          <><b>Jornadas Verticais:</b> <code className={codeBadge}>emprestimos.*</code> (Home Equity, Car Equity), <code className={codeBadge}>financiamentos.*</code> (Imóveis, Veículos, Simulação), <code className={codeBadge}>parcelamento.*</code> (Cartão) e <code className={codeBadge}>seguros.*</code> (Seguro Auto).</>
                         ]
                       },
                       {

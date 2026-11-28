@@ -16,18 +16,18 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/emprestimos")({
   head: () => ({
     meta: [
-      { title: "Empréstimo com Garantia de Veículo | Wallet sbX" },
+      { title: "Empréstimo com Garantia de Veículo ou Imóvel | Wallet sbX" },
       {
         name: "description",
         content:
-          "Empréstimo com garantia de veículo (auto equity), condições exclusivas e simulação 100% online na Superbid com sua Wallet sbX.",
-      },      { property: "og:title", content: "Empréstimo com Garantia de Veículo | Superbid | Wallet sbX" },
+          "Seu carro ou imóvel vira crédito com taxas menores para comprar em leilões da Superbid, no CPF ou no CNPJ, para você ou sua empresa. Simule online.",
+      },      { property: "og:title", content: "Empréstimo com Garantia de Veículo ou Imóvel | Superbid | Wallet sbX" },
       {
         property: "og:description",
         content:
-          "Empréstimo com garantia de veículo (auto equity), condições exclusivas e simulação 100% online na Superbid com sua Wallet sbX.",
+          "Seu carro ou imóvel vira crédito com taxas menores para comprar em leilões da Superbid, no CPF ou no CNPJ, para você ou sua empresa. Simule online.",
       },
     ],
-    links: [{ rel: "canonical", href: "https://wallet.sbx.com.br/emprestimos" }],
+    links: [{ rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/emprestimos" }],
   }),
 });

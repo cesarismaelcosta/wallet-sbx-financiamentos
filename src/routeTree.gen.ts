@@ -12,15 +12,17 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as BackofficeRouteImport } from './routes/backoffice'
 import { Route as EmprestimosRouteImport } from './routes/emprestimos'
 import { Route as FinancialGatewayGateRouteImport } from './routes/financialGatewayGate'
 import { Route as FinanciamentosRouteImport } from './routes/financiamentos'
 import { Route as GateRouteImport } from './routes/gate'
+import { Route as ParcelamentoRouteImport } from './routes/parcelamento'
 import { Route as ProdutosRouteImport } from './routes/produtos'
 import { Route as SegurosRouteImport } from './routes/seguros'
 import { Route as AccountsSigninRouteImport } from './routes/accounts.signin'
+import { Route as ProdutosOfertasRouteImport } from './routes/produtos.ofertas'
 
-const BackofficeLazyRouteImport = createFileRoute('/backoffice')()
 const BackofficeIndexLazyRouteImport = createFileRoute('/backoffice/')()
 const BackofficeAlertsLazyRouteImport = createFileRoute('/backoffice/alerts')()
 const BackofficeAuditLazyRouteImport = createFileRoute('/backoffice/audit')()
@@ -63,6 +65,9 @@ const FinanciamentosSimulacaoLazyRouteImport = createFileRoute(
 const FinanciamentosVeiculosLazyRouteImport = createFileRoute(
   '/financiamentos/veiculos',
 )()
+const ParcelamentoCartaoLazyRouteImport = createFileRoute(
+  '/parcelamento/cartao',
+)()
 const ProdutosIndexLazyRouteImport = createFileRoute('/produtos/')()
 const ProdutosOfferLazyRouteImport = createFileRoute('/produtos/offer')()
 const SegurosAutoLazyRouteImport = createFileRoute('/seguros/auto')()
@@ -75,7 +80,7 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const BackofficeLazyRoute = BackofficeLazyRouteImport.update({
+const BackofficeRoute = BackofficeRouteImport.update({
   id: '/backoffice',
   path: '/backoffice',
   getParentRoute: () => rootRouteImport,
@@ -102,6 +107,11 @@ const GateRoute = GateRouteImport.update({
   path: '/gate',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ParcelamentoRoute = ParcelamentoRouteImport.update({
+  id: '/parcelamento',
+  path: '/parcelamento',
+  getParentRoute: () => rootRouteImport,
+} as any).lazy(() => import('./routes/parcelamento.lazy').then((d) => d.Route))
 const ProdutosRoute = ProdutosRouteImport.update({
   id: '/produtos',
   path: '/produtos',
@@ -122,70 +132,70 @@ const AccountsSigninRoute = AccountsSigninRouteImport.update({
 const BackofficeIndexLazyRoute = BackofficeIndexLazyRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.index.lazy').then((d) => d.Route),
 )
 const BackofficeAlertsLazyRoute = BackofficeAlertsLazyRouteImport.update({
   id: '/alerts',
   path: '/alerts',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.alerts.lazy').then((d) => d.Route),
 )
 const BackofficeAuditLazyRoute = BackofficeAuditLazyRouteImport.update({
   id: '/audit',
   path: '/audit',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.audit.lazy').then((d) => d.Route),
 )
 const BackofficeConfigsLazyRoute = BackofficeConfigsLazyRouteImport.update({
   id: '/configs',
   path: '/configs',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.configs.lazy').then((d) => d.Route),
 )
 const BackofficeConsultsLazyRoute = BackofficeConsultsLazyRouteImport.update({
   id: '/consults',
   path: '/consults',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.consults.lazy').then((d) => d.Route),
 )
 const BackofficeDomainsLazyRoute = BackofficeDomainsLazyRouteImport.update({
   id: '/domains',
   path: '/domains',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.domains.lazy').then((d) => d.Route),
 )
 const BackofficeLoginLazyRoute = BackofficeLoginLazyRouteImport.update({
   id: '/login',
   path: '/login',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.login.lazy').then((d) => d.Route),
 )
 const BackofficeReportsLazyRoute = BackofficeReportsLazyRouteImport.update({
   id: '/reports',
   path: '/reports',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.reports.lazy').then((d) => d.Route),
 )
 const BackofficeRoutesLazyRoute = BackofficeRoutesLazyRouteImport.update({
   id: '/routes',
   path: '/routes',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.routes.lazy').then((d) => d.Route),
 )
 const BackofficeSandboxLazyRoute = BackofficeSandboxLazyRouteImport.update({
   id: '/sandbox',
   path: '/sandbox',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.sandbox.lazy').then((d) => d.Route),
 )
@@ -193,14 +203,14 @@ const BackofficeSimulationsLazyRoute =
   BackofficeSimulationsLazyRouteImport.update({
     id: '/simulations',
     path: '/simulations',
-    getParentRoute: () => BackofficeLazyRoute,
+    getParentRoute: () => BackofficeRoute,
   } as any).lazy(() =>
     import('./routes/backoffice.simulations.lazy').then((d) => d.Route),
   )
 const BackofficeUsersLazyRoute = BackofficeUsersLazyRouteImport.update({
   id: '/users',
   path: '/users',
-  getParentRoute: () => BackofficeLazyRoute,
+  getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.users.lazy').then((d) => d.Route),
 )
@@ -252,12 +262,26 @@ const FinanciamentosVeiculosLazyRoute =
   } as any).lazy(() =>
     import('./routes/financiamentos.veiculos.lazy').then((d) => d.Route),
   )
+const ParcelamentoCartaoLazyRoute = ParcelamentoCartaoLazyRouteImport.update({
+  id: '/cartao',
+  path: '/cartao',
+  getParentRoute: () => ParcelamentoRoute,
+} as any).lazy(() =>
+  import('./routes/parcelamento.cartao.lazy').then((d) => d.Route),
+)
 const ProdutosIndexLazyRoute = ProdutosIndexLazyRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => ProdutosRoute,
 } as any).lazy(() =>
   import('./routes/produtos.index.lazy').then((d) => d.Route),
+)
+const ProdutosOfertasRoute = ProdutosOfertasRouteImport.update({
+  id: '/ofertas',
+  path: '/ofertas',
+  getParentRoute: () => ProdutosRoute,
+} as any).lazy(() =>
+  import('./routes/produtos.ofertas.lazy').then((d) => d.Route),
 )
 const ProdutosOfferLazyRoute = ProdutosOfferLazyRouteImport.update({
   id: '/offer',
@@ -275,21 +299,23 @@ const BackofficeSandboxHelpLazyRoute =
   BackofficeSandboxHelpLazyRouteImport.update({
     id: '/sandbox_/help',
     path: '/sandbox/help',
-    getParentRoute: () => BackofficeLazyRoute,
+    getParentRoute: () => BackofficeRoute,
   } as any).lazy(() =>
     import('./routes/backoffice.sandbox_.help.lazy').then((d) => d.Route),
   )
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/backoffice': typeof BackofficeRouteWithChildren
   '/emprestimos': typeof EmprestimosRouteWithChildren
   '/financialGatewayGate': typeof FinancialGatewayGateRoute
   '/financiamentos': typeof FinanciamentosRouteWithChildren
   '/gate': typeof GateRoute
+  '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/produtos': typeof ProdutosRouteWithChildren
   '/seguros': typeof SegurosRouteWithChildren
-  '/backoffice': typeof BackofficeLazyRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
+  '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
   '/backoffice/configs': typeof BackofficeConfigsLazyRoute
@@ -307,6 +333,7 @@ export interface FileRoutesByFullPath {
   '/financiamentos/imoveis': typeof FinanciamentosImoveisLazyRoute
   '/financiamentos/simulacao': typeof FinanciamentosSimulacaoLazyRoute
   '/financiamentos/veiculos': typeof FinanciamentosVeiculosLazyRoute
+  '/parcelamento/cartao': typeof ParcelamentoCartaoLazyRoute
   '/produtos/offer': typeof ProdutosOfferLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice/': typeof BackofficeIndexLazyRoute
@@ -319,8 +346,10 @@ export interface FileRoutesByTo {
   '/financialGatewayGate': typeof FinancialGatewayGateRoute
   '/financiamentos': typeof FinanciamentosRouteWithChildren
   '/gate': typeof GateRoute
+  '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/seguros': typeof SegurosRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
+  '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
   '/backoffice/configs': typeof BackofficeConfigsLazyRoute
@@ -338,6 +367,7 @@ export interface FileRoutesByTo {
   '/financiamentos/imoveis': typeof FinanciamentosImoveisLazyRoute
   '/financiamentos/simulacao': typeof FinanciamentosSimulacaoLazyRoute
   '/financiamentos/veiculos': typeof FinanciamentosVeiculosLazyRoute
+  '/parcelamento/cartao': typeof ParcelamentoCartaoLazyRoute
   '/produtos/offer': typeof ProdutosOfferLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice': typeof BackofficeIndexLazyRoute
@@ -347,14 +377,16 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/backoffice': typeof BackofficeRouteWithChildren
   '/emprestimos': typeof EmprestimosRouteWithChildren
   '/financialGatewayGate': typeof FinancialGatewayGateRoute
   '/financiamentos': typeof FinanciamentosRouteWithChildren
   '/gate': typeof GateRoute
+  '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/produtos': typeof ProdutosRouteWithChildren
   '/seguros': typeof SegurosRouteWithChildren
-  '/backoffice': typeof BackofficeLazyRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
+  '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
   '/backoffice/configs': typeof BackofficeConfigsLazyRoute
@@ -372,6 +404,7 @@ export interface FileRoutesById {
   '/financiamentos/imoveis': typeof FinanciamentosImoveisLazyRoute
   '/financiamentos/simulacao': typeof FinanciamentosSimulacaoLazyRoute
   '/financiamentos/veiculos': typeof FinanciamentosVeiculosLazyRoute
+  '/parcelamento/cartao': typeof ParcelamentoCartaoLazyRoute
   '/produtos/offer': typeof ProdutosOfferLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice/': typeof BackofficeIndexLazyRoute
@@ -382,14 +415,16 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/backoffice'
     | '/emprestimos'
     | '/financialGatewayGate'
     | '/financiamentos'
     | '/gate'
+    | '/parcelamento'
     | '/produtos'
     | '/seguros'
-    | '/backoffice'
     | '/accounts/signin'
+    | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
     | '/backoffice/configs'
@@ -407,6 +442,7 @@ export interface FileRouteTypes {
     | '/financiamentos/imoveis'
     | '/financiamentos/simulacao'
     | '/financiamentos/veiculos'
+    | '/parcelamento/cartao'
     | '/produtos/offer'
     | '/seguros/auto'
     | '/backoffice/'
@@ -419,8 +455,10 @@ export interface FileRouteTypes {
     | '/financialGatewayGate'
     | '/financiamentos'
     | '/gate'
+    | '/parcelamento'
     | '/seguros'
     | '/accounts/signin'
+    | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
     | '/backoffice/configs'
@@ -438,6 +476,7 @@ export interface FileRouteTypes {
     | '/financiamentos/imoveis'
     | '/financiamentos/simulacao'
     | '/financiamentos/veiculos'
+    | '/parcelamento/cartao'
     | '/produtos/offer'
     | '/seguros/auto'
     | '/backoffice'
@@ -446,14 +485,16 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/backoffice'
     | '/emprestimos'
     | '/financialGatewayGate'
     | '/financiamentos'
     | '/gate'
+    | '/parcelamento'
     | '/produtos'
     | '/seguros'
-    | '/backoffice'
     | '/accounts/signin'
+    | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
     | '/backoffice/configs'
@@ -471,6 +512,7 @@ export interface FileRouteTypes {
     | '/financiamentos/imoveis'
     | '/financiamentos/simulacao'
     | '/financiamentos/veiculos'
+    | '/parcelamento/cartao'
     | '/produtos/offer'
     | '/seguros/auto'
     | '/backoffice/'
@@ -480,13 +522,14 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  BackofficeRoute: typeof BackofficeRouteWithChildren
   EmprestimosRoute: typeof EmprestimosRouteWithChildren
   FinancialGatewayGateRoute: typeof FinancialGatewayGateRoute
   FinanciamentosRoute: typeof FinanciamentosRouteWithChildren
   GateRoute: typeof GateRoute
+  ParcelamentoRoute: typeof ParcelamentoRouteWithChildren
   ProdutosRoute: typeof ProdutosRouteWithChildren
   SegurosRoute: typeof SegurosRouteWithChildren
-  BackofficeLazyRoute: typeof BackofficeLazyRouteWithChildren
   AccountsSigninRoute: typeof AccountsSigninRoute
 }
 
@@ -503,7 +546,7 @@ declare module '@tanstack/react-router' {
       id: '/backoffice'
       path: '/backoffice'
       fullPath: '/backoffice'
-      preLoaderRoute: typeof BackofficeLazyRouteImport
+      preLoaderRoute: typeof BackofficeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/emprestimos': {
@@ -534,6 +577,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GateRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/parcelamento': {
+      id: '/parcelamento'
+      path: '/parcelamento'
+      fullPath: '/parcelamento'
+      preLoaderRoute: typeof ParcelamentoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/produtos': {
       id: '/produtos'
       path: '/produtos'
@@ -560,84 +610,84 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/backoffice/'
       preLoaderRoute: typeof BackofficeIndexLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/alerts': {
       id: '/backoffice/alerts'
       path: '/alerts'
       fullPath: '/backoffice/alerts'
       preLoaderRoute: typeof BackofficeAlertsLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/audit': {
       id: '/backoffice/audit'
       path: '/audit'
       fullPath: '/backoffice/audit'
       preLoaderRoute: typeof BackofficeAuditLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/configs': {
       id: '/backoffice/configs'
       path: '/configs'
       fullPath: '/backoffice/configs'
       preLoaderRoute: typeof BackofficeConfigsLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/consults': {
       id: '/backoffice/consults'
       path: '/consults'
       fullPath: '/backoffice/consults'
       preLoaderRoute: typeof BackofficeConsultsLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/domains': {
       id: '/backoffice/domains'
       path: '/domains'
       fullPath: '/backoffice/domains'
       preLoaderRoute: typeof BackofficeDomainsLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/login': {
       id: '/backoffice/login'
       path: '/login'
       fullPath: '/backoffice/login'
       preLoaderRoute: typeof BackofficeLoginLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/reports': {
       id: '/backoffice/reports'
       path: '/reports'
       fullPath: '/backoffice/reports'
       preLoaderRoute: typeof BackofficeReportsLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/routes': {
       id: '/backoffice/routes'
       path: '/routes'
       fullPath: '/backoffice/routes'
       preLoaderRoute: typeof BackofficeRoutesLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/sandbox': {
       id: '/backoffice/sandbox'
       path: '/sandbox'
       fullPath: '/backoffice/sandbox'
       preLoaderRoute: typeof BackofficeSandboxLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/simulations': {
       id: '/backoffice/simulations'
       path: '/simulations'
       fullPath: '/backoffice/simulations'
       preLoaderRoute: typeof BackofficeSimulationsLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/backoffice/users': {
       id: '/backoffice/users'
       path: '/users'
       fullPath: '/backoffice/users'
       preLoaderRoute: typeof BackofficeUsersLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
     '/emprestimos/auto-equity': {
       id: '/emprestimos/auto-equity'
@@ -681,11 +731,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FinanciamentosVeiculosLazyRouteImport
       parentRoute: typeof FinanciamentosRoute
     }
+    '/parcelamento/cartao': {
+      id: '/parcelamento/cartao'
+      path: '/cartao'
+      fullPath: '/parcelamento/cartao'
+      preLoaderRoute: typeof ParcelamentoCartaoLazyRouteImport
+      parentRoute: typeof ParcelamentoRoute
+    }
     '/produtos/': {
       id: '/produtos/'
       path: '/'
       fullPath: '/produtos/'
       preLoaderRoute: typeof ProdutosIndexLazyRouteImport
+      parentRoute: typeof ProdutosRoute
+    }
+    '/produtos/ofertas': {
+      id: '/produtos/ofertas'
+      path: '/ofertas'
+      fullPath: '/produtos/ofertas'
+      preLoaderRoute: typeof ProdutosOfertasRouteImport
       parentRoute: typeof ProdutosRoute
     }
     '/produtos/offer': {
@@ -707,10 +771,46 @@ declare module '@tanstack/react-router' {
       path: '/sandbox/help'
       fullPath: '/backoffice/sandbox/help'
       preLoaderRoute: typeof BackofficeSandboxHelpLazyRouteImport
-      parentRoute: typeof BackofficeLazyRoute
+      parentRoute: typeof BackofficeRoute
     }
   }
 }
+
+interface BackofficeRouteChildren {
+  BackofficeAlertsLazyRoute: typeof BackofficeAlertsLazyRoute
+  BackofficeAuditLazyRoute: typeof BackofficeAuditLazyRoute
+  BackofficeConfigsLazyRoute: typeof BackofficeConfigsLazyRoute
+  BackofficeConsultsLazyRoute: typeof BackofficeConsultsLazyRoute
+  BackofficeDomainsLazyRoute: typeof BackofficeDomainsLazyRoute
+  BackofficeLoginLazyRoute: typeof BackofficeLoginLazyRoute
+  BackofficeReportsLazyRoute: typeof BackofficeReportsLazyRoute
+  BackofficeRoutesLazyRoute: typeof BackofficeRoutesLazyRoute
+  BackofficeSandboxLazyRoute: typeof BackofficeSandboxLazyRoute
+  BackofficeSimulationsLazyRoute: typeof BackofficeSimulationsLazyRoute
+  BackofficeUsersLazyRoute: typeof BackofficeUsersLazyRoute
+  BackofficeIndexLazyRoute: typeof BackofficeIndexLazyRoute
+  BackofficeSandboxHelpLazyRoute: typeof BackofficeSandboxHelpLazyRoute
+}
+
+const BackofficeRouteChildren: BackofficeRouteChildren = {
+  BackofficeAlertsLazyRoute: BackofficeAlertsLazyRoute,
+  BackofficeAuditLazyRoute: BackofficeAuditLazyRoute,
+  BackofficeConfigsLazyRoute: BackofficeConfigsLazyRoute,
+  BackofficeConsultsLazyRoute: BackofficeConsultsLazyRoute,
+  BackofficeDomainsLazyRoute: BackofficeDomainsLazyRoute,
+  BackofficeLoginLazyRoute: BackofficeLoginLazyRoute,
+  BackofficeReportsLazyRoute: BackofficeReportsLazyRoute,
+  BackofficeRoutesLazyRoute: BackofficeRoutesLazyRoute,
+  BackofficeSandboxLazyRoute: BackofficeSandboxLazyRoute,
+  BackofficeSimulationsLazyRoute: BackofficeSimulationsLazyRoute,
+  BackofficeUsersLazyRoute: BackofficeUsersLazyRoute,
+  BackofficeIndexLazyRoute: BackofficeIndexLazyRoute,
+  BackofficeSandboxHelpLazyRoute: BackofficeSandboxHelpLazyRoute,
+}
+
+const BackofficeRouteWithChildren = BackofficeRoute._addFileChildren(
+  BackofficeRouteChildren,
+)
 
 interface EmprestimosRouteChildren {
   EmprestimosAutoEquityLazyRoute: typeof EmprestimosAutoEquityLazyRoute
@@ -744,12 +844,26 @@ const FinanciamentosRouteWithChildren = FinanciamentosRoute._addFileChildren(
   FinanciamentosRouteChildren,
 )
 
+interface ParcelamentoRouteChildren {
+  ParcelamentoCartaoLazyRoute: typeof ParcelamentoCartaoLazyRoute
+}
+
+const ParcelamentoRouteChildren: ParcelamentoRouteChildren = {
+  ParcelamentoCartaoLazyRoute: ParcelamentoCartaoLazyRoute,
+}
+
+const ParcelamentoRouteWithChildren = ParcelamentoRoute._addFileChildren(
+  ParcelamentoRouteChildren,
+)
+
 interface ProdutosRouteChildren {
+  ProdutosOfertasRoute: typeof ProdutosOfertasRoute
   ProdutosOfferLazyRoute: typeof ProdutosOfferLazyRoute
   ProdutosIndexLazyRoute: typeof ProdutosIndexLazyRoute
 }
 
 const ProdutosRouteChildren: ProdutosRouteChildren = {
+  ProdutosOfertasRoute: ProdutosOfertasRoute,
   ProdutosOfferLazyRoute: ProdutosOfferLazyRoute,
   ProdutosIndexLazyRoute: ProdutosIndexLazyRoute,
 }
@@ -769,51 +883,16 @@ const SegurosRouteChildren: SegurosRouteChildren = {
 const SegurosRouteWithChildren =
   SegurosRoute._addFileChildren(SegurosRouteChildren)
 
-interface BackofficeLazyRouteChildren {
-  BackofficeAlertsLazyRoute: typeof BackofficeAlertsLazyRoute
-  BackofficeAuditLazyRoute: typeof BackofficeAuditLazyRoute
-  BackofficeConfigsLazyRoute: typeof BackofficeConfigsLazyRoute
-  BackofficeConsultsLazyRoute: typeof BackofficeConsultsLazyRoute
-  BackofficeDomainsLazyRoute: typeof BackofficeDomainsLazyRoute
-  BackofficeLoginLazyRoute: typeof BackofficeLoginLazyRoute
-  BackofficeReportsLazyRoute: typeof BackofficeReportsLazyRoute
-  BackofficeRoutesLazyRoute: typeof BackofficeRoutesLazyRoute
-  BackofficeSandboxLazyRoute: typeof BackofficeSandboxLazyRoute
-  BackofficeSimulationsLazyRoute: typeof BackofficeSimulationsLazyRoute
-  BackofficeUsersLazyRoute: typeof BackofficeUsersLazyRoute
-  BackofficeIndexLazyRoute: typeof BackofficeIndexLazyRoute
-  BackofficeSandboxHelpLazyRoute: typeof BackofficeSandboxHelpLazyRoute
-}
-
-const BackofficeLazyRouteChildren: BackofficeLazyRouteChildren = {
-  BackofficeAlertsLazyRoute: BackofficeAlertsLazyRoute,
-  BackofficeAuditLazyRoute: BackofficeAuditLazyRoute,
-  BackofficeConfigsLazyRoute: BackofficeConfigsLazyRoute,
-  BackofficeConsultsLazyRoute: BackofficeConsultsLazyRoute,
-  BackofficeDomainsLazyRoute: BackofficeDomainsLazyRoute,
-  BackofficeLoginLazyRoute: BackofficeLoginLazyRoute,
-  BackofficeReportsLazyRoute: BackofficeReportsLazyRoute,
-  BackofficeRoutesLazyRoute: BackofficeRoutesLazyRoute,
-  BackofficeSandboxLazyRoute: BackofficeSandboxLazyRoute,
-  BackofficeSimulationsLazyRoute: BackofficeSimulationsLazyRoute,
-  BackofficeUsersLazyRoute: BackofficeUsersLazyRoute,
-  BackofficeIndexLazyRoute: BackofficeIndexLazyRoute,
-  BackofficeSandboxHelpLazyRoute: BackofficeSandboxHelpLazyRoute,
-}
-
-const BackofficeLazyRouteWithChildren = BackofficeLazyRoute._addFileChildren(
-  BackofficeLazyRouteChildren,
-)
-
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  BackofficeRoute: BackofficeRouteWithChildren,
   EmprestimosRoute: EmprestimosRouteWithChildren,
   FinancialGatewayGateRoute: FinancialGatewayGateRoute,
   FinanciamentosRoute: FinanciamentosRouteWithChildren,
   GateRoute: GateRoute,
+  ParcelamentoRoute: ParcelamentoRouteWithChildren,
   ProdutosRoute: ProdutosRouteWithChildren,
   SegurosRoute: SegurosRouteWithChildren,
-  BackofficeLazyRoute: BackofficeLazyRouteWithChildren,
   AccountsSigninRoute: AccountsSigninRoute,
 }
 export const routeTree = rootRouteImport

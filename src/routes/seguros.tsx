@@ -16,19 +16,19 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/seguros")({
   head: () => ({
     meta: [
-      { title: "Seguro Auto e Residencial | Wallet sbX" },
+      { title: "Seguro Auto: Compare 9 Seguradoras | Wallet sbX" },
       {
         name: "description",
         content:
-          "Contrate seguro auto e residencial com as melhores condições, 100% online. Cotação rápida e sem compromisso na Superbid com sua Wallet sbX.",
+          "Compare preços e coberturas de 9 seguradoras e proteja seu carro. Cotação on-line em poucos minutos, sem burocracia e sem custo.",
       },
-      { property: "og:title", content: "Seguro Auto e Residencial | Superbid | Wallet sbX" },
+      { property: "og:title", content: "Seguro Auto: Compare 9 Seguradoras | Superbid | Wallet sbX" },
       {
         property: "og:description",
         content:
-          "Contrate seguro auto e residencial com as melhores condições, 100% online. Cotação rápida e sem compromisso na Superbid com sua Wallet sbX.",
+          "Compare preços e coberturas de 9 seguradoras e proteja seu carro. Cotação on-line em poucos minutos, sem burocracia e sem custo.",
       },
     ],
-    links: [{ rel: "canonical", href: "https://wallet.sbx.com.br/seguros" }],
+    links: [{ rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/seguros" }],
   }),
 });

@@ -75,6 +75,8 @@ const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
 };
 
 export const Route = createFileRoute("/financialGatewayGate")({
+  // Página interna: fora do Google
+  head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   validateSearch: (search: Record<string, unknown>): SearchSchema => ({
     status: search.status as string | undefined,
     code: search.code as string | undefined,
