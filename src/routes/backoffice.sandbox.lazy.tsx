@@ -31,6 +31,11 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
+ *
+ * [HOME SEM LOGIN]: no card "Landing Wallet SBX", "Ir para produtos (sem login)" abre /produtos
+ * numa aba nova, sem sessão e com UTMs do Sandbox (`handleOpenPublicHome`), para testar a home
+ * pública, a visita anônima e o login a partir dela. Os dois botões com login continuam.
  */
 
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
@@ -1018,6 +1023,19 @@ function SandboxPage() {
     }
   };
 
+  /**
+   * Abre a home sem login numa aba nova (`noopener`: a aba nova não leva a sessão desta).
+   * As UTMs identificam o teste na visita anônima.
+   */
+  const handleOpenPublicHome = () => {
+    const query = new URLSearchParams({
+      utm_source: "sandbox",
+      utm_medium: "referral",
+      utm_campaign: "flow_produtos_sem_login",
+    });
+    window.open(`${HOME_ROUTE}?${query.toString()}`, "_blank", "noopener,noreferrer");
+  };
+
   const handleSbxPayGatewayForm = () => {
     if (!validateSessionBeforeAction()) return;
 
@@ -1743,6 +1761,14 @@ function SandboxPage() {
                   >
                     <ExternalLink className="h-4 w-4 text-[#2246A7]" />{" "}
                     {loadingAction === "sbxpay_ajax" ? "Processando..." : "Ir para produtos (fetch - debug)"}
+                  </Button>
+
+                  <Button
+                    onClick={handleOpenPublicHome}
+                    variant="outline"
+                    className="w-full rounded-none gap-2 bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 font-medium text-xs shadow-sm"
+                  >
+                    <ExternalLink className="h-4 w-4 text-[#2246A7]" /> Ir para produtos (sem login)
                   </Button>
                 </CardContent>
               </Card>
