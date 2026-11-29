@@ -13,13 +13,15 @@
  *   `sbx-offer-query`, em `_shared/offer-query.ts`), sem marcação de lotes já simulados.
  * - `POST ?action=visit` — grava a visita anônima (visits + visit_updates) com as UTMs da URL,
  *   IP (`cf-connecting-ip`, via `captureInfrastructure`) e navegador, e devolve
- *   `visit_id`/`visit_update_id`. Um `visit_id` vindo da tela só continua a visita se ela
- *   existir e não tiver dono em `visit_entities`; senão, abre uma visita nova. O dono é gravado
- *   no login (`sbx-auth`).
+ *   `visit_id`/`visit_update_id`/`visit_sig`. Um `visit_id` vindo da tela só continua a visita se
+ *   vier com a assinatura certa (`visit_sig`, `_shared/visit-signature.ts`), se ela existir e não
+ *   tiver dono em `visit_entities`; senão, abre uma visita nova. O dono é gravado no login
+ *   (`sbx-auth`), que também confere a assinatura.
  * - `POST ?action=signin` — URL do login com o destino assinado (`handoff_token`) da página
- *   atual, para o "Entrar" do header sem sessão. Os ids da visita só entram no destino se a
- *   visita existir, o `visit_update_id` for dela e ela não tiver dono; no login o `sbx-auth`
- *   grava o cliente como dono e volta para a mesma página com a mesma visita.
+ *   atual, para o "Entrar" do header sem sessão. Os ids da visita (com o `visit_sig`) só entram no
+ *   destino se a assinatura conferir, a visita existir, o `visit_update_id` for dela e ela não
+ *   tiver dono; no login o `sbx-auth` grava o cliente como dono e volta para a mesma página com a
+ *   mesma visita.
  *
  * Ambiente da Superbid: só `production` ou `staging` (padrão `production`); define de qual
  * ambiente vêm os lotes públicos.
@@ -44,6 +46,7 @@ import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
 import { signSigninParameters } from "../_shared/s2s.ts";
 import { SIGNIN_ROUTE } from "../_shared/app-routes.ts";
+import { signVisitId, verifyVisitSignature } from "../_shared/visit-signature.ts";
 import { resolveHomeProducts } from "../_shared/home-products.ts";
 import {
   offerQueryErrorStatus,
@@ -63,6 +66,8 @@ interface PublicVisitBody {
   target_url?: string;
   origin_url?: string;
   visit_id?: string;
+  /** Assinatura da visita anônima (`visit_sig` da URL); sem ela, a visita não continua. */
+  visit_sig?: string;
   interaction_context?: {
     utm_source?: string;
     utm_medium?: string;
@@ -75,6 +80,8 @@ interface PublicSigninBody {
   target_url?: string;
   visit_id?: string;
   visit_update_id?: string;
+  /** Assinatura da visita anônima (`visit_sig` da URL). */
+  visit_sig?: string;
 }
 
 /** Ambiente pedido pela tela: só `production` ou `staging`; qualquer outro valor vira `production`. */
@@ -118,10 +125,14 @@ async function recordPublicVisit(req: Request, body: PublicVisitBody) {
   const utmMedium = cleanText(body.interaction_context?.utm_medium, MAX_UTM_LENGTH);
   const utmCampaign = cleanText(body.interaction_context?.utm_campaign, MAX_UTM_LENGTH);
 
-  // Visita informada: só continua se existir e for anônima (sem dono em visit_entities)
+  // Visita informada: só continua com a assinatura certa, se existir e for anônima (sem dono)
   let visitId: string | null = null;
   const informedVisitId = cleanText(body.visit_id, 64);
-  if (informedVisitId && UUID_PATTERN.test(informedVisitId)) {
+  if (
+    informedVisitId &&
+    UUID_PATTERN.test(informedVisitId) &&
+    (await verifyVisitSignature(informedVisitId, cleanText(body.visit_sig, 64)))
+  ) {
     const [visit] = await sql`
       SELECT v.id,
              EXISTS (SELECT 1 FROM public.visit_entities e WHERE e.visit_id = v.id) AS has_owner
@@ -173,14 +184,17 @@ async function recordPublicVisit(req: Request, body: PublicVisitBody) {
 
   const [path, query = ""] = targetPath.split("?");
   const params = new URLSearchParams(query);
+  const visitSignature = await signVisitId(finalVisitId);
   params.set("visit_id", finalVisitId);
   params.set("visit_update_id", finalUpdateId);
+  params.set("visit_sig", visitSignature);
 
   return {
     action: "REDIRECT",
     url: `${path}?${params.toString()}`,
     visit_id: finalVisitId,
     visit_update_id: finalUpdateId,
+    visit_sig: visitSignature,
   };
 }
 
@@ -194,10 +208,18 @@ async function buildSigninUrl(body: PublicSigninBody): Promise<string> {
   const informedVisitId = cleanText(body.visit_id, 64);
   const informedUpdateId = cleanText(body.visit_update_id, 64);
 
-  // Visita informada: só vale se existir, o update for dela e ela ainda não tiver dono
+  // Visita informada: só vale com a assinatura certa, se existir, o update for dela e ela ainda
+  // não tiver dono
   let visitId: string | null = null;
   let updateId: string | null = null;
-  if (informedVisitId && informedUpdateId && UUID_PATTERN.test(informedVisitId) && UUID_PATTERN.test(informedUpdateId)) {
+  const informedSignature = cleanText(body.visit_sig, 64);
+  if (
+    informedVisitId &&
+    informedUpdateId &&
+    UUID_PATTERN.test(informedVisitId) &&
+    UUID_PATTERN.test(informedUpdateId) &&
+    (await verifyVisitSignature(informedVisitId, informedSignature))
+  ) {
     const [visit] = await sql`
       SELECT EXISTS (
                SELECT 1 FROM public.visit_updates u
@@ -215,9 +237,12 @@ async function buildSigninUrl(body: PublicSigninBody): Promise<string> {
   const params = new URLSearchParams(query);
   params.delete("visit_id");
   params.delete("visit_update_id");
-  if (visitId && updateId) {
+  params.delete("visit_sig");
+  if (visitId && updateId && informedSignature) {
     params.set("visit_id", visitId);
     params.set("visit_update_id", updateId);
+    // O `sbx-auth` confere a assinatura de novo antes de gravar o dono
+    params.set("visit_sig", informedSignature);
   }
   const targetUrl = params.toString() ? `${path}?${params.toString()}` : path;
 

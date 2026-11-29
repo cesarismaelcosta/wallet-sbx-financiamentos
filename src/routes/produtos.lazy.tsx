@@ -30,6 +30,8 @@
  *    com `visit_id`/`visit_update_id` no início e sem as UTMs (`visitSearch`).
  * 7. {Skeleton por página}: enquanto a sessão carrega, a lista de ofertas mostra o skeleton
  *    da lista (cards) e as demais páginas, o skeleton da home (`LayoutSkeleton`).
+ * 8. {Assinatura da visita anônima}: a visita sem login vale só com o `visit_sig` na URL (feito
+ *    pela `public-gateway`); sem ele, a página grava uma visita nova.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -75,7 +77,7 @@ function isPublicPath(): boolean {
  */
 function publicTargetPath(): string {
   const query = new URLSearchParams(window.location.search);
-  ["visit_id", "visit_update_id"].forEach((key) => query.delete(key));
+  ["visit_id", "visit_update_id", "visit_sig"].forEach((key) => query.delete(key));
   Array.from(query.keys())
     .filter((key) => key.startsWith("utm_"))
     .forEach((key) => query.delete(key));
@@ -286,7 +288,10 @@ export function ProdutosLayOut() {
         setIsVerifying(false);
       }
       const searchParams = new URLSearchParams(window.location.search);
-      const hasVisit = Boolean(searchParams.get("visit_id") && searchParams.get("visit_update_id"));
+      // Visita anônima só vale com a assinatura (`visit_sig`); sem ela, grava uma visita nova
+      const hasVisit = Boolean(
+        searchParams.get("visit_id") && searchParams.get("visit_update_id") && searchParams.get("visit_sig"),
+      );
       if (!hasVisit && !hasRunPhantomVisit.current) {
         hasRunPhantomVisit.current = true;
         const currentHref = window.location.href;

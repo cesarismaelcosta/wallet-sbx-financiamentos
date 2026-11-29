@@ -23,6 +23,10 @@
  *    - visita sem dono → o orquestrador grava o cliente nela (VISIT com `visit_id` e
  *      `s2s_signed_entity`); o índice único `visit_entities_visit_id_key` garante um único dono;
  *    - visita de outra pessoa ou inexistente → descarta e abre uma visita nova (login limpo).
+ * 5. {Assinatura da visita anônima (v3.4.0)}: a visita sem dono só recebe o cliente se o destino
+ *    assinado trouxer o `visit_sig` certo (`_shared/visit-signature.ts`), que só tem quem abriu a
+ *    visita. Sem a assinatura certa, abre uma visita nova. O `visit_sig` sai do destino antes de
+ *    seguir (a visita passa a ter dono e a URL volta a ter só os ids).
  *
  * -------------------------------------------------------------------------
  * [BANCO] visit_entities — índice único (um dono por visita) — migração 20261128220000
@@ -44,6 +48,7 @@ import { HOME_ROUTE, SIGNIN_ROUTE } from "../_shared/app-routes.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { sql } from "../_shared/db.ts";
+import { verifyVisitSignature } from "../_shared/visit-signature.ts";
 import type { BFFUserProfile, UpstreamDocument, UpstreamPhone } from "../_shared/types.ts";
 
 // ✨ IMPORT DO CARTÓRIO (Zero-Trust Navigation)
@@ -272,7 +277,14 @@ serve(
 
       const s2sToken = await signS2SEntity(userProfile);
 
-      // [v3.3.0] Dono da visita do destino (ver cabeçalho, item 4).
+      // [v3.4.0] Assinatura da visita anônima: lida do destino assinado e retirada dele
+      const [targetPath, targetQuery = ""] = safeTargetUrl.split("?");
+      const targetParams = new URLSearchParams(targetQuery);
+      const handoffVisitSignature = targetParams.get("visit_sig");
+      targetParams.delete("visit_sig");
+      safeTargetUrl = targetParams.toString() ? `${targetPath}?${targetParams.toString()}` : targetPath;
+
+      // [v3.3.0] Dono da visita do destino (ver cabeçalho, itens 4 e 5).
       let bindAnonymousVisit = false;
       const handoffVisitId = safeVisitId;
       if (handoffVisitId) {
@@ -293,7 +305,11 @@ serve(
                WHERE v.id = ${handoffVisitId}
                LIMIT 1`;
             if (!visit) discardVisit();
-            else if (visit.entity_id === null || visit.entity_id === undefined) bindAnonymousVisit = true;
+            else if (visit.entity_id === null || visit.entity_id === undefined) {
+              // Visita sem dono: só vira do cliente com a assinatura de quem abriu a visita
+              if (await verifyVisitSignature(handoffVisitId, handoffVisitSignature)) bindAnonymousVisit = true;
+              else discardVisit();
+            }
             else if (String(visit.entity_id) !== userId) discardVisit();
           } catch (err) {
             logError("sbx-auth: dono da visita do handoff (abre visita nova)", err);

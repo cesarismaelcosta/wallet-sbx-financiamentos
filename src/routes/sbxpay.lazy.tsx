@@ -15,6 +15,8 @@
  * - Visita: chegando pela home, a URL já traz `visit_id`/`visit_update_id`. Sem login e sem
  *   visita na URL (link direto, Google, banner), grava a visita anônima pela `public-gateway`
  *   (`callPublicVisit`, com as UTMs da URL) e coloca os ids no início da URL, sem as UTMs.
+ *   Sem login, a visita da URL só vale com a assinatura `visit_sig`; sem ela, grava uma nova.
+ * - "Ainda com dúvidas?": "Fale Conosco (SAC)" abre o portal de suporte da SBX em outra aba.
  * - Textos para o Google em `sbxpay.tsx`.
  *
  * @author César Ismael Pereira da Costa
@@ -39,6 +41,9 @@ export const Route = createLazyFileRoute("/sbxpay")({
 
 /** Consulta de instituições autorizadas no site do Banco Central. */
 const BCB_URL = "https://www.bcb.gov.br/meubc/encontreinstituicao";
+
+/** Fale Conosco (SAC) da SBX, o mesmo do site da Superbid. */
+const SAC_URL = "https://suporte.sbxos.com/portal/";
 
 /** Caminho do ícone em public/assets/sbxpay, com a versão `-dark` no modo noturno. */
 const iconSrc = (name: string, dark: boolean) => `/assets/sbxpay/${name}${dark ? "-dark" : ""}.webp`;
@@ -179,7 +184,8 @@ function SbxPayPage() {
   useEffect(() => {
     if (!mounted || sessionToken || visitRequested.current) return;
     const searchParams = new URLSearchParams(window.location.search);
-    if (searchParams.get("visit_id") && searchParams.get("visit_update_id")) return;
+    // Visita anônima só vale com a assinatura (`visit_sig`); sem ela, grava uma visita nova
+    if (searchParams.get("visit_id") && searchParams.get("visit_update_id") && searchParams.get("visit_sig")) return;
     visitRequested.current = true;
     callPublicVisit({
       target_url: "/sbxpay",
@@ -388,7 +394,16 @@ function SbxPayPage() {
             <div className="space-y-1">
               <h2 className="text-base md:text-lg font-bold">Ainda com dúvidas?</h2>
               <p className="text-[13px] md:text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                Comece pela Central de Ajuda da SBX. Se já foi atendido e o problema não foi resolvido, fale com a
+                Comece pelo{" "}
+                <a
+                  href={SAC_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-neutral-900 dark:text-neutral-100 underline underline-offset-2 decoration-neutral-400 hover:decoration-neutral-900 dark:hover:decoration-neutral-100"
+                >
+                  Fale Conosco (SAC)
+                </a>
+                . Se já foi atendido e o problema não foi resolvido, fale com a
                 Ouvidoria SBX Pay: <strong className="text-neutral-900 dark:text-neutral-100 whitespace-nowrap">0800 800 0044</strong>, em dias
                 úteis, das 9h às 17h, com o protocolo do último atendimento.
               </p>

@@ -172,8 +172,9 @@ export function PanelHeader({
   const handleSigninClick = async () => {
     const currentParams = new URLSearchParams(window.location.search);
     const targetParams = new URLSearchParams(window.location.search);
-    // Destino: a página atual sem as UTMs e sem os ids (os ids vão à parte, para o servidor validar)
-    ["visit_id", "visit_update_id"].forEach((key) => targetParams.delete(key));
+    // Destino: a página atual sem as UTMs e sem os ids (os ids e a assinatura `visit_sig` vão à
+    // parte, para o servidor validar; `callPublicSignin` lê a assinatura da URL)
+    ["visit_id", "visit_update_id", "visit_sig"].forEach((key) => targetParams.delete(key));
     Array.from(targetParams.keys())
       .filter((key) => key.startsWith("utm_"))
       .forEach((key) => targetParams.delete(key));
