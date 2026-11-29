@@ -15,7 +15,7 @@
  * - Visita: chegando pela home, a URL já traz `visit_id`/`visit_update_id`. Sem login e sem
  *   visita na URL (link direto, Google, banner), grava a visita anônima pela `public-gateway`
  *   (`callPublicVisit`, com as UTMs da URL) e coloca os ids no início da URL, sem as UTMs.
- *   Sem login, a visita da URL só vale com a assinatura `visit_sig`; sem ela, grava uma nova.
+ *   Sem login, a visita da URL só vale se esta aba guardou a assinatura dela; senão, grava uma nova.
  * - "Ainda com dúvidas?": "Fale Conosco (SAC)" abre o portal de suporte da SBX em outra aba.
  * - Textos para o Google em `sbxpay.tsx`.
  *
@@ -28,7 +28,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
-import { callPublicVisit, utmFromUrl, visitSearch } from "@/features/financial-hub/core/services/gateway";
+import { callPublicVisit, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 
 export const Route = createLazyFileRoute("/sbxpay")({
@@ -184,8 +184,8 @@ function SbxPayPage() {
   useEffect(() => {
     if (!mounted || sessionToken || visitRequested.current) return;
     const searchParams = new URLSearchParams(window.location.search);
-    // Visita anônima só vale com a assinatura (`visit_sig`); sem ela, grava uma visita nova
-    if (searchParams.get("visit_id") && searchParams.get("visit_update_id") && searchParams.get("visit_sig")) return;
+    // Visita anônima só vale se esta aba guardou a assinatura dela; senão, grava uma visita nova
+    if (searchParams.get("visit_update_id") && visitSignatureFor(searchParams.get("visit_id"))) return;
     visitRequested.current = true;
     callPublicVisit({
       target_url: "/sbxpay",

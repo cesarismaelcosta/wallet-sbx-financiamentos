@@ -30,8 +30,8 @@
  *    com `visit_id`/`visit_update_id` no início e sem as UTMs (`visitSearch`).
  * 7. {Skeleton por página}: enquanto a sessão carrega, a lista de ofertas mostra o skeleton
  *    da lista (cards) e as demais páginas, o skeleton da home (`LayoutSkeleton`).
- * 8. {Assinatura da visita anônima}: a visita sem login vale só com o `visit_sig` na URL (feito
- *    pela `public-gateway`); sem ele, a página grava uma visita nova.
+ * 8. {Assinatura da visita anônima}: a visita sem login da URL vale só se esta aba guardou a
+ *    assinatura dela (`visitSignatureFor`); link colado ou outra aba gravam uma visita nova.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -46,7 +46,7 @@ import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
-import { callOrchestrator, callPublicVisit, utmFromUrl, visitSearch } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callPublicVisit, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { getDefaultSbxEnvironment, USE_COOKIE, getTokenForPayload } from "@/services/session";
 import { HOME_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
 import { useHandoffRedeem } from "@/features/financial-hub/core/hooks/useHandoffRedeem";
@@ -288,9 +288,9 @@ export function ProdutosLayOut() {
         setIsVerifying(false);
       }
       const searchParams = new URLSearchParams(window.location.search);
-      // Visita anônima só vale com a assinatura (`visit_sig`); sem ela, grava uma visita nova
+      // Visita anônima só vale se esta aba guardou a assinatura dela; senão, grava uma visita nova
       const hasVisit = Boolean(
-        searchParams.get("visit_id") && searchParams.get("visit_update_id") && searchParams.get("visit_sig"),
+        searchParams.get("visit_update_id") && visitSignatureFor(searchParams.get("visit_id")),
       );
       if (!hasVisit && !hasRunPhantomVisit.current) {
         hasRunPhantomVisit.current = true;

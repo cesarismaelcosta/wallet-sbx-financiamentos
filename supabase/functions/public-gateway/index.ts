@@ -13,8 +13,9 @@
  *   `sbx-offer-query`, em `_shared/offer-query.ts`), sem marcação de lotes já simulados.
  * - `POST ?action=visit` — grava a visita anônima (visits + visit_updates) com as UTMs da URL,
  *   IP (`cf-connecting-ip`, via `captureInfrastructure`) e navegador, e devolve
- *   `visit_id`/`visit_update_id`/`visit_sig`. Um `visit_id` vindo da tela só continua a visita se
- *   vier com a assinatura certa (`visit_sig`, `_shared/visit-signature.ts`), se ela existir e não
+ *   `visit_id`/`visit_update_id` (na URL) e `visit_sig` (só no corpo da resposta: a tela guarda a
+ *   assinatura na aba, fora da URL, para um link copiado não levá-la). Um `visit_id` vindo da
+ *   tela só continua a visita se vier com a assinatura certa (`visit_sig`, `_shared/visit-signature.ts`), se ela existir e não
  *   tiver dono em `visit_entities`; senão, abre uma visita nova. O dono é gravado no login
  *   (`sbx-auth`), que também confere a assinatura.
  * - `POST ?action=signin` — URL do login com o destino assinado (`handoff_token`) da página
@@ -187,7 +188,8 @@ async function recordPublicVisit(req: Request, body: PublicVisitBody) {
   const visitSignature = await signVisitId(finalVisitId);
   params.set("visit_id", finalVisitId);
   params.set("visit_update_id", finalUpdateId);
-  params.set("visit_sig", visitSignature);
+  // A assinatura não vai na URL (um link copiado não pode levá-la): só no corpo da resposta
+  params.delete("visit_sig");
 
   return {
     action: "REDIRECT",

@@ -28,9 +28,11 @@
  *    `utmFromUrl` lê as UTMs da URL (ex.: banner da Superbid) para gravar na visita;
  *    `visitSearch` monta a URL depois da visita gravada: `visit_id`/`visit_update_id` primeiro
  *    e sem as UTMs (já gravadas na visita).
- *    A visita anônima vem com a assinatura `visit_sig` (feita no servidor): ela fica na URL
- *    depois dos ids e vai junto em `callPublicVisit`/`callPublicSignin` (lida da URL atual quando
- *    a tela não informa). Sem ela, o servidor não continua a visita anônima nem a entrega no login.
+ *    A visita anônima vem com a assinatura `visit_sig` (feita no servidor). Ela fica guardada só
+ *    na aba (`sessionStorage`, `saveVisitSignature`/`visitSignatureFor`), nunca na URL: um link
+ *    copiado ou colado em outra aba não leva a assinatura e abre uma visita nova. Ela vai junto
+ *    em `callPublicVisit`/`callPublicSignin` e no destino do "Simular" (lista de ofertas). Sem ela,
+ *    o servidor não continua a visita anônima nem a entrega no login.
  *
  * @author Claude
  * @version 3.1.0 (Páginas públicas)
@@ -378,11 +380,9 @@ export function visitSearch(visitUrl: string): Record<string, string> {
   const search: Record<string, string> = {};
   const visitId = fromVisit.get("visit_id");
   const visitUpdateId = fromVisit.get("visit_update_id");
-  const visitSignature = fromVisit.get("visit_sig");
   if (visitId) search.visit_id = visitId;
   if (visitUpdateId) search.visit_update_id = visitUpdateId;
-  // Assinatura da visita anônima: só a da visita nova (a da URL antiga não vale para ela)
-  if (visitSignature) search.visit_sig = visitSignature;
+  // A assinatura da visita anônima nunca vai na URL (fica só na aba)
   new URLSearchParams(window.location.search).forEach((value, key) => {
     if (key.startsWith("utm_") || key === "visit_id" || key === "visit_update_id" || key === "visit_sig") return;
     search[key] = value;
@@ -420,9 +420,31 @@ export interface PublicVisitResponse {
   visit_sig: string;
 }
 
-/** Assinatura da visita anônima na URL atual (`visit_sig`), ou `null`. */
-function currentVisitSignature(): string | null {
-  return new URLSearchParams(window.location.search).get("visit_sig");
+// =========================================================================
+// ASSINATURA DA VISITA ANÔNIMA (guardada só na aba)
+// =========================================================================
+
+/** Chave da assinatura no `sessionStorage` da aba. */
+const VISIT_SIGNATURE_KEY = "visit_sig";
+
+/** Guarda a assinatura da visita anônima na aba (nunca na URL). */
+export function saveVisitSignature(visitId: string, signature: string): void {
+  try {
+    sessionStorage.setItem(VISIT_SIGNATURE_KEY, JSON.stringify({ visit_id: visitId, visit_sig: signature }));
+  } catch {
+    // Sem storage (aba privada restrita): a visita não continua e a próxima abertura grava outra
+  }
+}
+
+/** Assinatura guardada na aba para esta visita, ou `null` (outra aba, link colado, outra visita). */
+export function visitSignatureFor(visitId: string | null | undefined): string | null {
+  if (!visitId) return null;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(VISIT_SIGNATURE_KEY) || "null");
+    return saved?.visit_id === visitId && typeof saved.visit_sig === "string" ? saved.visit_sig : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -438,8 +460,8 @@ export async function callPublicVisit(payload: {
   interaction_context: { utm_source: string; utm_medium: string; utm_campaign: string };
 }): Promise<PublicVisitResponse> {
   const { currentPath } = currentContext();
-  // Continuar a visita anônima exige a assinatura dela (padrão: a da URL atual)
-  const body = { ...payload, visit_sig: payload.visit_sig ?? currentVisitSignature() };
+  // Continuar a visita anônima exige a assinatura dela (padrão: a guardada nesta aba)
+  const body = { ...payload, visit_sig: payload.visit_sig ?? visitSignatureFor(payload.visit_id) };
   const response = await fetchWithTimeout(
     publicGatewayUrl("visit"),
     { method: "POST", headers: publicHeaders(), body: JSON.stringify(body) },
@@ -448,6 +470,8 @@ export async function callPublicVisit(payload: {
   );
   if (!response.ok) await throwFromResponse(response, currentPath, "PUBLIC_VISIT_ERROR");
   const result = await response.json();
+  // Assinatura da visita: só na aba, fora da URL
+  if (result.data?.visit_id && result.data?.visit_sig) saveVisitSignature(result.data.visit_id, result.data.visit_sig);
   return result.data;
 }
 
@@ -463,8 +487,8 @@ export async function callPublicSignin(payload: {
   visit_sig?: string | null;
 }): Promise<string> {
   const { currentPath } = currentContext();
-  // A visita só vai para o login com a assinatura dela (padrão: a da URL atual)
-  const body = { ...payload, visit_sig: payload.visit_sig ?? currentVisitSignature() };
+  // A visita só vai para o login com a assinatura dela (padrão: a guardada nesta aba)
+  const body = { ...payload, visit_sig: payload.visit_sig ?? visitSignatureFor(payload.visit_id) };
   const response = await fetchWithTimeout(
     publicGatewayUrl("signin"),
     { method: "POST", headers: publicHeaders(), body: JSON.stringify(body) },

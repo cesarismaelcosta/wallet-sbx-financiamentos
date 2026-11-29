@@ -36,7 +36,9 @@
  *    desabilitada com "Aguarde novos lotes" (quantidades lidas com `pageSize=1`).
  * 8. {Simulação depois do login}: no "Simular", a página de volta enviada ao servidor
  *    (`origin_url` do corpo, de onde sai o destino assinado, e `x-original-url`, opção
- *    `originPath` de `callOrchestrator`) leva o lote e o produto (`simulate_offer`/`simulate_product`). Se o login for pedido (sem sessão ou sessão
+ *    `originPath` de `callOrchestrator`) leva o lote e o produto (`simulate_offer`/`simulate_product`)
+ *    e, sem login, a assinatura da visita anônima guardada na aba (`visit_sig`, nunca na barra
+ *    do navegador). Se o login for pedido (sem sessão ou sessão
  *    expirada), o destino assinado volta para esta lista com esses parâmetros; já logado, a tela
  *    os tira da URL e dispara a simulação do lote. Sem sessão, o login abre sem o aviso de
  *    sessão expirada (`signinUrlWithoutExpiredNotice`).
@@ -59,7 +61,7 @@ import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { fetchOffersQuery } from "@/services/offer";
 import { logSystemError } from "@/services/systemNotification";
 import { clearSession } from "@/services/session";
-import { callOrchestrator, callOrchestratorConfigs, signinUrlWithoutExpiredNotice } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callOrchestratorConfigs, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { CardOfferV } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
@@ -569,6 +571,11 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
       const resumeUrl = new URL(currentHref);
       resumeUrl.searchParams.delete(RESUME_OFFER_PARAM);
       resumeUrl.searchParams.delete(RESUME_PRODUCT_PARAM);
+      resumeUrl.searchParams.delete("visit_sig");
+      // Sem login: a assinatura da visita (guardada nesta aba) vai só no destino do login, que o
+      // servidor assina; o login confere e só então grava o cliente como dono da visita
+      const visitSignature = sessionToken ? null : visitSignatureFor(cartVisitId);
+      if (visitSignature) resumeUrl.searchParams.set("visit_sig", visitSignature);
       if (targetOfferId) {
         resumeUrl.searchParams.set(RESUME_OFFER_PARAM, String(targetOfferId));
         resumeUrl.searchParams.set(RESUME_PRODUCT_PARAM, String(productId));
