@@ -1,5 +1,6 @@
 /**
  * @fileoverview Utilitário de Autenticação Compartilhado (Stateless Gatekeeper)
+ * @path supabase/functions/_shared/auth.ts
  *
  * ============================================================================
  * [ARQUITETURA DE SEGURANÇA E CONTEXTO]

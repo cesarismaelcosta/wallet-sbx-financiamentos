@@ -1,7 +1,7 @@
 /**
  * @fileoverview ORQUESTRADOR CENTRAL (Gateway de Roteamento Bilateral & Fast Path)
  * @path supabase/functions/orchestrator/index.ts
- * @version 3.1.2
+ * @version 3.1.3
  *
  * ============================================================================
  * PRINCÍPIOS DE ARQUITETURA E ROTEAMENTO
@@ -29,6 +29,7 @@
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -613,7 +614,9 @@ serve(
             );
           };
 
-          const isNavigationAction = NAVIGATION_ACTIONS.includes(targetAction) && !isNewVisit;
+          // [v3.1.3]: gravação do dono da visita (s2s do login) é síncrona — o login só responde
+          // depois do dono gravado, para a próxima chamada da tela já achar a visita como do cliente.
+          const isNavigationAction = NAVIGATION_ACTIONS.includes(targetAction) && !isNewVisit && !hasSignedEntity;
           const rt = (globalThis as typeof globalThis & { EdgeRuntime?: EdgeRuntimeLike }).EdgeRuntime;
 
           if (isNavigationAction && rt && typeof rt.waitUntil === "function") {
