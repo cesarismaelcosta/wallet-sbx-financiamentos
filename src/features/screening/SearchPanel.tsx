@@ -113,7 +113,7 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
           <div className="shrink-0 border-b border-border bg-card p-6">
             <SheetHeader className="space-y-1 text-left">
               <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">Screening</span>
-              <SheetTitle className="w-full break-words text-left text-lg font-bold text-foreground sm:text-xl">Busca na Superbid</SheetTitle>
+              <SheetTitle className="page-header-title text-left text-[1.875rem] font-medium text-transparent">Busca na Superbid</SheetTitle>
               <SheetDescription className="sr-only">Última busca, andamento e novas buscas na Superbid.</SheetDescription>
             </SheetHeader>
           </div>

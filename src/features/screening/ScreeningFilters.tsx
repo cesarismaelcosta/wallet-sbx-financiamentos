@@ -10,6 +10,7 @@
  * @author Claude
  */
 
+import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { DesktopDropdown, type FilterOption } from "@/features/financial-hub/components/shared/DesktopDropdown";
 
@@ -23,8 +24,8 @@ export type ScreeningFilter = {
   onChange: (value: string) => void;
 };
 
-/** Filtros lado a lado (o último abre a lista alinhada à direita, como "Ordenar" na vitrine). */
-export function ScreeningFilterBar({ filters }: { filters: ScreeningFilter[] }) {
+/** Filtros lado a lado (o último abre a lista alinhada à direita, como "Ordenar" na vitrine); `extra` vai no fim (ex.: Exibir). */
+export function ScreeningFilterBar({ filters, extra }: { filters: ScreeningFilter[]; extra?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-2">
       {filters.map((filter, i) => (
@@ -38,6 +39,7 @@ export function ScreeningFilterBar({ filters }: { filters: ScreeningFilter[] }) 
           align={i === filters.length - 1 ? "right" : "left"}
         />
       ))}
+      {extra}
     </div>
   );
 }

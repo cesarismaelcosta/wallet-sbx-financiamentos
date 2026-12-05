@@ -3,6 +3,8 @@
  * @path src/features/screening/ScreeningOfferCard.tsx
  *
  * Cópia de `CardOfferV.tsx` com `photoBadge` e `footer`. O card da vitrine (usuário) não é alterado.
+ * Exporta os auxiliares (link da Superbid, data, modalidade) usados também pela linha horizontal
+ * (`ScreeningOfferRow.tsx`).
  * @version 2.1.0
  *
  * ============================================================================
@@ -72,7 +74,7 @@ import { Button } from "@/components/ui/button";
 // [INTERFACES E HELPERS]
 // =========================================================================
 /** Oferta como vem da busca de ofertas da Superbid (campos usados no card). */
-interface CardOfferData {
+export interface CardOfferData {
   offer_id?: string | number;
   offer_description?: string;
   offer_value?: number;
@@ -89,7 +91,7 @@ interface CardOfferData {
 }
 
 /** Evento (leilão) da oferta. */
-interface CardEventData {
+export interface CardEventData {
   event_end_date?: string;
   modality_id?: number;
   modality_desc?: string;
@@ -124,7 +126,7 @@ interface CardOfferVProps {
   footer?: React.ReactNode;
 }
 
-const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
+export const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
   if (!offerData?.offer_id) return "#";
   const slug = (offerData.offer_description || "")
     .toLowerCase()
@@ -135,7 +137,7 @@ const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
   return `https://www.superbid.net/oferta/${slug}-${offerData.offer_id}`;
 };
 
-const formatEventDate = (dateString?: string) => {
+export const formatEventDate = (dateString?: string) => {
   if (!dateString) return "—";
   try {
     const date = new Date(dateString);
@@ -158,7 +160,7 @@ const formatEventDate = (dateString?: string) => {
 // `null`/`undefined` em vez de `false`, mostrando uma tag "Tomada de preço"
 // junto com o rótulo de preço errado, por exemplo.
 // =========================================================================
-type OfferCategory =
+export type OfferCategory =
   | "compre_ja_balcao"
   | "compre_ja"
   | "mercado_balcao"
@@ -166,7 +168,7 @@ type OfferCategory =
   | "leilao_tradicional"
   | "sem_categoria";
 
-const getOfferCategory = (offerData: CardOfferData, eventData: CardEventData, formattedDate: string): OfferCategory => {
+export const getOfferCategory = (offerData: CardOfferData, eventData: CardEventData, formattedDate: string): OfferCategory => {
   if (offerData?.is_shopping === true) {
     if (offerData.offer_type_id === 10) return "compre_ja_balcao";
     if (offerData.offer_type_id === 8) return "compre_ja";
@@ -182,7 +184,7 @@ const getOfferCategory = (offerData: CardOfferData, eventData: CardEventData, fo
 // =========================================================================
 // [COMPONENTE SECUNDÁRIO]: ModalityTag
 // =========================================================================
-function ModalityTag({ category, formattedDate }: { category: OfferCategory; formattedDate: string }) {
+export function ModalityTag({ category, formattedDate }: { category: OfferCategory; formattedDate: string }) {
   switch (category) {
     case "compre_ja_balcao":
       return (

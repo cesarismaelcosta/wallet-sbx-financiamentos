@@ -2,8 +2,8 @@
  * @fileoverview Screening — lista de lotes para avaliação
  * @path src/routes/screening.index.lazy.tsx
  *
- * Cards no mesmo formato da vitrine (`CardOfferV`, oferta gravada em `offer_data`), por busca e
- * situação, com a contagem de cada situação. Só lotes com a oferta completa.
+ * Lotes por busca e situação, em lista (`ScreeningOfferRow`, padrão) ou colunas (`ScreeningOfferCard`,
+ * cópia do card da vitrine só para o Screening), escolha em "Exibir" salva no navegador; com a contagem de cada situação. Só lotes com a oferta completa.
  *
  * Cabeçalho com as ações (Exportar CSV e Busca na Superbid); filtros no padrão da tela de ofertas
  * (`ScreeningFilterBar` = `DesktopDropdown` da vitrine: Busca, Prazo, Ordenar); abas de situação; cards
@@ -35,13 +35,14 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpDown, CalendarClock, Check, ChevronLeft, ChevronRight, Download, ListFilter, Loader2, Lock, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { ArrowUpDown, CalendarClock, Check, ChevronLeft, ChevronRight, Columns3, Download, List, ListFilter, Loader2, Lock, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
+import { ScreeningOfferRow } from "@/features/screening/ScreeningOfferRow";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
 import { ScreeningFilterBar, type ScreeningFilter } from "@/features/screening/ScreeningFilters";
@@ -76,6 +77,17 @@ const LIST_STATUSES: ScreeningListStatus[] = ["preselected", "approved", "reject
 const PAGE_SIZE = 50;
 const ALL_SEARCHES = "all";
 const noop = () => {};
+const VIEW_KEY = "screening:lotes:view";
+type ViewMode = "list" | "grid";
+
+/** Exibição salva no navegador (lista é o padrão). */
+function readView(): ViewMode {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list";
+  } catch {
+    return "list";
+  }
+}
 
 function ScreeningOffersPage() {
   const { screeningUser } = useScreeningAuth();
@@ -86,6 +98,15 @@ function ScreeningOffersPage() {
   const [status, setStatus] = useState<ScreeningListStatus>("preselected");
   const [expired, setExpired] = useState(false);
   const [order, setOrder] = useState<ScreeningOrder>("value_desc");
+  const [view, setView] = useState<ViewMode>(readView);
+  const changeView = (mode: ViewMode) => {
+    setView(mode);
+    try {
+      localStorage.setItem(VIEW_KEY, mode);
+    } catch {
+      // navegador sem armazenamento: vale só nesta visita
+    }
+  };
   const [data, setData] = useState<ScreeningOffersPage | null>(null);
   const [offers, setOffers] = useState<ScreeningOffer[]>([]);
   const [page, setPage] = useState(1);
@@ -232,7 +253,20 @@ function ScreeningOffersPage() {
         </div>
       </div>
 
-      <ScreeningFilterBar filters={filters} />
+      <ScreeningFilterBar
+        filters={filters}
+        extra={
+          <div className="ml-2 flex items-center gap-1.5 text-xs text-neutral-700 dark:text-neutral-300">
+            <span className="mr-1 select-none">Exibir</span>
+            <button type="button" title="Colunas" aria-pressed={view === "grid"} onClick={() => changeView("grid")} className={`cursor-pointer p-0.5 transition-colors ${view === "grid" ? "text-brand-accent" : "text-neutral-300 hover:text-neutral-500 dark:text-neutral-600"}`}>
+              <Columns3 size={18} />
+            </button>
+            <button type="button" title="Lista" aria-pressed={view === "list"} onClick={() => changeView("list")} className={`cursor-pointer p-0.5 transition-colors ${view === "list" ? "text-brand-accent" : "text-neutral-300 hover:text-neutral-500 dark:text-neutral-600"}`}>
+              <List size={18} />
+            </button>
+          </div>
+        }
+      />
 
       {/* Situações */}
       <div className="flex flex-wrap gap-1 border-b border-border">
@@ -256,6 +290,20 @@ function ScreeningOffersPage() {
           ) : offers.length === 0 ? (
             <div className="rounded-none border border-border bg-card p-10 text-center text-xs text-muted-foreground">
               {expired ? "Nenhum lote vencido nesta situação." : "Nenhum lote aberto nesta situação."}
+            </div>
+          ) : view === "list" ? (
+            <div className="space-y-3">
+              {offers.map((offer) => (
+                <ScreeningOfferRow
+                  key={offer.id}
+                  offer={offer}
+                  canReview={canReview}
+                  busy={busyId === offer.id}
+                  onApprove={() => void review(offer, "approve")}
+                  onReject={() => { setReason(""); setRejecting(offer); }}
+                  onReopen={() => void review(offer, "reopen")}
+                />
+              ))}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
