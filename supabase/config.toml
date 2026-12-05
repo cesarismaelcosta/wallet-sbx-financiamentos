@@ -475,3 +475,9 @@ entrypoint = "./functions/financial-gateway-webhook/index.ts"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/manage-backoffice-users/index.ts"
+
+# Sem verificação de JWT do Supabase: cron da busca diária do Screening (valida assinatura HMAC no wrapper).
+[functions.screening-daily]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/screening-daily/index.ts"
