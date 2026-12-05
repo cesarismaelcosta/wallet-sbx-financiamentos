@@ -76,6 +76,8 @@ export type ScreeningOffer = {
   offer_value: number | null;
   /** Visitas do lote na Superbid na última leitura. */
   visits: number | null;
+  /** Quilometragem tirada do título/descrição (migração 20261205230000). */
+  mileage_km: number | null;
   /** Termos que tiram da lista achados no título/descrição (tag na foto). */
   matched_terms: string[];
   city: string | null;
@@ -434,4 +436,11 @@ export function nameInitials(name: string | null | undefined, fallback: string):
 }
 
 /** Data de hoje para nome de arquivo (AAAA-MM-DD). */
+/** Distância até a capital da UF: "Capital" quando é a própria capital (menos de 1 km). */
+export const capitalDistanceLabel = (km: number | null | undefined) =>
+  km === null || km === undefined ? "" : Number(km) < 1 ? "Capital" : `${Number(km).toLocaleString("pt-BR")} km da capital`;
+
+/** Quilometragem formatada ("158.188 km"). */
+export const mileageLabel = (km: number | null | undefined) => (km ? `${Number(km).toLocaleString("pt-BR")} km` : "");
+
 export const todayStamp = () => new Date().toISOString().slice(0, 10);

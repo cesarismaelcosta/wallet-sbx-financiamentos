@@ -42,12 +42,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
-import { offerNotes, ScreeningOfferRow, TermTag } from "@/features/screening/ScreeningOfferRow";
+import { MileageTag, offerNotes, ScreeningOfferRow, TermTag } from "@/features/screening/ScreeningOfferRow";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
 import { ScreeningFilterBar, type ScreeningFilter } from "@/features/screening/ScreeningFilters";
 import {
   alertLabel,
+  capitalDistanceLabel,
+  mileageLabel,
   downloadCsv,
   EXCLUSION_LABELS,
   fetchAllScreeningOffers,
@@ -328,9 +330,10 @@ function ScreeningOffersPage() {
                   isCartao={false}
                   loading={false}
                   onSimulate={noop}
-                  photoBadge={offer.is_private_event || offer.is_expired || offer.matched_terms?.length ? (
+                  photoBadge={offer.is_private_event || offer.is_expired || offer.matched_terms?.length || (offer.status === "preselected" && offer.mileage_km) ? (
                     <div className="flex flex-col items-start gap-1">
                       <TermTag terms={offer.matched_terms} />
+                      <MileageTag offer={offer} />
                       {offer.is_expired && (
                         <span className="rounded-none bg-neutral-900/80 px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">
                           Vencido
@@ -446,7 +449,8 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen }: 
         <div className="truncate">Agente: {offer.manager_name || "—"}{offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}</div>
         <div className="truncate">
           {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
-          {offer.capital_distance_km !== null ? ` · ${Number(offer.capital_distance_km).toLocaleString("pt-BR")} km da capital` : ""}
+          {offer.status !== "preselected" && offer.mileage_km ? ` · ${mileageLabel(offer.mileage_km)}` : ""}
+          {offer.capital_distance_km !== null ? ` · ${capitalDistanceLabel(offer.capital_distance_km)}` : ""}
         </div>
       </div>
 
@@ -454,7 +458,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen }: 
         {shown.map((note, i) => (
           <li
             key={i}
-            title={note.text}
+            title={note.title ?? note.text}
             className={`flex h-6 items-center gap-1.5 rounded-none px-2 text-[11px] ${
               note.tone === "alert"
                 ? "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
@@ -466,7 +470,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen }: 
           </li>
         ))}
         {hidden.length > 0 && (
-          <li title={hidden.map((n) => n.text).join("\n")} className="flex h-6 cursor-help items-center rounded-none bg-amber-50 px-2 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <li title={hidden.map((n) => n.title ?? n.text).join("\n")} className="flex h-6 cursor-help items-center rounded-none bg-amber-50 px-2 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
             <TriangleAlert size={12} className="mr-1.5 shrink-0" /> +{hidden.length} {hidden.length === 1 ? "aviso" : "avisos"}
           </li>
         )}

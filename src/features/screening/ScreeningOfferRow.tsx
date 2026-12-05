@@ -28,9 +28,19 @@ import {
   type CardEventData,
   type CardOfferData,
 } from "@/features/screening/ScreeningOfferCard";
-import { alertLabel, EXCLUSION_LABELS, formatDateTime, type ScreeningOffer } from "@/features/screening/screening-api";
+import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, mileageLabel, formatDateTime, type ScreeningOffer } from "@/features/screening/screening-api";
 
-type Note = { text: string; tone: "info" | "alert" };
+type Note = { text: string; title?: string; tone: "info" | "alert" };
+
+/** Tag azul na foto com a quilometragem (só nos pré-selecionados). */
+export function MileageTag({ offer }: { offer: ScreeningOffer }) {
+  if (offer.status !== "preselected" || !offer.mileage_km) return null;
+  return (
+    <span className="rounded-none bg-[#2246A7] px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">
+      {mileageLabel(offer.mileage_km)}
+    </span>
+  );
+}
 
 /** Tag azul na foto: termo que tirou o lote da lista, em maiúsculas (com mais de um: o primeiro e "+N"). */
 export function TermTag({ terms }: { terms?: string[] | null }) {
@@ -42,11 +52,30 @@ export function TermTag({ terms }: { terms?: string[] | null }) {
   );
 }
 
-/** Avisos do lote: motivo de Fora dos filtros, avaliação, habilitação e alertas. */
+/**
+ * Avisos do lote, na ordem em que aparecem (faixa de 2 linhas; o resto em "+N" com a lista no title):
+ * 1. Motivos de Fora dos filtros, um por linha: "Agente de vendas rejeitado: NOME", "Vendedor
+ *    rejeitado: NOME", "Termo: sucata, não liga" (trecho no title), "Idade acima do limite",
+ *    "Subcategoria fora da lista";
+ * 2. Avaliação/habilitação (negado por, aprovado por, habilitado em);
+ * 3. Alertas que não tiram da lista (termo de alerta, distância, cidade, ano não informado). O termo
+ *    que tirou da lista não se repete aqui (já está no motivo e na tag azul da foto).
+ */
 export function offerNotes(offer: ScreeningOffer): Note[] {
   const notes: Note[] = [];
-  if (offer.status === "excluded" && offer.exclusion_reasons.length > 0) {
-    notes.push({ text: `Fora dos filtros: ${offer.exclusion_reasons.map((r) => EXCLUSION_LABELS[r] ?? r).join(", ")}`, tone: "info" });
+  const termAlerts = offer.alerts.filter((a) => a.type === "excluded_term");
+  if (offer.status === "excluded") {
+    for (const reason of offer.exclusion_reasons) {
+      if (reason === "manager_not_allowed") notes.push({ text: `Agente de vendas rejeitado: ${offer.manager_name || offer.manager_id || "—"}`, tone: "info" });
+      else if (reason === "seller_blocked") notes.push({ text: `Vendedor rejeitado: ${offer.seller_name || offer.seller_id || "—"}`, tone: "info" });
+      else if (reason === "term_found") {
+        notes.push({
+          text: `Termo: ${termAlerts.map((t) => t.term).join(", ") || "—"}`,
+          title: termAlerts.map((t) => `${t.term}: ${t.excerpt ?? ""}`).join("\n"),
+          tone: "info",
+        });
+      } else notes.push({ text: EXCLUSION_LABELS[reason] ?? reason, tone: "info" });
+    }
   }
   if (offer.status === "rejected" && offer.review_reason) notes.push({ text: `Negado por ${offer.reviewed_by}: ${offer.review_reason}`, tone: "info" });
   if (offer.status === "approved" && offer.reviewed_by) notes.push({ text: `Aprovado por ${offer.reviewed_by} em ${formatDateTime(offer.reviewed_at)}`, tone: "info" });
@@ -54,8 +83,8 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
     notes.push({ text: `Habilitado em ${formatDateTime(offer.enabled_at)}${offer.closed_at ? ` · encerrado em ${formatDateTime(offer.closed_at)}` : ""}`, tone: "info" });
   }
   offer.alerts
-    .filter((a) => a.type !== "private_event")
-    .forEach((a) => notes.push({ text: alertLabel(a) + (a.excerpt ? `: ${a.excerpt}` : ""), tone: "alert" }));
+    .filter((a) => a.type !== "private_event" && a.type !== "excluded_term")
+    .forEach((a) => notes.push({ text: alertLabel(a), title: a.excerpt ? `${alertLabel(a)}: ${a.excerpt}` : undefined, tone: "alert" }));
   return notes;
 }
 
@@ -121,6 +150,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
         )}
         <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
           <TermTag terms={offer.matched_terms} />
+          <MileageTag offer={offer} />
           {offer.is_expired && (
             <span className="rounded-none bg-neutral-900/80 px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">Vencido</span>
           )}
@@ -158,9 +188,12 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       <div className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-5 dark:border-neutral-800 md:w-[320px] md:border-l md:border-t-0">
         <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
           <div className="truncate">Agente: {offer.manager_name || "—"}</div>
-          <div className="truncate">{offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}</div>
           <div className="truncate">
-            {offer.capital_distance_km !== null ? `${Number(offer.capital_distance_km).toLocaleString("pt-BR")} km da capital` : "Distância da capital: —"}
+            {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
+            {offer.status !== "preselected" && offer.mileage_km ? ` · ${mileageLabel(offer.mileage_km)}` : ""}
+          </div>
+          <div className="truncate">
+            {capitalDistanceLabel(offer.capital_distance_km) || "Distância da capital: —"}
             {offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}
           </div>
         </div>
@@ -168,7 +201,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           {shown.map((note, i) => (
             <li
               key={i}
-              title={note.text}
+              title={note.title ?? note.text}
               className={`flex h-6 items-center gap-1.5 rounded-none px-2 text-[11px] ${
                 note.tone === "alert"
                   ? "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
@@ -180,7 +213,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
             </li>
           ))}
           {hidden.length > 0 && (
-            <li title={hidden.map((n) => n.text).join("\n")} className="flex h-6 cursor-help items-center rounded-none bg-amber-50 px-2 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+            <li title={hidden.map((n) => n.title ?? n.text).join("\n")} className="flex h-6 cursor-help items-center rounded-none bg-amber-50 px-2 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
               <TriangleAlert size={12} className="mr-1.5 shrink-0" /> +{hidden.length} {hidden.length === 1 ? "aviso" : "avisos"}
             </li>
           )}
