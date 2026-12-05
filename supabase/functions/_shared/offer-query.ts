@@ -369,85 +369,13 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
   // FASE 6: NORMALIZAÇÃO DE DADOS (Payload Idêntico ao de sbx-offer)
   // =========================================================================
   const normalizedOffers = rawOffers.map((rawOffer: UpstreamOffer) => {
-    const offerIdStr = String(rawOffer.id);
-    const simulationId = simulatedMap.get(offerIdStr) || null;
-    const isSimulated = !!simulationId;
-    const productTypeId = rawOffer.product?.productType?.id;
-    const isVehicleCategory = [10, 11].includes(productTypeId as number);
-    let vehicleData: Vehicle | undefined;
-
-    if (isVehicleCategory) {
-      const groups = rawOffer.product?.template?.groups || [];
-      const getGroupProp = (groupId: string, propId: string) =>
-        groups.find((g: UpstreamGroup) => g.id === groupId)?.properties.find((p: UpstreamProperty) => p.id === propId)?.value;
-
-      vehicleData = {
-        manufacture_year: Number(getGroupProp("identificacao", "anofabricacao")) || 0,
-        model_year: Number(getGroupProp("identificacao", "anomodelo")) || 0,
-        fipe_code: getGroupProp("financiamento", "codigofipe") || "",
-      };
-    }
-
-    const eventData: UpstreamAuction = rawOffer.auction || {};
-
-    // EXATAMENTE IGUAL À SBX-OFFER
+    const simulationId = simulatedMap.get(String(rawOffer.id)) || null;
+    // EXATAMENTE IGUAL À SBX-OFFER (card montado por buildOfferCard)
     return {
       status: 200,
       data: {
-        offer: {
-          offer_id: String(rawOffer.id),
-          lot_number: rawOffer.lotNumber || 1,
-          offer_description: rawOffer.product?.shortDesc || rawOffer.offerDescription?.offerDescription || "",
-          offer_detailed_description: rawOffer.offerDescription?.offerDescription || "",
-          offer_value: rawOffer.price || rawOffer.offerDetail?.referenceValue || 0,
-          price_formatted: rawOffer.priceFormatted || rawOffer.offerDetail?.referenceValueFormatted || "",
-          system_metric: rawOffer.systemMetric || null,
-          category_id: rawOffer.product?.productType?.id || 0,
-          category: rawOffer.product?.productType?.description || "",
-          subcategory_id: rawOffer.product?.subCategory?.id || "",
-          subcategory: rawOffer.product?.subCategory?.description || "",
-          offer_status: rawOffer.offerStatus || "",
-          sale_status: rawOffer.saleStatus || "",
-          end_date: rawOffer.endDate || "",
-          is_shopping: rawOffer.isShopping || false,
-          offer_type_id: rawOffer.offerTypeId ?? null,
-          location: {
-            neighborhood: rawOffer.product?.location?.neighborhood || "Não informado",
-            city: rawOffer.product?.location?.city || "Não informado",
-            state: rawOffer.product?.location?.state || "Não informado",
-            country: rawOffer.product?.location?.country || "Brasil",
-          },
-          ...(vehicleData && { vehicle_details: vehicleData }),
-          photos:
-            rawOffer.product?.galleryJson?.map((p: UpstreamPhoto) => ({
-              highlight: p.highlight || false,
-              link: p.link,
-              thumbnail: p.thumbnailUrl,
-              file_name: p.originalFileName,
-              type: p.type || "photo",
-              content_type: p.contentType || "image/jpeg",
-            })) || [],
-        },
-        manager: {
-          manager_id: rawOffer.manager?.id || 0,
-          manager_name: rawOffer.manager?.name || "N/A",
-        },
-        event: {
-          event_id: String(eventData.id || ""),
-          event_description: eventData.desc || "",
-          event_start_date: eventData.beginDate || "",
-          event_end_date: eventData.endDate || "",
-          modality_id: eventData.modalityId ?? null,
-          modality_desc: eventData.modalityDesc || "",
-          status_id: eventData.statusId ?? null,
-        },
-        seller: {
-          seller_id: String(rawOffer.seller?.id || ""),
-          legal_name: rawOffer.seller?.name || "N/A",
-          trade_name: rawOffer.seller?.company?.[0]?.fantasyName || "N/A",
-          economic_group: rawOffer.seller?.company?.[0]?.fantasyName || "N/A",
-        },
-        is_simulated: isSimulated, // 👈 Informações da simulação
+        ...buildOfferCard(rawOffer),
+        is_simulated: !!simulationId, // 👈 Informações da simulação
         simulation_id: simulationId, // 👈 Informações da simulação
       },
     };
@@ -469,4 +397,84 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
 /** Status HTTP de um erro da consulta: 400 para pedido inválido, 500 para o resto. */
 export function offerQueryErrorStatus(err: OfferQueryError): number {
   return ["MISSING_PARAM", "INVALID_PRODUCT", "UNSUPPORTED_CATALOG_PRODUCT"].includes(err.errorCode as string) ? 400 : 500;
+}
+
+/**
+ * Card do lote no formato da vitrine e do detalhe (`sbx-offer`): offer, manager, event, seller.
+ * Usado pela vitrine (queryOffers) e pelo Screening (`_shared/screening-run.ts`, offer_data).
+ */
+export function buildOfferCard(rawOffer: UpstreamOffer) {
+  const productTypeId = rawOffer.product?.productType?.id;
+  const isVehicleCategory = [10, 11].includes(productTypeId as number);
+  let vehicleData: Vehicle | undefined;
+
+  if (isVehicleCategory) {
+    const groups = rawOffer.product?.template?.groups || [];
+    const getGroupProp = (groupId: string, propId: string) =>
+      groups.find((g: UpstreamGroup) => g.id === groupId)?.properties.find((p: UpstreamProperty) => p.id === propId)?.value;
+
+    vehicleData = {
+      manufacture_year: Number(getGroupProp("identificacao", "anofabricacao")) || 0,
+      model_year: Number(getGroupProp("identificacao", "anomodelo")) || 0,
+      fipe_code: getGroupProp("financiamento", "codigofipe") || "",
+    };
+  }
+
+  const eventData: UpstreamAuction = rawOffer.auction || {};
+
+  return {
+    offer: {
+      offer_id: String(rawOffer.id),
+      lot_number: rawOffer.lotNumber || 1,
+      offer_description: rawOffer.product?.shortDesc || rawOffer.offerDescription?.offerDescription || "",
+      offer_detailed_description: rawOffer.offerDescription?.offerDescription || "",
+      offer_value: rawOffer.price || rawOffer.offerDetail?.referenceValue || 0,
+      price_formatted: rawOffer.priceFormatted || rawOffer.offerDetail?.referenceValueFormatted || "",
+      system_metric: rawOffer.systemMetric || null,
+      category_id: rawOffer.product?.productType?.id || 0,
+      category: rawOffer.product?.productType?.description || "",
+      subcategory_id: rawOffer.product?.subCategory?.id || "",
+      subcategory: rawOffer.product?.subCategory?.description || "",
+      offer_status: rawOffer.offerStatus || "",
+      sale_status: rawOffer.saleStatus || "",
+      end_date: rawOffer.endDate || "",
+      is_shopping: rawOffer.isShopping || false,
+      offer_type_id: rawOffer.offerTypeId ?? null,
+      location: {
+        neighborhood: rawOffer.product?.location?.neighborhood || "Não informado",
+        city: rawOffer.product?.location?.city || "Não informado",
+        state: rawOffer.product?.location?.state || "Não informado",
+        country: rawOffer.product?.location?.country || "Brasil",
+      },
+      ...(vehicleData && { vehicle_details: vehicleData }),
+      photos:
+        rawOffer.product?.galleryJson?.map((p: UpstreamPhoto) => ({
+          highlight: p.highlight || false,
+          link: p.link,
+          thumbnail: p.thumbnailUrl,
+          file_name: p.originalFileName,
+          type: p.type || "photo",
+          content_type: p.contentType || "image/jpeg",
+        })) || [],
+    },
+    manager: {
+      manager_id: rawOffer.manager?.id || 0,
+      manager_name: rawOffer.manager?.name || "N/A",
+    },
+    event: {
+      event_id: String(eventData.id || ""),
+      event_description: eventData.desc || "",
+      event_start_date: eventData.beginDate || "",
+      event_end_date: eventData.endDate || "",
+      modality_id: eventData.modalityId ?? null,
+      modality_desc: eventData.modalityDesc || "",
+      status_id: eventData.statusId ?? null,
+    },
+    seller: {
+      seller_id: String(rawOffer.seller?.id || ""),
+      legal_name: rawOffer.seller?.name || "N/A",
+      trade_name: rawOffer.seller?.company?.[0]?.fantasyName || "N/A",
+      economic_group: rawOffer.seller?.company?.[0]?.fantasyName || "N/A",
+    },
+  };
 }

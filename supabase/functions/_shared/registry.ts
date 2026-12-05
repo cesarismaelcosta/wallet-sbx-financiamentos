@@ -471,4 +471,32 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
       enforcement: 'wrapper',
     },
   },
+  // ==========================================
+  // SCREENING (pré-seleção de lotes para financiamento)
+  // ==========================================
+  // Busca diária: pg_cron com assinatura HMAC via Vault (mesmo molde do notification-dispatcher).
+  'screening-daily': {
+    rateLimit: { maxRequests: 10, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 10 req/min por IP -- ver _shared/rate-limit.ts
+    methods: ['POST'],
+    requiredHeaders: ['x-timestamp', 'x-signature'],
+    origin: 'self',
+    requiresHmac: 'SCREENING_DAILY_SECRET',
+    authMode: {
+      type: 'hmac',
+      envVar: 'SCREENING_DAILY_SECRET',
+      location: 'header',
+      enforcement: 'wrapper',
+    },
+  },
+  // Botão "Atualizar agora" do módulo /screening.
+  'screening-run': {
+    rateLimit: { maxRequests: 5, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 5 req/min por IP -- ver _shared/rate-limit.ts
+    methods: ['POST'],
+    requiredHeaders: [],
+    authMode: {
+      type: 'staff-google-auth',
+      enforcement: 'manual',
+      reason: 'Funcionário com login Google (JWT do Supabase Auth, isGoogleSession) e perfil admin ou manager ativo em screening_users (get_screening_user_role) — checado no handler (ensureRunner).',
+    },
+  },
 };
