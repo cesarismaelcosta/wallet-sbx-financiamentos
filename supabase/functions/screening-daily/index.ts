@@ -2,16 +2,23 @@
  * @fileoverview Screening — busca diária de lotes (cron)
  * @path supabase/functions/screening-daily/index.ts
  *
- * Chamada pelo pg_cron uma vez por dia. Abre a execução (todas as buscas ativas, "system") e roda a
- * busca em segundo plano (`_shared/screening-run.ts`); responde na hora com o id da execução.
+ * Dois usos, os dois com assinatura HMAC:
+ * - pg_cron uma vez por dia (corpo `{}`): abre a execução (todas as buscas ativas, "system") e roda a
+ *   1ª etapa da busca em segundo plano (`_shared/screening-run.ts`). Modo: domingo (horário de
+ *   Brasília) = busca completa (`full`, relê todos os lotes); demais dias = diária (`incremental`,
+ *   só lotes novos, habilitados e vencidos);
+ * - continuação (corpo `{ "run_id": "<uuid>" }`): a etapa anterior (desta função ou do `screening-run`)
+ *   pede a próxima quando o tempo da etapa acaba. Execução que não está rodando: só encerra.
+ * Responde na hora (202) com o id da execução.
  *
  * Segurança: assinatura HMAC (headers `x-timestamp` + `x-signature`), validada pelo wrapper
  * `withSecurity` (`requiresHmac: 'SCREENING_DAILY_SECRET'` em `_shared/registry.ts`), mesmo molde do
  * `notification-dispatcher`. O segredo nunca trafega nem aparece no comando do cron.
  * `verify_jwt = false` no `supabase/config.toml` (o cron não manda JWT).
  *
- * Respostas: 202 `{ run_id }` · 409 `{ error: "run_in_progress", running_since }` ·
- * 422 `{ error: "no_active_search" }` · 500 `{ error: "start_failed" }`.
+ * Respostas: 202 `{ run_id }` · 400 `{ error: "invalid_run_id" }` ·
+ * 409 `{ error: "run_in_progress", running_since }` · 422 `{ error: "no_active_search" }` ·
+ * 500 `{ error: "start_failed" }`.
  *
  * -------------------------------------------------------------------------
  * SETUP (uma vez por ambiente, no SQL Editor)
@@ -61,10 +68,27 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { debugLog } from "../_shared/logger.ts";
-import { executeScreeningRun, runInBackground, startScreeningRun } from "../_shared/screening-run.ts";
+import { continueScreeningRun, runInBackground, startScreeningRun } from "../_shared/screening-run.ts";
 
-serve(withSecurity("screening-daily", async () => {
-  const started = await startScreeningRun("schedule", "system", null);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Domingo em Brasília = busca completa; demais dias = diária. */
+function scheduledMode(): "full" | "incremental" {
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short" }).format(new Date());
+  return weekday === "Sun" ? "full" : "incremental";
+}
+
+serve(withSecurity("screening-daily", async (req: Request) => {
+  // Continuação de uma execução (próxima etapa)
+  const body = (await req.json().catch(() => ({}))) as { run_id?: unknown };
+  if (body?.run_id !== undefined) {
+    const runId = String(body.run_id);
+    if (!UUID_RE.test(runId)) return { status: 400, data: { error: "invalid_run_id" } };
+    await runInBackground(continueScreeningRun(runId));
+    return { status: 202, data: { run_id: runId } };
+  }
+
+  const started = await startScreeningRun("schedule", "system", null, scheduledMode());
   if (!started.ok) {
     debugLog(`[screening-daily] Execução não aberta: ${started.error}`);
     if (started.error === "run_in_progress") {
@@ -74,6 +98,6 @@ serve(withSecurity("screening-daily", async () => {
     return { status: 500, data: { error: "start_failed" } };
   }
 
-  await runInBackground(executeScreeningRun(started.runId));
+  await runInBackground(continueScreeningRun(started.runId));
   return { status: 202, data: { run_id: started.runId } };
 }));

@@ -11,6 +11,8 @@
  * Destinatários do aviso diário (e-mail e/ou Slack), por busca ou todas.
  *
  * Todos os perfis veem; só admin do Screening altera (as funções do banco conferem de novo).
+ * Ao salvar busca, agente ou vendedor, o banco recalcula na hora os lotes já gravados
+ * (Pré-selecionado ⇄ Fora dos filtros), sem nova busca na Superbid.
  * Banco: get_screening_config, save_screening_search, save_screening_manager,
  * save_screening_blocked_seller, save_screening_recipient (ver `src/features/screening/screening-api.ts`).
  *
@@ -161,7 +163,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         max_capital_distance_km: distance,
         is_active: active,
       });
-      toast.success("Busca salva.");
+      toast.success("Busca salva. Os lotes já gravados foram recalculados.");
       await onSaved();
     } catch (err) {
       toast.error((err as Error).message);
@@ -236,7 +238,7 @@ function ManagersSection({ search, isAdmin, onSaved }: { search: ScreeningSearch
     setBusy(key);
     try {
       await saveScreeningManager(search.id, managerId, managerName, isActive);
-      toast.success(isActive ? "Agente liberado." : "Agente desligado.");
+      toast.success(`${isActive ? "Agente liberado" : "Agente desligado"}. Os lotes já gravados foram recalculados.`);
       if (key === "new") { setCode(""); setName(""); }
       await onSaved();
     } catch (err) {
@@ -315,7 +317,7 @@ function BlockedSellersSection({ search, isAdmin, onSaved }: { search: Screening
     setBusy(key);
     try {
       await saveScreeningBlockedSeller(search.id, sellerId, sellerName, sellerReason, isActive);
-      toast.success(isActive ? "Vendedor bloqueado." : "Vendedor desbloqueado.");
+      toast.success(`${isActive ? "Vendedor bloqueado" : "Vendedor desbloqueado"}. Os lotes já gravados foram recalculados.`);
       if (key === "new") { setCode(""); setName(""); setReason(""); }
       await onSaved();
     } catch (err) {

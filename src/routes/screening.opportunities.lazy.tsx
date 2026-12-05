@@ -81,13 +81,13 @@ function LostOpportunitiesPage() {
     return () => window.removeEventListener(SCREENING_RUN_FINISHED, handler);
   }, [load]);
 
-  /** Libera o agente na busca (admin). Os lotes dele entram na próxima busca. */
+  /** Libera o agente na busca (admin). O banco recalcula na hora os lotes dele já gravados. */
   const allowManager = async (search: string, managerId: number, managerName: string | null) => {
     const key = `${search}:${managerId}`;
     setBusyKey(key);
     try {
       await saveScreeningManager(search, managerId, managerName, true);
-      toast.success(`Agente ${managerName || managerId} liberado. Os lotes dele entram na próxima busca.`);
+      toast.success(`Agente ${managerName || managerId} liberado. Os lotes dele já gravados foram recalculados.`);
       await load();
     } catch (err) {
       toast.error((err as Error).message);

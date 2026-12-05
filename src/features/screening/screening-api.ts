@@ -11,8 +11,9 @@
  * [BANCO] funções usadas — migração 20261205160000 (SQL completo no arquivo da migração)
  * -------------------------------------------------------------------------
  * get_screening_session()                                  -> { email, name, role } | { error }
- * get_screening_offers(p_search_id uuid, p_status text, p_page int, p_page_size int)
- *                                                          -> { ok, total, counts, offers[] }
+ * get_screening_offers(p_search_id uuid, p_status text, p_expired bool, p_page int, p_page_size int)
+ *                                                          -> { ok, total, counts {open, expired}, offers[] }
+ *   (migração 20261205190000: vencido = closed_at ou data de fim passada, na hora da consulta)
  * save_screening_offer_review(p_screening_offer_id uuid, p_action text, p_reason text)
  *                                                          -> { ok, status } (manager/admin)
  * get_screening_runs(p_limit int)                          -> { ok, runs[] }
@@ -40,6 +41,8 @@ import type { CardOfferItem } from "@/features/financial-hub/components/shared/r
 
 export type ScreeningRole = "viewer" | "manager" | "admin";
 export type ScreeningStatus = "preselected" | "approved" | "enabled" | "disabled" | "rejected" | "excluded";
+/** Situação da lista (aba). Aberto ou vencido é um filtro à parte (`expired`). */
+export type ScreeningListStatus = ScreeningStatus;
 
 /** Alerta do lote (banco: private_event, capital_distance, city_not_found; Edge Function: term). */
 export type ScreeningAlert = { type: string; term?: string; excerpt?: string; value?: number };
@@ -51,6 +54,8 @@ export type ScreeningOffer = {
   search_id: string;
   search_name: string;
   status: ScreeningStatus;
+  /** Data de fim passada ou encerrado pela busca (calculado na consulta). */
+  is_expired: boolean;
   offer_data: CardOfferItem;
   alerts: ScreeningAlert[];
   is_private_event: boolean;
@@ -72,6 +77,7 @@ export type ScreeningOffer = {
   reviewed_at: string | null;
   review_reason: string | null;
   enabled_at: string | null;
+  closed_at: string | null;
   first_seen_at: string;
 };
 
@@ -79,7 +85,9 @@ export type ScreeningOffersPage = {
   total: number;
   page: number;
   page_size: number;
-  counts: Partial<Record<ScreeningStatus, number>>;
+  expired: boolean;
+  /** Quantos lotes em cada situação, abertos e vencidos (para as abas). */
+  counts: { open: Partial<Record<ScreeningStatus, number>>; expired: Partial<Record<ScreeningStatus, number>> };
   offers: ScreeningOffer[];
 };
 
@@ -118,13 +126,18 @@ export type ScreeningConfig = { role: ScreeningRole; searches: ScreeningSearch[]
 export type ScreeningRun = {
   id: string;
   trigger_type: "schedule" | "manual";
+  /** incremental = diária (só o que mudou); full = completa (relê todos os lotes). */
+  mode: "incremental" | "full";
   triggered_by: string;
   status: "running" | "success" | "failed";
   started_at: string;
   finished_at: string | null;
   counts: Partial<Record<string, number>>;
+  /** Andamento (busca em etapas): busca, fase, página e total de páginas. */
+  progress: Partial<{ search_index: number; searches_total: number; search_name: string; phase: "keyword" | "list" | "closed" | "expire"; page: number; pages_total: number | null }>;
   error_message: string | null;
   search_names: string[];
+  updated_at: string;
 };
 
 export type LostByManager = { search_id: string; manager_id: number | null; manager_name: string | null; offers: number; total_value: number | null; is_allowed: boolean };
@@ -138,7 +151,7 @@ export const SCREENING_RUN_FINISHED = "screening:run-finished";
 // [2] TEXTOS
 // =========================================================================
 
-export const STATUS_LABELS: Record<ScreeningStatus, string> = {
+export const STATUS_LABELS: Record<ScreeningListStatus, string> = {
   preselected: "Pré-selecionados",
   approved: "Aprovados",
   enabled: "Habilitados",
@@ -148,7 +161,7 @@ export const STATUS_LABELS: Record<ScreeningStatus, string> = {
 };
 
 /** Situação no singular (CSV, histórico). */
-export const STATUS_LABEL_ONE: Record<ScreeningStatus, string> = {
+export const STATUS_LABEL_ONE: Record<ScreeningListStatus, string> = {
   preselected: "Pré-selecionado",
   approved: "Aprovado",
   enabled: "Habilitado",
@@ -220,9 +233,10 @@ function unwrap<T>(data: unknown, error: { message?: string } | null): T {
 }
 
 /** Lotes por busca e situação. */
-export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningStatus; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
+export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
   const args = {
     p_status: params.status,
+    p_expired: params.expired,
     p_page: params.page,
     p_page_size: params.pageSize,
     ...(params.searchId ? { p_search_id: params.searchId } : {}),
@@ -232,10 +246,10 @@ export async function fetchScreeningOffers(params: { searchId: string | null; st
 }
 
 /** Todos os lotes da situação (CSV), de 500 em 500. */
-export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningStatus): Promise<ScreeningOffer[]> {
+export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean): Promise<ScreeningOffer[]> {
   const all: ScreeningOffer[] = [];
   for (let page = 1; page <= 40; page++) {
-    const result = await fetchScreeningOffers({ searchId, status, page, pageSize: 500 });
+    const result = await fetchScreeningOffers({ searchId, status, expired, page, pageSize: 500 });
     all.push(...result.offers);
     if (all.length >= result.total || result.offers.length < 500) break;
   }
@@ -300,9 +314,12 @@ export async function fetchLostOpportunities(searchId: string | null, days: numb
   return unwrap<LostOpportunities>(data, error);
 }
 
-/** "Atualizar agora": abre a busca manual (todas as ativas ou uma). Devolve o id da execução. */
-export async function startManualScreeningRun(searchId: string | null): Promise<string> {
-  const { data, error } = await supabase.functions.invoke("screening-run", { body: searchId ? { search_id: searchId } : {} });
+/**
+ * Busca manual na Superbid (todas as buscas ativas ou uma): `incremental` ("Buscar na Superbid", só
+ * o que mudou) ou `full` ("Busca completa", relê todos os lotes; só admin). Devolve o id da execução.
+ */
+export async function startManualScreeningRun(searchId: string | null, mode: "incremental" | "full" = "incremental"): Promise<string> {
+  const { data, error } = await supabase.functions.invoke("screening-run", { body: { mode, ...(searchId ? { search_id: searchId } : {}) } });
   if (error) {
     const payload = await (error as { context?: Response }).context?.json?.().catch(() => null);
     throw new ScreeningError(typeof payload?.error === "string" ? payload.error : "start_failed");
@@ -354,6 +371,38 @@ export function downloadCsv(fileName: string, header: string[], rows: Array<Arra
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+
+/** Andamento da execução em texto ("Carros · página 3 de 17"). */
+export function runProgressLabel(run: ScreeningRun): string {
+  const p = run.progress || {};
+  if (!p.phase) return "Iniciando…";
+  const search = p.search_name || "";
+  if (p.phase === "keyword") return `${search} · lotes habilitados · página ${p.page ?? 1}`;
+  if (p.phase === "closed" || p.phase === "expire") return `${search} · conferindo lotes encerrados`;
+  return `${search} · página ${p.page ?? 1}${p.pages_total ? ` de ${p.pages_total}` : ""}`;
+}
+
+/** Fração concluída da busca atual (0 a 1), para a barra de andamento. */
+export function runProgressFraction(run: ScreeningRun): number {
+  const p = run.progress || {};
+  const searches = Math.max(p.searches_total ?? 1, 1);
+  const index = p.search_index ?? 0;
+  const inSearch = p.phase === "closed" || p.phase === "expire" ? 0.95 : p.phase === "list" && p.pages_total ? Math.min((p.page ?? 1) / p.pages_total, 1) * 0.9 : 0.05;
+  return Math.min((index + inSearch) / searches, 1);
+}
+
+/** Tempo desde `iso` ("2 min", "35 s"). */
+export function elapsedLabel(iso: string, until?: string | null): string {
+  const seconds = Math.max(0, Math.round(((until ? new Date(until).getTime() : Date.now()) - new Date(iso).getTime()) / 1000));
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, "0")} s`;
+}
+
+/** Duas letras do nome (primeiro e último), padrão do avatar do backoffice e do Screening. */
+export function nameInitials(name: string | null | undefined, fallback: string): string {
+  const parts = (name || fallback).trim().split(/\s+/).filter(Boolean);
+  if (parts.length > 1) return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  return (parts[0] || "?").slice(0, 2).toUpperCase();
 }
 
 /** Data de hoje para nome de arquivo (AAAA-MM-DD). */

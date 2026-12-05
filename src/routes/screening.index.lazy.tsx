@@ -11,6 +11,10 @@
  * - Avaliação (manager e admin): Pré-selecionado → Aprovar / Negar (motivo obrigatório);
  *   Aprovado → Negar / Voltar; Negado → Voltar. Habilitado e Desligado vêm da Superbid (palavra de
  *   financiamento no lote), sem botão.
+ * - Chave Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
+ *   busca, calculado na hora da consulta): "Pré-selecionado vencido", "Habilitado vencido" etc.
+ *   Nada some da tela. Lote vencido ganha o selo "Vencido" sobre a foto.
+ * - "Atualizar" só recarrega a lista; a busca na Superbid fica no menu lateral.
  * - CSV com todos os lotes da situação e busca escolhidas.
  * - Recarrega quando a busca na Superbid termina (evento `screening:run-finished`).
  *
@@ -46,10 +50,10 @@ import {
   STATUS_LABELS,
   superbidOfferUrl,
   todayStamp,
+  type ScreeningListStatus,
   type ScreeningOffer,
   type ScreeningOffersPage,
   type ScreeningSearch,
-  type ScreeningStatus,
 } from "@/features/screening/screening-api";
 
 export const Route = createLazyFileRoute("/screening/")({
@@ -57,7 +61,7 @@ export const Route = createLazyFileRoute("/screening/")({
 });
 
 /** Situações da lista (Fora dos filtros fica em Oportunidades perdidas). */
-const LIST_STATUSES: ScreeningStatus[] = ["preselected", "approved", "rejected", "enabled", "disabled"];
+const LIST_STATUSES: ScreeningListStatus[] = ["preselected", "approved", "rejected", "enabled", "disabled"];
 const PAGE_SIZE = 30;
 const ALL_SEARCHES = "all";
 const noop = () => {};
@@ -68,7 +72,8 @@ function ScreeningOffersPage() {
 
   const [searches, setSearches] = useState<ScreeningSearch[]>([]);
   const [searchId, setSearchId] = useState<string>(ALL_SEARCHES);
-  const [status, setStatus] = useState<ScreeningStatus>("preselected");
+  const [status, setStatus] = useState<ScreeningListStatus>("preselected");
+  const [expired, setExpired] = useState(false);
   const [data, setData] = useState<ScreeningOffersPage | null>(null);
   const [offers, setOffers] = useState<ScreeningOffer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -83,7 +88,7 @@ function ScreeningOffersPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, page: 1, pageSize: PAGE_SIZE });
+      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, page: 1, pageSize: PAGE_SIZE });
       setData(result);
       setOffers(result.offers);
     } catch (err) {
@@ -91,7 +96,7 @@ function ScreeningOffersPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSearch, status]);
+  }, [selectedSearch, status, expired]);
 
   useEffect(() => {
     void load();
@@ -114,7 +119,7 @@ function ScreeningOffersPage() {
     if (!data) return;
     setLoadingMore(true);
     try {
-      const next = await fetchScreeningOffers({ searchId: selectedSearch, status, page: data.page + 1, pageSize: PAGE_SIZE });
+      const next = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, page: data.page + 1, pageSize: PAGE_SIZE });
       setData(next);
       setOffers((prev) => [...prev, ...next.offers]);
     } catch (err) {
@@ -131,14 +136,13 @@ function ScreeningOffersPage() {
       const newStatus = await reviewScreeningOffer(offer.id, action, rejectReason);
       toast.success(`Lote ${offer.offer_id}: ${STATUS_LABEL_ONE[newStatus].toLowerCase()}.`);
       setOffers((prev) => prev.filter((o) => o.id !== offer.id));
-      setData((prev) => prev && {
-        ...prev,
-        total: Math.max(prev.total - 1, 0),
-        counts: {
-          ...prev.counts,
-          [offer.status]: Math.max((prev.counts[offer.status] ?? 1) - 1, 0),
-          [newStatus]: (prev.counts[newStatus] ?? 0) + 1,
-        },
+      setData((prev) => {
+        if (!prev) return prev;
+        const group = offer.is_expired ? "expired" : "open";
+        const counts = { ...prev.counts[group] };
+        counts[offer.status] = Math.max((counts[offer.status] ?? 1) - 1, 0);
+        counts[newStatus] = (counts[newStatus] ?? 0) + 1;
+        return { ...prev, total: Math.max(prev.total - 1, 0), counts: { ...prev.counts, [group]: counts } };
       });
       return true;
     } catch (err) {
@@ -163,14 +167,14 @@ function ScreeningOffersPage() {
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const all = await fetchAllScreeningOffers(selectedSearch, status);
+      const all = await fetchAllScreeningOffers(selectedSearch, status, expired);
       downloadCsv(
-        `screening_${STATUS_LABELS[status].toLowerCase().replace(/\s+/g, "-")}_${todayStamp()}.csv`,
+        `screening_${STATUS_LABELS[status].toLowerCase().replace(/\s+/g, "-")}${expired ? "_vencidos" : ""}_${todayStamp()}.csv`,
         ["Lote", "Busca", "Situação", "Descrição", "Valor", "Cidade", "UF", "Distância da capital (km)", "Agente", "Código do agente",
           "Vendedor", "Código do vendedor", "Subcategoria", "Ano de fabricação", "Ano do modelo", "Encerramento", "Evento privado",
           "Alertas", "Avaliado por", "Avaliado em", "Motivo", "Link"],
         all.map((o) => [
-          o.offer_id, o.search_name, STATUS_LABEL_ONE[o.status], String(o.offer_data?.offer?.offer_description ?? ""),
+          o.offer_id, o.search_name, `${STATUS_LABEL_ONE[o.status]}${o.is_expired ? " vencido" : ""}`, String(o.offer_data?.offer?.offer_description ?? ""),
           o.offer_value ?? "", o.city ?? "", o.state ?? "", o.capital_distance_km ?? "", o.manager_name ?? "", o.manager_id ?? "",
           o.seller_name ?? "", o.seller_id ?? "", o.subcategory_name ?? "", o.manufacture_year ?? "", o.model_year ?? "",
           formatDateTime(o.end_date), o.is_private_event ? "Sim" : "Não", o.alerts.map(alertLabel).join(" | "),
@@ -184,7 +188,7 @@ function ScreeningOffersPage() {
     }
   };
 
-  const counts = data?.counts ?? {};
+  const counts = (expired ? data?.counts?.expired : data?.counts?.open) ?? {};
 
   return (
     <div className="space-y-6">
@@ -210,8 +214,9 @@ function ScreeningOffersPage() {
         </div>
       </div>
 
-      {/* Situações */}
-      <div className="flex flex-wrap gap-1 border-b border-border">
+      {/* Situações + Abertos / Vencidos */}
+      <div className="flex flex-wrap items-end justify-between gap-2 border-b border-border">
+      <div className="flex flex-wrap gap-1">
         {LIST_STATUSES.map((s) => (
           <button
             key={s}
@@ -225,12 +230,31 @@ function ScreeningOffersPage() {
           </button>
         ))}
       </div>
+      <div className="mb-1.5 flex rounded-none border border-border text-xs" role="group" aria-label="Abertos ou vencidos">
+        {[
+          { value: false, label: "Abertos" },
+          { value: true, label: "Vencidos" },
+        ].map((option) => (
+          <button
+            key={option.label}
+            type="button"
+            onClick={() => setExpired(option.value)}
+            aria-pressed={expired === option.value}
+            className={`cursor-pointer px-3 py-1.5 transition-colors ${
+              expired === option.value ? "bg-foreground text-background font-semibold" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      </div>
 
       {loading ? (
         <div className="flex justify-center p-16"><Loader2 className="h-6 w-6 animate-spin text-foreground" /></div>
       ) : offers.length === 0 ? (
         <div className="rounded-none border border-border bg-card p-10 text-center text-xs text-muted-foreground">
-          Nenhum lote nesta situação.
+          {expired ? "Nenhum lote vencido nesta situação." : "Nenhum lote aberto nesta situação."}
         </div>
       ) : (
         <>
@@ -243,10 +267,19 @@ function ScreeningOffersPage() {
                 isCartao={false}
                 loading={false}
                 onSimulate={noop}
-                photoBadge={offer.is_private_event ? (
-                  <span className="flex items-center gap-1 rounded-none bg-[#2246A7] px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">
-                    <Lock size={10} /> Evento privado
-                  </span>
+                photoBadge={offer.is_private_event || offer.is_expired ? (
+                  <div className="flex flex-col items-start gap-1">
+                    {offer.is_expired && (
+                      <span className="rounded-none bg-neutral-900/80 px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">
+                        Vencido
+                      </span>
+                    )}
+                    {offer.is_private_event && (
+                      <span className="flex items-center gap-1 rounded-none bg-[#2246A7] px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">
+                        <Lock size={10} /> Evento privado
+                      </span>
+                    )}
+                  </div>
                 ) : undefined}
                 footer={
                   <OfferFooter
@@ -350,10 +383,14 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen }: 
         <div className="text-[11px] text-neutral-500 dark:text-neutral-400">Aprovado por {offer.reviewed_by} em {formatDateTime(offer.reviewed_at)}</div>
       )}
       {offer.status === "enabled" && (
-        <div className="text-[11px] text-neutral-500 dark:text-neutral-400">Habilitado na Superbid em {formatDateTime(offer.enabled_at)}</div>
+        <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
+          Habilitado na Superbid em {formatDateTime(offer.enabled_at)}
+          {offer.closed_at ? ` · encerrado em ${formatDateTime(offer.closed_at)}` : ""}
+        </div>
       )}
 
-      {canReview && (offer.status === "preselected" || offer.status === "approved" || offer.status === "rejected") && (
+      {/* Lote vencido: só consulta (sem avaliação) */}
+      {canReview && !offer.is_expired && (offer.status === "preselected" || offer.status === "approved" || offer.status === "rejected") && (
         <div className="flex gap-2">
           {offer.status === "preselected" && (
             <Button variant="outline" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={onApprove} disabled={busy}>

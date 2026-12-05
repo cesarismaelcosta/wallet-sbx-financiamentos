@@ -10,10 +10,14 @@
  * [MENU] Grupos em sanfona: o primeiro abre aberto, os demais fechados; abrir um fecha os outros.
  * O grupo da tela atual abre ao entrar por link direto.
  *
- * [BUSCA NA SUPERBID] Grupo do menu com a última execução e o botão "Atualizar agora" (só admin e
- * manager): chama a Edge Function `screening-run`, que roda em segundo plano. Enquanto houver
- * execução rodando, a situação é consultada a cada 5 s; ao terminar, as telas recebem o evento
- * `screening:run-finished` e recarregam.
+ * [BUSCA NA SUPERBID] Grupo do menu com a última execução e os itens "Buscar na Superbid" (diária: só
+ * lotes novos, habilitados e vencidos; admin e manager) e "Busca completa" (relê todos os lotes; só
+ * admin): chamam a Edge Function `screening-run`, que roda em etapas em segundo plano. Enquanto
+ * houver execução rodando, o andamento (busca, página X de Y, lotes gravados, tempo) é consultado
+ * a cada 5 s; ao terminar, as telas recebem o evento `screening:run-finished` e recarregam.
+ * O "Atualizar" das telas só recarrega a lista; quem busca na Superbid é este item.
+ *
+ * [AVATAR] Círculo azul (`fill-gradient`) com 2 letras do nome (primeiro e último), sem foto.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -26,6 +30,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ListChecks,
+  ListRestart,
   Loader2,
   LogOut,
   Menu,
@@ -43,8 +48,12 @@ import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components
 import { ScreeningAuthProvider, useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import {
   fetchScreeningRuns,
+  elapsedLabel,
   formatDateTime,
+  nameInitials,
   ROLE_LABELS,
+  runProgressFraction,
+  runProgressLabel,
   SCREENING_RUN_FINISHED,
   ScreeningError,
   startManualScreeningRun,
@@ -129,10 +138,7 @@ function ScreeningLayout() {
   }
 
   const canRun = screeningUser.role === "admin" || screeningUser.role === "manager";
-  const nameParts = (screeningUser.name || screeningUser.email).trim().split(" ").filter(Boolean);
-  const initials = nameParts.length > 1
-    ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`.toUpperCase()
-    : (nameParts[0]?.[0] || "?").toUpperCase();
+  const initials = nameInitials(screeningUser.name, screeningUser.email);
 
   const renderNavItem = (item: NavItem) => {
     const active = item.exact ? pathname === item.to || pathname === `${item.to}/` : pathname.startsWith(item.to);
@@ -183,19 +189,16 @@ function ScreeningLayout() {
 
       <nav className="flex-1 space-y-2 overflow-y-auto p-3">
         {NAV_GROUPS.map((group) =>
-          renderGroup(group, group.items ? group.items.map(renderNavItem) : <RunPanel canRun={canRun} />),
+          renderGroup(group, group.items ? group.items.map(renderNavItem) : <RunPanel canRun={canRun} canRunFull={screeningUser.role === "admin"} />),
         )}
       </nav>
 
       <div className="border-t border-sidebar-border p-3">
         <div className="flex items-center gap-3 px-2 py-1.5">
-          {screeningUser.avatar ? (
-            <img src={screeningUser.avatar} alt={screeningUser.name || "Usuário"} className="h-8 w-8 shrink-0 rounded-full border border-sidebar-border object-cover" />
-          ) : (
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-accent text-xs font-medium text-sidebar-foreground">
-              {initials}
-            </div>
-          )}
+          {/* Avatar: círculo azul com 2 letras (mesmo padrão do site e do backoffice) */}
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full fill-gradient font-mono text-xs font-semibold">
+            {initials}
+          </div>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate text-xs font-medium text-sidebar-foreground">{screeningUser.name || screeningUser.email}</div>
             <div className="truncate text-[11px] text-muted-foreground">{ROLE_LABELS[screeningUser.role]}</div>
@@ -239,12 +242,17 @@ function ScreeningLayout() {
 }
 
 // =========================================================================
-// [4] BUSCA NA SUPERBID (última execução + "Atualizar agora")
+// [4] BUSCA NA SUPERBID (última execução, andamento e "Buscar na Superbid")
 // =========================================================================
+
+const runItemClass =
+  "group flex w-full cursor-pointer items-center gap-2.5 rounded-none px-3 py-0.5 text-left text-[13px] font-normal text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground disabled:cursor-default disabled:opacity-60 disabled:hover:bg-transparent";
 
 const RUN_STATUS: Record<ScreeningRun["status"], string> = { running: "Em andamento", success: "Concluída", failed: "Com falha" };
 
-function RunPanel({ canRun }: { canRun: boolean }) {
+const RUN_MODE: Record<ScreeningRun["mode"], string> = { incremental: "Diária", full: "Completa" };
+
+function RunPanel({ canRun, canRunFull }: { canRun: boolean; canRunFull: boolean }) {
   const [run, setRun] = useState<ScreeningRun | null>(null);
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
@@ -277,11 +285,11 @@ function RunPanel({ canRun }: { canRun: boolean }) {
     return () => clearInterval(timer);
   }, [run?.status, load]);
 
-  const handleRun = async () => {
+  const handleRun = async (mode: "incremental" | "full") => {
     setStarting(true);
     try {
-      await startManualScreeningRun(null);
-      toast.success("Busca iniciada. A lista atualiza quando terminar.");
+      await startManualScreeningRun(null, mode);
+      toast.success(mode === "full" ? "Busca completa iniciada. A lista atualiza quando terminar." : "Busca na Superbid iniciada. A lista atualiza quando terminar.");
       await load();
     } catch (err) {
       toast.error(err instanceof ScreeningError ? err.message : "Não foi possível iniciar a busca.");
@@ -293,39 +301,64 @@ function RunPanel({ canRun }: { canRun: boolean }) {
 
   const counts = run?.counts ?? {};
   const running = run?.status === "running";
+  const percent = run && running ? Math.round(runProgressFraction(run) * 100) : 0;
 
   return (
-    <div className="space-y-2 px-3 pt-1 text-[11px] text-muted-foreground">
-      {loading ? (
-        <div className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando…</div>
-      ) : !run ? (
-        <div>Nenhuma execução ainda.</div>
-      ) : (
-        <div className="space-y-1">
-          <div className="flex items-center gap-1.5 font-semibold text-sidebar-foreground">
-            {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : run.status === "success" ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : <AlertCircle className="h-3.5 w-3.5 text-destructive" />}
-            {RUN_STATUS[run.status]}
-          </div>
-          <div>{run.trigger_type === "manual" ? "Manual" : "Agendada"} · {formatDateTime(run.started_at)}</div>
-          {!running && (
-            <div>
-              {counts.found ?? 0} lotes · {counts.preselected ?? 0} novos pré-selecionados · {counts.excluded ?? 0} fora dos filtros · {counts.enabled ?? 0} habilitados
-            </div>
-          )}
-          {run.status === "failed" && run.error_message && <div className="text-destructive">{run.error_message}</div>}
-        </div>
-      )}
+    <div className="space-y-1.5">
       {canRun && (
-        <Button
-          size="sm"
-          className="cta-gradient h-8 w-full rounded-none border-0 text-xs text-white"
-          onClick={handleRun}
+        <button
+          type="button"
+          onClick={() => void handleRun("incremental")}
           disabled={starting || running}
+          title="Só lotes novos, habilitados e encerrados"
+          className={runItemClass}
         >
-          <RefreshCw className={`mr-2 h-3.5 w-3.5 ${starting || running ? "animate-spin" : ""}`} />
-          {running ? "Buscando…" : "Atualizar agora"}
-        </Button>
+          <RefreshCw className={`h-3.5 w-3.5 text-[#a7b5db] ${starting || running ? "animate-spin" : ""}`} />
+          {running ? "Buscando na Superbid…" : "Buscar na Superbid"}
+        </button>
       )}
+      {canRunFull && !running && (
+        <button
+          type="button"
+          onClick={() => void handleRun("full")}
+          disabled={starting}
+          title="Relê todos os lotes das buscas ativas (preço, agente, prazo)"
+          className={runItemClass}
+        >
+          <ListRestart className="h-3.5 w-3.5 text-[#a7b5db]" />
+          Busca completa
+        </button>
+      )}
+
+      <div className="space-y-1 px-3 text-[11px] text-muted-foreground">
+        {loading ? (
+          <div className="flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin" /> Carregando…</div>
+        ) : !run ? (
+          <div>Nenhuma busca feita ainda.</div>
+        ) : running ? (
+          <>
+            <div className="text-sidebar-foreground">{RUN_MODE[run.mode] ?? ""} · {runProgressLabel(run)}</div>
+            <div className="h-1 w-full bg-sidebar-accent">
+              <div className="h-1 fill-gradient transition-all duration-500" style={{ width: `${Math.max(percent, 3)}%` }} />
+            </div>
+            <div>{counts.found ?? 0} lotes gravados · {elapsedLabel(run.started_at)}</div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-1.5 text-sidebar-foreground">
+              {run.status === "success" ? <CheckCircle2 className="h-3 w-3 text-success" /> : <AlertCircle className="h-3 w-3 text-destructive" />}
+              Última busca {RUN_STATUS[run.status].toLowerCase()}
+            </div>
+            <div>
+              {RUN_MODE[run.mode] ?? ""} {run.trigger_type === "manual" ? "manual" : "agendada"} · {formatDateTime(run.started_at)} · {elapsedLabel(run.started_at, run.finished_at)}
+            </div>
+            <div>
+              {counts.found ?? 0} lotes lidos · {counts.new_offers ?? 0} novos · {counts.preselected ?? 0} pré-selecionados · {counts.excluded ?? 0} fora dos filtros · {counts.enabled ?? 0} habilitados · {counts.expired ?? 0} encerrados
+            </div>
+            {run.status === "failed" && run.error_message && <div className="text-destructive">{run.error_message}</div>}
+          </>
+        )}
+      </div>
     </div>
   );
 }

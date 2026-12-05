@@ -15,6 +15,9 @@
  * 4. Sandbox (/backoffice/sandbox e /backoffice/sandbox/help): só admin. Passa pelas
  *    mesmas checagens de login do backoffice; quem não é admin volta para /backoffice.
  *    Abre em nova aba pelo menu (Configuração) e é exibido sem o menu lateral.
+ * 5. Lateral: faixa "BACKOFFICE" abaixo do logo (mesmo padrão da faixa "SCREENING" do módulo
+ *    /screening). Avatar: círculo azul (`fill-gradient`) com 2 letras do nome (primeiro e último),
+ *    sem foto — mesmo padrão do site e do Screening.
  * ============================================================================
  * 
  * @author César Ismael Pereira da Costa
@@ -206,10 +209,10 @@ function BackofficeLayout() {
     return isAdmin ? <Outlet /> : null;
   }
 
-  const nameParts = (backofficeUser?.name || "??").trim().split(" ").filter(Boolean);
+  const nameParts = (backofficeUser?.name || backofficeUser?.email || "??").trim().split(/\s+/).filter(Boolean);
   const initials = nameParts.length > 1
     ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`.toUpperCase()
-    : (nameParts[0]?.[0] || "?").toUpperCase();
+    : (nameParts[0] || "?").slice(0, 2).toUpperCase();
 
   const renderNavItem = (item: { to: string; label: string; icon: LucideIcon }) => {
     const active = pathname === item.to;
@@ -239,6 +242,9 @@ function BackofficeLayout() {
     <div className="flex h-full flex-col bg-sidebar">
       <div className="flex h-16 items-center border-b border-sidebar-border px-5">
         <WalletLogo size="sm" withTagline followTheme />
+      </div>
+      <div className="border-b border-sidebar-border px-5 py-2 text-[10px] font-bold uppercase tracking-[0.2em] text-foreground">
+        Backoffice
       </div>
 
       <nav className="flex-1 space-y-2 p-3 overflow-y-auto">
@@ -282,17 +288,10 @@ function BackofficeLayout() {
       <div className="border-t border-sidebar-border p-3">
         {backofficeUser ? (
           <div className="flex items-center gap-3 px-2 py-1.5">
-            {backofficeUser?.avatar ? (
-              <img
-                src={backofficeUser.avatar}
-                alt={backofficeUser?.name || "Usuário"}
-                className="h-8 w-8 rounded-full object-cover shrink-0 border border-sidebar-border"
-              />
-            ) : (
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent border border-sidebar-border text-xs font-medium text-sidebar-foreground">
-                {initials || "?"}
-              </div>
-            )}
+            {/* Avatar: círculo azul com 2 letras (mesmo padrão do site e do Screening) */}
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full fill-gradient font-mono text-xs font-semibold">
+              {initials || "?"}
+            </div>
             <div className="min-w-0 flex-1 leading-tight">
               <div className="truncate text-xs font-medium text-sidebar-foreground">{backofficeUser?.name}</div>
               <div className="truncate text-[11px] text-muted-foreground">{backofficeUser?.email}</div>

@@ -2,10 +2,13 @@
  * @fileoverview Screening — execução manual da busca (botão "Atualizar agora")
  * @path supabase/functions/screening-run/index.ts
  *
- * POST `{ search_id?: uuid }`: sem `search_id`, todas as buscas ativas; com ele, só essa (ativa).
- * Abre a execução (`trigger_type = manual`, `triggered_by` = e-mail de quem pediu) e roda a busca
- * em segundo plano (`_shared/screening-run.ts`); responde na hora com o id da execução. A tela
- * acompanha pela última execução. Execução manual não manda avisos.
+ * POST `{ search_id?: uuid, mode?: "incremental" | "full" }`: sem `search_id`, todas as buscas ativas;
+ * com ele, só essa (ativa). `mode` incremental (padrão; "Buscar na Superbid": só lotes novos,
+ * habilitados e vencidos) ou full ("Busca completa": relê todos os lotes; só admin).
+ * Abre a execução (`trigger_type = manual`, `triggered_by` = e-mail de quem pediu) e roda a 1ª etapa
+ * da busca em segundo plano (`_shared/screening-run.ts`; as etapas seguintes vão pelo
+ * `screening-daily`); responde na hora com o id da execução. A tela acompanha o andamento pela
+ * última execução. Execução manual não manda avisos.
  *
  * Segurança (checada aqui, `authMode: staff-google-auth` / `enforcement: 'manual'` em `registry.ts`):
  * 1. JWT do Supabase Auth válido (`auth.getUser`) e sessão de login GOOGLE (`isGoogleSession`, mesma
@@ -14,7 +17,7 @@
  *    só o perfil volta; o db_edge_worker não lê a tabela).
  * O e-mail não vai para o log.
  *
- * Respostas: 202 `{ run_id }` · 400 `{ error: "invalid_search_id" }` · 401 `unauthenticated` ·
+ * Respostas: 202 `{ run_id }` · 400 `{ error: "invalid_search_id" | "invalid_mode" }` · 401 `unauthenticated` ·
  * 403 `google_only` / `forbidden` · 409 `{ error: "run_in_progress", running_since }` ·
  * 422 `search_not_active` / `no_active_search` · 500 `start_failed`.
  *
@@ -48,7 +51,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { sql } from "../_shared/db.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
-import { executeScreeningRun, runInBackground, startScreeningRun } from "../_shared/screening-run.ts";
+import { continueScreeningRun, runInBackground, startScreeningRun } from "../_shared/screening-run.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -84,26 +87,23 @@ async function ensureRunner(authHeader: string | null) {
   const email = user.email.toLowerCase();
   const [row] = await sql`select public.get_screening_user_role(${email}) as role`;
   if (!RUNNER_ROLES.includes(String(row?.role ?? ""))) return { ok: false as const, status: 403, error: "forbidden" };
-  return { ok: true as const, email };
+  return { ok: true as const, email, role: String(row?.role) };
 }
 
 serve(withSecurity("screening-run", async (req: Request) => {
   const runner = await ensureRunner(req.headers.get("authorization"));
   if (!runner.ok) return { status: runner.status, data: { error: runner.error } };
 
-  let searchId: string | null = null;
-  try {
-    const body = (await req.json().catch(() => ({}))) as { search_id?: unknown };
-    if (body?.search_id !== undefined && body.search_id !== null && body.search_id !== "") {
-      searchId = String(body.search_id);
-    }
-  } catch (_) {
-    searchId = null;
-  }
+  const body = (await req.json().catch(() => ({}))) as { search_id?: unknown; mode?: unknown };
+  const searchId = body?.search_id !== undefined && body.search_id !== null && body.search_id !== "" ? String(body.search_id) : null;
   if (searchId !== null && !UUID_RE.test(searchId)) return { status: 400, data: { error: "invalid_search_id" } };
+  const mode = body?.mode === undefined ? "incremental" : body.mode;
+  if (mode !== "incremental" && mode !== "full") return { status: 400, data: { error: "invalid_mode" } };
+  // Busca completa: só admin do Screening
+  if (mode === "full" && runner.role !== "admin") return { status: 403, data: { error: "forbidden" } };
 
   try {
-    const started = await startScreeningRun("manual", runner.email, searchId);
+    const started = await startScreeningRun("manual", runner.email, searchId, mode);
     if (!started.ok) {
       debugLog(`[screening-run] Execução não aberta: ${started.error}`);
       if (started.error === "run_in_progress") {
@@ -115,7 +115,7 @@ serve(withSecurity("screening-run", async (req: Request) => {
       return { status: 500, data: { error: "start_failed" } };
     }
 
-    await runInBackground(executeScreeningRun(started.runId));
+    await runInBackground(continueScreeningRun(started.runId));
     return { status: 202, data: { run_id: started.runId } };
   } catch (err) {
     logError("[screening-run] Falha ao abrir a execução", err);
