@@ -348,6 +348,8 @@ Todo arquivo começa com um cabeçalho:
   `screening_blocked_sellers`. Lote fora de algum filtro fica `excluded`
   com os motivos em `exclusion_reasons`; mudar filtro recalcula a busca (`recalculate_screening_search`).
 - E-mail diário: depois da busca agendada concluída sem erros, `_shared/screening-email.ts` lê
-  `get_screening_daily_digest` e grava um e-mail na `notification_outbox` (`SCREENING`) para todos os
-  usuários ativos: pré-selecionados novos, os que já existiam e os novos fora dos filtros por motivo, com
-  o link da Superbid. Falha no e-mail não falha a busca.
+  `get_screening_daily_digest` e grava na `notification_outbox` (`SCREENING`) o e-mail dos usuários
+  ativos, cada um só com as seções marcadas em `screening_users.email_alerts` (pré-selecionados novos,
+  os que já existiam e os novos fora dos filtros por motivo; nenhuma = não recebe), com o link da
+  Superbid. Os alertas são escolhidos no cadastro do usuário no backoffice. Falha no e-mail não falha a
+  busca.

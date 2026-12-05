@@ -27,11 +27,10 @@
  * save_screening_offer_review(p_screening_offer_id uuid, p_action text, p_reason text)
  *                                                          -> { ok, status } (manager/admin)
  * get_screening_runs(p_limit int)                          -> { ok, runs[] }
- * get_screening_config()                                   -> { ok, role, searches[], recipients[] }
+ * get_screening_config()                                   -> { ok, role, searches[] }
  * save_screening_search(p_payload jsonb)                   -> { ok, id } (admin)
  * save_screening_manager(p_search_id uuid, p_manager_id bigint, p_manager_name text, p_is_active bool)
  * save_screening_blocked_seller(p_search_id uuid, p_seller_id text, p_seller_name text, p_reason text, p_is_active bool)
- * save_screening_recipient(p_payload jsonb)                -> { ok, id } (admin)
  * get_screening_lost_opportunities(p_search_id uuid, p_days int)
  *                                                          -> { ok, by_reason, by_manager[], by_seller[] }
  * Todas: `security definer`, search_path fixo, sessão Google + ativo em screening_users
@@ -145,17 +144,7 @@ export type ScreeningSearch = {
   blocked_sellers: ScreeningBlockedSeller[];
 };
 
-export type ScreeningRecipient = {
-  id: string;
-  name: string;
-  email: string | null;
-  slack_id: string | null;
-  channels: string[];
-  search_ids: string[];
-  is_active: boolean;
-};
-
-export type ScreeningConfig = { role: ScreeningRole; searches: ScreeningSearch[]; recipients: ScreeningRecipient[] };
+export type ScreeningConfig = { role: ScreeningRole; searches: ScreeningSearch[] };
 
 export type ScreeningRun = {
   id: string;
@@ -389,12 +378,6 @@ export async function saveScreeningBlockedSeller(searchId: string, sellerId: str
   };
   const { data, error } = await supabase.rpc("save_screening_blocked_seller", args as RpcArgs<"save_screening_blocked_seller">);
   unwrap(data, error);
-}
-
-/** Cria ou edita um destinatário do aviso diário (admin). */
-export async function saveScreeningRecipient(payload: Record<string, unknown>): Promise<string> {
-  const { data, error } = await supabase.rpc("save_screening_recipient", { p_payload: payload } as unknown as RpcArgs<"save_screening_recipient">);
-  return unwrap<{ id: string }>(data, error).id;
 }
 
 /** Oportunidades perdidas nos últimos `days` dias. */

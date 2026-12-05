@@ -2,11 +2,12 @@
  * @fileoverview Screening — e-mail diário com o resultado da busca agendada
  * @path supabase/functions/_shared/screening-email.ts
  *
- * Ao fim da busca diária (trigger 'schedule', concluída), monta um e-mail para todos os usuários
- * ATIVOS do Screening com, por busca (Carros, Caminhões…):
- *   1. pré-selecionados novos desta busca;
- *   2. pré-selecionados que já existiam e continuam abertos;
- *   3. novos fora dos filtros, com a quantidade por motivo e os principais lotes.
+ * Ao fim da busca diária (trigger 'schedule', concluída), monta o e-mail para os usuários ATIVOS do
+ * Screening, cada um só com as seções marcadas em `screening_users.email_alerts`, por busca:
+ *   1. pré-selecionados novos desta busca (new_preselected);
+ *   2. pré-selecionados que já existiam e continuam abertos (open_preselected);
+ *   3. novos fora dos filtros, com a quantidade por motivo e os principais lotes (new_excluded).
+ * Um e-mail por combinação de seções (quem marcou as mesmas recebe o mesmo e-mail).
  * Cada lote com foto, título, valor, cidade/UF, encerramento e o link da Superbid.
  * Mesmo padrão dos demais e-mails (`backoffice-access-email.ts`): HTML com escape de todo texto,
  * logo por cid, grava na `notification_outbox` (context_type SCREENING) e o envio é do
@@ -14,9 +15,9 @@
  * Não lança: falha no e-mail não desfaz a busca.
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_daily_digest(p_run_id uuid) — migração 20261205360000
+ * [BANCO] get_screening_daily_digest(p_run_id uuid) — migração 20261205370000
  * -------------------------------------------------------------------------
- * Security definer; só db_edge_worker e service_role executam. Devolve { ok, started_at, recipients[],
+ * Security definer; só db_edge_worker e service_role executam. Devolve { ok, started_at, recipients[{ email, alerts[] }],
  * searches[{ search_key, name, new_preselected[], new_preselected_total, open_preselected[],
  * open_preselected_total, new_excluded{motivo: n}, new_excluded_total, excluded_sample[] }] }
  * (listas limitadas a 30; amostra de fora dos filtros a 10). SQL completo na migração.
@@ -63,7 +64,11 @@ type DigestSearch = {
   excluded_sample: DigestCard[];
 };
 
-type Digest = { ok: boolean; error?: string; started_at?: string; recipients?: string[]; searches?: DigestSearch[] };
+type Alert = "new_preselected" | "open_preselected" | "new_excluded";
+type Recipient = { email: string; alerts: Alert[] };
+type Digest = { ok: boolean; error?: string; started_at?: string; recipients?: Recipient[]; searches?: DigestSearch[] };
+
+const ALERT_ORDER: Alert[] = ["new_preselected", "open_preselected", "new_excluded"];
 
 const REASONS: Record<string, string> = {
   manager_not_allowed: "Agente de vendas não liberado",
@@ -131,7 +136,9 @@ function group(title: string, total: number, cards: DigestCard[], showReasons = 
   return `<h4 style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">${esc(title)} (${total})</h4>${body}`;
 }
 
-function render(digest: Digest): { subject: string; html: string } {
+/** HTML e assunto com só as seções escolhidas (`alerts`). */
+function render(digest: Digest, alerts: Alert[]): { subject: string; html: string } {
+  const has = (a: Alert) => alerts.includes(a);
   const searches = digest.searches || [];
   const totalNew = searches.reduce((n, s) => n + (s.new_preselected_total || 0), 0);
   const day = new Date(digest.started_at || Date.now()).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
@@ -139,11 +146,11 @@ function render(digest: Digest): { subject: string; html: string } {
     const reasons = Object.entries(s.new_excluded || {}).sort((a, b) => b[1] - a[1])
       .map(([r, n]) => `<tr><td style="padding:3px 12px 3px 0;font-size:13px;color:#525252">${esc(REASONS[r] || r)}</td><td style="padding:3px 0;font-size:13px;color:#171717;text-align:right">${n}</td></tr>`).join("");
     return `<h3 style="margin:30px 0 4px;font-size:18px;color:#2246A7">${esc(s.name)}</h3>` +
-      group("Pré-selecionados novos", s.new_preselected_total, s.new_preselected) +
-      group("Pré-selecionados que já existiam", s.open_preselected_total, s.open_preselected) +
-      `<h4 style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">Novos fora dos filtros (${s.new_excluded_total})</h4>` +
+      (has("new_preselected") ? group("Pré-selecionados novos", s.new_preselected_total, s.new_preselected) : "") +
+      (has("open_preselected") ? group("Pré-selecionados que já existiam", s.open_preselected_total, s.open_preselected) : "") +
+      (!has("new_excluded") ? "" : `<h4 style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">Novos fora dos filtros (${s.new_excluded_total})</h4>` +
       (reasons ? `<table border="0" cellspacing="0" cellpadding="0">${reasons}</table>` : `<p style="margin:0;font-size:13px;color:#737373">Nenhum lote.</p>`) +
-      (s.excluded_sample?.length ? `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top:8px">${s.excluded_sample.map((c) => cardHtml(c, true)).join("")}</table>` : "");
+      (s.excluded_sample?.length ? `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top:8px">${s.excluded_sample.map((c) => cardHtml(c, true)).join("")}</table>` : ""));
   }).join("");
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;padding:0;background-color:#f5f5f5;font-family:'Inter',Arial,sans-serif;">
@@ -152,19 +159,22 @@ function render(digest: Digest): { subject: string; html: string } {
 <tr><td style="padding:0;border-bottom:1px solid #e5e5e5;"><img src="cid:logo-wallet" alt="Wallet SBX" width="640" height="76" style="display:block;border:0;width:100%;max-width:640px;height:auto;" /></td></tr>
 <tr><td style="padding:32px;">
 <h2 style="margin:0 0 12px;color:#171717;font-size:20px;">Screening de ${esc(day)}</h2>
-<p style="font-size:15px;line-height:1.6;color:#525252;margin:0;">Resultado da busca diária na Superbid: ${totalNew} ${totalNew === 1 ? "lote novo pré-selecionado" : "lotes novos pré-selecionados"}.</p>
+<p style="font-size:15px;line-height:1.6;color:#525252;margin:0;">Resultado da busca diária na Superbid${has("new_preselected") ? `: ${totalNew} ${totalNew === 1 ? "lote novo pré-selecionado" : "lotes novos pré-selecionados"}` : ""}.</p>
 ${sections}
 </td></tr>
 <tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do Screening Wallet SBX. Você recebe porque é usuário ativo do Screening.</p></td></tr>
 </table></td></tr></table></body></html>`;
-  return { subject: `Screening ${day}: ${totalNew} ${totalNew === 1 ? "novo pré-selecionado" : "novos pré-selecionados"}`, html };
+  const subject = has("new_preselected")
+    ? `Screening ${day}: ${totalNew} ${totalNew === 1 ? "novo pré-selecionado" : "novos pré-selecionados"}`
+    : `Screening ${day}`;
+  return { subject, html };
 }
 
 // =========================================================================
 // [3] FILA
 // =========================================================================
 
-/** Monta e grava o e-mail diário na fila (um envio para todos os usuários ativos). Não lança. */
+/** Monta e grava o e-mail diário na fila: um envio por combinação de seções. Não lança. */
 export async function queueScreeningDailyEmail(runId: string): Promise<void> {
   try {
     const [row] = await sql`select public.get_screening_daily_digest(${runId}::uuid) as r`;
@@ -173,19 +183,30 @@ export async function queueScreeningDailyEmail(runId: string): Promise<void> {
       debugLog("[screening-email] Sem dados do resumo:", digest.error);
       return;
     }
-    const to = [...new Set((digest.recipients || []).map((e) => String(e).trim().toLowerCase()).filter(Boolean))];
-    if (!to.length) {
-      debugLog("[screening-email] Sem usuários ativos; e-mail não enviado.");
+    // Agrupa quem escolheu as mesmas seções
+    const groups = new Map<string, { alerts: Alert[]; to: Set<string> }>();
+    for (const r of digest.recipients || []) {
+      const email = String(r?.email || "").trim().toLowerCase();
+      const alerts = ALERT_ORDER.filter((a) => (r?.alerts || []).includes(a));
+      if (!email || !alerts.length) continue;
+      const key = alerts.join(",");
+      if (!groups.has(key)) groups.set(key, { alerts, to: new Set() });
+      groups.get(key)!.to.add(email);
+    }
+    if (!groups.size) {
+      debugLog("[screening-email] Nenhum usuário ativo com alerta; e-mail não enviado.");
       return;
     }
-    const { subject, html } = render(digest);
-    await sql`
-      insert into public.notification_outbox
-        (context_type, channel, template_slug, recipient_type, recipient, subject, rendered_content, attachments, raw_payload, status)
-      values
-        ('SCREENING', 'email', 'screening-daily', 'INTERNAL', ${to.join(";")}, ${subject}, ${html},
-         ${[{ content_id: "logo-wallet", storage_path: "logos/wallet-sbx-header-email.png" }] as never}::jsonb,
-         ${{ run_id: runId, recipients: to.length } as never}::jsonb, 'pending')`;
+    for (const { alerts, to } of groups.values()) {
+      const { subject, html } = render(digest, alerts);
+      await sql`
+        insert into public.notification_outbox
+          (context_type, channel, template_slug, recipient_type, recipient, subject, rendered_content, attachments, raw_payload, status)
+        values
+          ('SCREENING', 'email', 'screening-daily', 'INTERNAL', ${[...to].join(";")}, ${subject}, ${html},
+           ${[{ content_id: "logo-wallet", storage_path: "logos/wallet-sbx-header-email.png" }] as never}::jsonb,
+           ${{ run_id: runId, alerts, recipients: to.size } as never}::jsonb, 'pending')`;
+    }
   } catch (err) {
     logError("[screening-email] Falha ao montar ou gravar o e-mail diário", err, { runId });
   }

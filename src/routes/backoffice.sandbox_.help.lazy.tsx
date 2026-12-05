@@ -924,7 +924,7 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Onde cadastro os usuários?",
-                    a: <>No backoffice, menu Screening → Usuários (<Code>/backoffice/screening-users</Code>), só admin do backoffice. RPCs <Code>get_screening_users</Code> e <Code>save_screening_user</Code>. O item "Abrir" do menu abre o Screening em outra aba para quem tem perfil.</>,
+                    a: <>No backoffice, menu Screening → Usuários (<Code>/backoffice/screening-users</Code>), só admin do backoffice. RPCs <Code>get_screening_users</Code> e <Code>save_screening_user</Code>. No mesmo cadastro se escolhem os alertas do e-mail diário (<Code>email_alerts</Code>). O item "Abrir" do menu abre o Screening em outra aba para quem tem perfil.</>,
                   },
                   {
                     q: "Como a tela lê e grava os dados?",
@@ -994,11 +994,11 @@ function SandboxHelpPage() {
                 items={[
                   {
                     q: "Quem recebe e quando?",
-                    a: <>Todos os usuários ativos do Screening, depois de cada busca agendada concluída sem erros. Busca manual não envia e-mail.</>,
+                    a: <>Os usuários ativos do Screening com algum alerta marcado no cadastro (backoffice, Usuários do Screening), depois de cada busca agendada concluída sem erros. Busca manual não envia e-mail.</>,
                   },
                   {
                     q: "O que vem no e-mail?",
-                    a: <>Por busca (Carros, Caminhões…):</>,
+                    a: <>Por busca (Carros, Caminhões…), só as seções que a pessoa marcou:</>,
                     bullets: [
                       <>Pré-selecionados novos e os que já existiam (até 30 de cada, maior valor primeiro).</>,
                       <>Novos fora dos filtros, com a quantidade por motivo e até 10 lotes.</>,
@@ -1007,7 +1007,7 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Como é montado e enviado?",
-                    a: <><Code>_shared/screening-email.ts</Code> lê <Code>get_screening_daily_digest(run_id)</Code> (migração <Code>20261205360000</Code>), monta o HTML no padrão dos outros e-mails e grava na <Code>notification_outbox</Code> (<Code>SCREENING</Code>). O envio é do <Code>notification-gateway</Code>. Falha no e-mail não falha a busca.</>,
+                    a: <><Code>_shared/screening-email.ts</Code> lê <Code>get_screening_daily_digest(run_id)</Code> (migração <Code>20261205370000</Code>), monta um e-mail por combinação de seções, com o HTML no padrão dos outros e-mails e grava na <Code>notification_outbox</Code> (<Code>SCREENING</Code>). O envio é do <Code>notification-gateway</Code>. Falha no e-mail não falha a busca.</>,
                   },
                 ]}
               />

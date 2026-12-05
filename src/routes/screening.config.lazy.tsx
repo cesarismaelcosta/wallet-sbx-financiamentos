@@ -8,14 +8,13 @@
  *   máxima da capital da UF (alerta) e se a busca está ativa;
  * - agentes de vendas liberados (código e nome do manager na Superbid; só lotes deles entram);
  * - vendedores bloqueados (código, nome e motivo; lotes deles nunca entram).
- * Destinatários do aviso diário (e-mail e/ou Slack), por busca ou todas.
  *
  * Todos os perfis veem; só admin do Screening altera (as funções do banco conferem de novo).
  * Ao salvar busca, agente ou vendedor, o banco recalcula na hora os lotes já gravados
  * (Pré-selecionado ⇄ Fora dos filtros), sem nova busca na Superbid.
  * "Busca na Superbid" (`SearchPanel.tsx`) no cabeçalho, como nas demais telas.
  * Banco: get_screening_config, save_screening_search, save_screening_manager,
- * save_screening_blocked_seller, save_screening_recipient (ver `src/features/screening/screening-api.ts`).
+ * save_screening_blocked_seller (ver `src/features/screening/screening-api.ts`).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -23,25 +22,21 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Pencil, Plus, Save, ToggleLeft, ToggleRight } from "lucide-react";
+import { Loader2, Plus, Save, ToggleLeft, ToggleRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import {
   fetchScreeningConfig,
   formatDateTime,
   saveScreeningBlockedSeller,
   saveScreeningManager,
-  saveScreeningRecipient,
   saveScreeningSearch,
   type ScreeningConfig,
-  type ScreeningRecipient,
   type ScreeningSearch,
 } from "@/features/screening/screening-api";
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
@@ -123,7 +118,6 @@ function ScreeningConfigPage() {
             </>
           )}
 
-          {config && <RecipientsSection recipients={config.recipients} searches={config.searches} isAdmin={isAdmin} onSaved={load} />}
         </>
       )}
     </div>
@@ -428,141 +422,6 @@ function BlockedSellersSection({ search, isAdmin, onSaved }: { search: Screening
           </Button>
         </div>
       )}
-    </section>
-  );
-}
-
-// =========================================================================
-// DESTINATÁRIOS DO AVISO DIÁRIO
-// =========================================================================
-
-type RecipientDraft = { id?: string; name: string; email: string; slack_id: string; channels: string[]; search_ids: string[]; is_active: boolean };
-const emptyDraft: RecipientDraft = { name: "", email: "", slack_id: "", channels: ["email"], search_ids: [], is_active: true };
-
-function RecipientsSection({ recipients, searches, isAdmin, onSaved }: {
-  recipients: ScreeningRecipient[];
-  searches: ScreeningSearch[];
-  isAdmin: boolean;
-  onSaved: () => Promise<void>;
-}) {
-  const [draft, setDraft] = useState<RecipientDraft | null>(null);
-  const [saving, setSaving] = useState(false);
-  const searchName = (id: string) => searches.find((s) => s.id === id)?.name ?? id;
-  const toggle = (list: string[], value: string) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
-
-  const open = (r?: ScreeningRecipient) =>
-    setDraft(r ? { id: r.id, name: r.name, email: r.email ?? "", slack_id: r.slack_id ?? "", channels: r.channels, search_ids: r.search_ids, is_active: r.is_active } : { ...emptyDraft });
-
-  const save = async () => {
-    if (!draft) return;
-    if (!draft.name.trim()) return toast.error("Informe o nome.");
-    if (!draft.channels.length) return toast.error("Escolha ao menos um canal.");
-    if (draft.channels.includes("email") && !draft.email.trim()) return toast.error("Informe o e-mail.");
-    if (draft.channels.includes("slack") && !draft.slack_id.trim()) return toast.error("Informe o ID do Slack.");
-    setSaving(true);
-    try {
-      await saveScreeningRecipient({ ...draft, name: draft.name.trim(), email: draft.email.trim(), slack_id: draft.slack_id.trim() });
-      toast.success("Destinatário salvo.");
-      setDraft(null);
-      await onSaved();
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <section className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-foreground">Destinatários do aviso diário</h2>
-        {isAdmin && (
-          <Button variant="outline" size="sm" className="rounded-none text-xs" onClick={() => open()}>
-            <Plus className="mr-2 h-4 w-4" /> Adicionar destinatário
-          </Button>
-        )}
-      </div>
-      <div className="overflow-x-auto rounded-none border border-border bg-card shadow-xs">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className={headerClass}>
-              <th className="px-3 py-2.5">Nome</th>
-              <th className="px-3 py-2.5">E-mail</th>
-              <th className="px-3 py-2.5">Slack</th>
-              <th className="px-3 py-2.5">Canais</th>
-              <th className="px-3 py-2.5">Buscas</th>
-              <th className="px-3 py-2.5">Situação</th>
-              <th className="w-24 px-3 py-2.5 text-right">Ações</th>
-            </tr>
-          </thead>
-          <tbody>
-            {recipients.length === 0 ? (
-              <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">Nenhum destinatário.</td></tr>
-            ) : recipients.map((r) => (
-              <tr key={r.id} className="border-b border-border hover:bg-muted">
-                <td className="px-3 py-2.5 font-medium text-foreground">{r.name}</td>
-                <td className="px-3 py-2.5 text-muted-foreground">{r.email || "—"}</td>
-                <td className="px-3 py-2.5 font-mono text-muted-foreground">{r.slack_id || "—"}</td>
-                <td className="px-3 py-2.5">{r.channels.map((c) => (c === "email" ? "E-mail" : "Slack")).join(", ")}</td>
-                <td className="px-3 py-2.5 text-muted-foreground">{r.search_ids.length ? r.search_ids.map(searchName).join(", ") : "Todas"}</td>
-                <td className="px-3 py-2.5">{r.is_active ? "Ativo" : "Inativo"}</td>
-                <td className="px-3 py-2.5 text-right">
-                  {isAdmin && (
-                    <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs" onClick={() => open(r)}>
-                      <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
-                    </Button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <Dialog open={!!draft} onOpenChange={(value) => { if (!value) setDraft(null); }}>
-        <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-md sm:rounded-none">
-          <DialogHeader>
-            <DialogTitle className="text-base text-foreground">{draft?.id ? "Editar destinatário" : "Adicionar destinatário"}</DialogTitle>
-          </DialogHeader>
-          {draft && (
-            <div className="space-y-3 pt-2 text-xs">
-              <div className="space-y-1"><Label className={labelClass}>Nome *</Label><Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={inputClass} maxLength={120} /></div>
-              <fieldset className="space-y-1">
-                <legend className={labelClass}>Canais *</legend>
-                <div className="flex gap-4">
-                  {[["email", "E-mail"], ["slack", "Slack"]].map(([value, label]) => (
-                    <Label key={value} className="flex cursor-pointer items-center gap-2 text-xs font-normal">
-                      <Checkbox checked={draft.channels.includes(value)} onCheckedChange={() => setDraft({ ...draft, channels: toggle(draft.channels, value) })} /> {label}
-                    </Label>
-                  ))}
-                </div>
-              </fieldset>
-              <div className="space-y-1"><Label className={labelClass}>E-mail</Label><Input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} className={inputClass} type="email" /></div>
-              <div className="space-y-1"><Label className={labelClass}>ID do Slack (usuário ou canal)</Label><Input value={draft.slack_id} onChange={(e) => setDraft({ ...draft, slack_id: e.target.value })} className={`${inputClass} font-mono`} /></div>
-              <fieldset className="space-y-1">
-                <legend className={labelClass}>Buscas (nenhuma marcada = todas)</legend>
-                <div className="flex flex-wrap gap-4">
-                  {searches.map((s) => (
-                    <Label key={s.id} className="flex cursor-pointer items-center gap-2 text-xs font-normal">
-                      <Checkbox checked={draft.search_ids.includes(s.id)} onCheckedChange={() => setDraft({ ...draft, search_ids: toggle(draft.search_ids, s.id) })} /> {s.name}
-                    </Label>
-                  ))}
-                </div>
-              </fieldset>
-              <div className="flex items-center gap-2">
-                <Switch checked={draft.is_active} onCheckedChange={(value) => setDraft({ ...draft, is_active: value })} id="recipient-active" />
-                <Label htmlFor="recipient-active" className="text-xs">{draft.is_active ? "Ativo" : "Inativo"}</Label>
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" className="rounded-none text-xs" onClick={() => setDraft(null)}>Cancelar</Button>
-            <Button className="cta-gradient rounded-none border-0 text-xs text-white" onClick={save} disabled={saving}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Salvar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </section>
   );
 }

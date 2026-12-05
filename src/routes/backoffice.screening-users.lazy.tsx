@@ -4,12 +4,13 @@
  *
  * Quem entra no módulo /screening (mesmo login Google do backoffice; em homol, SAML) e com qual perfil:
  * Leitura (viewer: só consulta), Avaliação (manager: aprova, retira, busca) e Administração (admin:
- * também altera buscas e filtros). Admin do backoffice lista, cadastra, edita e ativa/inativa.
+ * também altera buscas e filtros). Admin do backoffice lista, cadastra, edita e ativa/inativa, e escolhe
+ * os alertas do e-mail diário de cada pessoa (nenhum marcado = não recebe).
  * Mesmo padrão visual da tela Domínios (cabeçalho, tabela em cartão, diálogo de cadastro).
  *
- * Banco (migração 20261205160000; só admin do backoffice, is_current_user_backoffice_admin):
+ * Banco (migrações 20261205160000 e 20261205370000; só admin do backoffice, is_current_user_backoffice_admin):
  *   get_screening_users()            -> { ok, users[] }
- *   save_screening_user(p_payload)   -> { ok, id }  payload: { id?, email, name?, role, is_active }
+ *   save_screening_user(p_payload)   -> { ok, id }  payload: { id?, email, name?, role, email_alerts[], is_active }
  * Erros voltam como código (`{ ok: false, error }`), nunca a mensagem do Postgres.
  *
  * @author César Ismael Pereira da Costa
@@ -23,6 +24,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
@@ -37,24 +39,33 @@ export const Route = createLazyFileRoute("/backoffice/screening-users")({
 // =========================================================================
 
 type Role = "viewer" | "manager" | "admin";
+type Alert = "new_preselected" | "open_preselected" | "new_excluded";
 type ScreeningUserRow = {
   id: string;
   email: string;
   name: string | null;
   role: Role;
+  email_alerts: Alert[];
   is_active: boolean;
   granted_by: string | null;
   granted_at: string | null;
   updated_at: string;
   updated_by: string | null;
 };
-type Draft = { id?: string; email: string; name: string; role: Role; is_active: boolean };
+type Draft = { id?: string; email: string; name: string; role: Role; email_alerts: Alert[]; is_active: boolean };
 
 const ROLE_LABELS: Record<Role, string> = { viewer: "Leitura", manager: "Avaliação", admin: "Administração" };
+const ALERTS: { value: Alert; label: string; short: string }[] = [
+  { value: "new_preselected", label: "Pré-selecionados novos", short: "Novos" },
+  { value: "open_preselected", label: "Pré-selecionados que já existiam", short: "Existentes" },
+  { value: "new_excluded", label: "Novos fora dos filtros, por motivo", short: "Fora dos filtros" },
+];
+const ALL_ALERTS: Alert[] = ALERTS.map((a) => a.value);
 const ERRORS: Record<string, string> = {
   forbidden: "Só administradores do backoffice alteram os usuários do Screening.",
   invalid_email: "Informe um e-mail válido.",
   invalid_role: "Perfil inválido.",
+  invalid_alerts: "Alertas inválidos.",
   email_in_use: "Este e-mail já está cadastrado.",
   invalid_payload: "Confira os campos preenchidos.",
   not_found: "Usuário não encontrado. Atualize a tela.",
@@ -114,7 +125,7 @@ function ScreeningUsersPage() {
   };
 
   const toggle = (u: ScreeningUserRow) =>
-    void save({ id: u.id, email: u.email, name: u.name ?? "", role: u.role, is_active: !u.is_active });
+    void save({ id: u.id, email: u.email, name: u.name ?? "", role: u.role, email_alerts: u.email_alerts ?? [], is_active: !u.is_active });
 
   return (
     <div className="space-y-6">
@@ -127,7 +138,7 @@ function ScreeningUsersPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setDraft({ email: "", name: "", role: "viewer", is_active: true })}
+            onClick={() => setDraft({ email: "", name: "", role: "viewer", email_alerts: ALL_ALERTS, is_active: true })}
             className="rounded-none border-border text-xs text-foreground shadow-xs hover:border-primary hover:bg-primary hover:text-primary-foreground"
           >
             <Plus className="mr-2 h-4 w-4" /> Adicionar usuário
@@ -145,6 +156,7 @@ function ScreeningUsersPage() {
               <th className="px-3 py-2.5">Nome</th>
               <th className="px-3 py-2.5">E-mail</th>
               <th className="px-3 py-2.5">Perfil</th>
+              <th className="px-3 py-2.5">Alertas por e-mail</th>
               <th className="px-3 py-2.5">Status</th>
               <th className="px-3 py-2.5">Liberado por</th>
               <th className="w-40 px-3 py-2.5 text-right">Ações</th>
@@ -152,15 +164,18 @@ function ScreeningUsersPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6} className="p-6"><div className="animate-pulse space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-4 w-full bg-neutral-200 dark:bg-neutral-800" />)}</div></td></tr>
+              <tr><td colSpan={7} className="p-6"><div className="animate-pulse space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-4 w-full bg-neutral-200 dark:bg-neutral-800" />)}</div></td></tr>
             ) : users.length === 0 ? (
-              <tr><td colSpan={6} className="p-10 text-center text-xs text-muted-foreground">Nenhum usuário cadastrado.</td></tr>
+              <tr><td colSpan={7} className="p-10 text-center text-xs text-muted-foreground">Nenhum usuário cadastrado.</td></tr>
             ) : (
               users.map((u) => (
                 <tr key={u.id} className="border-b border-border transition-colors hover:bg-muted">
                   <td className="px-3 py-2.5 font-medium text-foreground">{u.name || "—"}</td>
                   <td className="px-3 py-2.5 text-foreground">{u.email}</td>
                   <td className="px-3 py-2.5 text-foreground">{ROLE_LABELS[u.role]}</td>
+                  <td className="px-3 py-2.5 text-muted-foreground">
+                    {u.email_alerts?.length ? ALERTS.filter((a) => u.email_alerts.includes(a.value)).map((a) => a.short).join(", ") : "Não recebe"}
+                  </td>
                   <td className="px-3 py-2.5">
                     <span className={`inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${u.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
                       {u.is_active ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}
@@ -171,7 +186,7 @@ function ScreeningUsersPage() {
                     {u.granted_by || "—"}{u.granted_at ? ` · ${new Date(u.granted_at).toLocaleDateString("pt-BR")}` : ""}
                   </td>
                   <td className="px-3 py-2.5 text-right">
-                    <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs font-medium text-foreground hover:bg-accent" onClick={() => setDraft({ id: u.id, email: u.email, name: u.name ?? "", role: u.role, is_active: u.is_active })}>
+                    <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs font-medium text-foreground hover:bg-accent" onClick={() => setDraft({ id: u.id, email: u.email, name: u.name ?? "", role: u.role, email_alerts: u.email_alerts ?? [], is_active: u.is_active })}>
                       <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
                     </Button>
                     <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs font-medium text-foreground hover:bg-accent" disabled={saving} onClick={() => toggle(u)}>
@@ -212,6 +227,19 @@ function ScreeningUsersPage() {
                   </SelectContent>
                 </Select>
               </div>
+              <fieldset className="space-y-1.5">
+                <legend className="text-xs text-foreground">Alertas por e-mail (nenhum = não recebe)</legend>
+                {ALERTS.map((a) => (
+                  <Label key={a.value} className="flex cursor-pointer items-center gap-2 text-xs font-normal text-foreground">
+                    <Checkbox
+                      checked={draft.email_alerts.includes(a.value)}
+                      onCheckedChange={(checked) =>
+                        setDraft({ ...draft, email_alerts: checked ? ALL_ALERTS.filter((v) => v === a.value || draft.email_alerts.includes(v)) : draft.email_alerts.filter((v) => v !== a.value) })}
+                    />
+                    {a.label}
+                  </Label>
+                ))}
+              </fieldset>
             </div>
           )}
           <DialogFooter>

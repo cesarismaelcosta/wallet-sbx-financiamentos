@@ -672,7 +672,7 @@
  * grant execute on function public.close_screening_expired_offers(uuid, uuid) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_daily_digest — migração 20261205360000 (SQL em screening-email.ts;
+ * [BANCO] get_screening_daily_digest — migração 20261205370000 (SQL em screening-email.ts;
  *   chamada depois da busca agendada concluída)
  * -------------------------------------------------------------------------
  * [BANCO] finish_screening_run — migração 20261205150000
