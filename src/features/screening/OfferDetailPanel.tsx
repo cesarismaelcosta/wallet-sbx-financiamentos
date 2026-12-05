@@ -4,7 +4,8 @@
  *
  * Abre pelo clique na foto ou no título do lote (lista e colunas). Mesmo padrão do painel "Busca na
  * Superbid" (cabeçalho com etiqueta e título azul, blocos em cartão, ações no rodapé fixo):
- * 1. Fotos grandes no alto, com setas, contador e miniaturas; selos (termo, km, Vencido, Evento privado);
+ * 1. Foto grande no alto (preenche o quadro, como na Superbid), setas, contador e faixa de miniaturas
+ *    sem barra de rolagem (a atual fica sempre visível); selos (termo, km);
  * 2. Modalidade e encerramento, lote, título, cidade/UF, vendedor, valor e link da Superbid;
  * 3. Dados: agente, busca, subcategoria, ano, km, visitas, distância da capital e o evento (botão que
  *    filtra a tela pelos lotes do evento);
@@ -19,7 +20,7 @@
  * @author Claude
  */
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink, FileText, History, Info, Loader2, MapPin, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatEventDate, getOfferCategory, getSuperbidUrl, ModalityTag, type CardEventData, type CardOfferData } from "@/features/screening/ScreeningOfferCard";
-import { EventChip, MileageTag, offerNotes, SkeletonLines, TermTag } from "@/features/screening/ScreeningOfferRow";
+import { EventChip, MileageTag, NoteList, offerNotes, SkeletonLines, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
 import {
   capitalDistanceLabel,
   fetchScreeningOfferDetail,
@@ -55,8 +56,9 @@ const cardTitleClass = "flex items-center gap-1.5 border-b border-border pb-2 te
  * Painel de detalhe do lote.
  * @param onReviewed Avaliação feita (recarrega a lista).
  */
-export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onReject, onReviewed, onFilterEvent }: {
+export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onReject, onReviewed, onFilterEvent, onFilter }: {
   offer: ScreeningOffer | null;
+  onFilter: (f: NoteFilter) => void;
   canReview: boolean;
   onClose: () => void;
   onApprove: (offer: ScreeningOffer) => void;
@@ -67,6 +69,7 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
   const [detail, setDetail] = useState<ScreeningOfferDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
+  const thumbsRef = useRef<HTMLDivElement>(null);
   const [eventDialog, setEventDialog] = useState(false);
   const [eventReason, setEventReason] = useState("");
   const [savingEvent, setSavingEvent] = useState(false);
@@ -81,6 +84,12 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
       .catch((err: Error) => toast.error(err.message))
       .finally(() => setLoading(false));
   }, [offer]);
+
+  // Miniatura da foto atual sempre visível (rola a faixa sem barra de rolagem)
+  useEffect(() => {
+    const thumb = thumbsRef.current?.children[photoIndex] as HTMLElement | undefined;
+    thumb?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+  }, [photoIndex]);
 
   if (!offer) return null;
 
@@ -142,8 +151,8 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
         <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
           {/* Fotos */}
           <div className="space-y-2">
-            <div className="group relative aspect-[16/10] w-full bg-neutral-100 dark:bg-neutral-800">
-              {photo ? <img src={photo} alt="" className="h-full w-full object-contain" /> : <div className="flex h-full items-center justify-center text-muted-foreground">Sem foto</div>}
+            <div className="group relative aspect-[4/3] w-full overflow-hidden bg-neutral-100 dark:bg-neutral-800">
+              {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-muted-foreground">Sem foto</div>}
               <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
                 <TermTag terms={offer.matched_terms} />
                 <MileageTag offer={offer} />
@@ -161,9 +170,9 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
               )}
             </div>
             {photos.length > 1 && (
-              <div className="flex gap-2 overflow-x-auto pb-1">
+              <div ref={thumbsRef} className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {photos.map((src, i) => (
-                  <button key={src + i} type="button" onClick={() => setPhotoIndex(i)} className={`h-14 w-20 shrink-0 cursor-pointer border-2 ${i === photoIndex % photos.length ? "border-brand-accent" : "border-transparent opacity-70 hover:opacity-100"}`}>
+                  <button key={src + i} type="button" onClick={() => setPhotoIndex(i)} className={`h-16 w-24 shrink-0 cursor-pointer border-2 ${i === photoIndex % photos.length ? "border-brand-accent" : "border-transparent opacity-60 hover:opacity-100"}`}>
                     <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" />
                   </button>
                 ))}
@@ -213,13 +222,7 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
           {notes.length > 0 && (
             <div className={cardClass}>
               <h4 className={cardTitleClass}><TriangleAlert className="h-3.5 w-3.5" /> Avisos</h4>
-              <ul className="space-y-1">
-                {notes.map((note, i) => (
-                  <li key={i} className={`rounded-none px-2 py-1.5 ${note.tone === "alert" ? "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" : "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"}`}>
-                    {note.title ?? note.text}
-                  </li>
-                ))}
-              </ul>
+              <NoteList notes={notes} wrap onFilter={(f) => { onFilter(f); onClose(); }} />
             </div>
           )}
 

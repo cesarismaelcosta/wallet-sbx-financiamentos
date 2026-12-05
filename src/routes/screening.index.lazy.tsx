@@ -35,14 +35,14 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, List, ListFilter, Loader2, Lock, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, List, ListFilter, Loader2, Lock, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
-import { EventChip, MileageTag, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag } from "@/features/screening/ScreeningOfferRow";
+import { EventChip, MileageTag, NoteList, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
 import { OfferDetailPanel } from "@/features/screening/OfferDetailPanel";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
@@ -102,10 +102,18 @@ function ScreeningOffersPage() {
   const [status, setStatus] = useState<ScreeningListStatus>("preselected");
   const [expired, setExpired] = useState(false);
   const [order, setOrder] = useState<ScreeningOrder>("value_desc");
-  const [term, setTerm] = useState<string>("");
+  const [terms, setTerms] = useState<string[]>([]);
   const [eventFilter, setEventFilter] = useState<{ id: number; name: string | null } | null>(null);
   const [detailOffer, setDetailOffer] = useState<ScreeningOffer | null>(null);
   const filterEvent = (id: number, name: string | null) => setEventFilter({ id, name });
+  const [managerFilter, setManagerFilter] = useState<{ id: number; name: string } | null>(null);
+  const [sellerFilter, setSellerFilter] = useState<{ id: string; name: string } | null>(null);
+  /** Clique na tag de motivo: AV, Vendedor ou Termo. */
+  const applyNoteFilter = (f: NoteFilter) => {
+    if (f.kind === "av") setManagerFilter({ id: Number(f.value), name: f.label });
+    else if (f.kind === "seller") setSellerFilter({ id: f.value, name: f.label });
+    else setTerms(f.value.split("|"));
+  };
   const [view, setView] = useState<ViewMode>(readView);
   const changeView = (mode: ViewMode) => {
     setView(mode);
@@ -130,7 +138,7 @@ function ScreeningOffersPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, order, term: term || null, eventId: eventFilter?.id ?? null, page, pageSize: PAGE_SIZE });
+      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, order, terms, eventId: eventFilter?.id ?? null, managerId: managerFilter?.id ?? null, sellerId: sellerFilter?.id ?? null, page, pageSize: PAGE_SIZE });
       setData(result);
       setOffers(result.offers);
       setLoadedAt(Date.now());
@@ -139,12 +147,12 @@ function ScreeningOffersPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSearch, status, expired, order, term, eventFilter, page]);
+  }, [selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter, page]);
 
   // Troca de busca, situação, prazo ou ordem volta para a primeira página
   useEffect(() => {
     setPage(1);
-  }, [selectedSearch, status, expired, order, term, eventFilter]);
+  }, [selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter]);
 
   useEffect(() => {
     void load();
@@ -194,7 +202,7 @@ function ScreeningOffersPage() {
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const all = await fetchAllScreeningOffers(selectedSearch, status, expired, order, term || null, eventFilter?.id ?? null);
+      const all = await fetchAllScreeningOffers(selectedSearch, status, expired, order, terms, eventFilter?.id ?? null, managerFilter?.id ?? null, sellerFilter?.id ?? null);
       downloadCsv(
         `screening_${STATUS_LABELS[status].toLowerCase().replace(/\s+/g, "-")}${expired ? "_vencidos" : ""}_${todayStamp()}.csv`,
         ["Lote", "Busca", "Situação", "Motivo fora dos filtros", "Descrição", "Valor", "Visitas", "Cidade", "UF", "Distância da capital (km)", "Agente", "Código do agente",
@@ -219,6 +227,9 @@ function ScreeningOffersPage() {
   const counts = (expired ? data?.counts?.expired : data?.counts?.open) ?? {};
   const totalPages = data ? Math.ceil(data.total / PAGE_SIZE) : 0;
 
+  // Termo: só quando há lote com termo na situação atual (os termos tiram o lote da lista, então em
+  // Pré-selecionados normalmente não há nenhum) ou quando um termo já está escolhido
+  const showTermFilter = Object.keys(data?.term_counts ?? {}).length > 0 || terms.length > 0;
   const filters: ScreeningFilter[] = [
     {
       key: "search",
@@ -236,18 +247,19 @@ function ScreeningOffersPage() {
       options: [{ value: "open", label: "Abertos" }, { value: "expired", label: "Vencidos" }],
       onChange: (value) => setExpired(value === "expired"),
     },
-    {
+    ...(showTermFilter ? [{
       key: "term",
       icon: Tags,
-      label: "Termo",
-      value: term,
+      // Vários termos: cada escolha liga/desliga o termo; "Todos os termos" limpa
+      label: terms.length > 1 ? `${terms.length} termos` : "Termo",
+      value: terms.length === 0 ? "" : terms.length === 1 ? terms[0] : "__multi",
       options: [
         { value: "", label: "Todos os termos" },
-        ...Object.entries(data?.term_counts ?? {}).sort((a, b) => b[1] - a[1]).map(([t, n]) => ({ value: t, label: `${t} (${n})` })),
-        ...(term && !(data?.term_counts ?? {})[term] ? [{ value: term, label: `${term} (0)` }] : []),
+        ...Object.entries(data?.term_counts ?? {}).sort((a, b) => b[1] - a[1]).map(([t, n]) => ({ value: t, label: `${terms.includes(t) ? "✓ " : ""}${t} (${n})` })),
+        ...terms.filter((t) => !(data?.term_counts ?? {})[t]).map((t) => ({ value: t, label: `✓ ${t} (0)` })),
       ],
-      onChange: setTerm,
-    },
+      onChange: (value: string) => setTerms((prev) => (!value ? [] : prev.includes(value) ? prev.filter((t) => t !== value) : [...prev, value])),
+    }] : []),
     {
       key: "order",
       icon: ArrowUpDown,
@@ -275,16 +287,42 @@ function ScreeningOffersPage() {
 
       <ScreeningFilterBar
         filters={filters}
-        start={eventFilter ? (
+        start={eventFilter || managerFilter || sellerFilter || terms.length > 0 ? (
           <>
-            {/* Filtro de evento ativo (vem do botão do evento no card), na altura dos dropdowns */}
-            <span className="flex min-w-0 max-w-full items-center gap-2 rounded-none border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs font-medium text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100">
-              <span className="truncate">Evento {eventFilter.id}{eventFilter.name ? ` · ${eventFilter.name}` : ""}</span>
-              <button type="button" aria-label="Tirar o filtro do evento" onClick={() => setEventFilter(null)} className="shrink-0 cursor-pointer text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </span>
-            <button type="button" onClick={() => { setEventFilter(null); setTerm(""); setSearchId(ALL_SEARCHES); }} className="cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            {/* Filtros ativos vindos dos cards (evento, AV, vendedor), na altura dos dropdowns */}
+            {eventFilter && (
+              <span className="flex min-w-0 max-w-full items-center gap-2 rounded-none border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs font-medium text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100">
+                <span className="truncate">Evento {eventFilter.id}{eventFilter.name ? ` · ${eventFilter.name}` : ""}</span>
+                <button type="button" aria-label="Tirar este filtro" onClick={() => setEventFilter(null)} className="shrink-0 cursor-pointer text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            )}
+            {managerFilter && (
+              <span className="flex min-w-0 max-w-full items-center gap-2 rounded-none border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs font-medium text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100">
+                <span className="truncate">AV: {managerFilter.name}</span>
+                <button type="button" aria-label="Tirar este filtro" onClick={() => setManagerFilter(null)} className="shrink-0 cursor-pointer text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            )}
+            {sellerFilter && (
+              <span className="flex min-w-0 max-w-full items-center gap-2 rounded-none border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs font-medium text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100">
+                <span className="truncate">Vendedor: {sellerFilter.name}</span>
+                <button type="button" aria-label="Tirar este filtro" onClick={() => setSellerFilter(null)} className="shrink-0 cursor-pointer text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            )}
+            {terms.map((t) => (
+              <span key={t} className="flex min-w-0 max-w-full items-center gap-2 rounded-none border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs font-medium text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100">
+                <span className="truncate">Termo: {t}</span>
+                <button type="button" aria-label="Tirar este termo" onClick={() => setTerms((prev) => prev.filter((x) => x !== t))} className="shrink-0 cursor-pointer text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            ))}
+            <button type="button" onClick={() => { setEventFilter(null); setManagerFilter(null); setSellerFilter(null); setTerms([]); setSearchId(ALL_SEARCHES); }} className="cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
               Limpar filtros
             </button>
           </>
@@ -342,6 +380,7 @@ function ScreeningOffersPage() {
                   onReopen={() => void review(offer, "reopen")}
                   onOpen={() => setDetailOffer(offer)}
                   onFilterEvent={filterEvent}
+                  onFilter={applyNoteFilter}
                 />
               ))}
             </div>
@@ -381,6 +420,7 @@ function ScreeningOffersPage() {
                       onReject={() => { setReason(""); setRejecting(offer); }}
                       onReopen={() => void review(offer, "reopen")}
                       onFilterEvent={filterEvent}
+                      onFilter={applyNoteFilter}
                     />
                   }
                 />
@@ -428,6 +468,7 @@ function ScreeningOffersPage() {
         onReject={(o) => { setReason(""); setRejecting(o); setDetailOffer(null); }}
         onReviewed={() => void load()}
         onFilterEvent={filterEvent}
+        onFilter={applyNoteFilter}
       />
 
       {/* Retirar: motivo obrigatório */}
@@ -464,8 +505,9 @@ function ScreeningOffersPage() {
 // RODAPÉ DO CARD: dados da pré-seleção, alertas e avaliação
 // =========================================================================
 
-function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, onFilterEvent }: {
+function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, onFilterEvent, onFilter }: {
   offer: ScreeningOffer;
+  onFilter: (f: NoteFilter) => void;
   onFilterEvent: (eventId: number, name: string | null) => void;
   canReview: boolean;
   busy: boolean;
@@ -476,8 +518,6 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
   const year = [offer.manufacture_year, offer.model_year].filter(Boolean).join("/");
   const buttonClass = "h-9 flex-1 rounded-none text-xs";
   const notes = offerNotes(offer);
-  const shown = notes.length > 2 ? notes.slice(0, 1) : notes;
-  const hidden = notes.slice(shown.length);
 
   // Rodapé de altura fixa (2 linhas de dados, faixa de avisos com 2 linhas, botões): todos os cards da
   // linha ficam com o preço e os botões na mesma altura
@@ -493,27 +533,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
         <div className="h-4"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
       </div>
 
-      <ul className="h-[52px] space-y-1 overflow-hidden">
-        {shown.map((note, i) => (
-          <li
-            key={i}
-            title={note.title ?? note.text}
-            className={`flex h-6 items-center gap-1.5 rounded-none px-2 text-[11px] ${
-              note.tone === "alert"
-                ? "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-                : "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
-            }`}
-          >
-            {note.tone === "alert" && <TriangleAlert size={12} className="shrink-0" />}
-            <span className="truncate">{note.text}</span>
-          </li>
-        ))}
-        {hidden.length > 0 && (
-          <li title={hidden.map((n) => n.title ?? n.text).join("\n")} className="flex h-6 cursor-help items-center rounded-none bg-amber-50 px-2 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            <TriangleAlert size={12} className="mr-1.5 shrink-0" /> +{hidden.length} {hidden.length === 1 ? "aviso" : "avisos"}
-          </li>
-        )}
-      </ul>
+      <NoteList notes={notes} max={2} onFilter={onFilter} />
 
       {/* Lote vencido: só consulta (sem avaliação) */}
       {canReview && !offer.is_expired && ["preselected", "approved", "rejected", "excluded"].includes(offer.status) ? (

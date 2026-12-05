@@ -30,7 +30,54 @@ import {
 } from "@/features/screening/ScreeningOfferCard";
 import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, mileageLabel, formatDateTime, type ScreeningOffer } from "@/features/screening/screening-api";
 
-type Note = { text: string; title?: string; tone: "info" | "alert" };
+/** Tipo do aviso: define cor e ícone. av, seller e term são clicáveis (filtram a tela). */
+export type NoteKind = "av" | "seller" | "term" | "rule" | "review" | "alert";
+export type Note = { text: string; title?: string; tone: "info" | "alert"; kind: NoteKind; filterValue?: string };
+/** Filtro pedido pelo clique numa tag de motivo. */
+export type NoteFilter = { kind: "av" | "seller" | "term"; value: string; label: string };
+
+const NOTE_CLASS: Record<NoteKind, string> = {
+  av: "bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200",
+  seller: "bg-rose-50 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200",
+  term: "bg-blue-50 text-[#2246A7] dark:bg-blue-950/40 dark:text-blue-200",
+  rule: "border border-neutral-300 text-neutral-700 dark:border-neutral-700 dark:text-neutral-300",
+  review: "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
+  alert: "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
+};
+
+/**
+ * Avisos do lote em tags de 24 px. AV (cinza), Vendedor (rosa) e Termo (azul) têm o funil e filtram a
+ * tela no clique; regra (idade, subcategoria) em contorno; alertas em amarelo.
+ * @param max Limite de linhas (o resto vira "+N", com a lista no title); sem max mostra tudo.
+ */
+export function NoteList({ notes, max, onFilter, wrap }: { notes: Note[]; max?: number; onFilter?: (f: NoteFilter) => void; wrap?: boolean }) {
+  const shown = max && notes.length > max ? notes.slice(0, max - 1) : notes;
+  const hidden = notes.slice(shown.length);
+  return (
+    <ul className={max ? `space-y-1 overflow-hidden ${max === 2 ? "h-[52px]" : ""}` : "space-y-1"}>
+      {shown.map((note, i) => {
+        const clickable = !!onFilter && !!note.filterValue && (note.kind === "av" || note.kind === "seller" || note.kind === "term");
+        return (
+          <li
+            key={i}
+            title={note.title ?? note.text}
+            onClick={clickable ? (e) => { e.stopPropagation(); onFilter!({ kind: note.kind as NoteFilter["kind"], value: note.filterValue!, label: note.text }); } : undefined}
+            className={`flex items-center gap-1.5 rounded-none px-2 text-[11px] ${wrap ? "py-1.5" : "h-6"} ${NOTE_CLASS[note.kind]} ${clickable ? "cursor-pointer hover:opacity-80" : ""}`}
+          >
+            {clickable && <Filter size={12} className="shrink-0 text-brand-accent" />}
+            {note.kind === "alert" && <TriangleAlert size={12} className="shrink-0" />}
+            <span className={wrap ? "" : "truncate"}>{wrap ? note.title ?? note.text : note.text}</span>
+          </li>
+        );
+      })}
+      {hidden.length > 0 && (
+        <li title={hidden.map((n) => n.title ?? n.text).join("\n")} className="flex h-6 cursor-help items-center rounded-none bg-amber-50 px-2 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          <TriangleAlert size={12} className="mr-1.5 shrink-0" /> +{hidden.length} {hidden.length === 1 ? "aviso" : "avisos"}
+        </li>
+      )}
+    </ul>
+  );
+}
 
 /** Botão do evento no card: filtra a tela pelos lotes do evento (ícone azul à esquerda). */
 export function EventChip({ offer, onFilterEvent }: { offer: ScreeningOffer; onFilterEvent?: (eventId: number, name: string | null) => void }) {
@@ -104,8 +151,9 @@ export function ScreeningOfferRowSkeleton() {
 
 /**
  * Avisos do lote, na ordem em que aparecem (faixa de 2 linhas; o resto em "+N" com a lista no title):
- * 1. Motivos de Fora dos filtros, um por linha: "Agente de vendas rejeitado: NOME", "Vendedor
- *    rejeitado: NOME", "Termo: sucata, não liga" (trecho no title), "Idade acima do limite",
+ * 1. Motivos de Fora dos filtros, um por linha (cinza = motivo): "AV: NOME" (agente de vendas não
+ *    liberado), "Vendedor: NOME" (vendedor
+ *    rejeitado), "Termo: sucata, não liga" (trecho no title), "Idade acima do limite",
  *    "Subcategoria fora da lista";
  * 2. Avaliação/habilitação (negado por, aprovado por, habilitado em);
  * 3. Alertas que não tiram da lista (termo de alerta, distância, cidade, ano não informado). O termo
@@ -116,25 +164,31 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
   const termAlerts = offer.alerts.filter((a) => a.type === "excluded_term");
   if (offer.status === "excluded") {
     for (const reason of offer.exclusion_reasons) {
-      if (reason === "manager_not_allowed") notes.push({ text: `Agente de vendas rejeitado: ${offer.manager_name || offer.manager_id || "—"}`, tone: "info" });
-      else if (reason === "seller_blocked") notes.push({ text: `Vendedor rejeitado: ${offer.seller_name || offer.seller_id || "—"}`, tone: "info" });
+      if (reason === "manager_not_allowed") {
+        notes.push({ text: `${offer.manager_name || offer.manager_id || "—"}`, title: `Agente de vendas não liberado: ${offer.manager_name || offer.manager_id || "—"}`, tone: "info", kind: "av", filterValue: offer.manager_id ? String(offer.manager_id) : undefined });
+      } else if (reason === "seller_blocked") {
+        notes.push({ text: `${offer.seller_name || offer.seller_id || "—"}`, title: `Vendedor rejeitado: ${offer.seller_name || offer.seller_id || "—"}`, tone: "info", kind: "seller", filterValue: offer.seller_id ?? undefined });
+      }
       else if (reason === "term_found") {
         notes.push({
-          text: `Termo: ${termAlerts.map((t) => t.term).join(", ") || "—"}`,
-          title: termAlerts.map((t) => `${t.term}: ${t.excerpt ?? ""}`).join("\n"),
+          text: termAlerts.map((t) => t.term).join(", ") || "—",
+          title: termAlerts.map((t) => `Termo "${t.term}": ${t.excerpt ?? ""}`).join("\n"),
           tone: "info",
+          kind: "term",
+          // todos os termos do lote (filtro múltiplo no alto)
+          filterValue: termAlerts.map((t) => t.term).filter(Boolean).join("|") || undefined,
         });
-      } else notes.push({ text: EXCLUSION_LABELS[reason] ?? reason, tone: "info" });
+      } else notes.push({ text: EXCLUSION_LABELS[reason] ?? reason, tone: "info", kind: "rule" });
     }
   }
-  if (offer.status === "rejected" && offer.review_reason) notes.push({ text: `Retirado por ${offer.reviewed_by}: ${offer.review_reason}`, tone: "info" });
-  if (offer.status === "approved" && offer.reviewed_by) notes.push({ text: `Aprovado por ${offer.reviewed_by} em ${formatDateTime(offer.reviewed_at)}`, tone: "info" });
+  if (offer.status === "rejected" && offer.review_reason) notes.push({ text: `Retirado por ${offer.reviewed_by}: ${offer.review_reason}`, tone: "info", kind: "review" });
+  if (offer.status === "approved" && offer.reviewed_by) notes.push({ text: `Aprovado por ${offer.reviewed_by} em ${formatDateTime(offer.reviewed_at)}`, tone: "info", kind: "review" });
   if (offer.status === "enabled") {
-    notes.push({ text: `Habilitado em ${formatDateTime(offer.enabled_at)}${offer.closed_at ? ` · encerrado em ${formatDateTime(offer.closed_at)}` : ""}`, tone: "info" });
+    notes.push({ text: `Habilitado em ${formatDateTime(offer.enabled_at)}${offer.closed_at ? ` · encerrado em ${formatDateTime(offer.closed_at)}` : ""}`, tone: "info", kind: "review" });
   }
   offer.alerts
     .filter((a) => a.type !== "private_event" && a.type !== "excluded_term")
-    .forEach((a) => notes.push({ text: alertLabel(a), title: a.excerpt ? `${alertLabel(a)}: ${a.excerpt}` : undefined, tone: "alert" }));
+    .forEach((a) => notes.push({ text: alertLabel(a), title: a.excerpt ? `${alertLabel(a)}: ${a.excerpt}` : undefined, tone: "alert", kind: "alert" }));
   return notes;
 }
 
@@ -142,8 +196,10 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
  * Lote em linha.
  * @param canReview Perfil manager/admin (mostra Aprovar/Retirar/Voltar em lote aberto).
  */
-export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject, onReopen, onOpen, onFilterEvent }: {
+export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject, onReopen, onOpen, onFilterEvent, onFilter }: {
   offer: ScreeningOffer;
+  /** Clique na tag de motivo (AV, Vendedor, Termo): filtra a tela. */
+  onFilter?: (f: NoteFilter) => void;
   /** Abre o detalhe do lote (clique na foto ou no título). */
   onOpen?: () => void;
   /** Filtra a tela pelo evento do lote. */
@@ -177,8 +233,6 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   const year = [offer.manufacture_year, offer.model_year].filter(Boolean).join("/");
 
   const notes = offerNotes(offer);
-  const shown = notes.length > 2 ? notes.slice(0, 1) : notes;
-  const hidden = notes.slice(shown.length);
   const showButtons = canReview && !offer.is_expired && ["preselected", "approved", "rejected", "excluded"].includes(offer.status);
   const buttonClass = "h-9 flex-1 rounded-none text-xs";
 
@@ -252,27 +306,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
             {offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}
           </div>
         </div>
-        <ul className="space-y-1">
-          {shown.map((note, i) => (
-            <li
-              key={i}
-              title={note.title ?? note.text}
-              className={`flex h-6 items-center gap-1.5 rounded-none px-2 text-[11px] ${
-                note.tone === "alert"
-                  ? "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
-                  : "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
-              }`}
-            >
-              {note.tone === "alert" && <TriangleAlert size={12} className="shrink-0" />}
-              <span className="truncate">{note.text}</span>
-            </li>
-          ))}
-          {hidden.length > 0 && (
-            <li title={hidden.map((n) => n.title ?? n.text).join("\n")} className="flex h-6 cursor-help items-center rounded-none bg-amber-50 px-2 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-              <TriangleAlert size={12} className="mr-1.5 shrink-0" /> +{hidden.length} {hidden.length === 1 ? "aviso" : "avisos"}
-            </li>
-          )}
-        </ul>
+        <NoteList notes={notes} max={2} onFilter={onFilter} />
         {showButtons && (
           <div className="mt-auto flex gap-2">
             {(offer.status === "preselected" || offer.status === "excluded") && (

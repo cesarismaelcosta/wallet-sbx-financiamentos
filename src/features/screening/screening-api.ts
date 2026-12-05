@@ -15,10 +15,11 @@
  *                                                          -> { ok, total, counts {open, expired}, offers[] }
  *   (migração 20261205190000: vencido = closed_at ou data de fim passada, na hora da consulta;
  *    migração 20261205210000: p_order value_desc | value_asc | visits | end_date | offer_id e `visits`;
- *    migração 20261205220000: p_term, `matched_terms` e `term_counts`)
+ *    migração 20261205220000: `matched_terms` e `term_counts`; 20261205270000: p_terms (qualquer um))
  * save_screening_offer_review: Aprovar também em lote Fora dos filtros (migração 20261205220000)
  * get_screening_offers p_event_id, get_screening_offer_detail(p_screening_offer_id uuid) e
  *   save_screening_event_review(p_event_id bigint, p_reason text) (migração 20261205250000)
+ * get_screening_offers p_manager_id / p_seller_id (migração 20261205260000)
  * get_screening_config / save_screening_search: `exclusion_terms` (termos que tiram da lista, 20261205220000)
  * get_screening_config / save_screening_search: `max_age_years` (idade máxima pelo ano de fabricação,
  *   migração 20261205210000)
@@ -263,10 +264,12 @@ function unwrap<T>(data: unknown, error: { message?: string } | null): T {
 }
 
 /** Lotes por busca e situação. */
-export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; order: ScreeningOrder; term?: string | null; eventId?: number | null; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
+export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; order: ScreeningOrder; terms?: string[]; eventId?: number | null; managerId?: number | null; sellerId?: string | null; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
   const args = {
+    ...(params.managerId ? { p_manager_id: params.managerId } : {}),
+    ...(params.sellerId ? { p_seller_id: params.sellerId } : {}),
     ...(params.eventId ? { p_event_id: params.eventId } : {}),
-    ...(params.term ? { p_term: params.term } : {}),
+    ...(params.terms && params.terms.length > 0 ? { p_terms: params.terms } : {}),
     p_status: params.status,
     p_order: params.order,
     p_expired: params.expired,
@@ -279,10 +282,10 @@ export async function fetchScreeningOffers(params: { searchId: string | null; st
 }
 
 /** Todos os lotes da situação (CSV), de 500 em 500. */
-export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean, order: ScreeningOrder, term: string | null = null, eventId: number | null = null): Promise<ScreeningOffer[]> {
+export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean, order: ScreeningOrder, terms: string[] = [], eventId: number | null = null, managerId: number | null = null, sellerId: string | null = null): Promise<ScreeningOffer[]> {
   const all: ScreeningOffer[] = [];
   for (let page = 1; page <= 40; page++) {
-    const result = await fetchScreeningOffers({ searchId, status, expired, order, term, eventId, page, pageSize: 500 });
+    const result = await fetchScreeningOffers({ searchId, status, expired, order, terms, eventId, managerId, sellerId, page, pageSize: 500 });
     all.push(...result.offers);
     if (all.length >= result.total || result.offers.length < 500) break;
   }
