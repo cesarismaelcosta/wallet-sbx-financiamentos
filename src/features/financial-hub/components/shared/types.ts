@@ -289,7 +289,7 @@ export interface ProductRules {
   min_monthly_income?: number;
   // Limites por produto
   /** Imóveis: limites por subcategoria da oferta ("*" = não listada). */
-  subcategory_limits?: Record<string, { max_financing_percentage?: number; max_term_months?: number; min_term_months?: number }>;
+  subcategory_limits?: Record<string, { description?: string; max_financing_percentage?: number; max_term_months?: number; min_term_months?: number }>;
   /** Home equity: % máximo do imóvel por tipo e tipos não aceitos. */
   loan_percentage_by_type?: Record<string, number>;
   blocked_property_types?: string[];

@@ -326,14 +326,25 @@ function ListInput({ value, onCommit, upper = false }: { value?: string[]; onCom
 }
 
 /** Linhas chave → valores (ex.: tipo de imóvel → %, subcategoria → limites). */
-function RowsBuilder<T extends Record<string, number | undefined>>({
-  title, keyLabel, columns, value, onChange, addLabel,
+/** Nome das subcategorias da Superbid usadas nos limites de imóveis (product.subCategory). */
+const SUBCATEGORY_NAMES: Record<string, string> = {
+  "*": "Demais subcategorias",
+  "10110": "Apartamentos",
+  "10111": "Casas",
+  "10120": "Salas",
+  "11713": "Terrenos",
+};
+
+function RowsBuilder<T extends Record<string, number | string | undefined>>({
+  title, keyLabel, columns, value, onChange, addLabel, description,
 }: {
   title: string; keyLabel: string; addLabel: string;
   columns: { field: keyof T & string; label: string }[];
   value?: Record<string, T>; onChange: (v: Record<string, T> | undefined) => void;
+  /** Coluna de texto ao lado da chave (gravada no campo `field`); `known` = nome padrão por chave. */
+  description?: { field: keyof T & string; label: string; known?: Record<string, string> };
 }) {
-  const toRows = (v?: Record<string, T>) => Object.entries(v || {}).map(([k, vals]) => ({ key: k, vals: { ...vals } as Record<string, number | undefined> }));
+  const toRows = (v?: Record<string, T>) => Object.entries(v || {}).map(([k, vals]) => ({ key: k, vals: { ...vals } as Record<string, number | string | undefined> }));
   const [rows, setRows] = useState(() => toRows(value));
   useEffect(() => {
     if (Object.keys(value || {}).length !== rows.length) setRows(toRows(value));
@@ -344,8 +355,12 @@ function RowsBuilder<T extends Record<string, number | undefined>>({
     const obj: Record<string, T> = {};
     next.forEach((r) => {
       if (!r.key.trim()) return;
-      const vals: Record<string, number> = {};
-      columns.forEach((c) => { const n = r.vals[c.field]; if (n !== undefined && !Number.isNaN(n)) vals[c.field] = n; });
+      const vals: Record<string, number | string> = {};
+      if (description) {
+        const text = String(r.vals[description.field] ?? "").trim();
+        if (text) vals[description.field] = text;
+      }
+      columns.forEach((c) => { const n = r.vals[c.field]; if (typeof n === "number" && !Number.isNaN(n)) vals[c.field] = n; });
       obj[r.key.trim()] = vals as T;
     });
     onChange(Object.keys(obj).length ? obj : undefined);
@@ -362,15 +377,29 @@ function RowsBuilder<T extends Record<string, number | undefined>>({
         <p className="text-[10px] text-muted-foreground italic">Sem regra.</p>
       ) : (
         <div className="space-y-2 bg-muted p-2.5 rounded-none border border-border">
-          {rows.map((r, idx) => (
-            <div key={idx} className="flex items-center gap-2">
-              <div className="flex-1"><Input placeholder={keyLabel} value={r.key} onChange={(e) => { const n = [...rows]; n[idx] = { ...r, key: e.target.value }; commit(n); }} className={`${fieldClass} bg-card`} /></div>
-              {columns.map((c) => (
-                <div key={c.field} className="w-24"><Input type="number" placeholder={c.label} value={r.vals[c.field] ?? ""} onChange={(e) => { const n = [...rows]; n[idx] = { ...r, vals: { ...r.vals, [c.field]: e.target.value === "" ? undefined : Number(e.target.value) } }; commit(n); }} className={`${fieldClass} bg-card`} /></div>
-              ))}
-              <button type="button" onClick={() => commit(rows.filter((_, i) => i !== idx))} className="text-muted-foreground hover:text-destructive transition-colors p-1" title="Remover"><X size={14} /></button>
-            </div>
-          ))}
+          {/* Cabeçalho das colunas (os placeholders somem quando o campo tem valor) */}
+          <div className="flex items-center gap-2">
+            <div className={description ? "w-24" : "flex-1"}><span className={fieldLabel}>{keyLabel}</span></div>
+            {description && <div className="flex-1"><span className={fieldLabel}>{description.label}</span></div>}
+            {columns.map((c) => <div key={c.field} className="w-24"><span className={fieldLabel}>{c.label}</span></div>)}
+            <div className="w-[22px]" aria-hidden="true" />
+          </div>
+          {rows.map((r, idx) => {
+            const known = description?.known?.[r.key.trim()] ?? "";
+            const text = description ? String(r.vals[description.field] ?? "") : "";
+            return (
+              <div key={idx} className="flex items-center gap-2">
+                <div className={description ? "w-24" : "flex-1"}><Input placeholder={keyLabel} value={r.key} onChange={(e) => { const n = [...rows]; n[idx] = { ...r, key: e.target.value }; commit(n); }} className={`${fieldClass} bg-card`} /></div>
+                {description && (
+                  <div className="flex-1"><Input placeholder={known || description.label} value={text || known} onChange={(e) => { const n = [...rows]; n[idx] = { ...r, vals: { ...r.vals, [description.field]: e.target.value } }; commit(n); }} className={`${fieldClass} bg-card font-sans`} /></div>
+                )}
+                {columns.map((c) => (
+                  <div key={c.field} className="w-24"><Input type="number" placeholder={c.label} value={r.vals[c.field] ?? ""} onChange={(e) => { const n = [...rows]; n[idx] = { ...r, vals: { ...r.vals, [c.field]: e.target.value === "" ? undefined : Number(e.target.value) } }; commit(n); }} className={`${fieldClass} bg-card`} /></div>
+                ))}
+                <button type="button" onClick={() => commit(rows.filter((_, i) => i !== idx))} className="text-muted-foreground hover:text-destructive transition-colors p-1" title="Remover"><X size={14} /></button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -435,10 +464,11 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         {num("max_vehicle_age_years", "Idade máx. do veículo (anos)")}
         <div className="space-y-1"><label className={fieldLabel}>Banco fixo</label><Input value={rules.fixed_bank ?? ""} onChange={(e) => set("fixed_bank", e.target.value.trim() ? e.target.value : undefined)} className={fieldClass} /></div>
       </div>
-      <RowsBuilder<{ max_financing_percentage?: number; max_term_months?: number; min_term_months?: number }>
+      <RowsBuilder<{ description?: string; max_financing_percentage?: number; max_term_months?: number; min_term_months?: number }>
         title="Limites por subcategoria (* = demais)"
-        keyLabel="Subcategoria (id ou *)"
+        keyLabel="Código"
         addLabel="Adicionar subcategoria"
+        description={{ field: "description", label: "Descrição", known: SUBCATEGORY_NAMES }}
         columns={[
           { field: "max_financing_percentage", label: "% máx" },
           { field: "max_term_months", label: "Prazo máx" },
