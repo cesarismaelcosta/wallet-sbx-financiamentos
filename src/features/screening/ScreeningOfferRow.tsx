@@ -51,8 +51,11 @@ const NOTE_CLASS: Record<NoteKind, string> = {
  * @param max Limite de linhas (o resto vira "+N", com a lista no title); sem max mostra tudo.
  */
 export function NoteList({ notes, max, onFilter, wrap }: { notes: Note[]; max?: number; onFilter?: (f: NoteFilter) => void; wrap?: boolean }) {
-  const shown = max && notes.length > max ? notes.slice(0, max - 1) : notes;
+  // Com limite: mostra as primeiras `max` tags (motivos vêm antes dos alertas) e o excedente vira um
+  // "+N" discreto dentro da última tag visível, com a lista no title (não troca a tag por um aviso amarelo)
+  const shown = max ? notes.slice(0, max) : notes;
   const hidden = notes.slice(shown.length);
+  const hiddenTitle = hidden.map((n) => n.title ?? n.text).join("\n");
   return (
     <ul className={max ? `space-y-1 overflow-hidden ${max === 2 ? "h-[52px]" : ""}` : "space-y-1"}>
       {shown.map((note, i) => {
@@ -66,15 +69,15 @@ export function NoteList({ notes, max, onFilter, wrap }: { notes: Note[]; max?: 
           >
             {clickable && <Filter size={12} className="shrink-0 text-brand-accent" />}
             {note.kind === "alert" && <TriangleAlert size={12} className="shrink-0" />}
-            <span className={wrap ? "" : "truncate"}>{wrap ? note.title ?? note.text : note.text}</span>
+            <span className={`min-w-0 flex-1 ${wrap ? "" : "truncate"}`}>{wrap ? note.title ?? note.text : note.text}</span>
+            {hidden.length > 0 && i === shown.length - 1 && (
+              <span title={hiddenTitle} onClick={(e) => e.stopPropagation()} className="ml-1 shrink-0 cursor-help rounded-none bg-white/70 px-1.5 text-[10px] font-semibold text-neutral-600 dark:bg-neutral-900/60 dark:text-neutral-300">
+                +{hidden.length}
+              </span>
+            )}
           </li>
         );
       })}
-      {hidden.length > 0 && (
-        <li title={hidden.map((n) => n.title ?? n.text).join("\n")} className="flex h-6 cursor-help items-center rounded-none bg-amber-50 px-2 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          <TriangleAlert size={12} className="mr-1.5 shrink-0" /> +{hidden.length} {hidden.length === 1 ? "aviso" : "avisos"}
-        </li>
-      )}
     </ul>
   );
 }
