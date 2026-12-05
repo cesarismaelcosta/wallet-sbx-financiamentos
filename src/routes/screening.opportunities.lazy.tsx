@@ -51,6 +51,7 @@ function LostOpportunitiesPage() {
   const [searches, setSearches] = useState<ScreeningSearch[]>([]);
   const [searchId, setSearchId] = useState(ALL_SEARCHES);
   const [days, setDays] = useState(30);
+  const [expired, setExpired] = useState(false);
   const [data, setData] = useState<LostOpportunities | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadedAt, setLoadedAt] = useState(() => Date.now());
@@ -62,14 +63,14 @@ function LostOpportunitiesPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setData(await fetchLostOpportunities(selectedSearch, days));
+      setData(await fetchLostOpportunities(selectedSearch, days, expired));
       setLoadedAt(Date.now());
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
       setLoading(false);
     }
-  }, [selectedSearch, days]);
+  }, [selectedSearch, days, expired]);
 
   useEffect(() => {
     void load();
@@ -103,6 +104,14 @@ function LostOpportunitiesPage() {
       value: searchId,
       options: [{ value: ALL_SEARCHES, label: "Todas as buscas" }, ...searches.map((s) => ({ value: s.id, label: s.name }))],
       onChange: setSearchId,
+    },
+    {
+      key: "expired",
+      icon: CalendarClock,
+      label: "Prazo",
+      value: expired ? "expired" : "open",
+      options: [{ value: "open", label: "Abertos" }, { value: "expired", label: "Vencidos" }],
+      onChange: (value) => setExpired(value === "expired"),
     },
     {
       key: "days",

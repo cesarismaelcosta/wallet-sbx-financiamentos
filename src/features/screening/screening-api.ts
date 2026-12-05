@@ -127,6 +127,8 @@ export type ScreeningSearch = {
   financing_keyword: string | null;
   /** Idade máxima do veículo em anos, pelo ano de fabricação (vazio = qualquer idade). */
   max_age_years: number | null;
+  /** Quilometragem máxima (pelo texto; 20261205320000). Vazio = sem limite. */
+  max_mileage_km: number | null;
   /** Valor mínimo (lance/venda), máximo de itens avariados no laudo e se motor ruim sai (20261205280000). */
   min_offer_value: number | null;
   max_damaged_items: number | null;
@@ -205,6 +207,7 @@ export const EXCLUSION_LABELS: Record<string, string> = {
   above_max_age: "Idade acima do limite",
   term_found: "Termo no título/descrição",
   below_min_value: "Valor abaixo do mínimo",
+  above_max_mileage: "Km acima do máximo",
   damaged_items: "Avarias acima do limite",
   bad_engine: "Motor ruim (laudo)",
   subcategory_not_allowed: "Subcategoria fora da lista",

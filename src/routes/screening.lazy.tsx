@@ -21,12 +21,15 @@
 import { createLazyFileRoute, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  Building2,
+  Car,
   ChevronDown,
   ListChecks,
   LogOut,
   Menu,
   Settings2,
   TrendingDown,
+  Truck,
   type LucideIcon,
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
@@ -36,6 +39,7 @@ import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/component
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
 import { ScreeningAuthProvider, useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import {
+  fetchScreeningConfig,
   nameInitials,
   ROLE_LABELS,
 } from "@/features/screening/screening-api";
@@ -61,7 +65,7 @@ export const Route = createLazyFileRoute("/screening")({
 // [2] MENU
 // =========================================================================
 
-type NavItem = { to: string; label: string; icon: LucideIcon; exact?: boolean };
+type NavItem = { to: string; label: string; icon: LucideIcon; exact?: boolean; busca?: string };
 type NavGroup = { key: string; label: string; items: NavItem[] };
 
 const NAV_GROUPS: NavGroup[] = [
@@ -69,7 +73,6 @@ const NAV_GROUPS: NavGroup[] = [
     key: "avaliacao",
     label: "Avaliação",
     items: [
-      { to: "/screening", label: "Lotes", icon: ListChecks, exact: true },
       { to: "/screening/opportunities", label: "Oportunidades perdidas", icon: TrendingDown },
     ],
   },
@@ -78,6 +81,7 @@ const NAV_GROUPS: NavGroup[] = [
 
 /** Grupo da tela atual (ou o primeiro). */
 function groupOfPath(pathname: string): string {
+  if (pathname === "/screening" || pathname === "/screening/") return "avaliacao";
   const found = NAV_GROUPS.find((g) => g.items.some((i) => (i.exact ? pathname === i.to : pathname.startsWith(i.to) && i.to !== "/screening")));
   return found?.key ?? NAV_GROUPS[0].key;
 }
@@ -86,13 +90,29 @@ function groupOfPath(pathname: string): string {
 // [3] LAYOUT
 // =========================================================================
 
+/** Ícone de cada busca no menu. */
+const SEARCH_ICONS: Record<string, LucideIcon> = { carros: Car, caminhoes: Truck, imoveis: Building2 };
+
 function ScreeningLayout() {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  const currentBusca = String((location.search as Record<string, unknown>)?.busca ?? "");
+  // Buscas (Carros, Caminhões, Imóveis) viram itens do menu Avaliação
+  const [searchItems, setSearchItems] = useState<NavItem[]>([]);
   const navigate = useNavigate();
   const { loading, screeningUser, signOut } = useScreeningAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(() => groupOfPath(pathname));
   const isLoginPath = pathname.startsWith("/screening/login");
+
+  useEffect(() => {
+    if (!screeningUser) return;
+    fetchScreeningConfig()
+      .then((config) => setSearchItems(config.searches.filter((s) => s.is_active).map((s) => ({
+        to: "/screening", label: s.name, icon: SEARCH_ICONS[s.search_key] ?? ListChecks, exact: true, busca: s.search_key,
+      }))))
+      .catch(() => setSearchItems([]));
+  }, [screeningUser]);
 
   useEffect(() => {
     document.body.classList.add("backoffice-shell");
@@ -119,12 +139,14 @@ function ScreeningLayout() {
   const initials = nameInitials(screeningUser.name, screeningUser.email);
 
   const renderNavItem = (item: NavItem) => {
-    const active = item.exact ? pathname === item.to || pathname === `${item.to}/` : pathname.startsWith(item.to);
+    const onPath = item.exact ? pathname === item.to || pathname === `${item.to}/` : pathname.startsWith(item.to);
+    const active = item.busca ? onPath && currentBusca === item.busca : onPath;
     const Icon = item.icon;
     return (
       <Link
-        key={item.to}
+        key={item.to + (item.busca ?? "")}
         to={item.to as never}
+        search={(item.busca ? { busca: item.busca } : undefined) as never}
         onClick={() => setMobileMenuOpen(false)}
         className={`group flex items-center gap-2.5 rounded-none px-3 py-0.5 text-[13px] transition-colors ${
           active
@@ -167,7 +189,7 @@ function ScreeningLayout() {
 
       <nav className="flex-1 space-y-2 overflow-y-auto p-3">
         {NAV_GROUPS.map((group) =>
-          renderGroup(group, group.items.map(renderNavItem)),
+          renderGroup(group, (group.key === "avaliacao" ? [...searchItems, ...group.items] : group.items).map(renderNavItem)),
         )}
       </nav>
 

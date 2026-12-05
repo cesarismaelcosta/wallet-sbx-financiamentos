@@ -16,7 +16,7 @@
  * - Alertas: termos na descrição (com o trecho), distância até a capital da UF, cidade não
  *   localizada. Só alertam, não excluem.
  * - Avaliação (manager e admin): Pré-selecionado → Aprovar / Retirar (motivo obrigatório);
- *   Aprovado → Retirar / Voltar; Retirado → Voltar. Habilitado e Desligado vêm da Superbid (palavra de
+ *   Aprovado → Retirar; Retirado → Aprovar (direto, sem passar por Pré-selecionado). Habilitado e Desligado vêm da Superbid (palavra de
  *   financiamento no lote), sem botão.
  * - Prazo Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
  *   busca, calculado na hora da consulta): "Pré-selecionado vencido", "Habilitado vencido" etc.
@@ -33,9 +33,9 @@
  * @author Claude
  */
 
-import { createLazyFileRoute } from "@tanstack/react-router";
+import { createLazyFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, List, ListFilter, Loader2, Lock, RotateCcw, X } from "lucide-react";
+import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, List, Loader2, Lock, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -98,7 +98,12 @@ function ScreeningOffersPage() {
   const canReview = screeningUser?.role === "admin" || screeningUser?.role === "manager";
 
   const [searches, setSearches] = useState<ScreeningSearch[]>([]);
-  const [searchId, setSearchId] = useState<string>(ALL_SEARCHES);
+  // Busca vem do menu lateral (Carros, Caminhões, Imóveis): /screening?busca=<search_key>
+  const location = useLocation();
+  const navigate = useNavigate();
+  const searchKey = String((location.search as Record<string, unknown>)?.busca ?? "");
+  const currentSearch = searches.find((s) => s.search_key === searchKey) ?? null;
+  const searchId = currentSearch?.id ?? ALL_SEARCHES;
   const [status, setStatus] = useState<ScreeningListStatus>("preselected");
   const [expired, setExpired] = useState(false);
   const [order, setOrder] = useState<ScreeningOrder>("value_desc");
@@ -136,6 +141,8 @@ function ScreeningOffersPage() {
   const selectedSearch = searchId === ALL_SEARCHES ? null : searchId;
 
   const load = useCallback(async () => {
+    // Espera a lista de buscas (a busca da tela vem do menu)
+    if (searches.length === 0) return;
     setLoading(true);
     try {
       const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, order, terms, eventId: eventFilter?.id ?? null, managerId: managerFilter?.id ?? null, sellerId: sellerFilter?.id ?? null, page, pageSize: PAGE_SIZE });
@@ -147,7 +154,7 @@ function ScreeningOffersPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter, page]);
+  }, [searches.length, selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter, page]);
 
   // Troca de busca, situação, prazo ou ordem volta para a primeira página
   useEffect(() => {
@@ -160,6 +167,13 @@ function ScreeningOffersPage() {
 
   useEffect(() => {
     fetchScreeningConfig()
+      .then((config) => {
+        if (!searchKey) {
+          const first = config.searches.find((s) => s.is_active) ?? config.searches[0];
+          if (first) navigate({ to: "/screening", search: { busca: first.search_key } as never, replace: true });
+        }
+        return config;
+      })
       .then((config) => setSearches(config.searches))
       .catch((err: Error) => toast.error(err.message));
   }, []);
@@ -232,14 +246,6 @@ function ScreeningOffersPage() {
   const showTermFilter = Object.keys(data?.term_counts ?? {}).length > 0 || terms.length > 0;
   const filters: ScreeningFilter[] = [
     {
-      key: "search",
-      icon: ListFilter,
-      label: "Busca",
-      value: searchId,
-      options: [{ value: ALL_SEARCHES, label: "Todas as buscas" }, ...searches.map((s) => ({ value: s.id, label: s.name }))],
-      onChange: setSearchId,
-    },
-    {
       key: "expired",
       icon: CalendarClock,
       label: "Prazo",
@@ -274,12 +280,15 @@ function ScreeningOffersPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="page-header-title">Lotes</h1>
+          <h1 className="page-header-title">{currentSearch?.name ?? "Lotes"}</h1>
           <p className="text-sm text-muted-foreground">Lotes encontrados pela busca na Superbid, para avaliação de financiamento.</p>
         </div>
-        <div className="flex items-center gap-2">
+        {/* Celular: os dois botões dividem a linha; tela maior: lado a lado à direita */}
+        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center [&>button]:w-full sm:[&>button]:w-auto">
           <Button variant="outline" onClick={exportCsv} disabled={exporting || loading || !data?.total} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
-            {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />} Exportar CSV
+            {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+            {/* Celular: texto curto */}
+            <span className="sm:hidden">CSV</span><span className="hidden sm:inline">Exportar CSV</span>
           </Button>
           <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
         </div>
@@ -322,7 +331,7 @@ function ScreeningOffersPage() {
                 </button>
               </span>
             ))}
-            <button type="button" onClick={() => { setEventFilter(null); setManagerFilter(null); setSellerFilter(null); setTerms([]); setSearchId(ALL_SEARCHES); }} className="cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            <button type="button" onClick={() => { setEventFilter(null); setManagerFilter(null); setSellerFilter(null); setTerms([]); }} className="cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
               Limpar filtros
             </button>
           </>
@@ -341,7 +350,8 @@ function ScreeningOffersPage() {
       />
 
       {/* Situações */}
-      <div className="flex flex-wrap gap-1 border-b border-border">
+      {/* Abas: uma linha só, com rolagem lateral no celular */}
+      <div className="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {LIST_STATUSES.map((s) => (
           <button
             key={s}
@@ -538,7 +548,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
       {/* Lote vencido: só consulta (sem avaliação) */}
       {canReview && !offer.is_expired && ["preselected", "approved", "rejected", "excluded"].includes(offer.status) ? (
         <div className="flex gap-2">
-          {(offer.status === "preselected" || offer.status === "excluded") && (
+          {(offer.status === "preselected" || offer.status === "excluded" || offer.status === "rejected") && (
             <Button variant="outline" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={onApprove} disabled={busy}>
               {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />} Aprovar
             </Button>
@@ -546,11 +556,6 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
           {(offer.status === "preselected" || offer.status === "approved") && (
             <Button variant="outline" className={buttonClass} onClick={onReject} disabled={busy}>
               <X className="mr-1 h-4 w-4" /> Retirar
-            </Button>
-          )}
-          {(offer.status === "approved" || offer.status === "rejected") && (
-            <Button variant="outline" className={buttonClass} onClick={onReopen} disabled={busy}>
-              {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-1 h-4 w-4" />} Voltar
             </Button>
           )}
         </div>

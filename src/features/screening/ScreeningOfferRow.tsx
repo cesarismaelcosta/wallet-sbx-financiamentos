@@ -184,6 +184,8 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
       } else if (reason === "below_min_value") {
         const min = offer.min_offer_value ? `R$ ${Math.round(Number(offer.min_offer_value) / 1000)} mil` : "mínimo";
         notes.push({ text: `Valor (< ${min})`, title: `Valor abaixo do mínimo da busca (${min})`, tone: "info", kind: "rule" });
+      } else if (reason === "above_max_mileage") {
+        notes.push({ text: `Km (${mileageLabel(offer.mileage_km) || "acima do máximo"})`, title: `Quilometragem acima do máximo da busca: ${mileageLabel(offer.mileage_km) || "—"}`, tone: "info", kind: "rule" });
       } else if (reason === "damaged_items") {
         notes.push({ text: `Avarias (> ${offer.max_damaged_items ?? "limite"})`, title: `${offer.laudo?.damaged_items ?? "?"} itens avariados no laudo (máximo ${offer.max_damaged_items ?? "—"})`, tone: "info", kind: "rule" });
       } else if (reason === "bad_engine") {

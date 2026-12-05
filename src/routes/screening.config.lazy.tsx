@@ -141,6 +141,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
   const [name, setName] = useState(search.name);
   const [offerFilter, setOfferFilter] = useState(search.offer_filter);
   const [maxAge, setMaxAge] = useState(search.max_age_years?.toString() ?? "");
+  const [maxKm, setMaxKm] = useState(search.max_mileage_km?.toString() ?? "");
   const [minValue, setMinValue] = useState(search.min_offer_value?.toString() ?? "");
   const [maxDamaged, setMaxDamaged] = useState(search.max_damaged_items?.toString() ?? "");
   const [badEngine, setBadEngine] = useState(!!search.exclude_bad_engine);
@@ -163,6 +164,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         name: name.trim(),
         offer_filter: offerFilter.trim(),
         max_age_years: maxAge,
+        max_mileage_km: maxKm.replace(/\D/g, ""),
         min_offer_value: minValue.replace(/\./g, "").replace(",", "."),
         max_damaged_items: maxDamaged,
         exclude_bad_engine: badEngine,
@@ -211,9 +213,21 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
           <Label className={labelClass}>Filtro da API de ofertas</Label>
           <Input value={offerFilter} onChange={(e) => setOfferFilter(e.target.value)} disabled={!isAdmin} className={`${inputClass} font-mono`} maxLength={500} />
         </div>
+        <div className="border-b border-border pb-1 pt-3 md:col-span-2">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-foreground">Filtros que retiram da lista</div>
+          <div className="text-[11px] text-muted-foreground">O lote vai para Fora dos filtros, com o motivo em tag no card.</div>
+        </div>
+        <div className="space-y-1.5">
+          <Label className={labelClass}>Subcategorias aceitas (códigos; vazio = todas)</Label>
+          <Input value={subcategories} onChange={(e) => setSubcategories(e.target.value)} disabled={!isAdmin} className={inputClass} />
+        </div>
         <div className="space-y-1.5">
           <Label className={labelClass}>Idade máxima em anos (pelo ano de fabricação; vazio = sem filtro)</Label>
           <Input value={maxAge} onChange={(e) => setMaxAge(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="numeric" maxLength={2} />
+        </div>
+        <div className="space-y-1.5">
+          <Label className={labelClass}>Quilometragem máxima (pelo texto do lote; vazio = sem limite)</Label>
+          <Input value={maxKm} onChange={(e) => setMaxKm(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="numeric" maxLength={9} />
         </div>
         <div className="space-y-1.5">
           <Label className={labelClass}>Valor mínimo em R$ (lance atual ou valor de venda; vazio = sem mínimo)</Label>
@@ -228,20 +242,20 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
           <Label htmlFor="search-bad-engine" className="text-xs text-foreground">Tirar da lista motor desmontado, avariado, fundido ou que não funciona (laudo)</Label>
         </div>
         <div className="space-y-1.5">
+          <Label className={labelClass}>Termos que tiram da lista: título ou descrição (um por linha)</Label>
+          <Textarea value={exclusionTerms} onChange={(e) => setExclusionTerms(e.target.value)} disabled={!isAdmin} rows={4} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+        </div>
+        <div className="border-b border-border pb-1 pt-3 md:col-span-2">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-foreground">Alertas (não retiram)</div>
+          <div className="text-[11px] text-muted-foreground">Só avisam no card; o lote continua na lista.</div>
+        </div>
+        <div className="space-y-1.5">
           <Label className={labelClass}>Distância máxima da capital da UF, em km (alerta)</Label>
           <Input value={distance} onChange={(e) => setDistance(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="numeric" />
         </div>
         <div className="space-y-1.5">
-          <Label className={labelClass}>Subcategorias aceitas (códigos; vazio = todas)</Label>
-          <Input value={subcategories} onChange={(e) => setSubcategories(e.target.value)} disabled={!isAdmin} className={inputClass} />
-        </div>
-        <div className="space-y-1.5">
           <Label className={labelClass}>Termos de alerta no título ou na descrição (um por linha)</Label>
           <Textarea value={terms} onChange={(e) => setTerms(e.target.value)} disabled={!isAdmin} rows={4} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
-        </div>
-        <div className="space-y-1.5">
-          <Label className={labelClass}>Termos que tiram da lista: título ou descrição (um por linha)</Label>
-          <Textarea value={exclusionTerms} onChange={(e) => setExclusionTerms(e.target.value)} disabled={!isAdmin} rows={4} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
         </div>
       </div>
 
