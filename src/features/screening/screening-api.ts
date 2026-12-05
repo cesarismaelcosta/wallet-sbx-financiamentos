@@ -212,7 +212,7 @@ export const ORDER_LABELS: Record<ScreeningOrder, string> = {
   offer_id: "Código do Produto",
 };
 
-export const ROLE_LABELS: Record<ScreeningRole, string> = { viewer: "Leitura", manager: "Avaliação", admin: "Administração" };
+export const ROLE_LABELS: Record<ScreeningRole, string> = { viewer: "Visualizador", manager: "Gerente", admin: "Administrador" };
 
 const ERROR_MESSAGES: Record<string, string> = {
   forbidden: "Você não tem permissão para esta ação.",

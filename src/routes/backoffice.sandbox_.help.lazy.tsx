@@ -917,9 +917,9 @@ function SandboxHelpPage() {
                     q: "Quem entra no Screening?",
                     a: <>Mesmo login do backoffice (Google; em homol, SAML), mas só quem está ativo em <Code>screening_users</Code>. A sessão vem de <Code>get_screening_session()</Code>.</>,
                     bullets: [
-                      <><b>Leitura</b> (<Code>viewer</Code>): só consulta.</>,
-                      <><b>Avaliação</b> (<Code>manager</Code>): aprova, retira e dispara a busca diária.</>,
-                      <><b>Administração</b> (<Code>admin</Code>): também altera buscas e filtros e dispara a busca completa.</>,
+                      <><b>Visualizador</b> (<Code>viewer</Code>): só consulta.</>,
+                      <><b>Gerente</b> (<Code>manager</Code>): aprova, retira e dispara a busca diária.</>,
+                      <><b>Administrador</b> (<Code>admin</Code>): também altera buscas e filtros e dispara a busca completa.</>,
                     ],
                   },
                   {

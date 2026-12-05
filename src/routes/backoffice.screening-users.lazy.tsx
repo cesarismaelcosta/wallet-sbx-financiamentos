@@ -3,7 +3,7 @@
  * @path src/routes/backoffice.screening-users.lazy.tsx
  *
  * Quem entra no módulo /screening (mesmo login Google do backoffice; em homol, SAML) e com qual perfil:
- * Leitura (viewer: só consulta), Avaliação (manager: aprova, retira, busca) e Administração (admin:
+ * Visualizador (viewer: só consulta), Gerente (manager: aprova, retira, busca) e Administrador (admin:
  * também altera buscas e filtros). Admin do backoffice lista, cadastra, edita e ativa/inativa, e escolhe
  * os alertas do e-mail diário de cada pessoa (nenhum marcado = não recebe).
  * Mesmo padrão visual da tela Domínios (cabeçalho, tabela em cartão, diálogo de cadastro).
@@ -54,7 +54,7 @@ type ScreeningUserRow = {
 };
 type Draft = { id?: string; email: string; name: string; role: Role; email_alerts: Alert[]; is_active: boolean };
 
-const ROLE_LABELS: Record<Role, string> = { viewer: "Leitura", manager: "Avaliação", admin: "Administração" };
+const ROLE_LABELS: Record<Role, string> = { viewer: "Visualizador", manager: "Gerente", admin: "Administrador" };
 const ALERTS: { value: Alert; label: string; short: string }[] = [
   { value: "new_preselected", label: "Pré-selecionados novos", short: "Novos" },
   { value: "open_preselected", label: "Pré-selecionados que já existiam", short: "Existentes" },
@@ -221,9 +221,9 @@ function ScreeningUsersPage() {
                 <Select value={draft.role} onValueChange={(v) => setDraft({ ...draft, role: v as Role })}>
                   <SelectTrigger className="h-10 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
                   <SelectContent className="rounded-none">
-                    <SelectItem value="viewer" className="text-xs">Leitura — só consulta</SelectItem>
-                    <SelectItem value="manager" className="text-xs">Avaliação — aprova, retira e busca na Superbid</SelectItem>
-                    <SelectItem value="admin" className="text-xs">Administração — também altera buscas e filtros</SelectItem>
+                    <SelectItem value="viewer" className="text-xs">Visualizador — só consulta</SelectItem>
+                    <SelectItem value="manager" className="text-xs">Gerente — aprova, retira e busca na Superbid</SelectItem>
+                    <SelectItem value="admin" className="text-xs">Administrador — também altera buscas e filtros</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
