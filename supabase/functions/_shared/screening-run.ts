@@ -220,7 +220,7 @@
  * grant execute on function public.save_screening_offers(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] save_screening_offer — migração 20261205210000
+ * [BANCO] save_screening_offer — migração 20261205220000
  * -------------------------------------------------------------------------
  * create or replace function public.save_screening_offer(p_run_id uuid, p_search_id uuid, p_offer jsonb)
  * returns jsonb
@@ -253,6 +253,8 @@
  *   v_operation text;
  *   v_hide boolean := false;
  *   v_id uuid;
+ *   v_text text;
+ *   v_terms jsonb;
  * begin
  *   -- Execução e busca
  *   select * into v_run from public.screening_runs where id = p_run_id;
@@ -317,8 +319,22 @@
  *   end if;
  *
  *   -- Motivos de exclusão (pela configuração da busca; mesma regra do recálculo)
+ *   -- Sem ano na ficha: tira do título
+ *   if v_manufacture_year is null then
+ *     declare
+ *       v_years integer[] := public.screening_years_from_title(
+ *         coalesce(p_offer->'offer_data'->'offer'->>'offer_description', v_old.offer_data->'offer'->>'offer_description'));
+ *     begin
+ *       v_manufacture_year := v_years[1];
+ *       v_model_year := coalesce(v_model_year, v_years[2]);
+ *     end;
+ *   end if;
+ *
+ *   -- Texto para os termos: título (offer_data) + descrição; sem eles na entrada, os já gravados
+ *   v_text := coalesce(p_offer->'offer_data'->'offer'->>'offer_description', v_old.offer_data->'offer'->>'offer_description', '')
+ *             || ' | ' || coalesce(p_offer->>'description', v_old.description, '');
  *   v_reasons := public.get_screening_exclusion_reasons(p_search_id, v_manager_id, v_seller_id,
- *                                                       v_manufacture_year, v_model_year, v_subcategory_id);
+ *                                                       v_manufacture_year, v_model_year, v_subcategory_id, v_text);
  *
  *   -- Cidade (sem o " - UF" que a Superbid acrescenta), UF (deduzida pelo nome se vier vazia e o nome
  *   -- for único no país) e distância até a capital da UF: locate_screening_city
@@ -330,7 +346,7 @@
  *   select coalesce(jsonb_agg(a), '[]'::jsonb) into v_alerts
  *     from jsonb_array_elements(coalesce(p_offer->'alerts', '[]'::jsonb)) a
  *    where jsonb_typeof(a) = 'object'
- *      and coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found', 'year_missing');
+ *      and coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found', 'year_missing', 'term', 'excluded_term');
  *   if v_is_private then
  *     v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'private_event'));
  *   end if;
@@ -339,6 +355,10 @@
  *   elsif v_search.max_capital_distance_km is not null and v_distance > v_search.max_capital_distance_km then
  *     v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'capital_distance', 'value', v_distance));
  *   end if;
+ *   -- Termos achados no título/descrição: os que tiram da lista (excluded_term) e os de alerta (term)
+ *   v_terms := public.screening_term_matches(v_search.exclusion_terms, v_text, 'excluded_term')
+ *           || public.screening_term_matches(v_search.alert_terms, v_text, 'term');
+ *   v_alerts := v_alerts || v_terms;
  *   -- Busca com idade máxima e lote sem ano de fabricação: entra, com alerta
  *   if v_search.max_age_years is not null and v_manufacture_year is null then
  *     v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'year_missing'));
@@ -379,7 +399,7 @@
  *       search_id, offer_id, event_id, event_description, is_private_event, manager_id, manager_name,
  *       seller_id, seller_name, subcategory_id, subcategory_name, manufacture_year, model_year,
  *       offer_value, city, state, capital_distance_km, end_date, offer_data, description, alerts,
- *       data_complete, fetched_at, status, exclusion_reasons, enabled_at, hidden_at, closed_at, visits
+ *       data_complete, fetched_at, status, exclusion_reasons, enabled_at, hidden_at, closed_at, visits, matched_terms
  *     ) values (
  *       p_search_id, v_offer_id, nullif(p_offer->>'event_id', '')::bigint, left(p_offer->>'event_description', 500),
  *       v_is_private, v_manager_id, left(p_offer->>'manager_name', 200),
@@ -390,7 +410,8 @@
  *       v_data_complete, case when v_data_complete then now() end,
  *       v_status, case when v_status = 'excluded' then v_reasons else '{}' end,
  *       case when v_status = 'enabled' then now() end, case when v_hide then now() end,
- *       case when v_is_closed then now() end, nullif(p_offer->>'visits', '')::integer
+ *       case when v_is_closed then now() end, nullif(p_offer->>'visits', '')::integer,
+ *       public.screening_matched_terms(v_terms)
  *     )
  *     returning id into v_id;
  *   else
@@ -409,6 +430,7 @@
  *       model_year = v_model_year,
  *       offer_value = coalesce(nullif(p_offer->>'offer_value', '')::numeric(14, 2), offer_value),
  *       visits = coalesce(nullif(p_offer->>'visits', '')::integer, visits),
+ *       matched_terms = public.screening_matched_terms(v_terms),
  *       city = coalesce(left(v_city, 120), city),
  *       state = coalesce(v_state, state),
  *       capital_distance_km = case when v_city_found then v_distance else capital_distance_km end,
@@ -420,7 +442,7 @@
  *       -- Sem alertas na entrada: mantém os da Edge Function já gravados e refaz os do banco
  *       alerts = case when p_offer ? 'alerts' then v_alerts
  *                     else (select coalesce(jsonb_agg(a), '[]'::jsonb) from jsonb_array_elements(alerts) a
- *                           where coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found', 'year_missing'))
+ *                           where coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found', 'year_missing', 'term', 'excluded_term'))
  *                          || v_alerts end,
  *       data_complete = data_complete or v_data_complete,
  *       fetched_at = case when v_data_complete then now() else fetched_at end,
@@ -455,11 +477,11 @@
  * grant execute on function public.save_screening_offer(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_exclusion_reasons — migração 20261205210000
+ * [BANCO] get_screening_exclusion_reasons — migração 20261205220000
  * -------------------------------------------------------------------------
  * create or replace function public.get_screening_exclusion_reasons(
  *   p_search_id uuid, p_manager_id bigint, p_seller_id text,
- *   p_manufacture_year integer, p_model_year integer, p_subcategory_id integer)
+ *   p_manufacture_year integer, p_model_year integer, p_subcategory_id integer, p_text text default null)
  * returns text[]
  * language plpgsql
  * stable
@@ -489,10 +511,15 @@
  *      and (p_subcategory_id is null or not (p_subcategory_id = any (v_search.allowed_subcategory_ids))) then
  *     v_reasons := v_reasons || 'subcategory_not_allowed'::text;
  *   end if;
+ *   -- Termo que tira da lista no título ou na descrição
+ *   if cardinality(v_search.exclusion_terms) > 0
+ *      and jsonb_array_length(public.screening_term_matches(v_search.exclusion_terms, p_text, 'excluded_term')) > 0 then
+ *     v_reasons := v_reasons || 'term_found'::text;
+ *   end if;
  *   return v_reasons;
  * end;
  * $$;
- * revoke execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer) from public, anon, authenticated;
+ * revoke execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer, text) from public, anon, authenticated;
  *
  * -------------------------------------------------------------------------
  * [BANCO] save_screening_progress — migração 20261205170000
@@ -815,7 +842,9 @@ function toPositiveInt(value: unknown): number | null {
 
 /**
  * Alertas de termos na descrição: cada termo da busca achado (sem diferenciar maiúsculas e
- * acentos) vira `{ type: "term", term, excerpt }`, com um trecho em volta. Só alerta, não exclui.
+ * acentos) vira `{ type: "term", term, excerpt }`, com um trecho em volta. Desde a migração
+ * 20261205220000 o banco refaz os termos (título + descrição, de alerta e de exclusão) em
+ * save_screening_offer e descarta estes; ficam só como dado enviado.
  */
 function findTermAlerts(description: string, terms: string[]): Array<Record<string, string>> {
   if (!description || terms.length === 0) return [];

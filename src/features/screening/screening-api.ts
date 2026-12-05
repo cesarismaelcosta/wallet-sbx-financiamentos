@@ -14,7 +14,10 @@
  * get_screening_offers(p_search_id uuid, p_status text, p_expired bool, p_page int, p_page_size int, p_order text)
  *                                                          -> { ok, total, counts {open, expired}, offers[] }
  *   (migração 20261205190000: vencido = closed_at ou data de fim passada, na hora da consulta;
- *    migração 20261205210000: p_order value_desc | value_asc | visits | end_date | offer_id e `visits`)
+ *    migração 20261205210000: p_order value_desc | value_asc | visits | end_date | offer_id e `visits`;
+ *    migração 20261205220000: p_term, `matched_terms` e `term_counts`)
+ * save_screening_offer_review: Aprovar também em lote Fora dos filtros (migração 20261205220000)
+ * get_screening_config / save_screening_search: `exclusion_terms` (termos que tiram da lista, 20261205220000)
  * get_screening_config / save_screening_search: `max_age_years` (idade máxima pelo ano de fabricação,
  *   migração 20261205210000)
  * save_screening_offer_review(p_screening_offer_id uuid, p_action text, p_reason text)
@@ -73,6 +76,8 @@ export type ScreeningOffer = {
   offer_value: number | null;
   /** Visitas do lote na Superbid na última leitura. */
   visits: number | null;
+  /** Termos que tiram da lista achados no título/descrição (tag na foto). */
+  matched_terms: string[];
   city: string | null;
   state: string | null;
   capital_distance_km: number | null;
@@ -93,6 +98,8 @@ export type ScreeningOffersPage = {
   expired: boolean;
   /** Quantos lotes em cada situação, abertos e vencidos (para as abas). */
   counts: { open: Partial<Record<ScreeningStatus, number>>; expired: Partial<Record<ScreeningStatus, number>> };
+  /** Lotes por termo (mesma busca, situação e prazo), para o filtro "Termo". */
+  term_counts: Record<string, number>;
   offers: ScreeningOffer[];
 };
 
@@ -109,6 +116,8 @@ export type ScreeningSearch = {
   max_age_years: number | null;
   allowed_subcategory_ids: number[];
   alert_terms: string[];
+  /** Termos no título/descrição que tiram o lote da lista. */
+  exclusion_terms: string[];
   max_capital_distance_km: number | null;
   is_active: boolean;
   updated_at: string;
@@ -177,6 +186,7 @@ export const EXCLUSION_LABELS: Record<string, string> = {
   manager_not_allowed: "Agente não liberado",
   seller_blocked: "Vendedor bloqueado",
   above_max_age: "Idade acima do limite",
+  term_found: "Termo no título/descrição",
   subcategory_not_allowed: "Subcategoria fora da lista",
 };
 
@@ -247,8 +257,9 @@ function unwrap<T>(data: unknown, error: { message?: string } | null): T {
 }
 
 /** Lotes por busca e situação. */
-export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; order: ScreeningOrder; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
+export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; order: ScreeningOrder; term?: string | null; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
   const args = {
+    ...(params.term ? { p_term: params.term } : {}),
     p_status: params.status,
     p_order: params.order,
     p_expired: params.expired,
@@ -261,10 +272,10 @@ export async function fetchScreeningOffers(params: { searchId: string | null; st
 }
 
 /** Todos os lotes da situação (CSV), de 500 em 500. */
-export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean, order: ScreeningOrder): Promise<ScreeningOffer[]> {
+export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean, order: ScreeningOrder, term: string | null = null): Promise<ScreeningOffer[]> {
   const all: ScreeningOffer[] = [];
   for (let page = 1; page <= 40; page++) {
-    const result = await fetchScreeningOffers({ searchId, status, expired, order, page, pageSize: 500 });
+    const result = await fetchScreeningOffers({ searchId, status, expired, order, term, page, pageSize: 500 });
     all.push(...result.offers);
     if (all.length >= result.total || result.offers.length < 500) break;
   }
@@ -367,6 +378,7 @@ export function alertLabel(alert: ScreeningAlert): string {
     case "city_not_found": return "Cidade não localizada";
     case "private_event": return "Evento privado";
     case "year_missing": return "Ano de fabricação não informado";
+    case "excluded_term": return `Termo "${alert.term ?? ""}"`;
     default: return alert.type;
   }
 }

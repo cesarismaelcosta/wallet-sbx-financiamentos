@@ -188,37 +188,37 @@ export function ModalityTag({ category, formattedDate }: { category: OfferCatego
   switch (category) {
     case "compre_ja_balcao":
       return (
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-none text-[11px] font-semibold bg-rose-100 text-[#003B73]">
-          <Handshake size={13} className="text-slate-700" strokeWidth={2.5} />
-          <Plus size={10} className="text-slate-700" strokeWidth={3} />
-          <Tag size={13} className="text-slate-700" strokeWidth={2.5} />
+        <div className="flex items-center gap-1 whitespace-nowrap px-2 py-1 rounded-none text-[10px] font-semibold bg-rose-100 text-[#003B73]">
+          <Handshake size={12} className="shrink-0 text-slate-700" strokeWidth={2.5} />
+          <Plus size={9} className="shrink-0 text-slate-700" strokeWidth={3} />
+          <Tag size={12} className="shrink-0 text-slate-700" strokeWidth={2.5} />
           <span className="tracking-tight">Mercado Balcão ou Compre Já</span>
         </div>
       );
     case "compre_ja":
       return (
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-none text-[11px] font-semibold bg-rose-100 text-[#003B73]">
+        <div className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-none text-[11px] font-semibold bg-rose-100 text-[#003B73]">
           <Tag size={13} className="text-slate-700" strokeWidth={2.5} />
           <span className="tracking-tight">Compre já</span>
         </div>
       );
     case "mercado_balcao":
       return (
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-none text-[11px] font-semibold bg-rose-100 text-[#003B73]">
+        <div className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-none text-[11px] font-semibold bg-rose-100 text-[#003B73]">
           <Handshake size={13} className="text-slate-700" strokeWidth={2.5} />
           <span className="tracking-tight">Mercado Balcão</span>
         </div>
       );
     case "tomada_de_preco":
       return (
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-none text-[11px] font-semibold bg-sky-100 text-[#003B73]">
+        <div className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-none text-[11px] font-semibold bg-sky-100 text-[#003B73]">
           <Mail size={13} className="text-slate-700" strokeWidth={2.5} />
           <span className="tracking-tight">Tomada de preço</span>
         </div>
       );
     case "leilao_tradicional":
       return (
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-none text-[11px] font-semibold bg-orange-100 text-[#003B73]">
+        <div className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-none text-[11px] font-semibold bg-orange-100 text-[#003B73]">
           <Gavel size={13} className="text-slate-700" strokeWidth={2.5} />
           <span className="tracking-tight">{formattedDate}</span>
         </div>

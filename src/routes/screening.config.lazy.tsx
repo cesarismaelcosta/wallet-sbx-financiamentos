@@ -143,6 +143,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
   const [maxAge, setMaxAge] = useState(search.max_age_years?.toString() ?? "");
   const [subcategories, setSubcategories] = useState(search.allowed_subcategory_ids.join(", "));
   const [terms, setTerms] = useState(search.alert_terms.join("\n"));
+  const [exclusionTerms, setExclusionTerms] = useState((search.exclusion_terms ?? []).join("\n"));
   const [distance, setDistance] = useState(search.max_capital_distance_km?.toString() ?? "");
   const [active, setActive] = useState(search.is_active);
   const [saving, setSaving] = useState(false);
@@ -162,6 +163,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         max_age_years: maxAge,
         allowed_subcategory_ids: subcategoryIds,
         alert_terms: splitList(terms),
+        exclusion_terms: splitList(exclusionTerms),
         max_capital_distance_km: distance,
         is_active: active,
       });
@@ -210,8 +212,12 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
           <Input value={subcategories} onChange={(e) => setSubcategories(e.target.value)} disabled={!isAdmin} className={inputClass} />
         </div>
         <div className="space-y-1.5">
-          <Label className={labelClass}>Termos de alerta na descrição (um por linha)</Label>
+          <Label className={labelClass}>Termos de alerta no título ou na descrição (um por linha)</Label>
           <Textarea value={terms} onChange={(e) => setTerms(e.target.value)} disabled={!isAdmin} rows={4} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+        </div>
+        <div className="space-y-1.5">
+          <Label className={labelClass}>Termos que tiram da lista: título ou descrição (um por linha)</Label>
+          <Textarea value={exclusionTerms} onChange={(e) => setExclusionTerms(e.target.value)} disabled={!isAdmin} rows={4} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
         </div>
       </div>
 
