@@ -672,6 +672,9 @@
  * grant execute on function public.close_screening_expired_offers(uuid, uuid) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
+ * [BANCO] get_screening_daily_digest — migração 20261205360000 (SQL em screening-email.ts;
+ *   chamada depois da busca agendada concluída)
+ * -------------------------------------------------------------------------
  * [BANCO] finish_screening_run — migração 20261205150000
  * -------------------------------------------------------------------------
  * create or replace function public.finish_screening_run(
@@ -724,6 +727,7 @@
 
 import { sql } from "./db.ts";
 import { debugLog, logError } from "./logger.ts";
+import { queueScreeningDailyEmail } from "./screening-email.ts";
 import { OFFER_BASE_URLS, UF_STATE_MAP, buildOfferCard } from "./offer-query.ts";
 import { isOpenOffer, isPrivateEventOffer, type UpstreamOfferStatusFields } from "./upstream-offer.ts";
 import type { UpstreamGroup, UpstreamOffer } from "./hydrate-data.ts";
@@ -1150,7 +1154,7 @@ async function runUnit(runId: string, search: ScreeningSearch, progress: RunProg
 async function runStep(runId: string): Promise<"done" | "continue"> {
   const deadline = Date.now() + STEP_BUDGET_MS;
   const [row] = await sql`select public.get_screening_run_config(${runId}::uuid) as r`;
-  const config = (row?.r ?? {}) as DbResult & { searches?: ScreeningSearch[]; progress?: Partial<RunProgress>; mode?: RunMode };
+  const config = (row?.r ?? {}) as DbResult & { searches?: ScreeningSearch[]; progress?: Partial<RunProgress>; mode?: RunMode; trigger_type?: string };
   if (config.ok !== true) {
     debugLog(`[screening] Execução ${runId} não está rodando (${config.error}).`);
     return "done";
@@ -1180,6 +1184,8 @@ async function runStep(runId: string): Promise<"done" | "continue"> {
     const c = progress.counts;
     await finishRun(runId, c.errors > 0 ? "failed" : "success", c, c.errors > 0 ? `${c.errors} lote(s) com erro ao gravar ou conferir.` : null);
     debugLog(`[screening] Execução ${runId} encerrada.`, c);
+    // Busca agendada concluída: e-mail diário aos usuários do Screening (não lança)
+    if (c.errors === 0 && config.trigger_type === "schedule") await queueScreeningDailyEmail(runId);
     return "done";
   } catch (err) {
     const where = progress.phase === "expire" || progress.phase === "closed"
