@@ -283,7 +283,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       </div>
 
       {/* Dados do lote (como a lista da Superbid) */}
-      <div className="flex min-w-0 flex-1 flex-col px-5 py-5">
+      <div className="flex min-w-0 flex-1 flex-col px-5 py-4">
         <div className="flex items-start justify-between gap-3">
           <ModalityTag category={category} formattedDate={formattedDate} />
           <a href={getSuperbidUrl(data)} target="_blank" rel="noopener noreferrer" title="Ver na Superbid" className="text-neutral-400 transition-colors hover:text-neutral-900 dark:hover:text-neutral-100">
