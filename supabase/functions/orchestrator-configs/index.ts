@@ -9,9 +9,15 @@
  * às configurações de rotas, regras de negócio, FAQs, offer_panel e consentimentos 
  * armazenados na tabela `orchestrator_configs`.
  * 
- * - MODO LEITURA (GET): Hidrata componentes e drawers do front-end com base no 
- *   contexto flexível do card (event, seller, product, category) 
- *   e perfil do cliente (PF/PJ), replicando a cascata de prioridade oficial.
+ * - MODO LEITURA (GET): resolve a rota pelo contexto do card (event, seller, product, category)
+ *   e perfil do cliente (PF/PJ), na cascata de prioridade oficial, e devolve SÓ `rules`
+ *   (`{ success, data: { rules } }`; 2026-12-05). Quem chama tem só a sessão do hub (cliente):
+ *   o resto da linha (integration_details, filtros, palavra de financiamento, page_configs…) é
+ *   interno e não sai daqui. Único uso do cliente: faixa de valor em produtos.ofertas
+ *   (rules.min_property_value / max_property_value). A equipe vê a linha inteira no Sandbox pela
+ *   RPC get_backoffice_route_config (migração 20261205380000, só backoffice). A jornada não usa
+ *   esta função: orchestrator e financial-gateway leem a config no servidor
+ *   (_shared/orchestrator-configs.ts).
  *
  * - MODO HOME (GET ?mode=home[&entity_type=PF|PJ]): devolve como cada botão
  *   da home (/produtos) deve aparecer, a partir das colunas home_key,
@@ -228,8 +234,7 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
     }
 
     // =========================================================================
-    // 7. SANITIZAÇÃO E PARSEAMENTO DE CAMPOS JSON/JSONB
-    // (Garante nomes perfeitamente casados com a sua tabela)
+    // 7. RESPOSTA: só `rules` (o resto da linha é interno; ver cabeçalho)
     // =========================================================================
     const parseJson = (val: unknown, fallback: unknown): unknown => {
       if (!val) return fallback;
@@ -237,23 +242,11 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
       try { return JSON.parse(String(val)); } catch { return fallback; }
     };
 
-    const hydratedConfig = {
-      ...configData,
-      integration_details: parseJson(configData.integration_details, {}),
-      rules: parseJson(configData.rules, {}),
-      consent_configs: parseJson(configData.consent_configs, []),
-      page_configs: parseJson(configData.page_configs, {}),
-      page_faqs: parseJson(configData.page_faqs, []),
-    };
-
-    // =========================================================================
-    // 8. RETORNO DE SUCESSO ESTRUTURADO (200 OK)
-    // =========================================================================
     return {
       status: 200,
       data: {
         success: true,
-        data: hydratedConfig
+        data: { rules: parseJson(configData.rules, {}) }
       }
     };
 

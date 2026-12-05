@@ -65,6 +65,64 @@
  * explica cada campo enviado, inclusive as UTMs (`CALL_FIELD_HELP`). O token aparece sempre como
  * texto de exemplo. A consulta de oferta (/offer) e o card do perfil (login na Superbid e troca pela
  * sessão da Wallet) também têm "ver código" (`handleOpenOfferLookupCode`, `handleOpenLoginCode`).
+ *
+ * [CONSULTAR ROTA]: a gaveta mostra a linha inteira de `orchestrator_configs` pela RPC
+ * `get_backoffice_route_config` (só backoffice; 2026-12-05). A Edge Function orchestrator-configs
+ * (sessão do cliente) devolve só `rules` e não serve mais para esta gaveta.
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_backoffice_route_config — migração 20261205380000
+ * -------------------------------------------------------------------------
+ * create or replace function public.get_backoffice_route_config(
+ *   p_event_id text default null,
+ *   p_seller_id text default null,
+ *   p_product_id text default null,
+ *   p_category_id text default null,
+ *   p_entity_type text default null
+ * )
+ * returns jsonb
+ * language plpgsql
+ * stable security definer
+ * set search_path to 'public', 'pg_temp'
+ * as $$
+ * declare
+ *   v_profile text := case when upper(coalesce(p_entity_type, '')) in ('J', 'PJ') then 'PJ' else 'PF' end;
+ *   v_step record;
+ *   v_row public.orchestrator_configs%rowtype;
+ * begin
+ *   if not public.is_current_user_backoffice() then
+ *     return jsonb_build_object('ok', false, 'error', 'forbidden');
+ *   end if;
+ *   if coalesce(p_event_id, p_seller_id, p_product_id, p_category_id) is null then
+ *     return jsonb_build_object('ok', false, 'error', 'missing_parameter');
+ *   end if;
+ *
+ *   -- Cascata: a primeira que achar vale; perfil exato antes de PF+PJ
+ *   for v_step in
+ *     select * from (values (1, 'EVENT', p_event_id), (2, 'SELLER', p_seller_id),
+ *                           (3, 'PRODUCT', p_product_id), (4, 'CATEGORY', p_category_id)) s(ord, kind, id)
+ *     where nullif(btrim(s.id), '') is not null and s.id <> 'undefined' and btrim(s.id) ~ '^\d{1,18}$'
+ *     order by s.ord
+ *   loop
+ *     select * into v_row
+ *       from public.orchestrator_configs c
+ *      where c.lookup_id = btrim(v_step.id)::bigint
+ *        and c.config_type = v_step.kind
+ *        and c.is_active
+ *        and c.entity_type in (v_profile, 'PF+PJ')
+ *      order by (c.entity_type = v_profile) desc
+ *      limit 1;
+ *     if found then
+ *       return jsonb_build_object('ok', true, 'matched_by', v_step.kind, 'config', to_jsonb(v_row));
+ *     end if;
+ *   end loop;
+ *
+ *   return jsonb_build_object('ok', false, 'error', 'not_found');
+ * end;
+ * $$;
+ *
+ * revoke execute on function public.get_backoffice_route_config(text, text, text, text, text) from public, anon;
+ * grant execute on function public.get_backoffice_route_config(text, text, text, text, text) to authenticated, service_role;
  */
 
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
@@ -128,7 +186,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import { callOrchestratorConfigs } from "@/features/financial-hub/core/services/gateway";
+import { supabase } from "@/integrations/supabase/client";
 import { ICON_MAP } from "@/features/financial-hub/components/shared/icons-map";
 
 // Novos Componentes Compartilhados (Fábrica de Painéis)
@@ -241,7 +299,7 @@ type SandboxFlowItem = {
   variant?: string;
 };
 
-/** Configuração de rota devolvida pelo orchestrator-configs (linha de orchestrator_configs). */
+/** Configuração de rota devolvida pela RPC get_backoffice_route_config (linha de orchestrator_configs). */
 type SandboxRouteConfig = {
   id?: string | number;
   config_type?: string;
@@ -751,8 +809,23 @@ function SandboxPage() {
         contextParams.product_id = item.product_id;
       }
 
-      const data = await callOrchestratorConfigs(contextParams);
-      setRouteConfigData(data as SandboxRouteConfig);
+      // Configuração completa só pela RPC do backoffice (a orchestrator-configs devolve só rules)
+      const args = {
+        p_event_id: contextParams.event_id != null ? String(contextParams.event_id) : null,
+        p_seller_id: contextParams.seller_id != null ? String(contextParams.seller_id) : null,
+        p_product_id: contextParams.product_id != null ? String(contextParams.product_id) : null,
+        p_category_id: contextParams.category_id != null ? String(contextParams.category_id) : null,
+        p_entity_type: userData?.entity_type ?? null,
+      };
+      // Chamada sem tipo até o types.ts ser regerado com a RPC nova
+      const rpc = supabase.rpc.bind(supabase) as unknown as (fn: string, a: object) => Promise<{ data: unknown; error: { message?: string } | null }>;
+      const { data, error } = await rpc("get_backoffice_route_config", args);
+      if (error) throw new Error("Não foi possível consultar a rota.");
+      const result = (data ?? {}) as { ok?: boolean; error?: string; config?: SandboxRouteConfig };
+      if (result.ok !== true) {
+        throw new Error(result.error === "not_found" ? "Nenhuma configuração ativa para este contexto." : "Não foi possível consultar a rota.");
+      }
+      setRouteConfigData(result.config ?? null);
     } catch (caught: unknown) {
       const err = caught as CaughtError;
       console.error("[ROUTE_CONFIG_ERROR]:", err);
