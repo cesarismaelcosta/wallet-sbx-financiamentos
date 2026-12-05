@@ -120,7 +120,7 @@
  * grant execute on function public.start_screening_run(text, text, uuid[], text) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_run_config — migração 20261205180000
+ * [BANCO] get_screening_run_config — migração 20261205210000
  * -------------------------------------------------------------------------
  * create or replace function public.get_screening_run_config(p_run_id uuid)
  * returns jsonb
@@ -150,7 +150,7 @@
  *         'name', s.name,
  *         'offer_filter', s.offer_filter,
  *         'financing_keyword', s.financing_keyword,
- *         'min_year', s.min_year,
+ *         'max_age_years', s.max_age_years,
  *         'allowed_subcategory_ids', to_jsonb(s.allowed_subcategory_ids),
  *         'alert_terms', to_jsonb(s.alert_terms),
  *         'max_capital_distance_km', s.max_capital_distance_km,
@@ -220,7 +220,7 @@
  * grant execute on function public.save_screening_offers(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] save_screening_offer — migração 20261205180000
+ * [BANCO] save_screening_offer — migração 20261205210000
  * -------------------------------------------------------------------------
  * create or replace function public.save_screening_offer(p_run_id uuid, p_search_id uuid, p_offer jsonb)
  * returns jsonb
@@ -320,25 +320,17 @@
  *   v_reasons := public.get_screening_exclusion_reasons(p_search_id, v_manager_id, v_seller_id,
  *                                                       v_manufacture_year, v_model_year, v_subcategory_id);
  *
- *   -- Distância até a capital da UF (linha reta, km)
- *   if v_city is not null and v_state is not null then
- *     select round((6371 * 2 * asin(sqrt(
- *              power(sin(radians(c.latitude - m.latitude) / 2), 2)
- *              + cos(radians(m.latitude)) * cos(radians(c.latitude))
- *                * power(sin(radians(c.longitude - m.longitude) / 2), 2))))::numeric, 1)
- *       into v_distance
- *       from public.screening_municipalities m
- *       join public.screening_municipalities c on c.state = m.state and c.is_capital
- *      where m.state = v_state and m.normalized_name = public.normalize_screening_name(v_city)
- *      limit 1;
- *     v_city_found := found;
- *   end if;
+ *   -- Cidade (sem o " - UF" que a Superbid acrescenta), UF (deduzida pelo nome se vier vazia e o nome
+ *   -- for único no país) e distância até a capital da UF: locate_screening_city
+ *   select l.city, l.state, l.capital_distance_km, l.found
+ *     into v_city, v_state, v_distance, v_city_found
+ *     from public.locate_screening_city(v_city, v_state) l;
  *
  *   -- Alertas: os da Edge Function (sem os tipos que o banco calcula) + os do banco
  *   select coalesce(jsonb_agg(a), '[]'::jsonb) into v_alerts
  *     from jsonb_array_elements(coalesce(p_offer->'alerts', '[]'::jsonb)) a
  *    where jsonb_typeof(a) = 'object'
- *      and coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found');
+ *      and coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found', 'year_missing');
  *   if v_is_private then
  *     v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'private_event'));
  *   end if;
@@ -346,6 +338,10 @@
  *     v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'city_not_found'));
  *   elsif v_search.max_capital_distance_km is not null and v_distance > v_search.max_capital_distance_km then
  *     v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'capital_distance', 'value', v_distance));
+ *   end if;
+ *   -- Busca com idade máxima e lote sem ano de fabricação: entra, com alerta
+ *   if v_search.max_age_years is not null and v_manufacture_year is null then
+ *     v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'year_missing'));
  *   end if;
  *
  *   -- Situação
@@ -383,7 +379,7 @@
  *       search_id, offer_id, event_id, event_description, is_private_event, manager_id, manager_name,
  *       seller_id, seller_name, subcategory_id, subcategory_name, manufacture_year, model_year,
  *       offer_value, city, state, capital_distance_km, end_date, offer_data, description, alerts,
- *       data_complete, fetched_at, status, exclusion_reasons, enabled_at, hidden_at, closed_at
+ *       data_complete, fetched_at, status, exclusion_reasons, enabled_at, hidden_at, closed_at, visits
  *     ) values (
  *       p_search_id, v_offer_id, nullif(p_offer->>'event_id', '')::bigint, left(p_offer->>'event_description', 500),
  *       v_is_private, v_manager_id, left(p_offer->>'manager_name', 200),
@@ -394,7 +390,7 @@
  *       v_data_complete, case when v_data_complete then now() end,
  *       v_status, case when v_status = 'excluded' then v_reasons else '{}' end,
  *       case when v_status = 'enabled' then now() end, case when v_hide then now() end,
- *       case when v_is_closed then now() end
+ *       case when v_is_closed then now() end, nullif(p_offer->>'visits', '')::integer
  *     )
  *     returning id into v_id;
  *   else
@@ -412,6 +408,7 @@
  *       manufacture_year = v_manufacture_year,
  *       model_year = v_model_year,
  *       offer_value = coalesce(nullif(p_offer->>'offer_value', '')::numeric(14, 2), offer_value),
+ *       visits = coalesce(nullif(p_offer->>'visits', '')::integer, visits),
  *       city = coalesce(left(v_city, 120), city),
  *       state = coalesce(v_state, state),
  *       capital_distance_km = case when v_city_found then v_distance else capital_distance_km end,
@@ -423,7 +420,7 @@
  *       -- Sem alertas na entrada: mantém os da Edge Function já gravados e refaz os do banco
  *       alerts = case when p_offer ? 'alerts' then v_alerts
  *                     else (select coalesce(jsonb_agg(a), '[]'::jsonb) from jsonb_array_elements(alerts) a
- *                           where coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found'))
+ *                           where coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found', 'year_missing'))
  *                          || v_alerts end,
  *       data_complete = data_complete or v_data_complete,
  *       fetched_at = case when v_data_complete then now() else fetched_at end,
@@ -458,16 +455,11 @@
  * grant execute on function public.save_screening_offer(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_exclusion_reasons — migração 20261205180000
+ * [BANCO] get_screening_exclusion_reasons — migração 20261205210000
  * -------------------------------------------------------------------------
  * create or replace function public.get_screening_exclusion_reasons(
- *   p_search_id uuid,
- *   p_manager_id bigint,
- *   p_seller_id text,
- *   p_manufacture_year integer,
- *   p_model_year integer,
- *   p_subcategory_id integer
- * )
+ *   p_search_id uuid, p_manager_id bigint, p_seller_id text,
+ *   p_manufacture_year integer, p_model_year integer, p_subcategory_id integer)
  * returns text[]
  * language plpgsql
  * stable
@@ -488,10 +480,10 @@
  *     where search_id = p_search_id and seller_id = p_seller_id and is_active) then
  *     v_reasons := v_reasons || 'seller_blocked'::text;
  *   end if;
- *   -- Ano: maior entre fabricação e modelo; ano não informado não exclui
- *   if v_search.min_year is not null
- *      and coalesce(greatest(p_manufacture_year, p_model_year), v_search.min_year) < v_search.min_year then
- *     v_reasons := v_reasons || 'below_min_year'::text;
+ *   -- Idade: ano corrente - ano de fabricação; sem ano de fabricação não exclui (vira alerta)
+ *   if v_search.max_age_years is not null and p_manufacture_year is not null
+ *      and extract(year from (now() at time zone 'America/Sao_Paulo'))::integer - p_manufacture_year > v_search.max_age_years then
+ *     v_reasons := v_reasons || 'above_max_age'::text;
  *   end if;
  *   if cardinality(v_search.allowed_subcategory_ids) > 0
  *      and (p_subcategory_id is null or not (p_subcategory_id = any (v_search.allowed_subcategory_ids))) then
@@ -721,7 +713,7 @@ const UPSTREAM_INIT: RequestInit = {
 // =========================================================================
 
 /** Lote como vem da listagem (campos do card + os de situação). */
-type RawOffer = UpstreamOffer & { statusId?: number | null };
+type RawOffer = UpstreamOffer & { statusId?: number | null; visits?: number | null };
 
 /** Busca ativa da execução (de `get_screening_run_config`). */
 type ScreeningSearch = {
@@ -932,6 +924,7 @@ function buildSavePayload(raw: RawOffer, hasKeyword: boolean, alertTerms: string
     manufacture_year: toYear(templateValue(groups, "identificacao", "anofabricacao")),
     model_year: toYear(templateValue(groups, "identificacao", "anomodelo")),
     offer_value: raw.price || raw.offerDetail?.referenceValue || null,
+    visits: typeof raw.visits === "number" ? raw.visits : null,
     city: location?.city || null,
     state: stateToUf(location?.state),
     end_date: raw.endDate || null,
@@ -949,6 +942,8 @@ function buildSavePayload(raw: RawOffer, hasKeyword: boolean, alertTerms: string
 // =========================================================================
 // [6] BANCO (funções do Screening, só db_edge_worker executa)
 // =========================================================================
+// jsonb: passar o objeto direto (o postgres.js converte), como em `orchestrator/persist-data.ts`.
+// JSON.stringify antes faz o banco receber um texto entre aspas (jsonb do tipo string).
 
 /** Abre a execução. `searchId` = uma busca só; sem ele, todas as ativas. */
 export async function startScreeningRun(
@@ -976,7 +971,7 @@ export async function startScreeningRun(
 async function saveOffers(runId: string, searchId: string, payloads: Record<string, unknown>[], counts: ScreeningCounts): Promise<number> {
   if (payloads.length === 0) return 0;
   const [row] = await sql`
-    select public.save_screening_offers(${runId}::uuid, ${searchId}::uuid, ${JSON.stringify(payloads)}::jsonb) as r`;
+    select public.save_screening_offers(${runId}::uuid, ${searchId}::uuid, ${payloads as never}::jsonb) as r`;
   const result = (row?.r ?? {}) as DbResult & { counts?: Record<string, number> };
   if (result.ok !== true) throw new Error(`SAVE_${result.error || "failed"}`);
   const c = result.counts || {};
@@ -1003,7 +998,7 @@ async function callRun(name: "disable_screening_missing_keyword" | "close_screen
 /** Guarda o andamento (renova updated_at: a execução não é tida como presa). */
 async function saveProgress(runId: string, progress: RunProgress): Promise<void> {
   const [row] = await sql`
-    select public.save_screening_progress(${runId}::uuid, ${JSON.stringify(progress)}::jsonb, ${JSON.stringify(progress.counts)}::jsonb) as r`;
+    select public.save_screening_progress(${runId}::uuid, ${progress as never}::jsonb, ${progress.counts as never}::jsonb) as r`;
   const result = (row?.r ?? {}) as DbResult;
   if (result.ok !== true) throw new Error(`PROGRESS_${result.error || "failed"}`);
 }
@@ -1011,7 +1006,7 @@ async function saveProgress(runId: string, progress: RunProgress): Promise<void>
 /** Fecha a execução. */
 async function finishRun(runId: string, status: "success" | "failed", counts: ScreeningCounts, errorMessage: string | null): Promise<void> {
   await sql`
-    select public.finish_screening_run(${runId}::uuid, ${status}, ${JSON.stringify(counts)}::jsonb, ${errorMessage}) as r`;
+    select public.finish_screening_run(${runId}::uuid, ${status}, ${counts as never}::jsonb, ${errorMessage}) as r`;
 }
 
 // =========================================================================

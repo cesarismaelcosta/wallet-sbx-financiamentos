@@ -7,7 +7,7 @@
  * - por motivo (agente não liberado, vendedor bloqueado, ano, subcategoria);
  * - por agente não liberado (lotes e valor somado); admin pode liberar o agente na busca ali mesmo;
  * - por vendedor bloqueado.
- * CSV de cada tabela. "Busca na Superbid" (`SearchPanel.tsx`): painel com a última busca e as ações;
+ * CSV de cada tabela. Filtros (Busca, Período) na barra no padrão do backoffice (`ScreeningFilterBar`). "Busca na Superbid" (`SearchPanel.tsx`): painel com a última busca e as ações;
  * a tela não recarrega sozinha.
  *
  * Banco: get_screening_lost_opportunities, get_screening_config, save_screening_manager (ver
@@ -22,7 +22,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Download, Loader2, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import {
   downloadCsv,
@@ -36,6 +35,7 @@ import {
   type ScreeningSearch,
 } from "@/features/screening/screening-api";
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
+import { ScreeningFilterBar, type ScreeningFilter } from "@/features/screening/ScreeningFilters";
 
 export const Route = createLazyFileRoute("/screening/opportunities")({
   component: LostOpportunitiesPage,
@@ -94,6 +94,22 @@ function LostOpportunitiesPage() {
   };
 
   const byReason = data?.by_reason ?? {};
+  const filters: ScreeningFilter[] = [
+    {
+      key: "search",
+      label: "Busca",
+      value: searchId,
+      options: [{ value: ALL_SEARCHES, label: "Todas" }, ...searches.map((s) => ({ value: s.id, label: s.name }))],
+      onChange: setSearchId,
+    },
+    {
+      key: "days",
+      label: "Período",
+      value: String(days),
+      options: PERIODS.map((p) => ({ value: String(p), label: `${p} dias` })),
+      onChange: (value) => setDays(Number(value)),
+    },
+  ];
   const headerClass = "border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground";
 
   return (
@@ -103,22 +119,12 @@ function LostOpportunitiesPage() {
           <h1 className="page-header-title">Oportunidades perdidas</h1>
           <p className="text-sm text-muted-foreground">Lotes que a busca achou e ficaram fora dos filtros.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select value={searchId} onValueChange={setSearchId}>
-            <SelectTrigger className="h-9 w-44 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
-            <SelectContent className="rounded-none">
-              <SelectItem value={ALL_SEARCHES} className="text-xs">Todas as buscas</SelectItem>
-              {searches.map((s) => <SelectItem key={s.id} value={s.id} className="text-xs">{s.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
-            <SelectTrigger className="h-9 w-36 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
-            <SelectContent className="rounded-none">
-              {PERIODS.map((p) => <SelectItem key={p} value={String(p)} className="text-xs">Últimos {p} dias</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
-        </div>
+        <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
+      </div>
+
+      {/* Filtros (padrão do backoffice) */}
+      <div className="rounded-none border border-border bg-card shadow-xs [&>div]:border-b-0">
+        <ScreeningFilterBar filters={filters} />
       </div>
 
       {loading && !data ? (
@@ -150,7 +156,7 @@ function LostOpportunitiesPage() {
                   ["Busca", "Código do agente", "Agente", "Lotes", "Valor somado", "Liberado hoje"],
                   (data?.by_manager ?? []).map((m) => [searchName[m.search_id] ?? "", m.manager_id ?? "", m.manager_name ?? "", m.offers, m.total_value ?? "", m.is_allowed ? "Sim" : "Não"]))}
               >
-                <Download className="mr-2 h-4 w-4" /> CSV
+                <Download className="mr-2 h-4 w-4" /> Exportar CSV
               </Button>
             </div>
             <div className="overflow-x-auto rounded-none border border-border bg-card shadow-xs">
@@ -210,7 +216,7 @@ function LostOpportunitiesPage() {
                   ["Busca", "Código do vendedor", "Vendedor", "Lotes", "Valor somado"],
                   (data?.by_seller ?? []).map((s) => [searchName[s.search_id] ?? "", s.seller_id ?? "", s.seller_name ?? "", s.offers, s.total_value ?? ""]))}
               >
-                <Download className="mr-2 h-4 w-4" /> CSV
+                <Download className="mr-2 h-4 w-4" /> Exportar CSV
               </Button>
             </div>
             <div className="overflow-x-auto rounded-none border border-border bg-card shadow-xs">

@@ -5,15 +5,18 @@
  * Tudo por RPC (`security definer`, migração 20261205160000): as tabelas screening_* não têm
  * acesso direto. Erros voltam como código (`{ ok: false, error }`) e viram mensagem aqui
  * (`screeningErrorMessage`); a mensagem do Postgres nunca vai para a tela.
- * "Atualizar agora": Edge Function `screening-run` (login Google + perfil admin/manager).
+ * "Busca na Superbid": Edge Function `screening-run` (login Google + perfil admin/manager).
  *
  * -------------------------------------------------------------------------
  * [BANCO] funções usadas — migração 20261205160000 (SQL completo no arquivo da migração)
  * -------------------------------------------------------------------------
  * get_screening_session()                                  -> { email, name, role } | { error }
- * get_screening_offers(p_search_id uuid, p_status text, p_expired bool, p_page int, p_page_size int)
+ * get_screening_offers(p_search_id uuid, p_status text, p_expired bool, p_page int, p_page_size int, p_order text)
  *                                                          -> { ok, total, counts {open, expired}, offers[] }
- *   (migração 20261205190000: vencido = closed_at ou data de fim passada, na hora da consulta)
+ *   (migração 20261205190000: vencido = closed_at ou data de fim passada, na hora da consulta;
+ *    migração 20261205210000: p_order value_desc | value_asc | visits | end_date | offer_id e `visits`)
+ * get_screening_config / save_screening_search: `max_age_years` (idade máxima pelo ano de fabricação,
+ *   migração 20261205210000)
  * save_screening_offer_review(p_screening_offer_id uuid, p_action text, p_reason text)
  *                                                          -> { ok, status } (manager/admin)
  * get_screening_runs(p_limit int)                          -> { ok, runs[] }
@@ -68,6 +71,8 @@ export type ScreeningOffer = {
   manufacture_year: number | null;
   model_year: number | null;
   offer_value: number | null;
+  /** Visitas do lote na Superbid na última leitura. */
+  visits: number | null;
   city: string | null;
   state: string | null;
   capital_distance_km: number | null;
@@ -100,7 +105,8 @@ export type ScreeningSearch = {
   name: string;
   offer_filter: string;
   financing_keyword: string | null;
-  min_year: number | null;
+  /** Idade máxima do veículo em anos, pelo ano de fabricação (vazio = qualquer idade). */
+  max_age_years: number | null;
   allowed_subcategory_ids: number[];
   alert_terms: string[];
   max_capital_distance_km: number | null;
@@ -144,9 +150,6 @@ export type LostByManager = { search_id: string; manager_id: number | null; mana
 export type LostBySeller = { search_id: string; seller_id: string | null; seller_name: string | null; offers: number; total_value: number | null };
 export type LostOpportunities = { since: string; by_reason: Record<string, number>; by_manager: LostByManager[]; by_seller: LostBySeller[] };
 
-/** Evento disparado pelo layout quando uma execução da busca termina (as telas recarregam). */
-export const SCREENING_RUN_FINISHED = "screening:run-finished";
-
 // =========================================================================
 // [2] TEXTOS
 // =========================================================================
@@ -173,8 +176,18 @@ export const STATUS_LABEL_ONE: Record<ScreeningListStatus, string> = {
 export const EXCLUSION_LABELS: Record<string, string> = {
   manager_not_allowed: "Agente não liberado",
   seller_blocked: "Vendedor bloqueado",
-  below_min_year: "Ano abaixo do mínimo",
+  above_max_age: "Idade acima do limite",
   subcategory_not_allowed: "Subcategoria fora da lista",
+};
+
+/** Ordem da lista de lotes (como a vitrine da Superbid, sem "Relevância"). */
+export type ScreeningOrder = "value_desc" | "value_asc" | "visits" | "end_date" | "offer_id";
+export const ORDER_LABELS: Record<ScreeningOrder, string> = {
+  value_desc: "Maior valor",
+  value_asc: "Menor valor",
+  visits: "Mais visitados",
+  end_date: "Data de encerramento",
+  offer_id: "Código do produto",
 };
 
 export const ROLE_LABELS: Record<ScreeningRole, string> = { viewer: "Leitura", manager: "Avaliação", admin: "Administração" };
@@ -182,6 +195,7 @@ export const ROLE_LABELS: Record<ScreeningRole, string> = { viewer: "Leitura", m
 const ERROR_MESSAGES: Record<string, string> = {
   forbidden: "Você não tem permissão para esta ação.",
   invalid_status: "Situação inválida.",
+  invalid_order: "Ordem inválida.",
   invalid_action: "Ação inválida.",
   invalid_transition: "O lote mudou de situação. Atualize a lista.",
   reason_required: "Informe o motivo.",
@@ -233,9 +247,10 @@ function unwrap<T>(data: unknown, error: { message?: string } | null): T {
 }
 
 /** Lotes por busca e situação. */
-export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
+export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; order: ScreeningOrder; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
   const args = {
     p_status: params.status,
+    p_order: params.order,
     p_expired: params.expired,
     p_page: params.page,
     p_page_size: params.pageSize,
@@ -246,10 +261,10 @@ export async function fetchScreeningOffers(params: { searchId: string | null; st
 }
 
 /** Todos os lotes da situação (CSV), de 500 em 500. */
-export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean): Promise<ScreeningOffer[]> {
+export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean, order: ScreeningOrder): Promise<ScreeningOffer[]> {
   const all: ScreeningOffer[] = [];
   for (let page = 1; page <= 40; page++) {
-    const result = await fetchScreeningOffers({ searchId, status, expired, page, pageSize: 500 });
+    const result = await fetchScreeningOffers({ searchId, status, expired, order, page, pageSize: 500 });
     all.push(...result.offers);
     if (all.length >= result.total || result.offers.length < 500) break;
   }
@@ -351,6 +366,7 @@ export function alertLabel(alert: ScreeningAlert): string {
     case "capital_distance": return `${Number(alert.value ?? 0).toLocaleString("pt-BR")} km da capital`;
     case "city_not_found": return "Cidade não localizada";
     case "private_event": return "Evento privado";
+    case "year_missing": return "Ano de fabricação não informado";
     default: return alert.type;
   }
 }

@@ -2,8 +2,9 @@
  * @fileoverview Screening — botão e painel "Busca na Superbid"
  * @path src/features/screening/SearchPanel.tsx
  *
- * Botão no cabeçalho das telas do módulo (Lotes, Oportunidades perdidas, Buscas e filtros) que abre
- * um painel lateral com:
+ * Botão azul no cabeçalho das telas do módulo (Lotes, Oportunidades perdidas, Buscas e filtros) que
+ * abre o painel lateral no padrão do detalhe de Simulações do backoffice (cabeçalho com etiqueta e
+ * título, blocos em cartão, ações no rodapé fixo) com:
  * - a última busca (quando, diária ou completa, quem disparou, duração, lotes lidos, novos,
  *   pré-selecionados, fora dos filtros, encerrados, ou o motivo da falha) e as anteriores;
  * - o andamento enquanto a busca roda ("Carros · página 3 de 17" e barra);
@@ -19,7 +20,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, ListRestart, Loader2, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, Bell, CheckCircle2, Clock, History, ListRestart, Loader2, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -95,37 +96,41 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
     }
   };
 
+  const cardClass = "space-y-3 rounded-none border border-border bg-card p-4 shadow-xs";
+  const cardTitleClass = "flex items-center gap-1.5 border-b border-border pb-2 text-[11px] font-semibold uppercase tracking-wider text-foreground";
+
   return (
     <>
-      <Button variant="outline" size="sm" className="relative rounded-none text-xs" onClick={() => setOpen(true)}>
+      <Button onClick={() => setOpen(true)} className="cta-gradient relative rounded-none border-0 text-white">
         {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
         {running ? "Buscando na Superbid…" : "Busca na Superbid"}
-        {hasNewData && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full fill-gradient" aria-label="Novos dados" />}
+        {hasNewData && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-destructive" aria-label="Novos dados" />}
       </Button>
 
+      {/* Painel lateral no padrão do detalhe de Simulações do backoffice */}
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="right" className="w-full overflow-y-auto rounded-none sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>Busca na Superbid</SheetTitle>
-            <SheetDescription className="text-xs">Lotes lidos da Superbid para a pré-seleção de financiamento.</SheetDescription>
-          </SheetHeader>
+        <SheetContent side="right" className="flex w-full flex-col rounded-none border-l border-border bg-card p-0 sm:max-w-xl">
+          <div className="shrink-0 border-b border-border bg-card p-6">
+            <SheetHeader className="space-y-1 text-left">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-foreground">Screening</span>
+              <SheetTitle className="w-full break-words text-left text-lg font-bold text-foreground sm:text-xl">Busca na Superbid</SheetTitle>
+              <SheetDescription className="sr-only">Última busca, andamento e novas buscas na Superbid.</SheetDescription>
+            </SheetHeader>
+          </div>
 
-          <div className="mt-6 space-y-6 text-xs">
+          <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
             {hasNewData && (
-              <div className="flex items-start justify-between gap-3 border border-border bg-accent p-3">
-                <div>
-                  <div className="font-semibold text-foreground">Novos dados desde que você abriu esta tela</div>
-                  <div className="text-muted-foreground">A busca de {formatDateTime(last?.finished_at)} terminou depois do último carregamento.</div>
-                </div>
-                <Button size="sm" className="cta-gradient shrink-0 rounded-none border-0 text-xs text-white" onClick={() => { onReload(); setOpen(false); }}>
+              <div className={cardClass}>
+                <h4 className={cardTitleClass}><Bell className="h-3.5 w-3.5" /> Novos dados</h4>
+                <p className="text-foreground">A busca de {formatDateTime(last?.finished_at)} terminou depois que você abriu esta tela.</p>
+                <Button className="cta-gradient h-10 w-full rounded-none border-0 text-xs font-bold text-white" onClick={() => { onReload(); setOpen(false); }}>
                   Recarregar lista
                 </Button>
               </div>
             )}
 
-            {/* Última busca */}
-            <section className="space-y-2">
-              <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Última busca</h3>
+            <div className={cardClass}>
+              <h4 className={cardTitleClass}><Clock className="h-3.5 w-3.5" /> Última busca</h4>
               {loading ? (
                 <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</div>
               ) : !last ? (
@@ -133,42 +138,15 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
               ) : (
                 <RunDetails run={last} />
               )}
-            </section>
+            </div>
 
-            {/* Ações */}
-            {(canRun || canRunFull) && (
-              <section className="space-y-2">
-                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Buscar de novo</h3>
-                {canRun && (
-                  <Button variant="outline" className="h-auto w-full justify-start rounded-none py-2 text-left text-xs" disabled={starting || running} onClick={() => void start("incremental")}>
-                    <RefreshCw className={`mr-3 h-4 w-4 shrink-0 ${starting ? "animate-spin" : ""}`} />
-                    <span>
-                      <span className="block font-semibold">Buscar na Superbid</span>
-                      <span className="block font-normal text-muted-foreground">Lotes novos, habilitados e encerrados. Alguns segundos.</span>
-                    </span>
-                  </Button>
-                )}
-                {canRunFull && (
-                  <Button variant="outline" className="h-auto w-full justify-start rounded-none py-2 text-left text-xs" disabled={starting || running} onClick={() => void start("full")}>
-                    <ListRestart className="mr-3 h-4 w-4 shrink-0" />
-                    <span>
-                      <span className="block font-semibold">Busca completa</span>
-                      <span className="block font-normal text-muted-foreground">Relê todos os lotes (preço, agente, prazo). Cerca de 1 minuto.</span>
-                    </span>
-                  </Button>
-                )}
-                {running && <div className="text-muted-foreground">Uma busca está em andamento. Aguarde terminar para buscar de novo.</div>}
-              </section>
-            )}
-
-            {/* Anteriores */}
             {runs.length > 1 && (
-              <section className="space-y-2">
-                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Buscas anteriores</h3>
-                <ul className="divide-y divide-border border border-border">
+              <div className={cardClass}>
+                <h4 className={cardTitleClass}><History className="h-3.5 w-3.5" /> Buscas anteriores</h4>
+                <ul className="divide-y divide-border">
                   {runs.slice(1).map((run) => (
-                    <li key={run.id} className="flex items-center justify-between gap-2 px-3 py-2">
-                      <span className="flex items-center gap-2">
+                    <li key={run.id} className="flex items-center justify-between gap-2 py-2">
+                      <span className="flex items-center gap-2 text-foreground">
                         {run.status === "success" ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : <AlertCircle className="h-3.5 w-3.5 text-destructive" />}
                         {formatDateTime(run.started_at)} · {RUN_MODE[run.mode] ?? ""}
                       </span>
@@ -176,9 +154,38 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
                     </li>
                   ))}
                 </ul>
-              </section>
+              </div>
             )}
           </div>
+
+          {(canRun || canRunFull) && (
+            <div className="shrink-0 space-y-2 border-t border-border bg-card p-4 shadow-xs">
+              {running && <div className="text-xs text-muted-foreground">Uma busca está em andamento. Aguarde terminar para buscar de novo.</div>}
+              <div className="flex items-center justify-between gap-3">
+                {canRunFull && (
+                  <Button
+                    variant="outline"
+                    title="Relê todos os lotes (preço, agente, prazo). Cerca de 1 minuto."
+                    disabled={starting || running}
+                    onClick={() => void start("full")}
+                    className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground"
+                  >
+                    <ListRestart className="h-4 w-4" /> Busca completa
+                  </Button>
+                )}
+                {canRun && (
+                  <Button
+                    title="Lotes novos, habilitados e encerrados. Alguns segundos."
+                    disabled={starting || running}
+                    onClick={() => void start("incremental")}
+                    className="cta-gradient h-10 flex-1 gap-2 rounded-none border-0 text-xs font-bold text-white"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${starting ? "animate-spin" : ""}`} /> Buscar na Superbid
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
         </SheetContent>
       </Sheet>
     </>
@@ -194,7 +201,7 @@ function RunDetails({ run }: { run: ScreeningRun }) {
   const who = run.trigger_type === "manual" ? `manual, por ${run.triggered_by}` : "agendada";
 
   return (
-    <div className="space-y-2 border border-border p-3">
+    <div className="space-y-2">
       <div className="flex items-center gap-2 font-semibold text-foreground">
         {running ? <Loader2 className="h-4 w-4 animate-spin" /> : run.status === "success" ? <CheckCircle2 className="h-4 w-4 text-success" /> : <AlertCircle className="h-4 w-4 text-destructive" />}
         {running ? "Em andamento" : stalled ? "Parada" : run.status === "success" ? "Concluída" : "Com falha"}

@@ -4,7 +4,7 @@
  *
  * Por busca (Carros, Caminhões, Imóveis…):
  * - filtros e alertas: filtro da API de ofertas, palavra de financiamento (lote com ela = Habilitado),
- *   ano mínimo, subcategorias aceitas (vazio = todas), termos de alerta na descrição, distância
+ *   idade máxima do veículo (anos, pelo ano de fabricação), subcategorias aceitas (vazio = todas), termos de alerta na descrição, distância
  *   máxima da capital da UF (alerta) e se a busca está ativa;
  * - agentes de vendas liberados (código e nome do manager na Superbid; só lotes deles entram);
  * - vendedores bloqueados (código, nome e motivo; lotes deles nunca entram).
@@ -140,7 +140,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
   const [name, setName] = useState(search.name);
   const [offerFilter, setOfferFilter] = useState(search.offer_filter);
   const [keyword, setKeyword] = useState(search.financing_keyword ?? "");
-  const [minYear, setMinYear] = useState(search.min_year?.toString() ?? "");
+  const [maxAge, setMaxAge] = useState(search.max_age_years?.toString() ?? "");
   const [subcategories, setSubcategories] = useState(search.allowed_subcategory_ids.join(", "));
   const [terms, setTerms] = useState(search.alert_terms.join("\n"));
   const [distance, setDistance] = useState(search.max_capital_distance_km?.toString() ?? "");
@@ -150,7 +150,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
   const save = async () => {
     const subcategoryIds = splitList(subcategories);
     if (subcategoryIds.some((v) => !/^\d+$/.test(v))) return toast.error("Subcategorias: só códigos numéricos.");
-    if (minYear && !/^\d{4}$/.test(minYear)) return toast.error("Ano mínimo: 4 dígitos.");
+    if (maxAge && !/^\d{1,2}$/.test(maxAge)) return toast.error("Idade máxima: número de anos (1 a 99).");
     if (distance && !/^\d+$/.test(distance)) return toast.error("Distância: número inteiro de km.");
     setSaving(true);
     try {
@@ -159,7 +159,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         name: name.trim(),
         offer_filter: offerFilter.trim(),
         financing_keyword: keyword.trim(),
-        min_year: minYear,
+        max_age_years: maxAge,
         allowed_subcategory_ids: subcategoryIds,
         alert_terms: splitList(terms),
         max_capital_distance_km: distance,
@@ -198,8 +198,8 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
           <Input value={offerFilter} onChange={(e) => setOfferFilter(e.target.value)} disabled={!isAdmin} className={`${inputClass} font-mono`} maxLength={500} />
         </div>
         <div className="space-y-1.5">
-          <Label className={labelClass}>Ano mínimo (fabricação ou modelo; vazio = sem filtro)</Label>
-          <Input value={minYear} onChange={(e) => setMinYear(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="numeric" maxLength={4} />
+          <Label className={labelClass}>Idade máxima em anos (pelo ano de fabricação; vazio = sem filtro)</Label>
+          <Input value={maxAge} onChange={(e) => setMaxAge(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="numeric" maxLength={2} />
         </div>
         <div className="space-y-1.5">
           <Label className={labelClass}>Distância máxima da capital da UF, em km (alerta)</Label>
