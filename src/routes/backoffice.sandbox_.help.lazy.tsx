@@ -748,6 +748,18 @@ function SandboxHelpPage() {
                     ],
                   },
                   {
+                    q: "Login SAML (homologação e produção)",
+                    a: <>Dev usa Google; homologação e produção usam o SAML da empresa. O que cadastrar em cada ambiente:</>,
+                    bullets: [
+                      <><b>Supabase:</b> provedor SAML cadastrado pela CLI (<Code>{"supabase sso add --type saml --metadata-url <metadata do provedor> --domains <domínio da empresa>"}</Code>; exige plano Pro, não aparece no painel comum).</>,
+                      <><b>Provedor de identidade da empresa:</b> o aplicativo com os endereços do projeto Supabase do ambiente: Entity ID / metadata <Code>{"https://<ref>.supabase.co/auth/v1/sso/saml/metadata"}</Code> e ACS (Reply URL) <Code>{"https://<ref>.supabase.co/auth/v1/sso/saml/acs"}</Code>.</>,
+                      <><b>Produção:</b> o projeto é outro, então esses dois endereços mudam e precisam ser cadastrados de novo no provedor; sem isso o SAML recusa o login. Cadastrar também as Redirect URLs do front de produção (item "Rotas cadastradas no Supabase Auth").</>,
+                      <><b>Front:</b> o login do backoffice e o do Screening chamam <Code>{"signInWithSSO({ domain })"}</Code> em vez de <Code>{"signInWithOAuth({ provider: 'google' })"}</Code>.</>,
+                      <><b>Banco:</b> as funções que conferem a sessão (<Code>is_current_user_backoffice</Code>, <Code>is_current_user_backoffice_admin</Code>, <Code>check_user_role</Code>, <Code>get_backoffice_session</Code>, <Code>current_backoffice_actor</Code>, <Code>get_screening_session</Code>, <Code>current_screening_actor</Code>) checam o método do login: em dev exigem Google (<Code>amr</Code> = <Code>oauth</Code>, provedor <Code>google</Code>); em homologação e produção, SAML (<Code>sso/saml</Code>). Levar a versão SAML para produção.</>,
+                      <>Validar: entrar no backoffice e no Screening com um usuário da empresa e conferir que um e-mail fora de <Code>backoffice_users</Code>/<Code>screening_users</Code> é recusado.</>,
+                    ],
+                  },
+                  {
                     q: "Rotas da jornada (orchestrator_configs)",
                     a: <>Cada botão da home e cada jornada precisa de uma linha ativa em <Code>orchestrator_configs</Code> no ambiente. Em dev (05/12/2026):</>,
                     bullets: [
@@ -810,7 +822,7 @@ function SandboxHelpPage() {
                     q: "5. Login, Storage e painel",
                     a: <>Configurações do Supabase fora do SQL:</>,
                     bullets: [
-                      <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code>.</>,
+                      <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção, card "Domínios e rotas cadastrados", item "Login SAML": provedor na CLI, Entity ID e ACS do projeto cadastrados no provedor da empresa, funções do banco na versão SAML), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code>.</>,
                       <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails).</>,
                       <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/screening/login</Code> (card "Domínios e rotas cadastrados").</>,
                       <>Authentication → Policies: ligar a proteção contra senhas vazadas.</>,
