@@ -54,7 +54,18 @@
  * usava até 2026-09-17 foi REMOVIDO por completo — não sobra nenhum código
  * de autenticação de usuário aqui.
  *
+ * ============================================================================
+ * [DESATIVADO — 2026-11-29]
+ * ============================================================================
+ * A consulta de cidade/estado no ip-api.com foi desligada (`_shared/infrastructure.ts`, item 4):
+ * o plano gratuito não pode ser usado comercialmente. Este worker agora só responde que está
+ * desativado, sem ler o banco. O cron `resolver-geo-login-history` pode ser removido em cada
+ * ambiente (SQL Editor): SELECT cron.unschedule('resolver-geo-login-history');
+ * Para religar com um serviço PAGO: voltar a resolver as linhas com `city = 'N/A'` (código antigo
+ * no histórico do git) e reagendar o cron com o setup abaixo.
+ *
  * @author Cesar Ismael Pereira da Costa
+ * @author Claude
  */
 
 /**
@@ -130,92 +141,13 @@
  * apagar e recriar com `cron.schedule`.
  */
 
-import { createClient } from "jsr:@supabase/supabase-js@2";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
-import { resolveGeoFallback } from "../_shared/infrastructure.ts";
 import { debugLog } from "../_shared/logger.ts";
 
-// Teto de linhas processadas por execução (roda a cada 5 min — não precisa
-// tentar drenar uma fila acumulada inteira numa única chamada).
-const BATCH_LIMIT = 30;
-// Teto de chamadas simultâneas ao ip-api.com (mesmo espírito do
-// notification-dispatcher: nem serializa tudo, nem estoura em rajada).
-const CONCURRENCY = 5;
-
-const supabaseAdmin = createClient(
-  Deno.env.get('SUPABASE_URL')!,
-  Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-);
-
-/** Executa `worker` sobre `items` respeitando um teto de concorrência. */
-async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
-  const executing: Promise<void>[] = [];
-  for (const item of items) {
-    const p = worker(item).then(() => {
-      executing.splice(executing.indexOf(p), 1);
-    });
-    executing.push(p);
-    if (executing.length >= limit) {
-      await Promise.race(executing);
-    }
-  }
-  await Promise.all(executing);
-}
-
+// [DESATIVADO 2026-11-29] Sem consulta de cidade/estado (ip-api gratuito não pode ser usado
+// comercialmente): responde na hora, sem ler nem gravar o banco.
 serve(withSecurity('log-access', async (_req: Request) => {
-  debugLog("1. --- GEO RESOLVER (slug log-access) INICIADO ---");
-
-  // Filtra por `city`, não por `country` — a Cloudflare da própria Supabase
-  // já entrega país de graça em toda requisição (ver `log_access_event` na
-  // migration), então country já costuma vir preenchido desde o insert. O
-  // que realmente fica pendente e precisa do fallback externo (ip-api.com)
-  // é cidade/estado.
-  const { data: pending, error: fetchError } = await supabaseAdmin
-    .from('login_history')
-    .select('id, ip_address')
-    .eq('city', 'N/A')
-    .order('created_at', { ascending: true })
-    .limit(BATCH_LIMIT);
-
-  if (fetchError) {
-    debugLog("Erro ao buscar linhas pendentes:", fetchError);
-    return { status: 500, data: { error: "fetch_failed" } };
-  }
-
-  if (!pending || pending.length === 0) {
-    debugLog("Nenhuma linha com geo pendente.");
-    return { status: 200, data: { message: "sem_pendencias" } };
-  }
-
-  debugLog(`Encontradas ${pending.length} linhas pendentes. Resolvendo com concorrência ${CONCURRENCY}.`);
-
-  let resolved = 0;
-  let stillPending = 0;
-
-  await runWithConcurrency(pending as { id: string | number; ip_address: string }[], CONCURRENCY, async (row) => {
-    const geo = await resolveGeoFallback(row.ip_address);
-
-    if (!geo) {
-      // Continua "N/A" — pega de novo na próxima execução do cron.
-      stillPending++;
-      return;
-    }
-
-    const { error: updateError } = await supabaseAdmin
-      .from('login_history')
-      .update({ country: geo.country, state: geo.state, city: geo.city })
-      .eq('id', row.id);
-
-    if (updateError) {
-      debugLog(`Falha ao atualizar geo da linha ${row.id}:`, updateError);
-      stillPending++;
-      return;
-    }
-
-    resolved++;
-  });
-
-  debugLog(`Concluído: ${resolved} resolvidas, ${stillPending} ainda pendentes.`);
-  return { status: 200, data: { resolved, still_pending: stillPending } };
+  debugLog("[log-access] Resolvedor de geo desativado (sem serviço de geolocalização contratado).");
+  return { status: 200, data: { message: "geo_cidade_estado_desativado" } };
 }));

@@ -32,8 +32,12 @@
  *    backoffice. Substituídos por `bg-neutral-50`, `bg-white` e
  *    `text-neutral-900`, imunizando a página ao tema, igual ao CardOfferV.
  *
+ * Cabeçalho: só o logo da Wallet SBX, sem a tagline (mais perto do login da Superbid, mantendo
+ * a identidade). O login do Sandbox e o do backoffice não mudam.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
+ * @author Claude
  * @version 10.0.0 (Zero-Radius & Neutral Purity Governance)
  */
 
@@ -309,7 +313,8 @@ export function CustomLogin() {
         
         {/* Cabeçalho da Marca: logo centralizado, badge de Stage fora do fluxo (absolute) */}
         <div className="relative flex justify-center items-start mb-6">
-          <WalletLogo size="md" withTagline centered forceDark={nightMode} />
+          {/* Só o logo (sem a tagline), mais perto do login da Superbid, mantendo a identidade */}
+          <WalletLogo size="md" centered forceDark={nightMode} />
           <span
             className={`absolute right-0 top-0 text-[10px] uppercase font-mono tracking-[0.18em] px-2.5 py-1 rounded-none bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-700 transition-opacity duration-150 ${
               showStageBadge ? "opacity-100" : "opacity-0 pointer-events-none"

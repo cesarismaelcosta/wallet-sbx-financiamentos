@@ -24,10 +24,15 @@
  *    latência anômala ou falha de hidratação em nós filhos, impedindo tela branca permanente.
  * 5. {Tratamento de Exceções Determinístico}: Mapeamento centralizado de códigos de erro
  *    (ex: `SESSION_EXPIRED`, `OFFER_NOT_FOUND`) com contagem regressiva e redirecionamento seguro.
+ * 6. {Link da jornada sem login}: sem sessão, a página pede o login com o destino assinado
+ *    (`callPublicSignin`, `public-gateway`) da URL atual, com os ids da visita. Depois do login
+ *    o `sbx-auth` só devolve a jornada se a visita for de quem entrou (senão, home); a oferta é
+ *    validada de novo na hidratação do orquestrador. Se a chamada falhar, login simples.
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
- * @version 9.2.0 (Neutral Purity & Deterministic Hydration Gate)
+ * @author Claude
+ * @version 9.3.0 (Link da jornada sem login)
  */
 
 import React, { useState, useEffect } from "react";
@@ -37,6 +42,7 @@ import { ROOT_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
 import { OrchestratorWrapper } from "@/features/financial-hub/components/shared/OrchestratorWrapper";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext"; 
 import { USE_COOKIE, getTokenForPayload } from "@/services/session";
+import { callPublicSignin } from "@/features/financial-hub/core/services/gateway";
 import { useHandoffRedeem } from "@/features/financial-hub/core/hooks/useHandoffRedeem";
 import { PanelHeader, type HeaderLink } from "./PanelHeader";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
@@ -387,18 +393,28 @@ export function FinancialHubLayout({ children }: FinancialHubLayoutProps) {
     if (!isClientMounted || isLoading || isExchanging) return;
 
     if (!USE_COOKIE && !sessionToken && location.pathname !== SIGNIN_ROUTE) {
-      const currentPath = typeof window !== "undefined"
-        ? window.location.pathname + window.location.search
-        : ROOT_ROUTE;
+      // Login com o destino assinado da página atual: o servidor confere a visita do link
+      const params = new URLSearchParams(window.location.search);
+      const visitId = params.get("visit_id");
+      const visitUpdateId = params.get("visit_update_id");
+      ["visit_id", "visit_update_id", "visit_sig"].forEach((key) => params.delete(key));
+      const query = params.toString();
 
-      navigate({
-        to: SIGNIN_ROUTE,
-        search: {
-          redirect_uri: currentPath,
-          handoff_error: reason
-        } as any,
-        replace: true
-      });
+      callPublicSignin({
+        target_url: query ? `${window.location.pathname}?${query}` : window.location.pathname,
+        visit_id: visitId,
+        visit_update_id: visitUpdateId,
+        journey_link: true,
+      })
+        .then((signinUrl) => {
+          const url = new URL(signinUrl, window.location.origin);
+          if (reason) url.searchParams.set("handoff_error", reason);
+          window.location.replace(url.pathname + url.search);
+        })
+        .catch(() => {
+          // Sem o destino assinado: login simples (depois dele, home)
+          navigate({ to: SIGNIN_ROUTE, search: { handoff_error: reason } as any, replace: true });
+        });
       return;
     }
   }, [isClientMounted, sessionToken, isLoading, navigate, location.pathname, isExchanging, reason]);

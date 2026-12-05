@@ -1,7 +1,7 @@
 /**
  * @fileoverview Edge Function: sbx-auth (Proxy de Login, Emissão JWT Stateless & Hidratação de Perfil /me)
  * @path supabase/functions/sbx-auth/index.ts
- * @version 3.3.0
+ * @version 3.7.0 (refaz a ação pedida antes do login)
  *
  * ============================================================================
  * 🤖 GEMINI ARCHITECTURE SPECIFICATION: BFF ZERO-TRUST & S2S DELEGATION
@@ -27,6 +27,15 @@
  *    assinado trouxer o `visit_sig` certo (`_shared/visit-signature.ts`), que só tem quem abriu a
  *    visita. Sem a assinatura certa, abre uma visita nova. O `visit_sig` sai do destino antes de
  *    seguir (a visita passa a ter dono e a URL volta a ter só os ids).
+ * 6. {UTMs do destino (v3.5.0)}: quando o destino assinado traz UTMs (ex.: login pedido pela ponte
+ *    /gate com o token da Superbid vencido), a visita aberta no login é gravada com elas em vez de
+ *    `sbx-auth-login`, e as UTMs saem do destino (ficam só na visita).
+ * 7. {Visita de outro cliente (v3.6.0)}: descartada, e o destino vira a home.
+ * 8. {Ação pedida antes do login (v3.7.0)}: se o destino assinado traz `action=CONSULT` (clique em
+ *    "Simular" ou num produto sem login, ponte /gate com o token da Superbid vencido), a função
+ *    refaz o CONSULT no orquestrador com o lote e/ou o produto (e a visita, quando vale) e devolve
+ *    a URL que ele decidir. Se o CONSULT falhar, o login vale e o destino é a tela de erro da
+ *    jornada (`JOURNEY_ERROR_ROUTE`) com o código, voltando depois para a página de origem.
  *
  * -------------------------------------------------------------------------
  * [BANCO] visit_entities — índice único (um dono por visita) — migração 20261128220000
@@ -44,7 +53,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { generateSessionToken } from "../_shared/jwt.ts";
 import { hasBackofficeAccess } from "../_shared/backoffice-access.ts";
 import { getEdgeClientIp, signedClientIpHeaders } from "../_shared/client-ip.ts";
-import { HOME_ROUTE, SIGNIN_ROUTE } from "../_shared/app-routes.ts";
+import { HOME_ROUTE, JOURNEY_ERROR_ROUTE, SIGNIN_ROUTE } from "../_shared/app-routes.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { sql } from "../_shared/db.ts";
@@ -121,6 +130,10 @@ serve(
       let safeVisitUpdateId: string | null = null;
       let safeTargetUrl = HOME_ROUTE; 
       let safeOriginUrl = SIGNIN_ROUTE;
+      // [v3.7.0] Ação pedida antes do login (só CONSULT), refeita no orquestrador
+      let intentAction: "CONSULT" | null = null;
+      let intentOfferId: string | null = null;
+      let intentProductId: number | null = null;
 
       if (handoff_token) {
         try {
@@ -129,6 +142,11 @@ serve(
           safeVisitUpdateId = intent.visit_update_id || null;
           safeTargetUrl = intent.target_url || HOME_ROUTE;
           safeOriginUrl = intent.origin_url || SIGNIN_ROUTE;
+          if (intent.action === "CONSULT") {
+            intentAction = "CONSULT";
+            intentOfferId = intent.offer_id ? String(intent.offer_id) : null;
+            intentProductId = Number(intent.product_id) || null;
+          }
           debugLog(`[sbx-auth] Handoff Token validado. Restaurando jornada: ${safeVisitId}`);
         } catch (e) {
           debugLog(`[sbx-auth] Handoff Token invalido. Ancorando na Home.`);
@@ -282,16 +300,25 @@ serve(
       const targetParams = new URLSearchParams(targetQuery);
       const handoffVisitSignature = targetParams.get("visit_sig");
       targetParams.delete("visit_sig");
+
+      // [v3.5.0] UTMs do destino: gravadas na visita do login e retiradas da URL de volta
+      const handoffUtm = {
+        utm_source: targetParams.get("utm_source"),
+        utm_medium: targetParams.get("utm_medium"),
+        utm_campaign: targetParams.get("utm_campaign"),
+      };
+      ["utm_source", "utm_medium", "utm_campaign"].forEach((key) => targetParams.delete(key));
       safeTargetUrl = targetParams.toString() ? `${targetPath}?${targetParams.toString()}` : targetPath;
 
       // [v3.3.0] Dono da visita do destino (ver cabeçalho, itens 4 e 5).
       let bindAnonymousVisit = false;
       const handoffVisitId = safeVisitId;
       if (handoffVisitId) {
-        const discardVisit = () => {
+        /** Descarta a visita do destino; `toHome`: a jornada era de outro cliente, vai para a home. */
+        const discardVisit = (toHome = false) => {
           safeVisitId = null;
           safeVisitUpdateId = null;
-          safeTargetUrl = safeTargetUrl.split("?")[0] || HOME_ROUTE;
+          safeTargetUrl = toHome ? HOME_ROUTE : safeTargetUrl.split("?")[0] || HOME_ROUTE;
         };
         const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(handoffVisitId);
         if (!isUuid) {
@@ -310,7 +337,8 @@ serve(
               if (await verifyVisitSignature(handoffVisitId, handoffVisitSignature)) bindAnonymousVisit = true;
               else discardVisit();
             }
-            else if (String(visit.entity_id) !== userId) discardVisit();
+            // Visita de outro cliente (ex.: link da jornada de outra pessoa): home
+            else if (String(visit.entity_id) !== userId) discardVisit(true);
           } catch (err) {
             logError("sbx-auth: dono da visita do handoff (abre visita nova)", err);
             discardVisit();
@@ -323,8 +351,70 @@ serve(
       // ✨ REGRA DE OURO: Se o Handoff trouxe um visit_id válido do próprio cliente, a jornada já existe.
       // Visita anônima segue pelo orquestrador (abaixo) para receber o dono.
       const isValidVisit = Boolean(safeVisitId) && !bindAnonymousVisit;
+      // [v3.7.0] Ação pedida antes do login: sempre pelo orquestrador, que decide a rota
+      const isConsult = intentAction === "CONSULT" && Boolean(intentOfferId || intentProductId);
 
-      if (!isValidVisit) {
+      if (isConsult) {
+        debugLog("[sbx-auth] Ação pedida antes do login. Refazendo o CONSULT no orquestrador...");
+        const consultPayload: Record<string, unknown> = {
+          action: "CONSULT",
+          // Visita do próprio cliente ou anônima com a assinatura certa (o orquestrador grava o dono)
+          ...(safeVisitId ? { visit_id: safeVisitId } : {}),
+          ...(intentOfferId ? { offer_id: intentOfferId } : {}),
+          ...(intentProductId ? { product_id: intentProductId } : {}),
+          origin_url: safeOriginUrl,
+          environment: environment,
+          s2s_signed_entity: s2sToken,
+          interaction_context: {
+            utm_source: handoffUtm.utm_source || "sbx-auth-login",
+            ...(handoffUtm.utm_medium ? { utm_medium: handoffUtm.utm_medium } : {}),
+            ...(handoffUtm.utm_campaign ? { utm_campaign: handoffUtm.utm_campaign } : {}),
+            origin_url: safeOriginUrl,
+          },
+        };
+
+        const consultResponse = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/orchestrator`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${Deno.env.get("SUPABASE_ANON_KEY")}`,
+            "x-session-token": tokenData.session_token,
+            "x-original-url": safeOriginUrl,
+            // IP do usuário assinado — o orchestrator só confia nele com assinatura válida
+            ...(await signedClientIpHeaders(clientIp)),
+            "user-agent": userAgent
+          },
+          body: JSON.stringify(consultPayload)
+        });
+        const consultData = await consultResponse.json().catch(() => ({}));
+        const consultResult = consultData?.data || consultData;
+
+        if (consultResponse.ok && consultResult?.url) {
+          safeVisitId = consultResult.visit_id;
+          safeVisitUpdateId = consultResult.visit_update_id;
+          finalRedirectUrl = consultResult.url;
+        } else {
+          // O login vale; a ação falhou (ex.: lote indisponível): tela de erro da jornada
+          logError("sbx-auth: CONSULT da ação pedida antes do login", consultData);
+          let returnPath: string = HOME_ROUTE;
+          try {
+            const parsedTarget = new URL(safeTargetUrl, "https://app.local");
+            returnPath = parsedTarget.pathname + parsedTarget.search;
+          } catch (_e) {
+            // destino ilegível: volta para a home
+          }
+          const errorParams = new URLSearchParams({
+            status: "error",
+            code: String(consultData?.code || "GENERIC_ERROR"),
+            return_uri: returnPath,
+          });
+          if (intentOfferId) errorParams.set("offer_id", intentOfferId);
+          if (intentProductId) errorParams.set("product_id", String(intentProductId));
+          safeVisitId = null;
+          safeVisitUpdateId = null;
+          finalRedirectUrl = `${JOURNEY_ERROR_ROUTE}?${errorParams.toString()}`;
+        }
+      } else if (!isValidVisit) {
         // Acesso limpo / Login direto (Sem oferta prévia): Criamos a raiz no Orquestrador
         debugLog(bindAnonymousVisit
           ? "[sbx-auth] Visita anônima do handoff. Gravando o cliente nela..."
@@ -338,7 +428,12 @@ serve(
           target_url: safeTargetUrl,
           environment: environment,
           s2s_signed_entity: s2sToken,
-          interaction_context: { utm_source: "sbx-auth-login", origin_url: safeOriginUrl }
+          interaction_context: {
+            utm_source: handoffUtm.utm_source || "sbx-auth-login",
+            ...(handoffUtm.utm_medium ? { utm_medium: handoffUtm.utm_medium } : {}),
+            ...(handoffUtm.utm_campaign ? { utm_campaign: handoffUtm.utm_campaign } : {}),
+            origin_url: safeOriginUrl,
+          }
         };
 
         const orchestratorResponse = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/orchestrator`, {

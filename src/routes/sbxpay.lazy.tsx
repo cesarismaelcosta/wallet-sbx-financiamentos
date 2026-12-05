@@ -99,8 +99,8 @@ const STEPS = [
     title: "Encerrar a conta",
     summary: "A qualquer momento, sem justificar e sem custo.",
     details: [
+      "No site da Superbid: \"Entrar\" › iniciais do nome › \"Minha Conta\" › \"Meu Cadastro\" › \"Encerrar conta\".",
       "Esqueceu a senha? Troque na hora para entrar na conta, sem esforço, pelo computador ou pelo celular, validando sua identidade com biometria facial.",
-      "\"Minha Conta\" › \"Acessar Conta Digital\" › iniciais do nome › \"Configurações\" › \"Encerrar conta\".",
       "O Registrato do Banco Central pode levar até 30 dias para atualizar.",
       "Encerrar a conta também encerra o acesso à plataforma.",
     ],

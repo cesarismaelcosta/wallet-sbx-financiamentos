@@ -1,4 +1,4 @@
-# AGENTS.md — Wallet sbX Financiamentos & Seguros
+# AGENTS.md — Wallet SBX Serviços Financeiros
 
 Regras para qualquer IA (ou pessoa) que altere este repositório. Leia inteiro antes de mexer no código.
 Na dúvida entre "fazer" e "perguntar", **pergunte**.
@@ -43,6 +43,7 @@ Edge Functions principais:
 | `orchestrator-configs` | Lê configurações (rules, page_configs, consents) para as telas. |
 | `financial-gateway` | Simulação e envio aos parceiros (`simulation-handler.ts` → `<parceiro>-service.ts`) e gravação (`persist-data.ts`). |
 | `financial-gateway-webhook` | Recebe avisos dos parceiros (`/financial-gateway-webhook/<parceiro>`). |
+| `public-gateway` | Páginas sem login (home, ofertas, `/sbxpay`): botões da home, lotes, visita anônima e login com o destino assinado. `authMode: 'public'`, limite por IP. |
 
 ## 4. Configuração: tudo em `orchestrator_configs`
 
@@ -120,7 +121,36 @@ Edge Functions principais:
   origem com chamada autenticada; aceitar só ids que existem no nosso banco.
 - Valores do cliente (preço, regra, limite) são sempre revalidados no servidor com o `rules` do banco,
   nunca com o que veio do navegador.
-- Nunca navegue para `/produtos` sem `visit_id`.
+- Com login, toda navegação do hub leva `visit_id` e `visit_update_id` (visita pelo `orchestrator`).
+
+### Páginas sem login
+- Só a home (`/produtos`), a lista de ofertas (`/produtos/ofertas`) e `/sbxpay` abrem sem login
+  (`isPublicPath` em `produtos.lazy.tsx`). As jornadas exigem login. Página nova sem login: plano antes.
+- Sem sessão, a tela só chama a `public-gateway` (`callPublicVisit`, `callPublicHome`,
+  `callPublicSignin` e `fetchOffersQuery` com `isPublic`). Ela não lê nem devolve dado de cliente.
+- **Home numa seção**: `/produtos?secao=<id>` (ids do menu: `seguranca`, `cartao`, `veiculos`,
+  `imoveis`, `emprestimos`, `seguros`) abre a home rolada até a seção; vale em link, `target_url` da
+  ponte `/gate` e depois do login. Use query, nunca `#` (se perde na ponte, no orquestrador e no servidor).
+- A visita anônima é gravada pela `public-gateway` (`PUBLIC_VISIT`, UTMs da URL). Depois, a URL fica com
+  `visit_id`/`visit_update_id` no início e sem UTMs (`visitSearch`).
+- **Assinatura da visita anônima (`visit_sig`)**: feita no servidor (`_shared/visit-signature.ts`,
+  `JWT_SECRET` com prefixo `visit:`). **Nunca vai na URL**: fica só no `sessionStorage` da aba
+  (`saveVisitSignature`/`visitSignatureFor` em `gateway.ts`). Sem ela, a visita não continua nem vai
+  para o login: abre uma visita nova. Link copiado ou outra aba nunca levam a visita.
+- **Dono da visita**: gravado só no login (`sbx-auth`), e só se a visita do destino assinado
+  (`handoff_token`) não tiver dono e a assinatura conferir; senão, visita nova. Um dono por visita
+  (índice único `visit_entities_visit_id_key`); a gravação do dono é síncrona no `orchestrator`.
+- O destino do login (`handoff_token`, 15 min) é montado só no servidor (`_shared/session-guard.ts`,
+  `public-gateway ?action=signin` ou `financial-gateway-gate`); a tela nunca monta destino de login por
+  conta própria.
+- **Ação pedida antes do login**: o destino assinado leva a ação (`action=CONSULT`, `offer_id`,
+  `product_id`, `_shared/s2s.ts`). Depois do login o `sbx-auth` refaz o CONSULT e o orquestrador decide a
+  rota (simulação ou formulário). Nunca rota fixa nem retomada pela tela. Falha do CONSULT: login vale e
+  vai para `JOURNEY_ERROR_ROUTE` (`_shared/app-routes.ts`). Visita do destino de outro cliente: home.
+- **Ponte `/gate` sem token** (pessoa sem login na Superbid): com `target_url`, abre a página sem login;
+  com oferta ou produto, a função responde `UNAUTHORIZED` com o login e a ação assinada.
+- A chave pública do projeto no `Authorization` não é sessão: `_shared/auth.ts` a ignora (sem sessão =
+  `UNAUTHORIZED`). Sessão só pelo token sbX (`x-session-token` ou cookie).
 
 ### Modelo de segurança do banco
 
@@ -197,6 +227,10 @@ Regras:
   funções (`_shared/client-ip.ts`); nunca de `x-client-ip` sem assinatura nem do 1º item do
   `x-forwarded-for` como fonte principal (o cliente pode enviá-los). Vale para Edge Functions e
   funções do banco (regra SBXW-17).
+- **Geolocalização**: só o país, do `cf-ipcountry`; cidade e estado ficam "N/A". O ip-api.com gratuito
+  está desativado e comentado em `_shared/infrastructure.ts`: não pode ser usado comercialmente (e só
+  HTTP, 45 consultas/min). Cidade e estado só com serviço pago contratado; nunca segurar a resposta
+  esperando geolocalização.
 - **Funções do banco documentadas no código** (obrigatório): toda função, trigger ou tabela do banco
   usada pelo código tem o SQL no comentário de cabeçalho do arquivo que a usa (ex.:
   `backoffice.users.lazy.tsx`, `backoffice.consults.lazy.tsx`, `AuthContext.tsx`,
@@ -241,7 +275,8 @@ Regras:
 - `dispatchSystemAlert` escapa **todo** campo (inclusive ids) e limita tamanho; alerta vindo do
   navegador (`notification-system-message`) sai marcado como texto não confiável.
 - Todo erro do gate gera alerta (inclusive `SESSION_EXPIRED`), sem token e sem dados pessoais além
-  do necessário (código, IP, oferta, produto, UTMs).
+  do necessário (código, IP, oferta, produto, UTMs). Exceção: chamada sem token (`UNAUTHORIZED`), que é
+  o caminho normal de quem não está logado na Superbid.
 - Tipo novo de e-mail: incluir o `context_type` no CHECK de `notification_outbox` **e** de
   `notifications` (hoje: `SIMULATION`, `VISIT`, `SYSTEM_ERROR`, `BACKOFFICE_ACCESS`); todo texto
   vindo do usuário passa por escape de HTML.

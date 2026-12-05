@@ -35,13 +35,22 @@
  * 7. {Sem login}: a home abre sem sessão. O estado dos botões vem da `public-gateway`
  *    (`callPublicHome`) e a ida para /sbxpay grava a visita anônima (`callPublicVisit`).
  *    No clique de um produto o servidor responde sem sessão (`UNAUTHORIZED`) com o destino
- *    assinado e a tela leva ao login; depois do login o cliente volta para cá. Os botões que
+ *    assinado e a tela leva ao login; o destino leva a ação pedida (CONSULT com o produto) e,
+ *    depois do login, o `sbx-auth` a refaz: o cliente vai direto para o formulário do produto.
+ *    A página de volta leva a assinatura da visita anônima da aba (`visit_sig`). Os botões que
  *    levam direto ao formulário (empréstimos e seguros) mostram um cadeado no lugar da seta.
  *    O botão da conta vira "Consultar ou abrir conta" (login ou cadastro na Superbid).
  *    Os botões que levam à lista de ofertas gravam a visita anônima (`callPublicVisit`) e
  *    abrem a lista sem login; o login é pedido no "Simular".
  *    Sem sessão, o login dos botões com cadeado abre sem o aviso de sessão expirada
  *    (`signinUrlWithoutExpiredNotice`).
+ * 8. {Seção na URL}: `?secao=<id>` (ids do menu: seguranca, cartao, veiculos, imoveis, emprestimos,
+ *    seguros) abre a home rolando até a seção. Vale para link, POST na ponte /gate
+ *    (`target_url=/produtos?secao=cartao`) e depois do login (o destino guarda a query). Rola assim
+ *    que a seção existe na tela (sem esperar a visita) e ajusta uma vez quando os botões chegam, se a
+ *    seção mudou de lugar; a troca de URL da visita não volta ao topo (`resetScroll: false` no
+ *    layout). Valor desconhecido é ignorado. Não usa `#`: ele se perde na ponte, no orquestrador e no
+ *    servidor.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -49,7 +58,7 @@
  */
 
 import React, { useState, useEffect, useContext, useRef } from "react";
-import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
+import { createLazyFileRoute, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   Loader2,
   Plus,
@@ -64,7 +73,7 @@ import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/Th
 import { PanelHeader, HeaderLink } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { USE_COOKIE } from "@/services/session";
-import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit, signinUrlWithoutExpiredNotice } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { SUPERBID_SIGNIN_URL } from "@/config/routes";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { UserDataContext } from "@/routes/produtos.lazy";
@@ -159,6 +168,9 @@ const SECTION_BUTTONS: Record<string, string[]> = {
   floorplan: ["floorPlan"],
 };
 
+/** Parâmetro da URL com a seção da home para abrir rolada (ex.: `?secao=cartao`). */
+const SECTION_PARAM = "secao";
+
 const homeLinks: AppJourney[] = [
   { href: "seguranca", label: "Segurança", ativo: true },
   { href: "cartao", label: "Cartão", ativo: true },
@@ -233,6 +245,33 @@ export function ProdutosHome() {
     setIsMounted(true);
   }, []);
 
+  // Seção pedida na URL (`?secao=cartao`): rola até ela assim que existe na tela (sem esperar a
+  // visita) e, quando os botões da home chegam, ajusta uma vez se a seção mudou de lugar (uma seção
+  // acima pode sumir). A troca de URL da visita não volta ao topo (`resetScroll: false` no layout).
+  const searchStr = useRouterState({ select: (state) => state.location.searchStr });
+  const hasScrolledToSection = useRef(false);
+  const hasAdjustedSection = useRef(false);
+  useEffect(() => {
+    if (hasAdjustedSection.current) return;
+    const section = new URLSearchParams(searchStr).get(SECTION_PARAM);
+    if (!section || !homeLinks.some((link) => link.ativo && link.href === section)) return;
+    const element = document.getElementById(section);
+    if (!element) return;
+
+    if (!hasScrolledToSection.current) {
+      hasScrolledToSection.current = true;
+      requestAnimationFrame(() => element.scrollIntoView({ block: "start" }));
+    }
+    if (homeProducts !== null || homeProductsError) {
+      hasAdjustedSection.current = true;
+      requestAnimationFrame(() => {
+        // Fora do lugar (mais de 8px do topo da seção, já com o espaço do cabeçalho): rola de novo
+        const offset = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
+        if (Math.abs(element.getBoundingClientRect().top - offset) > 8) element.scrollIntoView({ block: "start" });
+      });
+    }
+  }, [homeProducts, homeProductsError, searchStr]);
+
   // Limpeza de estados transacionais e blindagem contra persistência de cache de navegador
   useEffect(() => {
     setLoading(false);
@@ -305,10 +344,17 @@ export function ProdutosHome() {
       // 🚀 FLUXO DIRETO (Ex: Seguros, Equity). Pula a vitrine, vai direto pro Form.
       // =========================================================================
       if (config.isDirect) {
+        // Sem login: a assinatura da visita anônima (guardada na aba) vai no destino do login, para
+        // ele gravar o cliente como dono dela; depois do login o CONSULT é refeito (`sbx-auth`)
+        const originUrl = new URL(currentHref);
+        originUrl.searchParams.delete("visit_sig");
+        const visitSignature = sessionToken ? null : visitSignatureFor(existingVisitId);
+        if (visitSignature) originUrl.searchParams.set("visit_sig", visitSignature);
+
         const payload = {
           action: "CONSULT",
           product_id: config.productId,
-          origin_url: currentHref,
+          origin_url: originUrl.toString(),
           ...(existingVisitId && { visit_id: existingVisitId }),
           ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),
           interaction_context: {

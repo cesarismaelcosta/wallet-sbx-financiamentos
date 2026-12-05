@@ -11,17 +11,39 @@
  * 1. Sanitização: Normaliza headers de requisição vindos de CDNs, Proxies e Supabase Edge.
  * 2. Fingerprinting: Gera a assinatura básica para identificar o contexto da requisição.
  * 3. Resiliência: Implementa fallback de IP-API com tratamento estrito de IPs locais/loopback.
- * 
+ * 4. Geo só com o país (decisão 2026-11-29): grava o país do `cf-ipcountry` (a Cloudflare do
+ *    Supabase entrega de graça em toda requisição); cidade e estado ficam "N/A".
+ *    A consulta ao ip-api.com ficou COMENTADA (`resolveGeoFallback`, abaixo): o plano gratuito
+ *    NÃO PODE SER USADO COMERCIALMENTE (termos do ip-api: só uso não comercial), só funciona por
+ *    HTTP (o IP do cliente trafega sem criptografia) e limita 45 consultas/min por IP de saída
+ *    (compartilhado no Supabase); além disso travava as telas quando não respondia.
+ *    RESSALVA: cidade e estado (auditoria) exigem um serviço de geolocalização PAGO (ex.: ip-api
+ *    Pro, ipinfo) ou a base MaxMind GeoLite2 local; a avaliar. Para religar, trocar a URL pela do
+ *    serviço contratado e descomentar.
+ *
  * @author Cesar Ismael Pereira da Costa
+ * @author Claude
  */
 
 import type { OriginDetails } from "./types.ts";
 import { verifySignedClientIp } from "./client-ip.ts";
 
-// Timeout do fallback de geo (ip-api.com): teto de segurança para não travar a function
-// inteira se o serviço externo ficar indisponível — mas alto o bastante pra confiarmos que
-// só dispara em exceções raras, não no caminho normal (decisão: 2026-09-15, ver discussão).
-const GEO_TIMEOUT_MS = 10_000;
+// [DESATIVADO 2026-11-29] ip-api.com: o plano gratuito não pode ser usado comercialmente (ver
+// cabeçalho, item 4). Mantido comentado para referência, junto com `resolveGeoFallback`.
+// // Timeout do fallback de geo (ip-api.com). [2026-11-29] Era 10 s (decisão de 2026-09-15): acima
+// // do limite da tela (8 s, `TIMEOUT_FAST`), então quando o ip-api não respondia a tela desistia
+// // (ex.: "Tentar novamente" na home sem login). Agora: tenta e, sem resposta, segue sem cidade/estado.
+// const GEO_TIMEOUT_MS = 2_000;
+//
+// // Depois de uma falha (sem resposta, resposta vazia ou recusa), as próximas consultas desta
+// // instância não vão ao ip-api por este tempo: seguem sem cidade/estado na hora.
+// const GEO_PAUSE_AFTER_FAILURE_MS = 60_000;
+// let geoPausedUntil = 0;
+//
+// // Cache das respostas boas por IP (menos consultas ao limite de 45/min do plano gratuito)
+// const GEO_CACHE_TTL_MS = 60 * 60 * 1000;
+// const GEO_CACHE_MAX = 500;
+// const geoCache = new Map<string, { value: { country: string; state: string; city: string }; expiresAt: number }>();
 
 /**
  * @function parseUserAgent
@@ -120,7 +142,7 @@ export function captureInfrastructureSync(
   // isso nunca acontecia, e toda linha dependia do fallback externo até pro
   // país, que já estava disponível instantaneamente. Agora aproveitamos o
   // país assim que ele vier, e `geoPending` passa a significar só "falta
-  // cidade/estado" — que é o que o `login-geo-resolver` (cron) resolve depois.
+  // cidade/estado" — hoje sem consulta externa (cabeçalho, item 4): cidade e estado ficam "N/A".
   const hasCountry = !!(geo.country && geo.country !== "XX");
   const hasCity = !!geo.city;
   const geoPending = !isLocalIp && !hasCity;
@@ -142,66 +164,78 @@ export function captureInfrastructureSync(
   } as OriginDetails & { geoPending: boolean };
 }
 
-/**
- * @function resolveGeoFallback
- * @description Isola só a chamada externa (ip-api.com) que antes rodava
- * embutida em `captureInfrastructure`. Pensada para ser disparada via
- * `EdgeRuntime.waitUntil()` DEPOIS de já ter respondido o cliente — quem
- * precisa do geo antes de prosseguir (ex: `captureInfrastructure` abaixo)
- * continua podendo dar `await` normalmente.
- */
-export async function resolveGeoFallback(
-  ip: string,
-): Promise<{ country: string; state: string; city: string } | null> {
-  // 🛡️ [TIMEOUT]: telemetria não pode travar o fluxo crítico esperando um
-  // serviço externo gratuito (ip-api.com) que não tem SLA. Mesmo padrão de
-  // AbortController já usado no fetch upstream da Superbid (hydrate-data.ts).
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEO_TIMEOUT_MS);
-
-  try {
-    const res = await fetch(`http://ip-api.com/json/${ip}?fields=status,countryCode,regionName,city`, {
-      signal: controller.signal,
-    });
-    const fallback = await res.json();
-
-    // Validação estrita: Só aceita o payload se a API retornar status de sucesso legítimo
-    if (fallback?.status === "success" && fallback?.countryCode) {
-      return {
-        country: fallback.countryCode,
-        state: fallback.regionName || "N/A",
-        city: fallback.city || "N/A",
-      };
-    }
-    return null;
-  } catch (e) {
-    const reason = (e as Error | null)?.name === "AbortError" ? "TIMEOUT" : "NETWORK";
-    console.warn(`[sbX Infrastructure] Falha no fallback de Geo (${reason}):`, (e as Error | null)?.message);
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
+// [DESATIVADO 2026-11-29] Consulta de cidade/estado no ip-api.com. NÃO usar o plano gratuito:
+// é só para uso não comercial (termos do ip-api), só HTTP e 45 consultas/min por IP de saída.
+// Para religar com um serviço PAGO: trocar a URL, descomentar e voltar a chamar em
+// `captureInfrastructure` e no `log-access`.
+// /**
+//  * @function resolveGeoFallback
+//  * @description Isola só a chamada externa (ip-api.com) que antes rodava
+//  * embutida em `captureInfrastructure`. Pensada para ser disparada via
+//  * `EdgeRuntime.waitUntil()` DEPOIS de já ter respondido o cliente — quem
+//  * precisa do geo antes de prosseguir (ex: `captureInfrastructure` abaixo)
+//  * continua podendo dar `await` normalmente.
+//  */
+// export async function resolveGeoFallback(
+//   ip: string,
+// ): Promise<{ country: string; state: string; city: string } | null> {
+//   const now = Date.now();
+//   const cached = geoCache.get(ip);
+//   if (cached && cached.expiresAt > now) return cached.value;
+//   // Pausa depois de uma falha: segue sem cidade/estado, sem esperar
+//   if (now < geoPausedUntil) return null;
+//
+//   // 🛡️ [TIMEOUT]: telemetria não pode travar o fluxo crítico esperando um
+//   // serviço externo gratuito (ip-api.com) que não tem SLA. Mesmo padrão de
+//   // AbortController já usado no fetch upstream da Superbid (hydrate-data.ts).
+//   const controller = new AbortController();
+//   const timer = setTimeout(() => controller.abort(), GEO_TIMEOUT_MS);
+//
+//   try {
+//     const res = await fetch(`http://ip-api.com/json/${ip}?fields=status,countryCode,regionName,city`, {
+//       signal: controller.signal,
+//     });
+//     // Recusa do serviço (ex.: 429, limite do plano): pausa as consultas
+//     if (!res.ok) {
+//       geoPausedUntil = Date.now() + GEO_PAUSE_AFTER_FAILURE_MS;
+//       return null;
+//     }
+//     const fallback = await res.json();
+//
+//     // Validação estrita: Só aceita o payload se a API retornar status de sucesso legítimo
+//     if (fallback?.status === "success" && fallback?.countryCode) {
+//       const value = {
+//         country: fallback.countryCode,
+//         state: fallback.regionName || "N/A",
+//         city: fallback.city || "N/A",
+//       };
+//       if (geoCache.size >= GEO_CACHE_MAX) geoCache.delete(geoCache.keys().next().value as string);
+//       geoCache.set(ip, { value, expiresAt: now + GEO_CACHE_TTL_MS });
+//       return value;
+//     }
+//     // IP sem localização (status "fail" só deste IP): segue sem pausar as outras consultas
+//     return null;
+//   } catch (e) {
+//     const reason = (e as Error | null)?.name === "AbortError" ? "TIMEOUT" : "NETWORK";
+//     // Sem resposta ou resposta vazia: pausa as consultas
+//     console.warn(`[sbX Infrastructure] Falha no fallback de Geo (${reason}):`, (e as Error | null)?.message);
+//     geoPausedUntil = Date.now() + GEO_PAUSE_AFTER_FAILURE_MS;
+//     return null;
+//   } finally {
+//     clearTimeout(timer);
+//   }
+// }
 
 /**
  * @function captureInfrastructure
  * @description Comportamento e assinatura IDÊNTICOS aos de sempre — mantido
  * para não mudar nada nos callers que já dependem de ter o geo pronto ANTES
  * de prosseguir (simulation-handler, orchestrator, fandi-service). Por baixo,
- * agora é só `captureInfrastructureSync` + `resolveGeoFallback` quando falta.
+ * agora é só `captureInfrastructureSync` (a consulta de cidade/estado está desativada, item 4).
  */
 export async function captureInfrastructure(req: Request): Promise<OriginDetails> {
   const trustedClientIp = await verifySignedClientIp(req);
-  const { geoPending, ...fast } = captureInfrastructureSync(req, trustedClientIp);
-
-  if (!geoPending) {
-    return fast as OriginDetails;
-  }
-
-  const resolved = await resolveGeoFallback(fast.ip_address);
-  if (!resolved) {
-    return fast as OriginDetails;
-  }
-
-  return { ...fast, ...resolved } as OriginDetails;
+  // [2026-11-29] Sem consulta externa: país do `cf-ipcountry`; cidade e estado "N/A" (cabeçalho, item 4)
+  const { geoPending: _geoPending, ...fast } = captureInfrastructureSync(req, trustedClientIp);
+  return fast as OriginDetails;
 }

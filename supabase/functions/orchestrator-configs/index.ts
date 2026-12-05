@@ -22,7 +22,9 @@
  *   - Mais de uma linha para o mesmo botão (ex.: Carros PF e PJ): vale o
  *     estado mais aberto (visible > coming_soon > hidden) e a menor ordem.
  *   - `hidden` e botões sem linha na tabela NÃO vêm na resposta (não aparecem).
- *   - Independe de is_active (que segue valendo só para a cascata).
+ *   - Linha inativa (is_active = false) conta como `hidden` (2026-11-30): rota
+ *     desativada não aparece na home, qualquer que seja o home_status. Antes a home
+ *     ignorava o is_active, e um botão `visible` de rota inativa dava erro no clique.
  *   - Lotes abertos (coluna home_offer_filter, migração 20261128100000): botão
  *     `visible` com filtro preenchido é conferido na Superbid (offer-query, mesma
  *     consulta da `sbx-offer-query`: keyword + o filtro, pageSize=1, lê o `total`).

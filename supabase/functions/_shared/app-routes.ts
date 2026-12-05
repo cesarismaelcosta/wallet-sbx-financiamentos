@@ -11,6 +11,7 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 /** Rota padrão de destino após login/handoff quando não há jornada específica sendo restaurada. */
@@ -21,3 +22,6 @@ export const HOME_ROUTES: string[] = ["/", HOME_ROUTE];
 
 /** Rota de login, usada como fallback quando a sessão está ausente, expirada ou inválida. */
 export const SIGNIN_ROUTE = "/accounts/signin";
+
+/** Tela de erro da jornada (código do erro na URL), a mesma usada pela ponte `/gate`. */
+export const JOURNEY_ERROR_ROUTE = "/financialGatewayGate";

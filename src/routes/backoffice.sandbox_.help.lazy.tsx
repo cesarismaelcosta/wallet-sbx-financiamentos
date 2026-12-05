@@ -230,11 +230,26 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Como o Sandbox abre a home?",
-                    a: <>No card "Landing Wallet SBX":</>,
+                    a: <>No card "Serviços Financeiros SBX":</>,
                     bullets: [
                       <><b>Ir para produtos (form):</b> envia o token da Superbid para a <Code>financial-gateway-gate</Code> num formulário (como a Superbid faz) e abre a home já logado.</>,
                       <><b>Ir para produtos (fetch - debug):</b> a mesma chamada, mas mostra a resposta da função na tela em vez de navegar.</>,
                       <><b>Ir para produtos (sem login):</b> abre <Code>/produtos</Code> numa aba nova, sem sessão, com as UTMs do Sandbox. Serve para testar a home pública, a visita anônima e o login a partir dela.</>,
+                      <><b>Ir para produtos (ponte /gate sem token):</b> posta na ponte <Code>/gate</Code> sem <Code>auth_token</Code>, como a Superbid faria com a pessoa sem login lá. A ponte abre a home sem login, com as UTMs do Sandbox, sem chamar a <Code>financial-gateway-gate</Code>. Os banners têm o mesmo link ("Ponte /gate sem token"), e o "simular erro" das ofertas e dos produtos diretos tem o botão "Ponte /gate sem token" (login e, depois dele, a simulação ou o formulário).</>,
+                    ],
+                  },
+                  {
+                    q: "Para que serve a prateleira de banners?",
+                    a: <>No fim do Sandbox, "Banners da Wallet SBX nos sites da SBX" mostra os banners da Wallet e a chamada certa de cada um (lista <Code>SBX_BANNERS</Code>):</>,
+                    bullets: [
+                      <>Banner da Wallet (largura toda): home <Code>/produtos</Code>. "Financie seu veículo": <Code>/produtos/ofertas?flow=Veículos</Code>. Cartão: <Code>/produtos/ofertas?flow=Cartão</Code>.</>,
+                      <>UTMs: <Code>utm_source=superbid</Code>, <Code>utm_medium=banner</Code> e <Code>utm_campaign</Code> por banner (<Code>wallet_home</Code>, <Code>wallet_veiculos</Code>, <Code>wallet_cartao</Code>).</>,
+                      <>Clicar na imagem ou em "Abrir sem login": aba nova, como um visitante vindo do banner. "Abrir logado": pela ponte do app (<Code>/gate</Code>, como a Superbid), com o mesmo destino e UTMs; a ponte aceita o destino de página (<Code>target_url</Code>), só caminho interno do app. "Copiar link": a URL de produção que deveria ir no site.</>,
+                      <>"Ver código" abre o painel "Código da chamada": o link do banner (visitante sem login) e o formulário da ponte <Code>/gate</Code> (pessoa já logada na Superbid, com o token de acesso no corpo, nunca na URL).</>,
+                      <>Nas ofertas, "ver código" embaixo de cada botão (Form, Nova Aba, Ponte /gate, Debug) abre o mesmo painel, com o que o botão faz, para onde vai (Edge Function no Supabase ou ponte <Code>/gate</Code>) e o código com os valores reais da oferta. O token aparece sempre como texto de exemplo.</>,
+                      <>Todo botão do Sandbox tem "ver código" (cards da home, Seguros e Car Equity, consulta de oferta, login e perfil, ofertas e banners). O painel tem 4 abas, montadas em <Code>src/lib/sandbox-call-guides.ts</Code>: <b>Como funciona</b> (formulário, fetch ou ponte <Code>/gate</Code>, e os erros); <b>Como o Sandbox chama</b> (código e tabela de campos, inclusive UTMs); <b>Como a Superbid deve chamar</b> (código para o site, com os campos de lá: botão "Simular" da oferta, banners e produtos diretos, no endereço de produção); <b>Como testar</b> (cenários felizes e de erro, com código de Console pronto, como no manual de homologação, e a tabela de problemas comuns).</>,
+                      <>Hoje, no site da Superbid, esses banners levam à busca da própria Superbid ou ao Exchange, e não à Wallet.</>,
+                      <>Imagens em <Code>public/assets/banners/</Code>.</>,
                     ],
                   },
                   {
@@ -413,18 +428,31 @@ function SandboxHelpPage() {
                     bullets: [
                       <><b>"Entrar" do cabeçalho:</b> <Code>callPublicSignin</Code> pede à <Code>public-gateway</Code> o login com o destino assinado da página atual. Os ids da visita só entram se a assinatura conferir e a visita não tiver dono.</>,
                       <><b>"Simular" ou botão com cadeado:</b> o servidor responde sem sessão (<Code>UNAUTHORIZED</Code>) com o destino assinado; a página de volta leva a assinatura da visita (só no destino, não na barra do navegador).</>,
-                      <><b>No login (<Code>sbx-auth</Code>):</b> confere o dono da visita do destino. Visita do próprio cliente: mantém. Visita sem dono e com a assinatura certa: o orquestrador grava o cliente como dono. Sem assinatura, de outra pessoa ou inexistente: abre uma visita nova. A assinatura sai do destino antes de seguir.</>,
+                      <><b>No login (<Code>sbx-auth</Code>):</b> confere o dono da visita do destino. Visita do próprio cliente: mantém. Visita sem dono e com a assinatura certa: o orquestrador grava o cliente como dono. Sem assinatura ou inexistente: abre uma visita nova. De outra pessoa: descarta e vai para a home. A assinatura sai do destino antes de seguir.</>,
                       <>Um dono por visita: índice único <Code>visit_entities_visit_id_key</Code>, e o orquestrador grava com <Code>ON CONFLICT (visit_id) DO NOTHING</Code>.</>,
                       <>A gravação do dono é feita antes de o login responder (<Code>orchestrator</Code> v3.1.3). Assim a próxima chamada da tela já encontra a visita como do cliente.</>,
                     ],
                   },
                   {
-                    q: "Como a simulação continua depois do login?",
-                    a: <>Na lista de ofertas, o "Simular" leva o lote junto até o login:</>,
+                    q: "Como funciona a ponte /gate (botão e banners da Superbid)?",
+                    a: <>A Superbid posta o formulário em <Code>/gate</Code> do app (<Code>src/routes/gate.ts</Code>), nunca no endereço do Supabase:</>,
                     bullets: [
-                      <>A página de volta enviada ao servidor (corpo <Code>origin_url</Code> e header <Code>x-original-url</Code>) leva <Code>simulate_offer</Code> e <Code>simulate_product</Code>.</>,
-                      <>Depois do login, já com sessão, a lista tira esses dois parâmetros da URL e dispara a simulação do lote; a tela de simulação abre sozinha.</>,
-                      <>Vale também para quem estava logado e teve a sessão vencida.</>,
+                      <>A <Code>/gate</Code> só aceita origem <Code>superbid.net</Code> ou o próprio app, guarda os campos na aba (uso único; o token nunca vai na URL) e o navegador chama a <Code>financial-gateway-gate</Code> com o IP real.</>,
+                      <>Sem <Code>environment</Code>, vale o ambiente do app (<Code>getDefaultSbxEnvironment</Code>). Sem nenhuma UTM, <Code>utm_source</Code> = domínio de quem chamou (ex.: <Code>www.superbid.net</Code>) e <Code>utm_medium</Code> = <Code>gate</Code>.</>,
+                      <>Destino: com <Code>offer_id</Code>, a simulação da oferta; com <Code>target_url</Code> (banners), a página; com <Code>product_id</Code>, o formulário do produto. Abre sempre só o caminho, no domínio do app.</>,
+                      <>Home numa seção: <Code>target_url=/produtos?secao=cartao</Code> (ou no link, <Code>/produtos?secao=cartao</Code>) abre a home rolada até a seção. Valores: os ids do menu da home (<Code>seguranca</Code>, <Code>cartao</Code>, <Code>veiculos</Code>, <Code>imoveis</Code>, <Code>emprestimos</Code>, <Code>seguros</Code>). Os banners de Veículos e Cartão mostram essa opção no "ver código", em vez da lista de ofertas.</>,
+                      <>Sem token (pessoa sem login na Superbid), a mesma chamada funciona: com <Code>target_url</Code>, a <Code>/gate</Code> abre a página sem login, com as UTMs (se a página exigir login, ela mesma pede); com oferta ou produto, vai para o login da Wallet e, depois de entrar, direto para a simulação ou o formulário.</>,
+                      <>Token da Superbid vencido ou inválido: vai para o login da Wallet (sem aviso de sessão expirada) com o destino assinado, e a jornada segue direto depois de entrar. Os outros erros vão para <Code>/financialGatewayGate</Code>, que volta para o <Code>return_uri</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Como a simulação continua depois do login?",
+                    a: <>O destino assinado do login leva a ação pedida, e o <Code>sbx-auth</Code> a refaz depois de entrar:</>,
+                    bullets: [
+                      <>No "Simular" da lista ou num produto da home sem sessão, o <Code>session-guard</Code> assina no destino a ação (<Code>CONSULT</Code>), o lote, o produto e as UTMs do clique. Na ponte <Code>/gate</Code> (token ausente, vencido ou inválido), a <Code>financial-gateway-gate</Code> assina o mesmo.</>,
+                      <>Depois do login, o <Code>sbx-auth</Code> refaz o <Code>CONSULT</Code> no orquestrador, que decide a rota: a pessoa vai direto para a simulação ou o formulário, sem passar pela lista, com a mesma visita.</>,
+                      <>Se o <Code>CONSULT</Code> falhar (ex.: lote vendido), o login vale e a pessoa vai para <Code>/financialGatewayGate</Code> com o código do erro, que volta para a página de origem.</>,
+                      <>Link de uma simulação aberto sem login: a página pede o login com o destino assinado e, depois de entrar, volta para a simulação se a visita for de quem entrou; de outra pessoa, vai para a home.</>,
                     ],
                   },
                 ]}
@@ -479,6 +507,9 @@ function SandboxHelpPage() {
                       <>Header <Code>x-access-token</Code> (chamada com <Code>fetch</Code>).</>,
                       <>Campo <Code>auth_token</Code> de um formulário (<Code>{"<form method=\"POST\">"}</Code>), como faz a Superbid.</>,
                       <>Logo depois de ler, o <Code>auth_token</Code> é apagado do payload, para não seguir para o orquestrador.</>,
+                      <>O destino abre sempre no domínio do app: vem da origem da chamada quando é o próprio app (ponte <Code>/gate</Code> ou Sandbox), de <Code>FRONTEND_URL</Code>, da URL do orquestrador ou do <Code>target_url</Code>. Nunca do <Code>return_uri</Code>, que é a página do parceiro e serve só para voltar em erro.</>,
+                      <>Sem <Code>environment</Code>, vale <Code>production</Code> (a ponte <Code>/gate</Code> já manda o ambiente do app).</>,
+                      <>Token da Superbid vencido ou inválido: responde 401 <Code>SESSION_EXPIRED</Code> com <Code>fallback_url</Code> = login com o destino assinado. Sem token: responde 401 <Code>UNAUTHORIZED</Code> com o mesmo <Code>fallback_url</Code> e sem alerta de sistema. Depois do login a jornada segue: página → a própria página; oferta e/ou produto → o <Code>sbx-auth</Code> refaz o <Code>CONSULT</Code> e abre a simulação ou o formulário. As UTMs vão junto e o login grava a visita com elas. Sem aviso de sessão expirada. Os outros erros vão para <Code>/financialGatewayGate</Code>.</>,
                     ],
                   },
                   {
@@ -494,7 +525,7 @@ function SandboxHelpPage() {
                     q: "Como o CORS e as comparações de segredo são protegidos?",
                     a: <>Em <Code>_shared/security.ts</Code> e <Code>server.ts</Code>:</>,
                     bullets: [
-                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista de domínios aceitos (localhost, prévias <Code>.lovable.app</Code>, domínios corporativos) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
+                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista de domínios aceitos (localhost, prévias <Code>.lovable.app</Code>, <Code>superbid.net</Code> e <Code>sbxos.com</Code>, o domínio de produção da Wallet) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
                       <><Code>getSafeRedirectUrl()</Code> reduz a caminho interno qualquer endereço de fora da lista (evita redirecionamento para site externo).</>,
                       <>Segredos e assinaturas são comparados com <Code>safeCompare()</Code>, em tempo constante, para o tempo de resposta não revelar a chave.</>,
                     ],

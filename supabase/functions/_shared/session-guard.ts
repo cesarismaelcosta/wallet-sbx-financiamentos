@@ -29,7 +29,12 @@
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
- * @version 2.1.0 (destino assinado também sem sessão — home e ofertas públicas)
+ * [v2.2.0] Ação pedida: num POST com `action=CONSULT`, o destino assinado leva também a ação,
+ * o lote (`offer_id`) e o produto (`product_id`) do corpo, e as UTMs do `interaction_context`
+ * vão na URL de destino. Depois do login o `sbx-auth` refaz o CONSULT e o orquestrador decide a
+ * rota: o cliente vai direto para o que clicou.
+ *
+ * @version 2.2.0 (ação pedida no destino assinado)
  */
 
 import { validateRequest, type AuthContext } from "./auth.ts";
@@ -89,6 +94,10 @@ export async function resolveSessionPerimeter(
     let intentVisitId: string | null = null;
     let intentUpdateId: string | null = null;
     let intentTargetUrl = originPath;
+    // Ação pedida antes do login (só CONSULT): refeita pelo `sbx-auth` depois dele
+    let intentAction: "CONSULT" | null = null;
+    let intentOfferId: string | null = null;
+    let intentProductId: number | null = null;
 
     if (req.method === "POST" && rawBody) {
       try {
@@ -118,6 +127,18 @@ export async function resolveSessionPerimeter(
         const qParams = new URLSearchParams(query);
         if (intentVisitId) qParams.set("visit_id", intentVisitId);
         if (intentUpdateId) qParams.set("visit_update_id", intentUpdateId);
+
+        if (String(thin.action || "").toUpperCase() === "CONSULT") {
+          intentAction = "CONSULT";
+          intentOfferId = thin.offer_id ? String(thin.offer_id).slice(0, 32) : null;
+          intentProductId = Number(thin.product_id) || null;
+          // UTMs do clique: o `sbx-auth` as grava na visita e as tira da URL de volta
+          const context = (thin.interaction_context || {}) as Record<string, unknown>;
+          for (const key of ["utm_source", "utm_medium", "utm_campaign"]) {
+            const value = context[key];
+            if (typeof value === "string" && value) qParams.set(key, value.slice(0, 100));
+          }
+        }
 
         const queryStr = qParams.toString();
         intentTargetUrl = queryStr ? `${path}?${queryStr}` : path;
@@ -165,6 +186,9 @@ export async function resolveSessionPerimeter(
         visit_update_id: intentUpdateId,
         target_url: intentTargetUrl,
         origin_url: originPath,
+        action: intentAction,
+        offer_id: intentOfferId,
+        product_id: intentProductId,
       });
 
       const cleanAuthPath = authPath.split("?")[0] || SIGNIN_ROUTE;

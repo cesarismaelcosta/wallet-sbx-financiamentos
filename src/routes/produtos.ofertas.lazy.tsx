@@ -34,19 +34,19 @@
  * 7. {Veículos}: `flow=Veículos` (ou `Veiculos`) mostra a escolha entre Carros e Caminhões.
  *    Abre em Carros; se Carros não tiver lotes, abre em Caminhões. A opção sem lotes fica
  *    desabilitada com "Aguarde novos lotes" (quantidades lidas com `pageSize=1`).
- * 8. {Simulação depois do login}: no "Simular", a página de volta enviada ao servidor
- *    (`origin_url` do corpo, de onde sai o destino assinado, e `x-original-url`, opção
- *    `originPath` de `callOrchestrator`) leva o lote e o produto (`simulate_offer`/`simulate_product`)
- *    e, sem login, a assinatura da visita anônima guardada na aba (`visit_sig`, nunca na barra
- *    do navegador). Se o login for pedido (sem sessão ou sessão
- *    expirada), o destino assinado volta para esta lista com esses parâmetros; já logado, a tela
- *    os tira da URL e dispara a simulação do lote. Sem sessão, o login abre sem o aviso de
- *    sessão expirada (`signinUrlWithoutExpiredNotice`).
+ * 8. {Simulação depois do login}: no "Simular" sem sessão (ou com a sessão expirada), o servidor
+ *    responde com o login e o destino assinado, que leva a ação pedida (CONSULT com o lote e o
+ *    produto, `_shared/session-guard.ts`). Depois do login o `sbx-auth` refaz o CONSULT e o
+ *    cliente vai direto para a simulação que o orquestrador decidir, sem voltar para esta lista.
+ *    Sem login, a página de volta (`origin_url` do corpo) leva a assinatura da visita anônima
+ *    guardada na aba (`visit_sig`, nunca na barra do navegador), para o login gravar o cliente
+ *    como dono dela. Sem sessão, o login abre sem o aviso de sessão expirada
+ *    (`signinUrlWithoutExpiredNotice`).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @author Claude
- * @version 9.3.0 (Lista sem login e Veículos)
+ * @version 9.5.0 (Simulação depois do login direto pelo orquestrador)
  */
 
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -145,10 +145,6 @@ const VEHICLE_FLOW_KEYS = ["Veículos", "Veiculos"];
 type VehicleKey = "Carros" | "Caminhões";
 const VEHICLE_KEYS: VehicleKey[] = ["Carros", "Caminhões"];
 const NO_LOTS_HINT = "Aguarde novos lotes";
-
-// Simulação pedida antes do login: lote e produto na URL de volta (tirados da URL ao voltar)
-const RESUME_OFFER_PARAM = "simulate_offer";
-const RESUME_PRODUCT_PARAM = "simulate_product";
 
 function OfferDetailsSBXPage() {
   const params = new URLSearchParams(window.location.search);
@@ -553,13 +549,14 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   // 🚀 [PERFORMANCE]: useCallback — precisa chegar estável em CardOfferV pra
   // que o React.memo do card funcione (ver CardOfferV.tsx). Sem isso, cada
   // render do pai criava uma função nova e o memo nunca "pegava".
-  const handleSimulacao = useCallback(async (offerItem: CardOfferItem, idx: number, productIdOverride?: number) => {
+  /** Simula o lote (CONSULT no orquestrador); sem sessão, o servidor responde com o login. */
+  const handleSimulacao = useCallback(async (offerItem: CardOfferItem, idx: number) => {
     setSimulatingIndex(idx);
     setErrorIndex(null);
 
     try {
       const currentHref = window.location.href;
-      const productId = productIdOverride || currentFlow.product_id;
+      const productId = currentFlow.product_id;
 
       const cartVisitId = visitCursorRef.current.visitId;
       const cartVisitUpdateId = visitCursorRef.current.visitUpdateId;
@@ -567,19 +564,13 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
       const rawOffer = offerItem?.offer || offerItem;
       const targetOfferId = rawOffer?.offer_id || rawOffer?.id;
 
-      // URL de volta com o lote e o produto: se o login for pedido, a simulação continua depois dele
+      // Página de volta (origem do destino assinado, se o login for pedido)
       const resumeUrl = new URL(currentHref);
-      resumeUrl.searchParams.delete(RESUME_OFFER_PARAM);
-      resumeUrl.searchParams.delete(RESUME_PRODUCT_PARAM);
       resumeUrl.searchParams.delete("visit_sig");
       // Sem login: a assinatura da visita (guardada nesta aba) vai só no destino do login, que o
       // servidor assina; o login confere e só então grava o cliente como dono da visita
       const visitSignature = sessionToken ? null : visitSignatureFor(cartVisitId);
       if (visitSignature) resumeUrl.searchParams.set("visit_sig", visitSignature);
-      if (targetOfferId) {
-        resumeUrl.searchParams.set(RESUME_OFFER_PARAM, String(targetOfferId));
-        resumeUrl.searchParams.set(RESUME_PRODUCT_PARAM, String(productId));
-      }
 
       const payload = {
         action: "CONSULT",
@@ -637,24 +628,6 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
       setErrorIndex(idx);
     }
   }, [currentFlow.product_id, flowKey, navigate, sessionToken]);
-
-  // Volta do login com uma simulação pedida antes dele: tira lote e produto da URL e simula
-  const hasResumedSimulation = useRef(false);
-  useEffect(() => {
-    if (!sessionToken || hasResumedSimulation.current) return;
-    const params = new URLSearchParams(window.location.search);
-    const offerId = params.get(RESUME_OFFER_PARAM);
-    if (!offerId) return;
-    hasResumedSimulation.current = true;
-
-    const productId = Number(params.get(RESUME_PRODUCT_PARAM)) || undefined;
-    params.delete(RESUME_OFFER_PARAM);
-    params.delete(RESUME_PRODUCT_PARAM);
-    navigate({ to: window.location.pathname as any, search: Object.fromEntries(params.entries()) as any, replace: true });
-
-    // Sem card na tela para esse lote: índice -1 (os cards ficam bloqueados enquanto simula)
-    handleSimulacao({ offer: { offer_id: offerId } } as CardOfferItem, -1, productId);
-  }, [sessionToken, handleSimulacao, navigate]);
 
   // =========================================================================
   // RENDERIZAÇÃO: Estado Crítico (Catastrófico)

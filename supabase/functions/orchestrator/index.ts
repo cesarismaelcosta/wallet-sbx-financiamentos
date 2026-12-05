@@ -1,7 +1,7 @@
 /**
  * @fileoverview ORQUESTRADOR CENTRAL (Gateway de Roteamento Bilateral & Fast Path)
  * @path supabase/functions/orchestrator/index.ts
- * @version 3.1.3
+ * @version 3.1.4 (OFFER_NOT_AVAILABLE com a mensagem de oferta indisponível)
  *
  * ============================================================================
  * PRINCÍPIOS DE ARQUITETURA E ROTEAMENTO
@@ -112,9 +112,10 @@ function toUiError(err: unknown, fallbacks: { origin: string; auth: string }, me
 
   const raw = String((err as Error | null | undefined)?.message || "");
 
-  if (raw.includes("OFFER_NOT_FOUND")) {
+  // OFFER_NOT_AVAILABLE (lote vendido ou fora da API, `gateKeeper`/hidratação): mesma mensagem
+  if (raw.includes("OFFER_NOT_FOUND") || raw.includes("OFFER_NOT_AVAILABLE")) {
     message = "Esta oferta nao esta mais disponivel ou nao foi encontrada.";
-    code = "OFFER_NOT_FOUND";
+    code = raw.includes("OFFER_NOT_AVAILABLE") ? "OFFER_NOT_AVAILABLE" : "OFFER_NOT_FOUND";
     // Usa o fallback padrão definido acima (GET = "/", POST = origin)
     
   } else if (raw.includes("INVALID_RELATIONSHIP")) {

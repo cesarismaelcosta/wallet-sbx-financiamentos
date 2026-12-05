@@ -22,6 +22,7 @@ import { Route as ProdutosRouteImport } from './routes/produtos'
 import { Route as SbxpayRouteImport } from './routes/sbxpay'
 import { Route as SegurosRouteImport } from './routes/seguros'
 import { Route as AccountsSigninRouteImport } from './routes/accounts.signin'
+import { Route as BackofficeSandboxRouteImport } from './routes/backoffice.sandbox'
 import { Route as ProdutosOfertasRouteImport } from './routes/produtos.ofertas'
 
 const BackofficeIndexLazyRouteImport = createFileRoute('/backoffice/')()
@@ -41,9 +42,6 @@ const BackofficeReportsLazyRouteImport = createFileRoute(
   '/backoffice/reports',
 )()
 const BackofficeRoutesLazyRouteImport = createFileRoute('/backoffice/routes')()
-const BackofficeSandboxLazyRouteImport = createFileRoute(
-  '/backoffice/sandbox',
-)()
 const BackofficeSimulationsLazyRouteImport = createFileRoute(
   '/backoffice/simulations',
 )()
@@ -194,7 +192,7 @@ const BackofficeRoutesLazyRoute = BackofficeRoutesLazyRouteImport.update({
 } as any).lazy(() =>
   import('./routes/backoffice.routes.lazy').then((d) => d.Route),
 )
-const BackofficeSandboxLazyRoute = BackofficeSandboxLazyRouteImport.update({
+const BackofficeSandboxRoute = BackofficeSandboxRouteImport.update({
   id: '/sandbox',
   path: '/sandbox',
   getParentRoute: () => BackofficeRoute,
@@ -303,6 +301,7 @@ export interface FileRoutesByFullPath {
   '/sbxpay': typeof SbxpayRoute
   '/seguros': typeof SegurosRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
+  '/backoffice/sandbox': typeof BackofficeSandboxRoute
   '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
@@ -312,7 +311,6 @@ export interface FileRoutesByFullPath {
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/reports': typeof BackofficeReportsLazyRoute
   '/backoffice/routes': typeof BackofficeRoutesLazyRoute
-  '/backoffice/sandbox': typeof BackofficeSandboxLazyRoute
   '/backoffice/simulations': typeof BackofficeSimulationsLazyRoute
   '/backoffice/users': typeof BackofficeUsersLazyRoute
   '/emprestimos/auto-equity': typeof EmprestimosAutoEquityLazyRoute
@@ -336,6 +334,7 @@ export interface FileRoutesByTo {
   '/sbxpay': typeof SbxpayRoute
   '/seguros': typeof SegurosRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
+  '/backoffice/sandbox': typeof BackofficeSandboxRoute
   '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
@@ -345,7 +344,6 @@ export interface FileRoutesByTo {
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/reports': typeof BackofficeReportsLazyRoute
   '/backoffice/routes': typeof BackofficeRoutesLazyRoute
-  '/backoffice/sandbox': typeof BackofficeSandboxLazyRoute
   '/backoffice/simulations': typeof BackofficeSimulationsLazyRoute
   '/backoffice/users': typeof BackofficeUsersLazyRoute
   '/emprestimos/auto-equity': typeof EmprestimosAutoEquityLazyRoute
@@ -372,6 +370,7 @@ export interface FileRoutesById {
   '/sbxpay': typeof SbxpayRoute
   '/seguros': typeof SegurosRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
+  '/backoffice/sandbox': typeof BackofficeSandboxRoute
   '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
@@ -381,7 +380,6 @@ export interface FileRoutesById {
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/reports': typeof BackofficeReportsLazyRoute
   '/backoffice/routes': typeof BackofficeRoutesLazyRoute
-  '/backoffice/sandbox': typeof BackofficeSandboxLazyRoute
   '/backoffice/simulations': typeof BackofficeSimulationsLazyRoute
   '/backoffice/users': typeof BackofficeUsersLazyRoute
   '/emprestimos/auto-equity': typeof EmprestimosAutoEquityLazyRoute
@@ -409,6 +407,7 @@ export interface FileRouteTypes {
     | '/sbxpay'
     | '/seguros'
     | '/accounts/signin'
+    | '/backoffice/sandbox'
     | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
@@ -418,7 +417,6 @@ export interface FileRouteTypes {
     | '/backoffice/login'
     | '/backoffice/reports'
     | '/backoffice/routes'
-    | '/backoffice/sandbox'
     | '/backoffice/simulations'
     | '/backoffice/users'
     | '/emprestimos/auto-equity'
@@ -442,6 +440,7 @@ export interface FileRouteTypes {
     | '/sbxpay'
     | '/seguros'
     | '/accounts/signin'
+    | '/backoffice/sandbox'
     | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
@@ -451,7 +450,6 @@ export interface FileRouteTypes {
     | '/backoffice/login'
     | '/backoffice/reports'
     | '/backoffice/routes'
-    | '/backoffice/sandbox'
     | '/backoffice/simulations'
     | '/backoffice/users'
     | '/emprestimos/auto-equity'
@@ -477,6 +475,7 @@ export interface FileRouteTypes {
     | '/sbxpay'
     | '/seguros'
     | '/accounts/signin'
+    | '/backoffice/sandbox'
     | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
@@ -486,7 +485,6 @@ export interface FileRouteTypes {
     | '/backoffice/login'
     | '/backoffice/reports'
     | '/backoffice/routes'
-    | '/backoffice/sandbox'
     | '/backoffice/simulations'
     | '/backoffice/users'
     | '/emprestimos/auto-equity'
@@ -661,7 +659,7 @@ declare module '@tanstack/react-router' {
       id: '/backoffice/sandbox'
       path: '/sandbox'
       fullPath: '/backoffice/sandbox'
-      preLoaderRoute: typeof BackofficeSandboxLazyRouteImport
+      preLoaderRoute: typeof BackofficeSandboxRouteImport
       parentRoute: typeof BackofficeRoute
     }
     '/backoffice/simulations': {
@@ -752,6 +750,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface BackofficeRouteChildren {
+  BackofficeSandboxRoute: typeof BackofficeSandboxRoute
   BackofficeAlertsLazyRoute: typeof BackofficeAlertsLazyRoute
   BackofficeAuditLazyRoute: typeof BackofficeAuditLazyRoute
   BackofficeConfigsLazyRoute: typeof BackofficeConfigsLazyRoute
@@ -760,7 +759,6 @@ interface BackofficeRouteChildren {
   BackofficeLoginLazyRoute: typeof BackofficeLoginLazyRoute
   BackofficeReportsLazyRoute: typeof BackofficeReportsLazyRoute
   BackofficeRoutesLazyRoute: typeof BackofficeRoutesLazyRoute
-  BackofficeSandboxLazyRoute: typeof BackofficeSandboxLazyRoute
   BackofficeSimulationsLazyRoute: typeof BackofficeSimulationsLazyRoute
   BackofficeUsersLazyRoute: typeof BackofficeUsersLazyRoute
   BackofficeIndexLazyRoute: typeof BackofficeIndexLazyRoute
@@ -768,6 +766,7 @@ interface BackofficeRouteChildren {
 }
 
 const BackofficeRouteChildren: BackofficeRouteChildren = {
+  BackofficeSandboxRoute: BackofficeSandboxRoute,
   BackofficeAlertsLazyRoute: BackofficeAlertsLazyRoute,
   BackofficeAuditLazyRoute: BackofficeAuditLazyRoute,
   BackofficeConfigsLazyRoute: BackofficeConfigsLazyRoute,
@@ -776,7 +775,6 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeLoginLazyRoute: BackofficeLoginLazyRoute,
   BackofficeReportsLazyRoute: BackofficeReportsLazyRoute,
   BackofficeRoutesLazyRoute: BackofficeRoutesLazyRoute,
-  BackofficeSandboxLazyRoute: BackofficeSandboxLazyRoute,
   BackofficeSimulationsLazyRoute: BackofficeSimulationsLazyRoute,
   BackofficeUsersLazyRoute: BackofficeUsersLazyRoute,
   BackofficeIndexLazyRoute: BackofficeIndexLazyRoute,

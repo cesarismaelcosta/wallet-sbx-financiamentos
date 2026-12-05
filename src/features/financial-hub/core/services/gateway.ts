@@ -485,6 +485,8 @@ export async function callPublicSignin(payload: {
   visit_id?: string | null;
   visit_update_id?: string | null;
   visit_sig?: string | null;
+  /** Link de uma jornada (simulação): a visita com dono também vai no destino do login. */
+  journey_link?: boolean;
 }): Promise<string> {
   const { currentPath } = currentContext();
   // A visita só vai para o login com a assinatura dela (padrão: a guardada nesta aba)

@@ -14,13 +14,17 @@
  * 2. Suporte Nativo a Desenvolvimento Local: Libera qualquer variação de `localhost` ou `127.0.0.1` em qualquer porta.
  * 3. Suporte Nativo ao Ecossistema Lovable: Libera subdomínios de `lovable.app`, `lovableproject.com` e `lovable.dev`.
  * 4. Suporte Nativo à Produção Superbid/sbX: Libera domínios corporativos (`superbid.net`).
+ * 5. Domínio de produção da Wallet SBX (`servicosfinanceiros.sbxos.com`): libera `sbxos.com` e seus
+ *    subdomínios. Sem ele, o próprio app em produção tinha as chamadas recusadas pelo CORS e a
+ *    ponte /gate recusava a origem (GATE_ORIGIN_NOT_ALLOWED).
  *
  * IMPORTANTE: Não existe mais um modo "libera tudo" (wildcard "*"). Toda origem é validada
  * estritamente contra ALLOWED_DOMAIN_SUFFIXES abaixo. Quando a URL definitiva de produção
  * existir, adicione-a a essa lista (não reintroduza um wildcard).
  *
  * @author César Ismael Pereira da Costa
- * @version 4.0.0 (Remoção do modo wildcard "*"; allowlist estrita por sufixo de domínio)
+ * @author Claude
+ * @version 4.1.0 (Domínio de produção da Wallet SBX: sbxos.com)
  */
 
 import { debugLog } from "../_shared/logger.ts";
@@ -46,6 +50,9 @@ const ALLOWED_DOMAIN_SUFFIXES = [
 
   // Ecossistema Corporativo Superbid / sbX
   "superbid.net",
+
+  // Wallet SBX em produção (servicosfinanceiros.sbxos.com)
+  "sbxos.com",
 ];
 
 /**

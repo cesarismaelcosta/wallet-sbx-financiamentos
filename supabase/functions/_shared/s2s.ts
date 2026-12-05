@@ -12,13 +12,17 @@
  * 1. {Signed Signin Parameters}: Ferramenta utilizada pelo Orquestrador (no erro 401)
  *    para assinar os parâmetros da URL de Signin (`visit_id`, `visit_update_id`, `target_url`).
  *    Blinda a "memória do carrinho" contra ataques de adulteração (Open Redirect e IDOR).
+ *    [v1.1.0] Também leva a ação pedida antes do login (`action=CONSULT` com `offer_id` e/ou
+ *    `product_id`): depois do login o `sbx-auth` refaz essa ação no orquestrador, que decide a
+ *    rota (simulação do lote ou formulário do produto).
  * 2. {Signed S2S Entity}: Ferramenta utilizada pelo `sbx-auth` (BFF) após o login
  *    para chancelar o perfil do usuário recém-autenticado, permitindo que o
  *    Orquestrador confie na PII sem a necessidade de revalidar a sessão no banco.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
- * @version 1.0.0 (Zero-Trust Cryptographic Core)
+ * @author Claude
+ * @version 1.1.0 (ação pedida antes do login)
  */
 
 import { SignJWT, jwtVerify } from "https://deno.land/x/jose@v4.14.4/index.ts";
@@ -55,6 +59,12 @@ export interface SigninParameters {
   visit_update_id: string | null;
   target_url: string;
   origin_url: string;
+  /** Ação pedida antes do login: com `CONSULT`, o `sbx-auth` a refaz no orquestrador. */
+  action?: "CONSULT" | null;
+  /** Lote da ação pedida. */
+  offer_id?: string | null;
+  /** Produto da ação pedida. */
+  product_id?: number | null;
 }
 
 /**

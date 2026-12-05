@@ -83,6 +83,8 @@ interface PublicSigninBody {
   visit_update_id?: string;
   /** Assinatura da visita anônima (`visit_sig` da URL). */
   visit_sig?: string;
+  /** Link de uma jornada (páginas de simulação): a visita com dono também vai no destino. */
+  journey_link?: boolean;
 }
 
 /** Ambiente pedido pela tela: só `production` ou `staging`; qualquer outro valor vira `production`. */
@@ -210,17 +212,18 @@ async function buildSigninUrl(body: PublicSigninBody): Promise<string> {
   const informedVisitId = cleanText(body.visit_id, 64);
   const informedUpdateId = cleanText(body.visit_update_id, 64);
 
-  // Visita informada: só vale com a assinatura certa, se existir, o update for dela e ela ainda
-  // não tiver dono
+  // Visita informada: só vale se existir e o update for dela. Sem dono, exige a assinatura certa;
+  // com dono, só no link de uma jornada (`journey_link`), sem assinatura: o `sbx-auth` só a
+  // devolve se o dono for quem entrou
   let visitId: string | null = null;
   let updateId: string | null = null;
+  let ownedVisit = false;
   const informedSignature = cleanText(body.visit_sig, 64);
   if (
     informedVisitId &&
     informedUpdateId &&
     UUID_PATTERN.test(informedVisitId) &&
-    UUID_PATTERN.test(informedUpdateId) &&
-    (await verifyVisitSignature(informedVisitId, informedSignature))
+    UUID_PATTERN.test(informedUpdateId)
   ) {
     const [visit] = await sql`
       SELECT EXISTS (
@@ -228,7 +231,11 @@ async function buildSigninUrl(body: PublicSigninBody): Promise<string> {
                 WHERE u.id = ${informedUpdateId} AND u.visit_id = ${informedVisitId}
              ) AS found,
              EXISTS (SELECT 1 FROM public.visit_entities e WHERE e.visit_id = ${informedVisitId}) AS has_owner`;
-    if (visit?.found && !visit.has_owner) {
+    if (visit?.found && visit.has_owner && body.journey_link === true) {
+      visitId = informedVisitId;
+      updateId = informedUpdateId;
+      ownedVisit = true;
+    } else if (visit?.found && !visit.has_owner && (await verifyVisitSignature(informedVisitId, informedSignature))) {
       visitId = informedVisitId;
       updateId = informedUpdateId;
     }
@@ -240,11 +247,11 @@ async function buildSigninUrl(body: PublicSigninBody): Promise<string> {
   params.delete("visit_id");
   params.delete("visit_update_id");
   params.delete("visit_sig");
-  if (visitId && updateId && informedSignature) {
+  if (visitId && updateId) {
     params.set("visit_id", visitId);
     params.set("visit_update_id", updateId);
-    // O `sbx-auth` confere a assinatura de novo antes de gravar o dono
-    params.set("visit_sig", informedSignature);
+    // Visita sem dono: o `sbx-auth` confere a assinatura de novo antes de gravar o dono
+    if (!ownedVisit && informedSignature) params.set("visit_sig", informedSignature);
   }
   const targetUrl = params.toString() ? `${path}?${params.toString()}` : path;
 

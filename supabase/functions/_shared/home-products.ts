@@ -5,7 +5,8 @@
  * Lê as colunas home_key, home_status, home_order, home_offer_filter e offer_query_keyword de
  * `orchestrator_configs` e devolve como cada botão deve aparecer (visible / coming_soon /
  * no_offers; hidden não volta). Botão `visible` com filtro é conferido na Superbid (total 0 →
- * `no_offers`; falha → mantém `visible`). Regras completas no cabeçalho de
+ * `no_offers`; falha → mantém `visible`). Linha inativa (`is_active = false`) conta como `hidden`
+ * (2026-11-30): rota desativada não aparece na home. Regras completas no cabeçalho de
  * `orchestrator-configs/index.ts`.
  *
  * Usado por `orchestrator-configs` (`?mode=home`, com sessão) e `public-gateway`
@@ -83,7 +84,7 @@ export async function resolveHomeProducts(
 ) {
   const { data, error } = await supabase
     .from("orchestrator_configs")
-    .select("home_key, home_status, home_order, home_offer_filter, offer_query_keyword, entity_type")
+    .select("home_key, home_status, home_order, home_offer_filter, offer_query_keyword, entity_type, is_active")
     .not("home_key", "is", null);
 
   if (error) throw new Error(`Falha ao ler configurações da home: ${error.message}`);
@@ -108,7 +109,10 @@ export async function resolveHomeProducts(
 
   for (const row of data || []) {
     if (profile && row.entity_type && row.entity_type !== "PF+PJ" && row.entity_type !== profile) continue;
-    const status = rank[row.home_status] !== undefined ? row.home_status : "hidden";
+    // Rota inativa: nunca aparece na home (o clique não acharia configuração ativa na cascata)
+    const status = row.is_active === false
+      ? "hidden"
+      : rank[row.home_status] !== undefined ? row.home_status : "hidden";
     const order = typeof row.home_order === "number" ? row.home_order : null;
     const current = byKey.get(row.home_key);
     const offerFilter = typeof row.home_offer_filter === "string" ? row.home_offer_filter.trim() : "";

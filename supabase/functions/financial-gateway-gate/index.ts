@@ -1,7 +1,7 @@
 /**
  * @fileoverview EDGE GATEWAY DE ENTRADA (Autenticação Exclusiva SBX & Roteamento Stateless)
  * @path supabase/functions/financial-gateway-gate/index.ts
- * @version 6.1.0
+ * @version 6.4.0
  *
  * ============================================================================
  * 🤖 GEMINI ARCHITECTURE SPECIFICATION: ZERO-TRUST & STATELESS HANDOFF
@@ -22,13 +22,33 @@
  * 4. Roteamento Rápido: Repassa o ID da oferta para o Orquestrador (que fará a busca condicional).
  * 5. Emissão Stateless: Handoff seguro via fragmento da URL (Zero-Trust).
  *
- * [ALERTAS]: todo erro do gate (inclusive SESSION_EXPIRED) dispara o alerta de sistema
+ * [v6.2.0 - JORNADA PELA PONTE /gate]:
+ * 6. {Destino sempre no app}: o domínio da página de destino vem de onde a chamada partiu quando
+ *    é o próprio app (ponte /gate ou Sandbox), depois de `FRONTEND_URL`, da URL devolvida pelo
+ *    orquestrador ou do `target_url` (`resolveAppOrigin`). Nunca do `return_uri`: ele é a página
+ *    do parceiro (ex.: oferta na Superbid) e serve só para voltar em caso de erro.
+ * 7. {Ambiente}: sem `environment`, vale `production` (a ponte /gate já manda o ambiente do app).
+ * 8. {Token da Superbid vencido ou inválido}: continua respondendo 401 `SESSION_EXPIRED`, agora com
+ *    `fallback_url` = login com o destino assinado (`handoff_token`, `buildSigninFallback`). Depois
+ *    do login a jornada segue: página (`target_url`) → a própria página; oferta e/ou produto → o
+ *    destino assinado leva a ação (`action=CONSULT`) e o `sbx-auth` a refaz no orquestrador, que
+ *    decide a rota, como no caminho feliz (v6.3.0; antes ia para a lista de ofertas, rota fixa).
+ *    As UTMs recebidas vão junto no destino e o login grava a visita com elas. Os demais erros
+ *    continuam indo para a tela `/financialGatewayGate`.
+ * 9. {Sem token (v6.4.0)}: pessoa sem login na Superbid. Responde 401 `UNAUTHORIZED` com o mesmo
+ *    `fallback_url` (login com a ação assinada), sem alerta de sistema (é o caminho normal de quem
+ *    não está logado). A ponte /gate já abre direto, sem chamar a função, a página (`target_url`)
+ *    pedida sem token.
+ *
+ * [ALERTAS]: todo erro do gate (inclusive SESSION_EXPIRED) dispara o alerta de sistema, menos a
+ * chamada sem token (`UNAUTHORIZED`, v6.4.0), que é o caminho normal de quem não está logado. O alerta é
  * aqui, no servidor (`sendSystemAlert`, `_shared/alert.ts`), antes de responder. A tela
  * `/financialGatewayGate` não envia mais alerta: sem sessão ainda criada, a chamada dela
  * ao `notification-system-message` voltava 401 e o alerta se perdia.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -41,6 +61,7 @@ import { sendSystemAlert } from "../_shared/alert.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getSafeRedirectUrl, getSafeCorsOrigin } from "../_shared/security.ts";
 import type { BFFUserProfile, UpstreamDocument, UpstreamPhone } from "../_shared/types.ts";
+import { HOME_ROUTE, SIGNIN_ROUTE } from "../_shared/app-routes.ts";
 
 /** Corpo aceito pelo gate (form ou JSON). */
 type GatePayload = {
@@ -56,7 +77,7 @@ type GatePayload = {
   entity_id?: string | null;
   [key: string]: unknown;
 };
-import { signS2SEntity } from "../_shared/s2s.ts";
+import { signS2SEntity, signSigninParameters } from "../_shared/s2s.ts";
 
 const ENV_URLS = {
   production: {
@@ -74,6 +95,73 @@ const originFromUrl = (candidate?: string): string => {
   } catch (_) {
     return "";
   }
+};
+
+/** Domínios de parceiros que chamam a ponte (o destino nunca é montado num deles). */
+const PARTNER_DOMAINS = ["superbid.net"];
+
+/** O domínio é de um parceiro (ex.: www.superbid.net). */
+const isPartnerOrigin = (origin: string): boolean => {
+  try {
+    const hostname = new URL(origin).hostname;
+    return PARTNER_DOMAINS.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`));
+  } catch (_) {
+    return false;
+  }
+};
+
+/**
+ * Domínio do app onde a jornada abre. Ordem: origem da chamada quando é o próprio app (ponte /gate
+ * ou Sandbox), `FRONTEND_URL`, URL devolvida pelo orquestrador, `target_url`. Nunca o `return_uri`
+ * (página do parceiro). Só origens da lista de domínios aceitos (`getSafeCorsOrigin`).
+ */
+const resolveAppOrigin = (req: Request, candidates: (string | undefined)[] = []): string => {
+  const requestOrigin = getSafeCorsOrigin(req.headers.get("origin")) || "";
+  const ordered = [
+    requestOrigin && !isPartnerOrigin(requestOrigin) ? requestOrigin : "",
+    originFromUrl(Deno.env.get("FRONTEND_URL") || ""),
+    ...candidates.map((candidate) => originFromUrl(candidate)),
+  ];
+  for (const origin of ordered) {
+    const safeOrigin = origin ? getSafeCorsOrigin(origin) : "";
+    if (safeOrigin && !isPartnerOrigin(safeOrigin)) return safeOrigin;
+  }
+  return "";
+};
+
+/**
+ * Login com o destino assinado (`handoff_token`, 15 min) para o token da Superbid vencido ou
+ * inválido: depois do login a jornada segue. Com página (`target_url`), ela; com oferta e/ou
+ * produto, a ação (`CONSULT`), que o `sbx-auth` refaz no orquestrador (ele decide a rota). As UTMs
+ * recebidas vão junto.
+ */
+const buildSigninFallback = async (payload: GatePayload): Promise<string> => {
+  let targetPath = HOME_ROUTE;
+  const safeTarget = payload.target_url ? getSafeRedirectUrl(String(payload.target_url)) : "";
+  const hasTargetPage = safeTarget.startsWith("/") && !safeTarget.startsWith("//");
+  if (hasTargetPage) targetPath = safeTarget;
+  // Sem página: a ação do clique (lote e/ou produto), como o caminho feliz manda ao orquestrador
+  const offerId = !hasTargetPage && payload.offer_id ? String(payload.offer_id).slice(0, 32) : null;
+  const productId = !hasTargetPage ? Number(payload.product_id) || null : null;
+
+  const [path, query = ""] = targetPath.split("?");
+  const params = new URLSearchParams(query);
+  for (const key of ["utm_source", "utm_medium", "utm_campaign"] as const) {
+    const value = payload[key];
+    if (typeof value === "string" && value) params.set(key, value.slice(0, 100));
+  }
+  const targetUrl = params.toString() ? `${path}?${params.toString()}` : path;
+
+  const handoffToken = await signSigninParameters({
+    visit_id: null,
+    visit_update_id: null,
+    target_url: targetUrl,
+    origin_url: targetUrl,
+    action: offerId || productId ? "CONSULT" : null,
+    offer_id: offerId,
+    product_id: productId,
+  });
+  return `${SIGNIN_ROUTE}?handoff_token=${handoffToken}`;
 };
 
 // ✨ [FIX 3]: Resolve o domínio principal considerando extensões duplas (.com.br, .net.br)
@@ -178,6 +266,25 @@ serve(
     }
 
     if (!inputToken) {
+      // [v6.4.0] Sem token: login com a ação assinada (como no token vencido)
+      let signinFallback = "";
+      try {
+        signinFallback = await buildSigninFallback(payload);
+      } catch (signErr) {
+        debugLog("[Edge Gateway] Falha ao assinar o destino do login sem token. Segue para a tela de erro.", signErr);
+      }
+      if (signinFallback) {
+        return await respondWithError(
+          isAjax,
+          401,
+          "UNAUTHORIZED",
+          "Credencial de acesso SBX ausente: login na Wallet.",
+          getSafeRedirectUrl(return_uri),
+          req,
+          payload,
+          signinFallback,
+        );
+      }
       return await respondWithError(
         isAjax,
         400,
@@ -190,7 +297,8 @@ serve(
     }
 
     try {
-      const activeEnvironment = environment || "staging";
+      // Sem ambiente informado vale produção (a ponte /gate manda o ambiente do app)
+      const activeEnvironment = environment || "production";
       const urls = ENV_URLS[activeEnvironment as keyof typeof ENV_URLS] || ENV_URLS.production;
 
       // =====================================================================
@@ -364,14 +472,8 @@ serve(
       // único ponto de proteção.
       let targetUrl = getSafeRedirectUrl(orchestratorData.url);
 
-      // ✨ [FIX 2]: Uso da originFromUrl global (removida a local redundante)
-      let frontendOrigin =
-        originFromUrl(orchestratorData.url) ||
-        originFromUrl(target_url) ||
-        originFromUrl(return_uri) ||
-        "";
-
-      frontendOrigin = getSafeCorsOrigin(frontendOrigin) || "";
+      // [v6.2.0]: destino sempre no app — nunca no domínio do return_uri (página do parceiro)
+      const frontendOrigin = resolveAppOrigin(req, [orchestratorData.url, target_url]);
 
       if (targetUrl && targetUrl.startsWith("/") && frontendOrigin) {
         targetUrl = `${frontendOrigin}${targetUrl}`;
@@ -472,6 +574,20 @@ serve(
       }
 
       payload.entity_id = userId || null;
+
+      // [v6.2.0]: token da Superbid vencido ou inválido → login com o destino assinado
+      if (errorCode === "SESSION_EXPIRED") {
+        let signinFallback = "";
+        try {
+          signinFallback = await buildSigninFallback(payload);
+        } catch (signErr) {
+          debugLog("[Edge Gateway] Falha ao assinar o destino do login. Segue para a tela de erro.", signErr);
+        }
+        if (signinFallback) {
+          return await respondWithError(isAjax, statusCode, errorCode, err.message, safeReturnUri, req, payload, signinFallback);
+        }
+      }
+
       return await respondWithError(isAjax, statusCode, errorCode, err.message, safeReturnUri, req, payload);
     }
   }),
@@ -518,6 +634,11 @@ async function alertGateError(
   }
 }
 
+/**
+ * Resposta de erro do gate (JSON no modo AJAX, redirecionamento no formulário).
+ * Com `signinFallback` (token da Superbid vencido), devolve o login com o destino assinado em vez
+ * da tela de erro: no AJAX, em `fallback_url`; no formulário, redirecionando para ele no app.
+ */
 async function respondWithError(
   isAjax: boolean,
   statusCode: number,
@@ -526,8 +647,10 @@ async function respondWithError(
   safeReturnUri: string,
   req: Request,
   originalPayload: Record<string, unknown> = {},
+  signinFallback = "",
 ): Promise<Response> {
-  await alertGateError(statusCode, code, message, req, originalPayload);
+  // Sem token (UNAUTHORIZED) é o caminho normal de quem não está logado: sem alerta
+  if (code !== "UNAUTHORIZED") await alertGateError(statusCode, code, message, req, originalPayload);
   const headers = new Headers();
   headers.set(
     "Access-Control-Allow-Origin",
@@ -546,9 +669,25 @@ async function respondWithError(
       }
     }
     return new Response(
-      JSON.stringify({ success: false, code, message, ...extraData }),
+      JSON.stringify({
+        success: false,
+        code,
+        message,
+        ...extraData,
+        ...(signinFallback ? { fallback_url: signinFallback } : {}),
+      }),
       { status: statusCode, headers },
     );
+  }
+
+  // Formulário com token vencido: vai para o login do app com o destino assinado
+  if (signinFallback) {
+    const appOrigin = resolveAppOrigin(req);
+    if (appOrigin) {
+      headers.set("Location", `${appOrigin}${signinFallback}`);
+      headers.set("Cache-Control", "no-store");
+      return new Response(null, { status: 302, headers });
+    }
   }
 
   // 🛡️ [SBXW-29 FIX]: `FRONTEND_URL` (configuração de servidor) vem primeiro
