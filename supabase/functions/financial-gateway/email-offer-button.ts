@@ -22,7 +22,7 @@ export function superbidOfferUrl(offer: OfferLink): string | null {
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `https://www.superbid.net/oferta/${slug}-${offer.offer_id}`;
+  return `https://www.superbid.net/oferta/${slug}-${encodeURIComponent(String(offer.offer_id))}`;
 }
 
 export const OFFER_BUTTON_CSS =

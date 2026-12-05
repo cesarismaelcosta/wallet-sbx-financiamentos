@@ -9,6 +9,7 @@ import {
  * Centraliza o rastreio do pipeline respeitando a flag DEBUG_MODE.
  */
 import { debugLog } from "../_shared/logger.ts";
+import { escapeHtml } from "../_shared/html-escape.ts";
 import { OFFER_BUTTON_CSS, renderOfferButton, renderOfferButtonCell } from "./email-offer-button.ts";
 
 /**
@@ -36,7 +37,8 @@ export function generateUserEmailNotificationHtml(
 
   // 1. Configurações de Ambiente e Tokens de Design
   const logoSrc = "cid:logo-wallet";
-  const nomeCliente = payload.entity?.name?.trim() || "Cliente";
+  // Textos de fora (cliente e Superbid) com escape: não viram HTML no e-mail
+  const nomeCliente = escapeHtml(payload.entity?.name?.trim() || "Cliente");
 
   const formatCurrency = (value: number) =>
     value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -47,13 +49,13 @@ export function generateUserEmailNotificationHtml(
   const valorSimulado = formatCurrency(payload.simulation_details?.requested_value || valorOferta);
   const partnerName = payload.page_configs?.partner?.name || "";
 
-  const eventoTexto = payload.event?.event_id
+  const eventoTexto = escapeHtml(payload.event?.event_id
     ? `${payload.event.event_id} | ${payload.event.event_description || ""}`
-    : (payload.event?.event_description || "");
+    : (payload.event?.event_description || ""));
 
-  const loteTexto = payload.offer?.offer_id
+  const loteTexto = escapeHtml(payload.offer?.offer_id
     ? `${payload.offer.offer_id} | ${payload.offer.offer_description || ""}`
-    : (payload.offer?.offer_description || "N/A");
+    : (payload.offer?.offer_description || "N/A"));
 
   // Tokens de cor baseados no Tailwind Neutral
   const fontStack = "'Inter', Arial, sans-serif";
@@ -275,16 +277,17 @@ export function generatePartnerEmailNotificationHtml(
   const formatCurrency = (value: number) => 
     value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-  const clienteNome = payload.entity?.name?.trim() || "Não informado";
-  const clienteDoc = payload.entity?.document || "Não informado";
-  const clienteEmail = payload.entity?.email || "Não informado";
-  const clientePhone = payload.entity?.phone || "Não informado";
+  // Textos de fora (cliente e Superbid) com escape: não viram HTML no e-mail da equipe
+  const clienteNome = escapeHtml(payload.entity?.name?.trim() || "Não informado");
+  const clienteDoc = escapeHtml(payload.entity?.document || "Não informado");
+  const clienteEmail = escapeHtml(payload.entity?.email || "Não informado");
+  const clientePhone = escapeHtml(payload.entity?.phone || "Não informado");
 
   const sellerName = payload.seller?.trade_name || payload.seller?.legal_name || "Não informado";
   
-  const eventoTexto = payload.event?.event_id 
+  const eventoTexto = escapeHtml(payload.event?.event_id 
     ? `${payload.event.event_id} - ${payload.event.event_description || ""}` 
-    : (payload.event?.event_description || "N/A");
+    : (payload.event?.event_description || "N/A"));
     
   const encerramentoData = payload.event?.event_end_date
     ? new Date(payload.event.event_end_date).toLocaleString("pt-BR", { 
@@ -292,9 +295,9 @@ export function generatePartnerEmailNotificationHtml(
       })
     : "Não informada";
 
-  const loteTexto = payload.offer?.offer_id 
+  const loteTexto = escapeHtml(payload.offer?.offer_id 
     ? `${payload.offer.offer_id} - ${payload.offer.offer_description || ""}` 
-    : (payload.offer?.offer_description || "N/A");
+    : (payload.offer?.offer_description || "N/A"));
     
   const valorOferta = payload.offer?.offer_value || 0;
   const valorEntrada = payload.simulation_details?.down_payment_amount || 0;

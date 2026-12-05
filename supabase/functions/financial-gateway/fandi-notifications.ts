@@ -9,6 +9,7 @@ import {
  * Centraliza o rastreio do pipeline respeitando a flag DEBUG_MODE.
  */
 import { debugLog } from "../_shared/logger.ts";
+import { escapeHtml } from "../_shared/html-escape.ts";
 import { OFFER_BUTTON_CSS, renderOfferButton, renderOfferButtonCell } from "./email-offer-button.ts";
 
 /**
@@ -34,7 +35,8 @@ export function generateUserEmailNotificationHtml(
   
   // 1. Configurações de Ambiente e Tokens de Design
   const logoSrc = "cid:logo-wallet";
-  const nomeCliente = payload.entity?.name?.trim() || "Cliente";
+  // Textos de fora (cliente e Superbid) com escape: não viram HTML no e-mail
+  const nomeCliente = escapeHtml(payload.entity?.name?.trim() || "Cliente");
   
   const formatCurrency = (value: number) => 
     value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -44,13 +46,13 @@ export function generateUserEmailNotificationHtml(
   const valorFinanciado = consults[0]?.financed_amount || (valorOferta - valorEntrada);
   const valorSimulado = formatCurrency(payload.simulation_details?.requested_value || valorOferta);
 
-  const eventoTexto = payload.event?.event_id 
+  const eventoTexto = escapeHtml(payload.event?.event_id 
     ? `${payload.event.event_id} | ${payload.event.event_description || ""}` 
-    : (payload.event?.event_description || "");
+    : (payload.event?.event_description || ""));
     
-  const loteTexto = payload.offer?.offer_id 
+  const loteTexto = escapeHtml(payload.offer?.offer_id 
     ? `${payload.offer.offer_id} | ${payload.offer.offer_description || ""}` 
-    : (payload.offer?.offer_description || "N/A");
+    : (payload.offer?.offer_description || "N/A"));
 
   // Tokens de cor baseados no Tailwind Neutral
   const fontStack = "'Inter', Arial, sans-serif";
