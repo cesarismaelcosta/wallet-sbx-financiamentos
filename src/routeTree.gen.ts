@@ -43,6 +43,9 @@ const BackofficeReportsLazyRouteImport = createFileRoute(
   '/backoffice/reports',
 )()
 const BackofficeRoutesLazyRouteImport = createFileRoute('/backoffice/routes')()
+const BackofficeScreeningUsersLazyRouteImport = createFileRoute(
+  '/backoffice/screening-users',
+)()
 const BackofficeSimulationsLazyRouteImport = createFileRoute(
   '/backoffice/simulations',
 )()
@@ -211,6 +214,14 @@ const BackofficeSandboxRoute = BackofficeSandboxRouteImport.update({
 } as any).lazy(() =>
   import('./routes/backoffice.sandbox.lazy').then((d) => d.Route),
 )
+const BackofficeScreeningUsersLazyRoute =
+  BackofficeScreeningUsersLazyRouteImport.update({
+    id: '/screening-users',
+    path: '/screening-users',
+    getParentRoute: () => BackofficeRoute,
+  } as any).lazy(() =>
+    import('./routes/backoffice.screening-users.lazy').then((d) => d.Route),
+  )
 const BackofficeSimulationsLazyRoute =
   BackofficeSimulationsLazyRouteImport.update({
     id: '/simulations',
@@ -353,6 +364,7 @@ export interface FileRoutesByFullPath {
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/reports': typeof BackofficeReportsLazyRoute
   '/backoffice/routes': typeof BackofficeRoutesLazyRoute
+  '/backoffice/screening-users': typeof BackofficeScreeningUsersLazyRoute
   '/backoffice/simulations': typeof BackofficeSimulationsLazyRoute
   '/backoffice/users': typeof BackofficeUsersLazyRoute
   '/emprestimos/auto-equity': typeof EmprestimosAutoEquityLazyRoute
@@ -390,6 +402,7 @@ export interface FileRoutesByTo {
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/reports': typeof BackofficeReportsLazyRoute
   '/backoffice/routes': typeof BackofficeRoutesLazyRoute
+  '/backoffice/screening-users': typeof BackofficeScreeningUsersLazyRoute
   '/backoffice/simulations': typeof BackofficeSimulationsLazyRoute
   '/backoffice/users': typeof BackofficeUsersLazyRoute
   '/emprestimos/auto-equity': typeof EmprestimosAutoEquityLazyRoute
@@ -431,6 +444,7 @@ export interface FileRoutesById {
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/reports': typeof BackofficeReportsLazyRoute
   '/backoffice/routes': typeof BackofficeRoutesLazyRoute
+  '/backoffice/screening-users': typeof BackofficeScreeningUsersLazyRoute
   '/backoffice/simulations': typeof BackofficeSimulationsLazyRoute
   '/backoffice/users': typeof BackofficeUsersLazyRoute
   '/emprestimos/auto-equity': typeof EmprestimosAutoEquityLazyRoute
@@ -473,6 +487,7 @@ export interface FileRouteTypes {
     | '/backoffice/login'
     | '/backoffice/reports'
     | '/backoffice/routes'
+    | '/backoffice/screening-users'
     | '/backoffice/simulations'
     | '/backoffice/users'
     | '/emprestimos/auto-equity'
@@ -510,6 +525,7 @@ export interface FileRouteTypes {
     | '/backoffice/login'
     | '/backoffice/reports'
     | '/backoffice/routes'
+    | '/backoffice/screening-users'
     | '/backoffice/simulations'
     | '/backoffice/users'
     | '/emprestimos/auto-equity'
@@ -550,6 +566,7 @@ export interface FileRouteTypes {
     | '/backoffice/login'
     | '/backoffice/reports'
     | '/backoffice/routes'
+    | '/backoffice/screening-users'
     | '/backoffice/simulations'
     | '/backoffice/users'
     | '/emprestimos/auto-equity'
@@ -739,6 +756,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BackofficeSandboxRouteImport
       parentRoute: typeof BackofficeRoute
     }
+    '/backoffice/screening-users': {
+      id: '/backoffice/screening-users'
+      path: '/screening-users'
+      fullPath: '/backoffice/screening-users'
+      preLoaderRoute: typeof BackofficeScreeningUsersLazyRouteImport
+      parentRoute: typeof BackofficeRoute
+    }
     '/backoffice/simulations': {
       id: '/backoffice/simulations'
       path: '/simulations'
@@ -864,6 +888,7 @@ interface BackofficeRouteChildren {
   BackofficeLoginLazyRoute: typeof BackofficeLoginLazyRoute
   BackofficeReportsLazyRoute: typeof BackofficeReportsLazyRoute
   BackofficeRoutesLazyRoute: typeof BackofficeRoutesLazyRoute
+  BackofficeScreeningUsersLazyRoute: typeof BackofficeScreeningUsersLazyRoute
   BackofficeSimulationsLazyRoute: typeof BackofficeSimulationsLazyRoute
   BackofficeUsersLazyRoute: typeof BackofficeUsersLazyRoute
   BackofficeIndexLazyRoute: typeof BackofficeIndexLazyRoute
@@ -880,6 +905,7 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeLoginLazyRoute: BackofficeLoginLazyRoute,
   BackofficeReportsLazyRoute: BackofficeReportsLazyRoute,
   BackofficeRoutesLazyRoute: BackofficeRoutesLazyRoute,
+  BackofficeScreeningUsersLazyRoute: BackofficeScreeningUsersLazyRoute,
   BackofficeSimulationsLazyRoute: BackofficeSimulationsLazyRoute,
   BackofficeUsersLazyRoute: BackofficeUsersLazyRoute,
   BackofficeIndexLazyRoute: BackofficeIndexLazyRoute,

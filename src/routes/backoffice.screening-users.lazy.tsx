@@ -1,0 +1,226 @@
+/**
+ * @fileoverview Backoffice — usuários do Screening
+ * @path src/routes/backoffice.screening-users.lazy.tsx
+ *
+ * Quem entra no módulo /screening (mesmo login Google do backoffice; em homol, SAML) e com qual perfil:
+ * Leitura (viewer: só consulta), Avaliação (manager: aprova, retira, busca) e Administração (admin:
+ * também altera buscas e filtros). Admin do backoffice lista, cadastra, edita e ativa/inativa.
+ * Mesmo padrão visual da tela Domínios (cabeçalho, tabela em cartão, diálogo de cadastro).
+ *
+ * Banco (migração 20261205160000; só admin do backoffice, is_current_user_backoffice_admin):
+ *   get_screening_users()            -> { ok, users[] }
+ *   save_screening_user(p_payload)   -> { ok, id }  payload: { id?, email, name?, role, is_active }
+ * Erros voltam como código (`{ ok: false, error }`), nunca a mensagem do Postgres.
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Claude
+ */
+
+import { createLazyFileRoute } from "@tanstack/react-router";
+import { useCallback, useEffect, useState } from "react";
+import { Loader2, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight, UserCheck, UserX } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
+import type { RpcArgs } from "@/integrations/supabase/client";
+
+export const Route = createLazyFileRoute("/backoffice/screening-users")({
+  component: ScreeningUsersPage,
+});
+
+// =========================================================================
+// [1] TIPOS E BANCO
+// =========================================================================
+
+type Role = "viewer" | "manager" | "admin";
+type ScreeningUserRow = {
+  id: string;
+  email: string;
+  name: string | null;
+  role: Role;
+  is_active: boolean;
+  granted_by: string | null;
+  granted_at: string | null;
+  updated_at: string;
+  updated_by: string | null;
+};
+type Draft = { id?: string; email: string; name: string; role: Role; is_active: boolean };
+
+const ROLE_LABELS: Record<Role, string> = { viewer: "Leitura", manager: "Avaliação", admin: "Administração" };
+const ERRORS: Record<string, string> = {
+  forbidden: "Só administradores do backoffice alteram os usuários do Screening.",
+  invalid_email: "Informe um e-mail válido.",
+  invalid_role: "Perfil inválido.",
+  email_in_use: "Este e-mail já está cadastrado.",
+  invalid_payload: "Confira os campos preenchidos.",
+  not_found: "Usuário não encontrado. Atualize a tela.",
+};
+
+/** Resposta da RPC → dados ou erro com mensagem da tela (nunca a do Postgres). */
+function unwrap<T>(data: unknown, error: { message?: string } | null): T {
+  if (error) {
+    console.error("[screening-users] Erro na chamada:", error.message);
+    throw new Error("Não foi possível concluir. Tente novamente.");
+  }
+  const result = (data ?? {}) as { ok?: boolean; error?: string };
+  if (result.ok !== true) throw new Error(ERRORS[String(result.error)] ?? "Não foi possível concluir. Tente novamente.");
+  return result as unknown as T;
+}
+
+// =========================================================================
+// [2] TELA
+// =========================================================================
+
+function ScreeningUsersPage() {
+  const [users, setUsers] = useState<ScreeningUserRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data, error } = await supabase.rpc("get_screening_users");
+      setUsers(unwrap<{ users: ScreeningUserRow[] }>(data, error).users);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  /** Cadastra ou edita (payload com id = edição). */
+  const save = async (payload: Draft) => {
+    setSaving(true);
+    try {
+      const { data, error } = await supabase.rpc("save_screening_user", { p_payload: payload } as unknown as RpcArgs<"save_screening_user">);
+      unwrap(data, error);
+      toast.success(payload.id ? "Usuário atualizado." : "Usuário cadastrado.");
+      setDraft(null);
+      await load();
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggle = (u: ScreeningUserRow) =>
+    void save({ id: u.id, email: u.email, name: u.name ?? "", role: u.role, is_active: !u.is_active });
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="page-header-title">Usuários do Screening</h1>
+          <p className="text-sm text-muted-foreground">Quem acessa a pré-seleção de lotes e com qual perfil.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setDraft({ email: "", name: "", role: "viewer", is_active: true })}
+            className="rounded-none border-border text-xs text-foreground shadow-xs hover:border-primary hover:bg-primary hover:text-primary-foreground"
+          >
+            <Plus className="mr-2 h-4 w-4" /> Adicionar usuário
+          </Button>
+          <Button size="sm" className="cta-gradient rounded-none border-0 text-xs text-white" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar
+          </Button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto rounded-none border border-border bg-card shadow-xs">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <th className="px-3 py-2.5">Nome</th>
+              <th className="px-3 py-2.5">E-mail</th>
+              <th className="px-3 py-2.5">Perfil</th>
+              <th className="px-3 py-2.5">Status</th>
+              <th className="px-3 py-2.5">Liberado por</th>
+              <th className="w-40 px-3 py-2.5 text-right">Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={6} className="p-6"><div className="animate-pulse space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-4 w-full bg-neutral-200 dark:bg-neutral-800" />)}</div></td></tr>
+            ) : users.length === 0 ? (
+              <tr><td colSpan={6} className="p-10 text-center text-xs text-muted-foreground">Nenhum usuário cadastrado.</td></tr>
+            ) : (
+              users.map((u) => (
+                <tr key={u.id} className="border-b border-border transition-colors hover:bg-muted">
+                  <td className="px-3 py-2.5 font-medium text-foreground">{u.name || "—"}</td>
+                  <td className="px-3 py-2.5 text-foreground">{u.email}</td>
+                  <td className="px-3 py-2.5 text-foreground">{ROLE_LABELS[u.role]}</td>
+                  <td className="px-3 py-2.5">
+                    <span className={`inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${u.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
+                      {u.is_active ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}
+                      {u.is_active ? "Ativo" : "Inativo"}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-muted-foreground">
+                    {u.granted_by || "—"}{u.granted_at ? ` · ${new Date(u.granted_at).toLocaleDateString("pt-BR")}` : ""}
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs font-medium text-foreground hover:bg-accent" onClick={() => setDraft({ id: u.id, email: u.email, name: u.name ?? "", role: u.role, is_active: u.is_active })}>
+                      <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
+                    </Button>
+                    <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs font-medium text-foreground hover:bg-accent" disabled={saving} onClick={() => toggle(u)}>
+                      {u.is_active ? <><ToggleLeft className="mr-1 h-4 w-4 text-destructive" /> Inativar</> : <><ToggleRight className="mr-1 h-4 w-4 text-success" /> Ativar</>}
+                    </Button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Cadastro / edição */}
+      <Dialog open={!!draft} onOpenChange={(open) => { if (!open) setDraft(null); }}>
+        <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-md sm:rounded-none">
+          <DialogHeader>
+            <DialogTitle className="text-base text-foreground">{draft?.id ? "Editar usuário do Screening" : "Adicionar usuário do Screening"}</DialogTitle>
+          </DialogHeader>
+          {draft && (
+            <div className="space-y-3 pt-2 text-xs">
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground">E-mail *</Label>
+                <Input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} type="email" className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground">Nome</Label>
+                <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={200} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground">Perfil</Label>
+                <Select value={draft.role} onValueChange={(v) => setDraft({ ...draft, role: v as Role })}>
+                  <SelectTrigger className="h-10 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
+                  <SelectContent className="rounded-none">
+                    <SelectItem value="viewer" className="text-xs">Leitura — só consulta</SelectItem>
+                    <SelectItem value="manager" className="text-xs">Avaliação — aprova, retira e busca na Superbid</SelectItem>
+                    <SelectItem value="admin" className="text-xs">Administração — também altera buscas e filtros</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button className="cta-gradient rounded-none border-0 text-xs font-medium text-white" disabled={saving || !draft} onClick={() => draft && void save(draft)}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

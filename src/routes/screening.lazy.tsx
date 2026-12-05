@@ -12,6 +12,9 @@
  *
  * [BUSCA NA SUPERBID] Fica em cada tela (botão no cabeçalho, `features/screening/SearchPanel.tsx`).
  *
+ * [ATALHOS] No rodapé, ao lado do tema: ícone para o Backoffice (só para quem tem acesso; o Backoffice
+ * tem o atalho de volta para o Screening).
+ *
  * [AVATAR] Círculo azul (`fill-gradient`) com 2 letras do nome (primeiro e último), sem foto.
  *
  * @author César Ismael Pereira da Costa
@@ -24,6 +27,7 @@ import {
   Building2,
   Car,
   ChevronDown,
+  LayoutDashboard,
   ListChecks,
   LogOut,
   Menu,
@@ -38,6 +42,7 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
 import { ScreeningAuthProvider, useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
+import { supabase } from "@/integrations/supabase/client";
 import {
   fetchScreeningConfig,
   nameInitials,
@@ -99,6 +104,8 @@ function ScreeningLayout() {
   const currentBusca = String((location.search as Record<string, unknown>)?.busca ?? "");
   // Buscas (Carros, Caminhões, Imóveis) viram itens do menu Avaliação
   const [searchItems, setSearchItems] = useState<NavItem[]>([]);
+  // Atalho para o Backoffice no rodapé: só para quem tem acesso (get_backoffice_session sem erro)
+  const [hasBackoffice, setHasBackoffice] = useState(false);
   const navigate = useNavigate();
   const { loading, screeningUser, signOut } = useScreeningAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -107,11 +114,23 @@ function ScreeningLayout() {
 
   useEffect(() => {
     if (!screeningUser) return;
-    fetchScreeningConfig()
-      .then((config) => setSearchItems(config.searches.filter((s) => s.is_active).map((s) => ({
-        to: "/screening", label: s.name, icon: SEARCH_ICONS[s.search_key] ?? ListChecks, exact: true, busca: s.search_key,
-      }))))
-      .catch(() => setSearchItems([]));
+    supabase.rpc("get_backoffice_session").then(({ data, error }) => {
+      setHasBackoffice(!error && !!data && !(data as { error?: string }).error);
+    });
+  }, [screeningUser]);
+
+  // Menu por busca: carrega e recarrega quando uma busca é salva (ativar/inativar em Buscas e filtros)
+  useEffect(() => {
+    if (!screeningUser) return;
+    const loadSearches = () =>
+      fetchScreeningConfig()
+        .then((config) => setSearchItems(config.searches.filter((s) => s.is_active).map((s) => ({
+          to: "/screening", label: s.name, icon: SEARCH_ICONS[s.search_key] ?? ListChecks, exact: true, busca: s.search_key,
+        }))))
+        .catch(() => setSearchItems([]));
+    void loadSearches();
+    window.addEventListener("screening:searches-changed", loadSearches);
+    return () => window.removeEventListener("screening:searches-changed", loadSearches);
   }, [screeningUser]);
 
   useEffect(() => {
@@ -204,6 +223,15 @@ function ScreeningLayout() {
             <div className="truncate text-[11px] text-muted-foreground">{ROLE_LABELS[screeningUser.role]}</div>
           </div>
           <div className="ml-1 flex shrink-0 items-center gap-0.5 border-l border-sidebar-border pl-2">
+            {hasBackoffice && (
+              <Link
+                to={"/backoffice" as never}
+                className="rounded-none p-1.5 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                title="Abrir o Backoffice"
+              >
+                <LayoutDashboard className="h-4 w-4" />
+              </Link>
+            )}
             <ThemeToggle />
             <button
               onClick={() => void signOut()}

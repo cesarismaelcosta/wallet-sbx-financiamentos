@@ -175,6 +175,8 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         is_active: active,
       });
       toast.success("Busca salva. Os lotes já gravados foram recalculados.");
+      // Avisa o menu lateral (busca ativada/inativada ou renomeada)
+      window.dispatchEvent(new Event("screening:searches-changed"));
       await onSaved();
     } catch (err) {
       toast.error((err as Error).message);

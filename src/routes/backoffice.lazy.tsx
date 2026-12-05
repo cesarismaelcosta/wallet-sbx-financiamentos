@@ -39,6 +39,9 @@ import {
   TriangleAlert,
   Menu,
   FlaskConical,
+  ChevronDown,
+  ScanSearch,
+  UserCog,
   type LucideIcon,
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
@@ -47,6 +50,7 @@ import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/component
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { AuthProvider, useAuth } from "@/integrations/auth/AuthContext";
+import { supabase } from "@/integrations/supabase/client";
 import { logLoginHistoryEvent } from "@/lib/login-history";
 
 /**
@@ -87,6 +91,9 @@ const SEGURANCA_NAV = [
   { to: "/backoffice/audit", label: "Auditoria", icon: ShieldCheck },
   { to: "/backoffice/users", label: "Usuários", icon: Users },
 ];
+
+/** Screening (pré-seleção de lotes): usuários do módulo, só admin do backoffice. */
+const SCREENING_NAV = [{ to: "/backoffice/screening-users", label: "Usuários", icon: UserCog }];
 
 const CONFIG_NAV = [
   { to: "/backoffice/alerts", label: "Alertas", icon: TriangleAlert },
@@ -179,6 +186,24 @@ function BackofficeLayout() {
   }, [pathname, backofficeUser, isBackofficeAllowed, session?.access_token]);
 
   const isAdmin = backofficeUser?.role?.toLowerCase() === "admin";
+
+  // Menu em sanfona (mesmo padrão do Screening): abre o grupo da tela atual; Operação por padrão
+  const [openGroup, setOpenGroup] = useState<string | null>(() => {
+    const path = typeof window !== "undefined" ? window.location.pathname : "";
+    if (SEGURANCA_NAV.some((i) => path.startsWith(i.to))) return "seguranca";
+    if (SCREENING_NAV.some((i) => path.startsWith(i.to))) return "screening";
+    if (CONFIG_NAV.some((i) => path.startsWith(i.to))) return "configuracao";
+    return "operacao";
+  });
+
+  // Atalho para o Screening no rodapé: só para quem tem acesso (get_screening_session devolve o perfil)
+  const [hasScreening, setHasScreening] = useState(false);
+  useEffect(() => {
+    if (!backofficeUser) return;
+    supabase.rpc("get_screening_session").then(({ data }) => {
+      setHasScreening(!!(data as { role?: string } | null)?.role);
+    });
+  }, [backofficeUser]);
   const hasInitialized = typeof window !== "undefined" && sessionStorage.getItem("sb_backoffice_initialized") === "true";
 
   // Rodinha só na primeira validação (ainda sem usuário). Nas revalidações (ex.: volta à aba),
@@ -249,38 +274,88 @@ function BackofficeLayout() {
 
       <nav className="flex-1 space-y-2 p-3 overflow-y-auto">
         <div>
-          <p className="px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+          <button
+            type="button"
+            onClick={() => setOpenGroup(openGroup === "operacao" ? null : "operacao")}
+            aria-expanded={openGroup === "operacao"}
+            className="flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground hover:text-sidebar-foreground"
+          >
             Operação
-          </p>
-          {OPERACAO_NAV.map(renderNavItem)}
+            <ChevronDown className={`h-3 w-3 transition-transform ${openGroup === "operacao" ? "rotate-180" : ""}`} />
+          </button>
+          {openGroup === "operacao" && OPERACAO_NAV.map(renderNavItem)}
         </div>
 
         {isAdmin && (
           <div>
-            <p className="px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => setOpenGroup(openGroup === "seguranca" ? null : "seguranca")}
+              aria-expanded={openGroup === "seguranca"}
+              className="flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground hover:text-sidebar-foreground"
+            >
               Segurança
-            </p>
-            {SEGURANCA_NAV.map(renderNavItem)}
+              <ChevronDown className={`h-3 w-3 transition-transform ${openGroup === "seguranca" ? "rotate-180" : ""}`} />
+            </button>
+            {openGroup === "seguranca" && SEGURANCA_NAV.map(renderNavItem)}
           </div>
         )}
 
         {isAdmin && (
           <div>
-            <p className="px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              Configuração
-            </p>
-            {CONFIG_NAV.map(renderNavItem)}
-            {/* Sandbox: nova aba (sessão da Superbid de teste fica só naquela aba) */}
-            <a
-              href="/backoffice/sandbox"
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => setMobileMenuOpen(false)}
-              className="group flex items-center gap-2.5 rounded-none px-3 py-0.5 text-[13px] transition-colors text-muted-foreground font-normal hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            <button
+              type="button"
+              onClick={() => setOpenGroup(openGroup === "screening" ? null : "screening")}
+              aria-expanded={openGroup === "screening"}
+              className="flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground hover:text-sidebar-foreground"
             >
-              <FlaskConical className="h-3.5 w-3.5 text-[#a7b5db]" />
-              Sandbox
-            </a>
+              Screening
+              <ChevronDown className={`h-3 w-3 transition-transform ${openGroup === "screening" ? "rotate-180" : ""}`} />
+            </button>
+            {/* Abrir: o módulo Screening em nova aba (só para quem tem acesso a ele) */}
+            {openGroup === "screening" && hasScreening && (
+              <a
+                href="/screening"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileMenuOpen(false)}
+                className="group flex items-center gap-2.5 rounded-none px-3 py-0.5 text-[13px] transition-colors text-muted-foreground font-normal hover:bg-sidebar-accent hover:text-sidebar-foreground"
+              >
+                <ScanSearch className="h-3.5 w-3.5 text-[#a7b5db]" />
+                Abrir
+              </a>
+            )}
+            {openGroup === "screening" && SCREENING_NAV.map(renderNavItem)}
+          </div>
+        )}
+
+        {isAdmin && (
+          <div>
+            <button
+              type="button"
+              onClick={() => setOpenGroup(openGroup === "configuracao" ? null : "configuracao")}
+              aria-expanded={openGroup === "configuracao"}
+              className="flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground hover:text-sidebar-foreground"
+            >
+              Configuração
+              <ChevronDown className={`h-3 w-3 transition-transform ${openGroup === "configuracao" ? "rotate-180" : ""}`} />
+            </button>
+            {openGroup === "configuracao" && (
+              <>
+              {CONFIG_NAV.map(renderNavItem)}
+              {/* Sandbox: nova aba (sessão da Superbid de teste fica só naquela aba) */}
+              <a
+                href="/backoffice/sandbox"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileMenuOpen(false)}
+                className="group flex items-center gap-2.5 rounded-none px-3 py-0.5 text-[13px] transition-colors text-muted-foreground font-normal hover:bg-sidebar-accent hover:text-sidebar-foreground"
+              >
+                <FlaskConical className="h-3.5 w-3.5 text-[#a7b5db]" />
+                Sandbox
+              </a>
+              </>
+            )}
           </div>
         )}
       </nav>
