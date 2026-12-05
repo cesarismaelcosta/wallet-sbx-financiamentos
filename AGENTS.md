@@ -44,6 +44,8 @@ Edge Functions principais:
 | `financial-gateway` | Simulação e envio aos parceiros (`simulation-handler.ts` → `<parceiro>-service.ts`) e gravação (`persist-data.ts`). |
 | `financial-gateway-webhook` | Recebe avisos dos parceiros (`/financial-gateway-webhook/<parceiro>`). |
 | `public-gateway` | Páginas sem login (home, ofertas, `/sbxpay`): botões da home, lotes, visita anônima e login com o destino assinado. `authMode: 'public'`, limite por IP. |
+| `screening-daily` | Busca diária do Screening, chamada pelo pg_cron com assinatura HMAC (`SCREENING_DAILY_SECRET`). |
+| `screening-run` | Busca manual do Screening (botão "Buscar na Superbid"; manager e admin). |
 
 ## 4. Configuração: tudo em `orchestrator_configs`
 
@@ -259,12 +261,14 @@ Regras:
   `pg_trgm`, `pg_net`). Funções usam `search_path` fixo (`public, pg_temp`).
 - **pg_cron + pg_net**: `processar-notificacoes-pendentes` (a cada minuto → `notification-dispatcher`)
   e `resolver-geo-login-history` (a cada 5 min → `log-access`) chamam as funções por
-  `net.http_post`. Mexer na `pg_net` para os e-mails e a geolocalização até voltar.
+  `net.http_post`. `screening-daily` (todo dia às 20h de Brasília, `0 23 * * *` UTC) chama a função de
+  mesmo nome com HMAC: segredo no Vault (`screening_daily_secret`) e o mesmo valor no secret
+  `SCREENING_DAILY_SECRET` da função. Mexer na `pg_net` para os e-mails e a geolocalização até voltar.
 
 - **`supabase/config.toml`**: nunca enviar o arquivo inteiro em zip; só a mudança pedida. As
   seções `[functions.financial-gateway-gate]`, `[functions.financial-gateway-webhook]` e
-  `[functions.manage-backoffice-users]` têm `verify_jwt = false` (botão da Superbid, retornos da
-  FlowCredi, backoffice); tirar isso quebra esses fluxos.
+  `[functions.manage-backoffice-users]` e `[functions.screening-daily]` têm `verify_jwt = false` (botão
+  da Superbid, retornos da FlowCredi, backoffice, cron do Screening); tirar isso quebra esses fluxos.
 
 ### Alertas e e-mails
 
@@ -277,8 +281,9 @@ Regras:
 - Todo erro do gate gera alerta (inclusive `SESSION_EXPIRED`), sem token e sem dados pessoais além
   do necessário (código, IP, oferta, produto, UTMs). Exceção: chamada sem token (`UNAUTHORIZED`), que é
   o caminho normal de quem não está logado na Superbid.
+- Código só lê secret que existe nos ambientes; secret novo, só com pedido.
 - Tipo novo de e-mail: incluir o `context_type` no CHECK de `notification_outbox` **e** de
-  `notifications` (hoje: `SIMULATION`, `VISIT`, `SYSTEM_ERROR`, `BACKOFFICE_ACCESS`); todo texto
+  `notifications` (hoje: `SIMULATION`, `VISIT`, `SYSTEM_ERROR`, `BACKOFFICE_ACCESS`, `SCREENING`); todo texto
   vindo do usuário passa por escape de HTML.
 
 ## 8. Telas (padrão visual e de texto)
@@ -321,3 +326,28 @@ Todo arquivo começa com um cabeçalho:
 - FlowCredi: API de Processos (`POST /processos`), aceites na API de Termos **antes** do processo
   (só segue com 201), simulador sem `idSeguradora`, webhook `bank.status_changed` confirmado na
   Process Bank API.
+
+## 11. Screening (pré-seleção de lotes)
+
+- Módulo `/screening` (`src/routes/screening*.tsx`, `src/features/screening/`): mesmo login do
+  backoffice (Google; em homol, SAML), mas só entra quem está em `screening_users` ativo. Perfis:
+  `viewer` (consulta), `manager` (aprova, retira, busca) e `admin` (também altera buscas e filtros).
+  Os usuários são cadastrados no backoffice (`/backoffice/screening-users`, só admin do backoffice).
+- Dados só por RPC `security definer` (`get_screening_*`, `save_screening_*`), com erro em código
+  (`{ ok: false, error }`). Tabelas `screening_*` com RLS e sem acesso direto.
+- O `db_edge_worker` **não** lê as tabelas `screening_*`: o motor usa só as RPCs dele
+  (`get_screening_run_config`, `save_screening_offers`, `finish_screening_run`…). Nunca ampliar os grants.
+- Regras e filtros genéricos: nada com nome de parceiro em regra, tabela ou função.
+- Cards e detalhe do Screening são cópias próprias (`ScreeningOfferCard`, `ScreeningOfferRow`,
+  `OfferDetailPanel`). O card do cliente (`CardOfferV.tsx`) não muda por causa do Screening.
+- Busca na Superbid: motor em `_shared/screening-run.ts`, em etapas (lista, palavra de financiamento,
+  encerrados). Diária (incremental) pelo cron ou manual; completa (relê tudo) só admin. A palavra de
+  financiamento vem de `orchestrator_configs.offer_query_keyword` (`home_key` = `search_key`).
+- Filtros por busca em `screening_searches` (idade, km, valor mínimo, avarias, motor do laudo, termos,
+  subcategorias), agentes de vendas liberados em `screening_managers` e vendedores rejeitados em
+  `screening_blocked_sellers`. Lote fora de algum filtro fica `excluded`
+  com os motivos em `exclusion_reasons`; mudar filtro recalcula a busca (`recalculate_screening_search`).
+- E-mail diário: depois da busca agendada concluída sem erros, `_shared/screening-email.ts` lê
+  `get_screening_daily_digest` e grava um e-mail na `notification_outbox` (`SCREENING`) para todos os
+  usuários ativos: pré-selecionados novos, os que já existiam e os novos fora dos filtros por motivo, com
+  o link da Superbid. Falha no e-mail não falha a busca.

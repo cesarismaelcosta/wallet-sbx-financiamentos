@@ -5,12 +5,12 @@
  *
  * Página de consulta para quem mantém o sistema: rotas e telas, login e sessão, páginas sem
  * login (visita anônima), Edge Functions, gravação no banco, segredos, orquestrador e
- * parceiros, banco de dados. As regras oficiais do repositório ficam no `AGENTS.md`.
+ * parceiros, banco de dados e Screening (pré-seleção de lotes). As regras oficiais do repositório ficam no `AGENTS.md`.
  *
  * - Texto no padrão do app: frases curtas, nomes reais de arquivos, funções e tabelas.
  * - Visual: tons neutros e cantos retos (`rounded-none`), como o resto do backoffice.
- * - Conteúdo revisado em 29/11/2026 (inclui home e ofertas sem login, `public-gateway`,
- *   assinatura da visita anônima e simulação retomada depois do login).
+ * - Conteúdo revisado em 05/12/2026 (inclui home e ofertas sem login, `public-gateway`,
+ *   assinatura da visita anônima, simulação retomada depois do login e o módulo Screening).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -20,6 +20,7 @@ import type { ReactNode } from "react";
 import { createLazyFileRoute } from "@tanstack/react-router";
 import {
   Database,
+  Filter,
   Globe,
   KeyRound,
   Layers,
@@ -121,6 +122,7 @@ const TABS = [
   { value: "secrets", label: "Segredos", icon: ShieldCheck },
   { value: "orchestrator", label: "Orquestrador e parceiros", icon: TerminalSquare },
   { value: "database", label: "Banco de dados", icon: Database },
+  { value: "screening", label: "Screening", icon: Filter },
 ] as const;
 
 /** Classe dos botões das abas. */
@@ -901,6 +903,111 @@ function SandboxHelpPage() {
                       <>Para conferir: <Code>select * from cron.job;</Code> e <Code>select * from cron.job_run_details order by start_time desc;</Code>.</>,
                       <>Configuração em <Code>login_geo_resolver_cron_setup.sql</Code>, na raiz do projeto.</>,
                     ],
+                  },
+                ]}
+              />
+            </TabsContent>
+
+            <TabsContent value="screening" className={tabContentClass}>
+              <HelpCard
+                title="Acesso e perfis"
+                description="Quem entra no módulo /screening e o que cada perfil pode fazer."
+                items={[
+                  {
+                    q: "Quem entra no Screening?",
+                    a: <>Mesmo login do backoffice (Google; em homol, SAML), mas só quem está ativo em <Code>screening_users</Code>. A sessão vem de <Code>get_screening_session()</Code>.</>,
+                    bullets: [
+                      <><b>Leitura</b> (<Code>viewer</Code>): só consulta.</>,
+                      <><b>Avaliação</b> (<Code>manager</Code>): aprova, retira e dispara a busca diária.</>,
+                      <><b>Administração</b> (<Code>admin</Code>): também altera buscas e filtros e dispara a busca completa.</>,
+                    ],
+                  },
+                  {
+                    q: "Onde cadastro os usuários?",
+                    a: <>No backoffice, menu Screening → Usuários (<Code>/backoffice/screening-users</Code>), só admin do backoffice. RPCs <Code>get_screening_users</Code> e <Code>save_screening_user</Code>. O item "Abrir" do menu abre o Screening em outra aba para quem tem perfil.</>,
+                  },
+                  {
+                    q: "Como a tela lê e grava os dados?",
+                    a: <>Só por RPC <Code>security definer</Code> (<Code>get_screening_*</Code>, <Code>save_screening_*</Code>), que conferem o perfil e devolvem erro em código (<Code>{"{ ok: false, error }"}</Code>). As tabelas <Code>screening_*</Code> têm RLS sem acesso direto.</>,
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Busca na Superbid"
+                description="Como os lotes chegam: busca diária no horário, ou manual pelo botão do cabeçalho."
+                items={[
+                  {
+                    q: "Quando a busca roda?",
+                    a: <>Todo dia às 20h de Brasília, pelo job <Code>screening-daily</Code> do <Code>pg_cron</Code> (<Code>0 23 * * *</Code> UTC), e quando um manager ou admin clica em "Buscar na Superbid".</>,
+                    bullets: [
+                      <>O job chama a Edge Function <Code>screening-daily</Code> com HMAC: segredo no Vault (<Code>screening_daily_secret</Code>) e o mesmo valor no secret <Code>SCREENING_DAILY_SECRET</Code>. <Code>verify_jwt = false</Code> no <Code>config.toml</Code>.</>,
+                      <>O botão chama a Edge Function <Code>screening-run</Code>. Só uma busca por vez (<Code>start_screening_run</Code>).</>,
+                      <>Para conferir: <Code>{"select jobname, schedule, active from cron.job where jobname = 'screening-daily';"}</Code></>,
+                    ],
+                  },
+                  {
+                    q: "Qual a diferença entre incremental e completa?",
+                    a: <>A incremental (diária) traz lotes novos, os que passaram a aceitar financiamento e os encerrados. A completa relê todos os lotes (preço, agente, prazo) e é só para admin.</>,
+                  },
+                  {
+                    q: "Como o motor funciona?",
+                    a: <>Em <Code>_shared/screening-run.ts</Code>, em etapas curtas que se encadeiam (o andamento fica em <Code>screening_runs.progress</Code>):</>,
+                    bullets: [
+                      <>Lê as páginas de cada busca ativa e grava os lotes (<Code>save_screening_offers</Code>).</>,
+                      <>Marca os lotes com a palavra de financiamento, que vem de <Code>orchestrator_configs.offer_query_keyword</Code> (<Code>home_key</Code> = <Code>search_key</Code>).</>,
+                      <>Confere os encerrados e fecha a execução (<Code>finish_screening_run</Code>). Sem avançar por 5 minutos, a execução é tida como parada.</>,
+                      <>O <Code>db_edge_worker</Code> não lê as tabelas <Code>screening_*</Code>: usa só as RPCs do motor.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Filtros e motivos de exclusão"
+                description="Por que um lote fica pré-selecionado ou fora dos filtros."
+                items={[
+                  {
+                    q: "Onde ficam os filtros?",
+                    a: <>Em cada busca (<Code>screening_searches</Code>), alterados na tela Buscas e filtros (só admin). Agentes de vendas liberados ficam em <Code>screening_managers</Code> e vendedores rejeitados em <Code>screening_blocked_sellers</Code>.</>,
+                  },
+                  {
+                    q: "Quais são os motivos de exclusão?",
+                    a: <>Lote que não passa em algum filtro fica <Code>excluded</Code>, com os motivos em <Code>exclusion_reasons</Code>:</>,
+                    bullets: [
+                      <>Agente de vendas não liberado; vendedor rejeitado.</>,
+                      <>Idade acima do limite; km acima do máximo; valor abaixo do mínimo.</>,
+                      <>Subcategoria fora da lista; termo no título ou na descrição.</>,
+                      <>Avarias acima do limite; motor ruim no laudo.</>,
+                    ],
+                  },
+                  {
+                    q: "O que acontece quando mudo um filtro?",
+                    a: <>A busca é recalculada (<Code>recalculate_screening_search</Code>): cada lote volta a ser pré-selecionado ou excluído com as regras novas. O resumo de cada busca já feita não muda.</>,
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="E-mail diário"
+                description="Resumo enviado depois da busca agendada."
+                items={[
+                  {
+                    q: "Quem recebe e quando?",
+                    a: <>Todos os usuários ativos do Screening, depois de cada busca agendada concluída sem erros. Busca manual não envia e-mail.</>,
+                  },
+                  {
+                    q: "O que vem no e-mail?",
+                    a: <>Por busca (Carros, Caminhões…):</>,
+                    bullets: [
+                      <>Pré-selecionados novos e os que já existiam (até 30 de cada, maior valor primeiro).</>,
+                      <>Novos fora dos filtros, com a quantidade por motivo e até 10 lotes.</>,
+                      <>Cada lote com foto, título, valor, cidade/UF, ano, km, encerramento e o link da Superbid.</>,
+                    ],
+                  },
+                  {
+                    q: "Como é montado e enviado?",
+                    a: <><Code>_shared/screening-email.ts</Code> lê <Code>get_screening_daily_digest(run_id)</Code> (migração <Code>20261205360000</Code>), monta o HTML no padrão dos outros e-mails e grava na <Code>notification_outbox</Code> (<Code>SCREENING</Code>). O envio é do <Code>notification-gateway</Code>. Falha no e-mail não falha a busca.</>,
                   },
                 ]}
               />
