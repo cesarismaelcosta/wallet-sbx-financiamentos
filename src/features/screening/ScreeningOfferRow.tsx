@@ -40,7 +40,7 @@ const NOTE_CLASS: Record<NoteKind, string> = {
   av: "bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200",
   seller: "bg-rose-50 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200",
   term: "bg-blue-50 text-[#2246A7] dark:bg-blue-950/40 dark:text-blue-200",
-  rule: "border border-neutral-300 text-neutral-700 dark:border-neutral-700 dark:text-neutral-300",
+  rule: "bg-orange-50 text-orange-700 dark:bg-orange-950/30 dark:text-orange-200",
   review: "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
   alert: "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
 };
@@ -181,6 +181,13 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
           // todos os termos do lote (filtro múltiplo no alto)
           filterValue: termAlerts.map((t) => t.term).filter(Boolean).join("|") || undefined,
         });
+      } else if (reason === "below_min_value") {
+        const min = offer.min_offer_value ? `R$ ${Math.round(Number(offer.min_offer_value) / 1000)} mil` : "mínimo";
+        notes.push({ text: `Valor (< ${min})`, title: `Valor abaixo do mínimo da busca (${min})`, tone: "info", kind: "rule" });
+      } else if (reason === "damaged_items") {
+        notes.push({ text: `Avarias (> ${offer.max_damaged_items ?? "limite"})`, title: `${offer.laudo?.damaged_items ?? "?"} itens avariados no laudo (máximo ${offer.max_damaged_items ?? "—"})`, tone: "info", kind: "rule" });
+      } else if (reason === "bad_engine") {
+        notes.push({ text: `Motor: ${offer.laudo?.engine ?? "ruim"}`, title: `Laudo do motor: ${offer.laudo?.engine ?? "—"}`, tone: "info", kind: "rule" });
       } else notes.push({ text: EXCLUSION_LABELS[reason] ?? reason, tone: "info", kind: "rule" });
     }
   }

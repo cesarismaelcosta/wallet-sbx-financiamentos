@@ -220,7 +220,7 @@
  * grant execute on function public.save_screening_offers(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] save_screening_offer — migração 20261205220000
+ * [BANCO] save_screening_offer — migração 20261205280000
  * -------------------------------------------------------------------------
  * create or replace function public.save_screening_offer(p_run_id uuid, p_search_id uuid, p_offer jsonb)
  * returns jsonb
@@ -334,7 +334,8 @@
  *   v_text := coalesce(p_offer->'offer_data'->'offer'->>'offer_description', v_old.offer_data->'offer'->>'offer_description', '')
  *             || ' | ' || coalesce(p_offer->>'description', v_old.description, '');
  *   v_reasons := public.get_screening_exclusion_reasons(p_search_id, v_manager_id, v_seller_id,
- *                                                       v_manufacture_year, v_model_year, v_subcategory_id, v_text);
+ *                                                       v_manufacture_year, v_model_year, v_subcategory_id, v_text,
+ *                                                       coalesce(nullif(p_offer->>'offer_value', '')::numeric, v_old.offer_value));
  *
  *   -- Cidade (sem o " - UF" que a Superbid acrescenta), UF (deduzida pelo nome se vier vazia e o nome
  *   -- for único no país) e distância até a capital da UF: locate_screening_city
@@ -399,7 +400,7 @@
  *       search_id, offer_id, event_id, event_description, is_private_event, manager_id, manager_name,
  *       seller_id, seller_name, subcategory_id, subcategory_name, manufacture_year, model_year,
  *       offer_value, city, state, capital_distance_km, end_date, offer_data, description, alerts,
- *       data_complete, fetched_at, status, exclusion_reasons, enabled_at, hidden_at, closed_at, visits, matched_terms
+ *       data_complete, fetched_at, status, exclusion_reasons, enabled_at, hidden_at, closed_at, visits, matched_terms, mileage_km
  *     ) values (
  *       p_search_id, v_offer_id, nullif(p_offer->>'event_id', '')::bigint, left(p_offer->>'event_description', 500),
  *       v_is_private, v_manager_id, left(p_offer->>'manager_name', 200),
@@ -411,7 +412,8 @@
  *       v_status, case when v_status = 'excluded' then v_reasons else '{}' end,
  *       case when v_status = 'enabled' then now() end, case when v_hide then now() end,
  *       case when v_is_closed then now() end, nullif(p_offer->>'visits', '')::integer,
- *       public.screening_matched_terms(v_terms)
+ *       public.screening_matched_terms(v_terms),
+ *       public.screening_mileage_from_text(v_text)
  *     )
  *     returning id into v_id;
  *   else
@@ -431,6 +433,7 @@
  *       offer_value = coalesce(nullif(p_offer->>'offer_value', '')::numeric(14, 2), offer_value),
  *       visits = coalesce(nullif(p_offer->>'visits', '')::integer, visits),
  *       matched_terms = public.screening_matched_terms(v_terms),
+ *       mileage_km = coalesce(public.screening_mileage_from_text(v_text), mileage_km),
  *       city = coalesce(left(v_city, 120), city),
  *       state = coalesce(v_state, state),
  *       capital_distance_km = case when v_city_found then v_distance else capital_distance_km end,
@@ -477,11 +480,12 @@
  * grant execute on function public.save_screening_offer(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_exclusion_reasons — migração 20261205220000
+ * [BANCO] get_screening_exclusion_reasons — migração 20261205280000
  * -------------------------------------------------------------------------
  * create or replace function public.get_screening_exclusion_reasons(
  *   p_search_id uuid, p_manager_id bigint, p_seller_id text,
- *   p_manufacture_year integer, p_model_year integer, p_subcategory_id integer, p_text text default null)
+ *   p_manufacture_year integer, p_model_year integer, p_subcategory_id integer, p_text text default null,
+ *   p_offer_value numeric default null)
  * returns text[]
  * language plpgsql
  * stable
@@ -490,6 +494,7 @@
  * declare
  *   v_search public.screening_searches%rowtype;
  *   v_reasons text[] := '{}';
+ *   v_laudo jsonb;
  * begin
  *   select * into v_search from public.screening_searches where id = p_search_id;
  *   if p_manager_id is null or not exists (
@@ -516,10 +521,24 @@
  *      and jsonb_array_length(public.screening_term_matches(v_search.exclusion_terms, p_text, 'excluded_term')) > 0 then
  *     v_reasons := v_reasons || 'term_found'::text;
  *   end if;
+ *   -- Valor (lance atual/venda) abaixo do mínimo
+ *   if v_search.min_offer_value is not null and p_offer_value is not null and p_offer_value < v_search.min_offer_value then
+ *     v_reasons := v_reasons || 'below_min_value'::text;
+ *   end if;
+ *   -- Laudo: itens avariados acima do máximo e motor ruim
+ *   if v_search.max_damaged_items is not null or v_search.exclude_bad_engine then
+ *     v_laudo := public.screening_laudo(p_text);
+ *     if v_search.max_damaged_items is not null and (v_laudo->>'damaged_items')::integer > v_search.max_damaged_items then
+ *       v_reasons := v_reasons || 'damaged_items'::text;
+ *     end if;
+ *     if v_search.exclude_bad_engine and (v_laudo->>'engine_bad')::boolean then
+ *       v_reasons := v_reasons || 'bad_engine'::text;
+ *     end if;
+ *   end if;
  *   return v_reasons;
  * end;
  * $$;
- * revoke execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer, text) from public, anon, authenticated;
+ * revoke execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer, text, numeric) from public, anon, authenticated;
  *
  * -------------------------------------------------------------------------
  * [BANCO] save_screening_progress — migração 20261205170000

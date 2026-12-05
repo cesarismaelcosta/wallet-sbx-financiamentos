@@ -142,6 +142,9 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
   const [offerFilter, setOfferFilter] = useState(search.offer_filter);
   const [keyword, setKeyword] = useState(search.financing_keyword ?? "");
   const [maxAge, setMaxAge] = useState(search.max_age_years?.toString() ?? "");
+  const [minValue, setMinValue] = useState(search.min_offer_value?.toString() ?? "");
+  const [maxDamaged, setMaxDamaged] = useState(search.max_damaged_items?.toString() ?? "");
+  const [badEngine, setBadEngine] = useState(!!search.exclude_bad_engine);
   const [subcategories, setSubcategories] = useState(search.allowed_subcategory_ids.join(", "));
   const [terms, setTerms] = useState(search.alert_terms.join("\n"));
   const [exclusionTerms, setExclusionTerms] = useState((search.exclusion_terms ?? []).join("\n"));
@@ -162,6 +165,9 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         offer_filter: offerFilter.trim(),
         financing_keyword: keyword.trim(),
         max_age_years: maxAge,
+        min_offer_value: minValue.replace(/\./g, "").replace(",", "."),
+        max_damaged_items: maxDamaged,
+        exclude_bad_engine: badEngine,
         allowed_subcategory_ids: subcategoryIds,
         alert_terms: splitList(terms),
         exclusion_terms: splitList(exclusionTerms),
@@ -203,6 +209,18 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         <div className="space-y-1.5">
           <Label className={labelClass}>Idade máxima em anos (pelo ano de fabricação; vazio = sem filtro)</Label>
           <Input value={maxAge} onChange={(e) => setMaxAge(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="numeric" maxLength={2} />
+        </div>
+        <div className="space-y-1.5">
+          <Label className={labelClass}>Valor mínimo em R$ (lance atual ou valor de venda; vazio = sem mínimo)</Label>
+          <Input value={minValue} onChange={(e) => setMinValue(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="decimal" maxLength={12} />
+        </div>
+        <div className="space-y-1.5">
+          <Label className={labelClass}>Máximo de itens avariados no laudo (vazio = sem limite)</Label>
+          <Input value={maxDamaged} onChange={(e) => setMaxDamaged(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="numeric" maxLength={3} />
+        </div>
+        <div className="flex items-center gap-2 pt-5">
+          <Switch checked={badEngine} onCheckedChange={setBadEngine} disabled={!isAdmin} id="search-bad-engine" />
+          <Label htmlFor="search-bad-engine" className="text-xs text-foreground">Tirar da lista motor desmontado, avariado, fundido ou que não funciona (laudo)</Label>
         </div>
         <div className="space-y-1.5">
           <Label className={labelClass}>Distância máxima da capital da UF, em km (alerta)</Label>

@@ -80,6 +80,11 @@ export type ScreeningOffer = {
   offer_value: number | null;
   /** Visitas do lote na Superbid na última leitura. */
   visits: number | null;
+  /** Laudo da descrição (migração 20261205280000): itens avariados e motor. */
+  laudo: { damaged_items: number; engine: string | null; engine_bad: boolean } | null;
+  /** Limites da busca para o texto das tags ("Valor (< R$ 30 mil)", "Avarias (> 5)"). */
+  min_offer_value: number | null;
+  max_damaged_items: number | null;
   /** Quilometragem tirada do título/descrição (migração 20261205230000). */
   mileage_km: number | null;
   /** Termos que tiram da lista achados no título/descrição (tag na foto). */
@@ -120,6 +125,10 @@ export type ScreeningSearch = {
   financing_keyword: string | null;
   /** Idade máxima do veículo em anos, pelo ano de fabricação (vazio = qualquer idade). */
   max_age_years: number | null;
+  /** Valor mínimo (lance/venda), máximo de itens avariados no laudo e se motor ruim sai (20261205280000). */
+  min_offer_value: number | null;
+  max_damaged_items: number | null;
+  exclude_bad_engine: boolean;
   allowed_subcategory_ids: number[];
   alert_terms: string[];
   /** Termos no título/descrição que tiram o lote da lista. */
@@ -193,6 +202,9 @@ export const EXCLUSION_LABELS: Record<string, string> = {
   seller_blocked: "Vendedor bloqueado",
   above_max_age: "Idade acima do limite",
   term_found: "Termo no título/descrição",
+  below_min_value: "Valor abaixo do mínimo",
+  damaged_items: "Avarias acima do limite",
+  bad_engine: "Motor ruim (laudo)",
   subcategory_not_allowed: "Subcategoria fora da lista",
 };
 

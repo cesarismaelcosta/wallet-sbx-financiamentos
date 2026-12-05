@@ -4,23 +4,23 @@
  *
  * Abre pelo clique na foto ou no título do lote (lista e colunas). Mesmo padrão do painel "Busca na
  * Superbid" (cabeçalho com etiqueta e título azul, blocos em cartão, ações no rodapé fixo):
- * 1. Foto grande no alto (preenche o quadro, como na Superbid), setas, contador e faixa de miniaturas
- *    sem barra de rolagem (a atual fica sempre visível); selos (termo, km);
+ * 1. Foto no alto, inteira sobre fundo preto (como na Superbid), com setas e contador; selos (termo, km);
  * 2. Modalidade e encerramento, lote, título, cidade/UF, vendedor, valor e link da Superbid;
  * 3. Dados: agente, busca, subcategoria, ano, km, visitas, distância da capital e o evento (botão que
  *    filtra a tela pelos lotes do evento);
  * 4. Avisos completos (motivos, termos com o trecho, alertas);
  * 5. Descrição completa (texto, sem executar o HTML da Superbid);
  * 6. Histórico do lote (screening_offer_updates).
- * Rodapé (manager/admin, lote aberto): Aprovar, Retirar (motivo) e Retirar evento (motivo; todos os
- * lotes abertos do evento, com a quantidade antes de confirmar).
+ * Rodapé (manager/admin, lote aberto): Aprovar agente / Aprovar vendedor (quando é o motivo; liberam na
+ * busca e recalculam), Retirar vendedor (motivo; bloqueia na busca), Retirar evento (motivo; lotes abertos
+ * do evento), Retirar (motivo) e Aprovar (só o lote).
  * Banco: get_screening_offer_detail, save_screening_offer_review, save_screening_event_review.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink, FileText, History, Info, Loader2, MapPin, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -36,6 +36,8 @@ import {
   HISTORY_LABELS,
   mileageLabel,
   rejectScreeningEvent,
+  saveScreeningBlockedSeller,
+  saveScreeningManager,
   ScreeningError,
   STATUS_LABEL_ONE,
   type ScreeningOffer,
@@ -69,10 +71,13 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
   const [detail, setDetail] = useState<ScreeningOfferDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
-  const thumbsRef = useRef<HTMLDivElement>(null);
+
   const [eventDialog, setEventDialog] = useState(false);
   const [eventReason, setEventReason] = useState("");
   const [savingEvent, setSavingEvent] = useState(false);
+  const [sellerDialog, setSellerDialog] = useState(false);
+  const [sellerReason, setSellerReason] = useState("");
+  const [savingRule, setSavingRule] = useState(false);
 
   useEffect(() => {
     setPhotoIndex(0);
@@ -85,11 +90,6 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
       .finally(() => setLoading(false));
   }, [offer]);
 
-  // Miniatura da foto atual sempre visível (rola a faixa sem barra de rolagem)
-  useEffect(() => {
-    const thumb = thumbsRef.current?.children[photoIndex] as HTMLElement | undefined;
-    thumb?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
-  }, [photoIndex]);
 
   if (!offer) return null;
 
@@ -108,6 +108,38 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
   const isOpenStatus = ["preselected", "approved", "excluded"].includes(offer.status);
   const canAct = canReview && !offer.is_expired;
   const step = (n: number) => setPhotoIndex((i) => (i + n + photos.length) % photos.length);
+
+  const reasons = offer.status === "excluded" ? offer.exclusion_reasons : [];
+
+  /** Aprovar agente / aprovar vendedor / retirar vendedor: muda a regra da busca (o banco recalcula). */
+  const runRule = async (action: () => Promise<void>, message: string) => {
+    setSavingRule(true);
+    try {
+      await action();
+      toast.success(message);
+      onReviewed();
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof ScreeningError ? err.message : (err as Error).message);
+    } finally {
+      setSavingRule(false);
+    }
+  };
+  const approveManager = () => runRule(
+    () => saveScreeningManager(offer.search_id, offer.manager_id as number, offer.manager_name, true),
+    `Agente ${offer.manager_name || offer.manager_id} liberado na busca ${offer.search_name}. Os lotes dele foram recalculados.`);
+  const approveSeller = () => runRule(
+    () => saveScreeningBlockedSeller(offer.search_id, offer.seller_id as string, offer.seller_name, null, false),
+    `Vendedor ${offer.seller_name || offer.seller_id} liberado na busca ${offer.search_name}. Os lotes dele foram recalculados.`);
+  const confirmSeller = async () => {
+    const reason = sellerReason.trim();
+    if (!reason) return toast.error("Informe o motivo.");
+    await runRule(
+      () => saveScreeningBlockedSeller(offer.search_id, offer.seller_id as string, offer.seller_name, reason, true),
+      `Vendedor ${offer.seller_name || offer.seller_id} retirado da busca ${offer.search_name}. Os lotes dele foram recalculados.`);
+    setSellerDialog(false);
+    setSellerReason("");
+  };
 
   const confirmEvent = async () => {
     const reason = eventReason.trim();
@@ -151,33 +183,25 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
         <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
           {/* Fotos */}
           <div className="space-y-2">
-            <div className="group relative aspect-[4/3] w-full overflow-hidden bg-neutral-100 dark:bg-neutral-800">
-              {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-muted-foreground">Sem foto</div>}
+            {/* Foto inteira sobre fundo preto (como na Superbid), baixa para sobrar espaço; navega pelas setas */}
+            <div className="group relative h-[34vh] min-h-[220px] w-full overflow-hidden bg-black">
+              {photo ? <img src={photo} alt="" className="h-full w-full object-contain" /> : <div className="flex h-full items-center justify-center text-muted-foreground">Sem foto</div>}
               <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
                 <TermTag terms={offer.matched_terms} />
                 <MileageTag offer={offer} />
               </div>
               {photos.length > 1 && (
                 <>
-                  <button type="button" onClick={() => step(-1)} aria-label="Foto anterior" className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60">
+                  <button type="button" onClick={(e) => { e.stopPropagation(); step(-1); }} aria-label="Foto anterior" className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60">
                     <ArrowLeft size={18} strokeWidth={1.5} />
                   </button>
-                  <button type="button" onClick={() => step(1)} aria-label="Próxima foto" className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60">
+                  <button type="button" onClick={(e) => { e.stopPropagation(); step(1); }} aria-label="Próxima foto" className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60">
                     <ArrowRight size={18} strokeWidth={1.5} />
                   </button>
                   <span className="absolute bottom-2 right-2 bg-neutral-900/80 px-2 py-1 font-mono text-[10px] text-white">{(photoIndex % photos.length) + 1} de {photos.length}</span>
                 </>
               )}
             </div>
-            {photos.length > 1 && (
-              <div ref={thumbsRef} className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {photos.map((src, i) => (
-                  <button key={src + i} type="button" onClick={() => setPhotoIndex(i)} className={`h-16 w-24 shrink-0 cursor-pointer border-2 ${i === photoIndex % photos.length ? "border-brand-accent" : "border-transparent opacity-60 hover:opacity-100"}`}>
-                    <img src={src} alt="" loading="lazy" className="h-full w-full object-cover" />
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           {/* Lote */}
@@ -193,6 +217,8 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
               {locationDisplay && <span className="flex items-center gap-1"><MapPin size={12} /> {locationDisplay}</span>}
               {sellerName && <span className="uppercase">{sellerName}</span>}
             </div>
+            {/* Evento: número e nome; clique filtra a tela pelos lotes do evento */}
+            <EventChip offer={offer} onFilterEvent={(id, name) => { onFilterEvent(id, name); onClose(); }} />
             <div className="text-2xl font-bold tracking-tight text-foreground">{price}</div>
           </div>
 
@@ -211,9 +237,8 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
               {field("Primeira leitura", formatDateTime(offer.first_seen_at))}
             </div>
             {offer.event_id && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                <EventChip offer={offer} onFilterEvent={(id, name) => { onFilterEvent(id, name); onClose(); }} />
-                {detail && <span className="text-muted-foreground">{detail.event_total_count} lotes no Screening · {detail.event_open_count} abertos</span>}
+              <div className="border-t border-border pt-3 text-muted-foreground">
+                {detail ? `Evento ${offer.event_id}: ${detail.event_total_count} lotes no Screening · ${detail.event_open_count} abertos` : `Evento ${offer.event_id}`}
               </div>
             )}
           </div>
@@ -258,6 +283,22 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
 
         {canAct && (isOpenStatus || offer.status === "rejected") && (
           <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border bg-card p-4 shadow-xs">
+            {/* Regras da busca (o lote volta/sai por recálculo); Aprovar é só o lote */}
+            {reasons.includes("manager_not_allowed") && offer.manager_id && (
+              <Button variant="outline" disabled={savingRule} onClick={() => void approveManager()} className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground">
+                <Check className="h-4 w-4" /> Aprovar agente
+              </Button>
+            )}
+            {reasons.includes("seller_blocked") && offer.seller_id && (
+              <Button variant="outline" disabled={savingRule} onClick={() => void approveSeller()} className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground">
+                <Check className="h-4 w-4" /> Aprovar vendedor
+              </Button>
+            )}
+            {!reasons.includes("seller_blocked") && offer.seller_id && (
+              <Button variant="outline" disabled={savingRule} onClick={() => setSellerDialog(true)} className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground">
+                <X className="h-4 w-4" /> Retirar vendedor
+              </Button>
+            )}
             {offer.event_id && (
               <Button variant="outline" onClick={() => setEventDialog(true)} className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground">
                 <X className="h-4 w-4" /> Retirar evento
@@ -275,6 +316,28 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
             )}
           </div>
         )}
+
+        {/* Retirar vendedor: motivo (bloqueia o vendedor na busca) */}
+        <Sheet open={sellerDialog} onOpenChange={setSellerDialog}>
+          <SheetContent side="bottom" className="rounded-none border-t border-border bg-card p-6">
+            <SheetHeader className="mb-4 text-left">
+              <SheetTitle className="text-lg font-bold text-foreground">Retirar vendedor {offer.seller_name || offer.seller_id}</SheetTitle>
+              <SheetDescription className="text-xs text-muted-foreground">
+                Todos os lotes deste vendedor na busca {offer.search_name} vão para Fora dos filtros (Vendedor), agora e nas próximas buscas.
+              </SheetDescription>
+            </SheetHeader>
+            <div className="space-y-2">
+              <Label htmlFor="seller-reason" className="text-xs text-foreground">Motivo *</Label>
+              <Textarea id="seller-reason" value={sellerReason} maxLength={500} rows={3} onChange={(e) => setSellerReason(e.target.value)} className="rounded-none border-border text-sm focus-visible:ring-1 focus-visible:ring-foreground" />
+              <div className="flex justify-end gap-2 pt-2">
+                <Button variant="outline" className="rounded-none" onClick={() => setSellerDialog(false)}>Cancelar</Button>
+                <Button className="cta-gradient rounded-none border-0 text-white" disabled={savingRule} onClick={() => void confirmSeller()}>
+                  {savingRule && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Retirar vendedor
+                </Button>
+              </div>
+            </div>
+          </SheetContent>
+        </Sheet>
 
         {/* Retirar evento: motivo e confirmação com a quantidade */}
         <Sheet open={eventDialog} onOpenChange={setEventDialog}>
