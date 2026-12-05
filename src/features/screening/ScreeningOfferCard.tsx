@@ -45,7 +45,7 @@
  * leva ao login e, depois dele, de volta para a lista).
  *
  * [SCREENING]: props opcionais `photoBadge` (selo no canto superior esquerdo da foto, ex.: "Evento
- * privado") e `footer` (substitui o botão de simular: alertas e botões Aprovar/Negar do módulo
+ * privado") e `footer` (substitui o botão de simular: alertas e botões Aprovar/Retirar do módulo
  * /screening). Sem elas, o card fica como antes.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -124,6 +124,8 @@ interface CardOfferVProps {
   photoBadge?: React.ReactNode;
   /** Conteúdo no lugar do botão de simular (Screening: alertas e avaliação). */
   footer?: React.ReactNode;
+  /** Screening: clique na foto ou no título abre o detalhe do lote. */
+  onOpen?: () => void;
 }
 
 export const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
@@ -231,7 +233,7 @@ export function ModalityTag({ category, formattedDate }: { category: OfferCatego
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: CardOfferV
 // =========================================================================
-function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, footer }: CardOfferVProps) {
+function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, footer, onOpen }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};
   const sellerData = item.seller || {};
@@ -373,7 +375,8 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
         {/* RENDERIZAÇÃO DA MÍDIA (CARROSSEL)                                */}
         {/* ================================================================ */}
         <div
-          className="relative h-44 w-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 rounded-none touch-pan-y"
+          className={`relative h-44 w-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 rounded-none touch-pan-y ${onOpen ? "cursor-pointer" : ""}`}
+          onClick={onOpen}
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
@@ -465,7 +468,10 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
               </a>
             </div>
 
-            <h3 className="font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em]">
+            <h3
+              onClick={onOpen}
+              className={`font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em] ${onOpen ? "cursor-pointer hover:underline" : ""}`}
+            >
               {offerDesc}
             </h3>
 

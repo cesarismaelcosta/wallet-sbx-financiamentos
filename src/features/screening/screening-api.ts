@@ -17,6 +17,8 @@
  *    migração 20261205210000: p_order value_desc | value_asc | visits | end_date | offer_id e `visits`;
  *    migração 20261205220000: p_term, `matched_terms` e `term_counts`)
  * save_screening_offer_review: Aprovar também em lote Fora dos filtros (migração 20261205220000)
+ * get_screening_offers p_event_id, get_screening_offer_detail(p_screening_offer_id uuid) e
+ *   save_screening_event_review(p_event_id bigint, p_reason text) (migração 20261205250000)
  * get_screening_config / save_screening_search: `exclusion_terms` (termos que tiram da lista, 20261205220000)
  * get_screening_config / save_screening_search: `max_age_years` (idade máxima pelo ano de fabricação,
  *   migração 20261205210000)
@@ -66,6 +68,7 @@ export type ScreeningOffer = {
   alerts: ScreeningAlert[];
   is_private_event: boolean;
   event_id: number | null;
+  event_description: string | null;
   manager_id: number | null;
   manager_name: string | null;
   seller_id: string | null;
@@ -170,7 +173,7 @@ export const STATUS_LABELS: Record<ScreeningListStatus, string> = {
   approved: "Aprovados",
   enabled: "Habilitados",
   disabled: "Desligados",
-  rejected: "Negados",
+  rejected: "Retirados",
   excluded: "Fora dos filtros",
 };
 
@@ -180,7 +183,7 @@ export const STATUS_LABEL_ONE: Record<ScreeningListStatus, string> = {
   approved: "Aprovado",
   enabled: "Habilitado",
   disabled: "Desligado",
-  rejected: "Negado",
+  rejected: "Retirado",
   excluded: "Fora dos filtros",
 };
 
@@ -208,6 +211,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   forbidden: "Você não tem permissão para esta ação.",
   invalid_status: "Situação inválida.",
   invalid_order: "Ordem inválida.",
+  invalid_event: "Evento não informado.",
   invalid_action: "Ação inválida.",
   invalid_transition: "O lote mudou de situação. Atualize a lista.",
   reason_required: "Informe o motivo.",
@@ -259,8 +263,9 @@ function unwrap<T>(data: unknown, error: { message?: string } | null): T {
 }
 
 /** Lotes por busca e situação. */
-export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; order: ScreeningOrder; term?: string | null; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
+export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; order: ScreeningOrder; term?: string | null; eventId?: number | null; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
   const args = {
+    ...(params.eventId ? { p_event_id: params.eventId } : {}),
     ...(params.term ? { p_term: params.term } : {}),
     p_status: params.status,
     p_order: params.order,
@@ -274,10 +279,10 @@ export async function fetchScreeningOffers(params: { searchId: string | null; st
 }
 
 /** Todos os lotes da situação (CSV), de 500 em 500. */
-export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean, order: ScreeningOrder, term: string | null = null): Promise<ScreeningOffer[]> {
+export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean, order: ScreeningOrder, term: string | null = null, eventId: number | null = null): Promise<ScreeningOffer[]> {
   const all: ScreeningOffer[] = [];
   for (let page = 1; page <= 40; page++) {
-    const result = await fetchScreeningOffers({ searchId, status, expired, order, term, page, pageSize: 500 });
+    const result = await fetchScreeningOffers({ searchId, status, expired, order, term, eventId, page, pageSize: 500 });
     all.push(...result.offers);
     if (all.length >= result.total || result.offers.length < 500) break;
   }
@@ -290,6 +295,43 @@ export async function reviewScreeningOffer(screeningOfferId: string, action: "ap
   const { data, error } = await supabase.rpc("save_screening_offer_review", args as RpcArgs<"save_screening_offer_review">);
   return unwrap<{ status: ScreeningStatus }>(data, error).status;
 }
+
+/** Histórico de um lote (screening_offer_updates). */
+export type ScreeningOfferHistory = {
+  operation: string;
+  previous_status: string | null;
+  status: string;
+  actor: string;
+  reason: string | null;
+  details: Record<string, unknown>;
+  created_at: string;
+};
+
+/** Detalhe do lote para o painel lateral (get_screening_offer_detail). */
+export type ScreeningOfferDetail = { description: string | null; event_open_count: number; event_total_count: number; history: ScreeningOfferHistory[] };
+
+export async function fetchScreeningOfferDetail(screeningOfferId: string): Promise<ScreeningOfferDetail> {
+  const { data, error } = await supabase.rpc("get_screening_offer_detail", { p_screening_offer_id: screeningOfferId } as RpcArgs<"get_screening_offer_detail">);
+  return unwrap<ScreeningOfferDetail>(data, error);
+}
+
+/** Retirar evento: retira (com motivo) todos os lotes abertos do evento. Devolve quantos. */
+export async function rejectScreeningEvent(eventId: number, reason: string): Promise<number> {
+  const { data, error } = await supabase.rpc("save_screening_event_review", { p_event_id: eventId, p_reason: reason } as RpcArgs<"save_screening_event_review">);
+  return unwrap<{ count: number }>(data, error).count;
+}
+
+/** Ação do histórico → texto. */
+export const HISTORY_LABELS: Record<string, string> = {
+  PRESELECT: "Pré-selecionado pela busca",
+  EXCLUDE: "Fora dos filtros",
+  APPROVE: "Aprovado",
+  REJECT: "Retirado",
+  REOPEN: "Voltou para pré-selecionado",
+  ENABLE: "Habilitado",
+  DISABLE: "Desligado",
+  HIDE: "Encerrado sem avaliação",
+};
 
 /** Últimas execuções da busca. */
 export async function fetchScreeningRuns(limit = 5): Promise<ScreeningRun[]> {

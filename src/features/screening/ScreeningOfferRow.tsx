@@ -9,7 +9,7 @@
  * 2. Lote: modalidade e encerramento, link da Superbid, nº do lote, título (2 linhas), cidade/UF,
  *    vendedor e, embaixo, o valor (lance atual, valor de venda…);
  * 3. Pré-seleção: agente, busca · subcategoria · ano, distância da capital e visitas; avisos
- *    (motivo de Fora dos filtros, avaliação, alertas: até 2, depois "+N"); Aprovar/Negar/Voltar.
+ *    (motivo de Fora dos filtros, avaliação, alertas: até 2, depois "+N"); Aprovar/Retirar/Voltar.
  * No celular os blocos ficam um embaixo do outro.
  * Usa os auxiliares de `ScreeningOfferCard.tsx` (link, data, modalidade); o card da vitrine não muda.
  *
@@ -18,7 +18,7 @@
  */
 
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, Lock, MapPin, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, Filter, Loader2, Lock, MapPin, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   formatEventDate,
@@ -31,6 +31,23 @@ import {
 import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, mileageLabel, formatDateTime, type ScreeningOffer } from "@/features/screening/screening-api";
 
 type Note = { text: string; title?: string; tone: "info" | "alert" };
+
+/** Botão do evento no card: filtra a tela pelos lotes do evento (ícone azul à esquerda). */
+export function EventChip({ offer, onFilterEvent }: { offer: ScreeningOffer; onFilterEvent?: (eventId: number, name: string | null) => void }) {
+  if (!offer.event_id || !onFilterEvent) return null;
+  const name = offer.event_description;
+  return (
+    <button
+      type="button"
+      title="Ver todos os lotes deste evento"
+      onClick={(e) => { e.stopPropagation(); onFilterEvent(offer.event_id as number, name); }}
+      className="flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-left text-[11px] text-neutral-600 transition-colors hover:text-neutral-900 dark:text-neutral-300 dark:hover:text-neutral-100"
+    >
+      <Filter size={12} className="shrink-0 text-brand-accent" />
+      <span className="truncate">Evento {offer.event_id}{name ? ` · ${name}` : ""}</span>
+    </button>
+  );
+}
 
 /** Tag azul na foto com a quilometragem (só nos pré-selecionados). */
 export function MileageTag({ offer }: { offer: ScreeningOffer }) {
@@ -77,7 +94,7 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
       } else notes.push({ text: EXCLUSION_LABELS[reason] ?? reason, tone: "info" });
     }
   }
-  if (offer.status === "rejected" && offer.review_reason) notes.push({ text: `Negado por ${offer.reviewed_by}: ${offer.review_reason}`, tone: "info" });
+  if (offer.status === "rejected" && offer.review_reason) notes.push({ text: `Retirado por ${offer.reviewed_by}: ${offer.review_reason}`, tone: "info" });
   if (offer.status === "approved" && offer.reviewed_by) notes.push({ text: `Aprovado por ${offer.reviewed_by} em ${formatDateTime(offer.reviewed_at)}`, tone: "info" });
   if (offer.status === "enabled") {
     notes.push({ text: `Habilitado em ${formatDateTime(offer.enabled_at)}${offer.closed_at ? ` · encerrado em ${formatDateTime(offer.closed_at)}` : ""}`, tone: "info" });
@@ -90,10 +107,14 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
 
 /**
  * Lote em linha.
- * @param canReview Perfil manager/admin (mostra Aprovar/Negar/Voltar em lote aberto).
+ * @param canReview Perfil manager/admin (mostra Aprovar/Retirar/Voltar em lote aberto).
  */
-export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject, onReopen }: {
+export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject, onReopen, onOpen, onFilterEvent }: {
   offer: ScreeningOffer;
+  /** Abre o detalhe do lote (clique na foto ou no título). */
+  onOpen?: () => void;
+  /** Filtra a tela pelo evento do lote. */
+  onFilterEvent?: (eventId: number, name: string | null) => void;
   canReview: boolean;
   busy: boolean;
   onApprove: () => void;
@@ -131,7 +152,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   return (
     <div className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-[220px] md:flex-row">
       {/* Foto */}
-      <div className="group relative h-52 shrink-0 bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-[340px]">
+      <div className="group relative h-52 shrink-0 cursor-pointer bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-[340px]" onClick={onOpen}>
         {photo ? (
           <img src={photo} alt="" loading="lazy" className={`h-full w-full object-cover ${offer.is_expired ? "grayscale" : ""}`} />
         ) : (
@@ -140,10 +161,10 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
         {/* Navegação entre as fotos (mesmas setas do card) */}
         {photos.length > 1 && (
           <>
-            <button type="button" onClick={() => stepPhoto(-1)} aria-label="Foto anterior" className="absolute left-2 top-1/2 z-20 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-1.5 text-white opacity-100 backdrop-blur-sm transition-all hover:bg-neutral-900/60 sm:opacity-0 sm:group-hover:opacity-100">
+            <button type="button" onClick={(e) => { e.stopPropagation(); stepPhoto(-1); }} aria-label="Foto anterior" className="absolute left-2 top-1/2 z-20 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-1.5 text-white opacity-100 backdrop-blur-sm transition-all hover:bg-neutral-900/60 sm:opacity-0 sm:group-hover:opacity-100">
               <ArrowLeft size={16} strokeWidth={1.5} />
             </button>
-            <button type="button" onClick={() => stepPhoto(1)} aria-label="Próxima foto" className="absolute right-2 top-1/2 z-20 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-1.5 text-white opacity-100 backdrop-blur-sm transition-all hover:bg-neutral-900/60 sm:opacity-0 sm:group-hover:opacity-100">
+            <button type="button" onClick={(e) => { e.stopPropagation(); stepPhoto(1); }} aria-label="Próxima foto" className="absolute right-2 top-1/2 z-20 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-1.5 text-white opacity-100 backdrop-blur-sm transition-all hover:bg-neutral-900/60 sm:opacity-0 sm:group-hover:opacity-100">
               <ArrowRight size={16} strokeWidth={1.5} />
             </button>
           </>
@@ -171,13 +192,14 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           </a>
         </div>
         <div className="mt-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Lote {data.lot_number || data.offer_id}</div>
-        <div className="line-clamp-2 text-sm font-medium uppercase leading-snug text-neutral-900 dark:text-neutral-100" title={data.offer_description}>
+        <div onClick={onOpen} className="line-clamp-2 cursor-pointer text-sm font-medium uppercase leading-snug text-neutral-900 hover:underline dark:text-neutral-100" title={data.offer_description}>
           {data.offer_description || "Produto sem descrição"}
         </div>
         <div className="mt-1 flex min-w-0 items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
           {locationDisplay && <span className="flex shrink-0 items-center gap-1"><MapPin size={12} /> {locationDisplay}</span>}
           {sellerName && <span className="truncate uppercase">{sellerName}</span>}
         </div>
+        <div className="mt-1"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
         <div className="mt-auto pt-3">
           <div className="text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">{priceLabel}</div>
           <div className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">{price}</div>
@@ -227,7 +249,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
             )}
             {(offer.status === "preselected" || offer.status === "approved") && (
               <Button variant="outline" className={buttonClass} onClick={onReject} disabled={busy}>
-                <X className="mr-1 h-4 w-4" /> Negar
+                <X className="mr-1 h-4 w-4" /> Retirar
               </Button>
             )}
             {(offer.status === "approved" || offer.status === "rejected") && (

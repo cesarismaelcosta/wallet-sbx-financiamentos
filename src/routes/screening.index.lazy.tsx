@@ -8,15 +8,15 @@
  * Cabeçalho com as ações (Exportar CSV e Busca na Superbid); filtros no padrão da tela de ofertas
  * (`ScreeningFilterBar` = `DesktopDropdown` da vitrine: Busca, Prazo, Ordenar); abas de situação; cards
  * na largura da tela; paginação no rodapé (padrão do backoffice).
- * - Situações: Pré-selecionados, Aprovados, Negados, Habilitados, Desligados e Fora dos filtros
+ * - Situações: Pré-selecionados, Aprovados, Retirados, Habilitados, Desligados e Fora dos filtros
  *   (com o motivo em cada card: agente não liberado, vendedor bloqueado, idade, subcategoria).
  * - Ordem: Maior valor (padrão), Menor valor, Mais visitados, Data de encerramento, Código do produto.
  *
  * - Selo "Evento privado" sobre a foto.
  * - Alertas: termos na descrição (com o trecho), distância até a capital da UF, cidade não
  *   localizada. Só alertam, não excluem.
- * - Avaliação (manager e admin): Pré-selecionado → Aprovar / Negar (motivo obrigatório);
- *   Aprovado → Negar / Voltar; Negado → Voltar. Habilitado e Desligado vêm da Superbid (palavra de
+ * - Avaliação (manager e admin): Pré-selecionado → Aprovar / Retirar (motivo obrigatório);
+ *   Aprovado → Retirar / Voltar; Retirado → Voltar. Habilitado e Desligado vêm da Superbid (palavra de
  *   financiamento no lote), sem botão.
  * - Prazo Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
  *   busca, calculado na hora da consulta): "Pré-selecionado vencido", "Habilitado vencido" etc.
@@ -42,7 +42,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
-import { MileageTag, offerNotes, ScreeningOfferRow, TermTag } from "@/features/screening/ScreeningOfferRow";
+import { EventChip, MileageTag, offerNotes, ScreeningOfferRow, TermTag } from "@/features/screening/ScreeningOfferRow";
+import { OfferDetailPanel } from "@/features/screening/OfferDetailPanel";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
 import { ScreeningFilterBar, type ScreeningFilter } from "@/features/screening/ScreeningFilters";
@@ -101,6 +102,9 @@ function ScreeningOffersPage() {
   const [expired, setExpired] = useState(false);
   const [order, setOrder] = useState<ScreeningOrder>("value_desc");
   const [term, setTerm] = useState<string>("");
+  const [eventFilter, setEventFilter] = useState<{ id: number; name: string | null } | null>(null);
+  const [detailOffer, setDetailOffer] = useState<ScreeningOffer | null>(null);
+  const filterEvent = (id: number, name: string | null) => setEventFilter({ id, name });
   const [view, setView] = useState<ViewMode>(readView);
   const changeView = (mode: ViewMode) => {
     setView(mode);
@@ -125,7 +129,7 @@ function ScreeningOffersPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, order, term: term || null, page, pageSize: PAGE_SIZE });
+      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, order, term: term || null, eventId: eventFilter?.id ?? null, page, pageSize: PAGE_SIZE });
       setData(result);
       setOffers(result.offers);
       setLoadedAt(Date.now());
@@ -134,12 +138,12 @@ function ScreeningOffersPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedSearch, status, expired, order, term, page]);
+  }, [selectedSearch, status, expired, order, term, eventFilter, page]);
 
   // Troca de busca, situação, prazo ou ordem volta para a primeira página
   useEffect(() => {
     setPage(1);
-  }, [selectedSearch, status, expired, order, term]);
+  }, [selectedSearch, status, expired, order, term, eventFilter]);
 
   useEffect(() => {
     void load();
@@ -189,7 +193,7 @@ function ScreeningOffersPage() {
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const all = await fetchAllScreeningOffers(selectedSearch, status, expired, order, term || null);
+      const all = await fetchAllScreeningOffers(selectedSearch, status, expired, order, term || null, eventFilter?.id ?? null);
       downloadCsv(
         `screening_${STATUS_LABELS[status].toLowerCase().replace(/\s+/g, "-")}${expired ? "_vencidos" : ""}_${todayStamp()}.csv`,
         ["Lote", "Busca", "Situação", "Motivo fora dos filtros", "Descrição", "Valor", "Visitas", "Cidade", "UF", "Distância da capital (km)", "Agente", "Código do agente",
@@ -283,6 +287,21 @@ function ScreeningOffersPage() {
         }
       />
 
+      {/* Filtro de evento ativo (vem do botão do evento no card) */}
+      {eventFilter && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="flex max-w-full items-center gap-2 rounded-none border border-border bg-muted px-2.5 py-1 text-foreground">
+            <span className="truncate">Evento {eventFilter.id}{eventFilter.name ? ` · ${eventFilter.name}` : ""}</span>
+            <button type="button" aria-label="Tirar o filtro do evento" onClick={() => setEventFilter(null)} className="cursor-pointer text-muted-foreground hover:text-foreground">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </span>
+          <button type="button" onClick={() => { setEventFilter(null); setTerm(""); setSearchId(ALL_SEARCHES); }} className="cursor-pointer text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            Limpar filtros
+          </button>
+        </div>
+      )}
+
       {/* Situações */}
       <div className="flex flex-wrap gap-1 border-b border-border">
         {LIST_STATUSES.map((s) => (
@@ -317,6 +336,8 @@ function ScreeningOffersPage() {
                   onApprove={() => void review(offer, "approve")}
                   onReject={() => { setReason(""); setRejecting(offer); }}
                   onReopen={() => void review(offer, "reopen")}
+                  onOpen={() => setDetailOffer(offer)}
+                  onFilterEvent={filterEvent}
                 />
               ))}
             </div>
@@ -330,6 +351,7 @@ function ScreeningOffersPage() {
                   isCartao={false}
                   loading={false}
                   onSimulate={noop}
+                  onOpen={() => setDetailOffer(offer)}
                   photoBadge={offer.is_private_event || offer.is_expired || offer.matched_terms?.length || (offer.status === "preselected" && offer.mileage_km) ? (
                     <div className="flex flex-col items-start gap-1">
                       <TermTag terms={offer.matched_terms} />
@@ -354,6 +376,7 @@ function ScreeningOffersPage() {
                       onApprove={() => void review(offer, "approve")}
                       onReject={() => { setReason(""); setRejecting(offer); }}
                       onReopen={() => void review(offer, "reopen")}
+                      onFilterEvent={filterEvent}
                     />
                   }
                 />
@@ -393,11 +416,21 @@ function ScreeningOffersPage() {
         )}
       </div>
 
-      {/* Negar: motivo obrigatório */}
+      <OfferDetailPanel
+        offer={detailOffer}
+        canReview={canReview}
+        onClose={() => setDetailOffer(null)}
+        onApprove={(o) => { void review(o, "approve"); setDetailOffer(null); }}
+        onReject={(o) => { setReason(""); setRejecting(o); setDetailOffer(null); }}
+        onReviewed={() => void load()}
+        onFilterEvent={filterEvent}
+      />
+
+      {/* Retirar: motivo obrigatório */}
       <Dialog open={!!rejecting} onOpenChange={(open) => { if (!open) setRejecting(null); }}>
         <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-md sm:rounded-none">
           <DialogHeader>
-            <DialogTitle className="text-base text-foreground">Negar o lote {rejecting?.offer_id}</DialogTitle>
+            <DialogTitle className="text-base text-foreground">Retirar o lote {rejecting?.offer_id}</DialogTitle>
           </DialogHeader>
           <div className="space-y-2 pt-2">
             <Label htmlFor="reject-reason" className="text-xs text-foreground">Motivo *</Label>
@@ -414,7 +447,7 @@ function ScreeningOffersPage() {
           <DialogFooter>
             <Button variant="outline" className="rounded-none text-xs" onClick={() => setRejecting(null)}>Cancelar</Button>
             <Button className="cta-gradient rounded-none border-0 text-xs text-white" onClick={confirmReject} disabled={busyId === rejecting?.id}>
-              {busyId === rejecting?.id && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Negar
+              {busyId === rejecting?.id && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Retirar
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -427,8 +460,9 @@ function ScreeningOffersPage() {
 // RODAPÉ DO CARD: dados da pré-seleção, alertas e avaliação
 // =========================================================================
 
-function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen }: {
+function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, onFilterEvent }: {
   offer: ScreeningOffer;
+  onFilterEvent: (eventId: number, name: string | null) => void;
   canReview: boolean;
   busy: boolean;
   onApprove: () => void;
@@ -452,6 +486,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen }: 
           {offer.status !== "preselected" && offer.mileage_km ? ` · ${mileageLabel(offer.mileage_km)}` : ""}
           {offer.capital_distance_km !== null ? ` · ${capitalDistanceLabel(offer.capital_distance_km)}` : ""}
         </div>
+        <div className="h-4"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
       </div>
 
       <ul className="h-[52px] space-y-1 overflow-hidden">
@@ -486,7 +521,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen }: 
           )}
           {(offer.status === "preselected" || offer.status === "approved") && (
             <Button variant="outline" className={buttonClass} onClick={onReject} disabled={busy}>
-              <X className="mr-1 h-4 w-4" /> Negar
+              <X className="mr-1 h-4 w-4" /> Retirar
             </Button>
           )}
           {(offer.status === "approved" || offer.status === "rejected") && (
