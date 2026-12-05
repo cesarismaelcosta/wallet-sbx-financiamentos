@@ -5,7 +5,8 @@
  *
  * Página de consulta para quem mantém o sistema: rotas e telas, login e sessão, páginas sem
  * login (visita anônima), Edge Functions, gravação no banco, segredos, orquestrador e
- * parceiros, banco de dados e Screening (pré-seleção de lotes). As regras oficiais do repositório ficam no `AGENTS.md`.
+ * parceiros, banco de dados e Screening (pré-seleção de lotes). A aba Segredos é o manual de
+ * configuração: lista completa (Secrets, Vault e .env, com os espelhos) e o roteiro de um ambiente novo. As regras oficiais do repositório ficam no `AGENTS.md`.
  *
  * - Texto no padrão do app: frases curtas, nomes reais de arquivos, funções e tabelas.
  * - Visual: tons neutros e cantos retos (`rounded-none`), como o resto do backoffice.
@@ -639,80 +640,190 @@ function SandboxHelpPage() {
             <TabsContent value="secrets" className={tabContentClass}>
               <HelpCard
                 title="Onde ficam os segredos"
-                description="Nenhum segredo fica em arquivo do repositório."
+                description="Nenhum segredo fica em arquivo do repositório. São três cofres, e cada um só é lido por quem o usa."
                 items={[
                   {
-                    q: "Onde os segredos são guardados?",
-                    a: <>Fora do código:</>,
+                    q: "Quais são os três lugares?",
+                    a: <>Cada valor fica em um só lugar, exceto os segredos dos crons, que ficam em dois:</>,
                     bullets: [
-                      <>Nas variáveis (Secrets) das Edge Functions, lidas com <Code>Deno.env.get()</Code> na hora em que a função roda.</>,
-                      <>Quando quem usa é um job do banco, no <Code>vault</Code> do Postgres (<Code>vault.decrypted_secrets</Code>).</>,
-                      <>Nunca em arquivo versionado, nem como valor de teste ou comentado. O passo a passo para recriar está em <Code>supabase/functions/_shared/SECRETS.md</Code>.</>,
+                      <><b>Secrets das Edge Functions</b> (painel: Edge Functions → Secrets, ou <Code>supabase secrets set</Code>): lidos com <Code>Deno.env.get()</Code> quando a função roda.</>,
+                      <><b>Vault do banco</b> (<Code>vault.create_secret</Code>): lidos só pelos jobs do <Code>pg_cron</Code>, por <Code>vault.decrypted_secrets</Code>.</>,
+                      <><b>.env do front</b>: só configuração pública (endereço e chave pública do projeto, ambiente). Nada secreto vai no <Code>.env</Code>.</>,
+                      <>Nunca em arquivo versionado, zip, SQL de migração ou comentário, nem como valor de exemplo real. Quem configura gera o valor no próprio computador ou no SQL Editor, e não manda por mensagem.</>,
                     ],
                   },
                   {
-                    q: "Como funciona o HMAC dos jobs do pg_cron?",
-                    a: <>O comando do job fica visível no SQL Editor, então o segredo não pode estar nele:</>,
+                    q: "Por que os crons precisam do segredo em dois lugares (espelho)?",
+                    a: <>O job do <Code>pg_cron</Code> e a Edge Function rodam em lugares diferentes e não enxergam o cofre um do outro:</>,
                     bullets: [
-                      <>O segredo fica no Vault (<Code>vault.create_secret</Code>).</>,
-                      <>A cada execução, o SQL do job calcula uma assinatura HMAC-SHA256 de um horário com esse segredo; só o horário e a assinatura vão nos headers <Code>x-timestamp</Code> e <Code>x-signature</Code>.</>,
-                      <>A função confere em <Code>_shared/hmac.ts</Code> (<Code>verifyHmacSignature</Code>), pelo wrapper.</>,
-                      <>Usado por <Code>notification-dispatcher</Code> e <Code>log-access</Code>.</>,
+                      <>O comando do job aparece no SQL Editor, então o segredo não pode estar nele: fica no Vault.</>,
+                      <>A cada disparo, o SQL do job assina o horário (HMAC-SHA256) com o segredo do Vault; só o horário e a assinatura vão nos headers <Code>x-timestamp</Code> e <Code>x-signature</Code>.</>,
+                      <>A função confere a assinatura com o <b>mesmo valor</b>, guardado nos Secrets dela (<Code>_shared/hmac.ts</Code>, pelo wrapper). A assinatura vale 15 s.</>,
+                      <>Valor diferente nos dois cofres = a função responde 401 e o job não faz nada. Para conferir sem expor o valor: compare <Code>{"encode(sha256(decrypted_secret::bytea), 'hex')"}</Code> do Vault com o digest mostrado no painel de Secrets.</>,
+                      <>Usado por <Code>notification-dispatcher</Code>, <Code>log-access</Code> e <Code>screening-daily</Code>.</>,
                     ],
                   },
                 ]}
               />
 
               <HelpCard
-                title="Lista de segredos"
-                description={<>O que cada um faz e o cuidado ao trocar. Comandos prontos em <Code>supabase/functions/_shared/SECRETS.md</Code>.</>}
+                title="Lista completa"
+                description="Todos os valores que o sistema lê fora do código: onde ficam, para que servem e o cuidado ao trocar."
                 items={[
                   {
-                    q: "Quais variáveis o próprio Supabase cria?",
+                    q: "Criados pelo próprio Supabase (não configurar)",
                     a: <>Já existem em toda Edge Function:</>,
                     bullets: [
                       <><Code>SUPABASE_URL</Code>: endereço da API do projeto.</>,
-                      <><Code>SUPABASE_ANON_KEY</Code>: chave pública. Não é sessão: a <Code>_shared/auth.ts</Code> a ignora no <Code>Authorization</Code>.</>,
-                      <><Code>SUPABASE_SERVICE_ROLE_KEY</Code>: chave com acesso total, ignora RLS. É o segredo mais crítico; trocar ("Roll" no painel) exige publicar de novo quase todas as funções.</>,
-                      <><Code>SUPABASE_DB_URL</Code>: conexão direta como <Code>postgres</Code>. Sem uso desde que <Code>_shared/db.ts</Code> passou para <Code>DB_POOLER_URL</Code>.</>,
+                      <><Code>SUPABASE_ANON_KEY</Code>: chave pública. Não é sessão: a <Code>_shared/auth.ts</Code> a ignora no Authorization.</>,
+                      <><Code>SUPABASE_SERVICE_ROLE_KEY</Code>: acesso total, ignora RLS. O segredo mais crítico; trocar ("Roll" no painel) exige publicar de novo quase todas as funções.</>,
+                      <><Code>SUPABASE_DB_URL</Code>: conexão direta como postgres. Sem uso (o código usa <Code>DB_POOLER_URL</Code>).</>,
                     ],
                   },
                   {
-                    q: "O que é o DB_POOLER_URL?",
-                    a: <>Conexão pelo Transaction Pooler, usada por <Code>_shared/db.ts</Code> (<Code>persist-data.ts</Code>, <Code>simulation-handler.ts</Code>, <Code>hydrate-data.ts</Code>, <Code>fandi-service.ts</Code>, <Code>public-gateway</Code>, <Code>sbx-auth</Code>):</>,
+                    q: "Secrets das Edge Functions (configurar em cada ambiente)",
+                    a: <>Nome · para que serve · quem usa · cuidado:</>,
                     bullets: [
-                      <>Entra como <Code>db_edge_worker</Code> (aba "Gravação e proteção dos dados"), não como <Code>postgres</Code>, que teve problema de credencial em cache no pooler.</>,
-                      <>Criação do papel e permissões documentadas no topo de <Code>_shared/db.ts</Code>.</>,
-                    ],
-                  },
-                  {
-                    q: "O que o JWT_SECRET assina, e por que trocá-lo é delicado?",
-                    a: <>É a chave que assina o que o próprio sistema emite:</>,
-                    bullets: [
-                      <>Token de sessão do cliente (<Code>_shared/jwt.ts</Code>).</>,
-                      <>Destino do login (<Code>handoff_token</Code>) e perfil entre funções (<Code>_shared/s2s.ts</Code>).</>,
-                      <>Assinatura da visita anônima (<Code>_shared/visit-signature.ts</Code>, com o prefixo <Code>visit:</Code> para não valer como outro tipo de assinatura).</>,
-                      <>Trocar desloga todo mundo na hora e invalida as visitas anônimas em andamento. Só em caso de suspeita de vazamento.</>,
-                    ],
-                  },
-                  {
-                    q: "Segredos de notificação e de parceiros",
-                    a: <>Cada um com uso específico:</>,
-                    bullets: [
-                      <><Code>NOTIFICATION_GATEWAY_SECRET</Code>: a <Code>notification-dispatcher</Code> chama a <Code>notification-gateway</Code> com ele; comparado com <Code>safeCompare</Code>.</>,
-                      <><Code>WEBHOOK_MASTER_SECRET</Code>: assina a URL de retorno enviada à Fandi (<Code>financial-gateway/fandi-service.ts</Code>) e confere a volta (<Code>financial-gateway-webhook</Code>). A assinatura vai no caminho da URL, por isso <Code>location: 'path'</Code> e <Code>enforcement: 'manual'</Code>.</>,
+                      <><Code>DB_POOLER_URL</Code>: conexão pelo Transaction Pooler como <Code>db_edge_worker</Code> (não como postgres). Usado por <Code>_shared/db.ts</Code> (gravações da simulação, public-gateway, sbx-auth, screening). A senha é a do papel <Code>db_edge_worker</Code>; o comando de criação do papel está no topo de <Code>_shared/db.ts</Code>.</>,
+                      <><Code>JWT_SECRET</Code>: assina a sessão do cliente (<Code>_shared/jwt.ts</Code>), o destino do login e o perfil entre funções (<Code>_shared/s2s.ts</Code>) e a visita anônima (<Code>_shared/visit-signature.ts</Code>, prefixo <Code>visit:</Code>). Trocar desloga todo mundo e invalida as visitas anônimas em andamento: só com suspeita de vazamento.</>,
+                      <><Code>NOTIFICATION_GATEWAY_SECRET</Code>: a <Code>notification-dispatcher</Code> chama a <Code>notification-gateway</Code> com ele (comparado em tempo constante). Só nos Secrets; sem espelho.</>,
+                      <><Code>NOTIFICATION_DISPATCHER_SECRET</Code>: HMAC do cron de envio de e-mails. <b>Espelho no Vault:</b> <Code>notification_dispatcher_secret</Code>.</>,
+                      <><Code>LOGIN_GEO_RESOLVER_SECRET</Code>: HMAC do cron que completa cidade e estado dos acessos (<Code>log-access</Code>). <b>Espelho no Vault:</b> <Code>login_geo_resolver_secret</Code>.</>,
+                      <><Code>SCREENING_DAILY_SECRET</Code>: HMAC do cron da busca diária do Screening (<Code>screening-daily</Code>; também usado na continuação da busca em etapas). <b>Espelho no Vault:</b> <Code>screening_daily_secret</Code>.</>,
+                      <><Code>WEBHOOK_MASTER_SECRET</Code>: assina a URL de retorno enviada à Fandi (<Code>fandi-service.ts</Code>) e confere a volta (<Code>financial-gateway-webhook</Code>). A assinatura vai no caminho da URL.</>,
                       <><Code>FANDI_API_KEY</Code>: fornecida pela Fandi.</>,
-                      <><Code>FLOWCREDI_API_KEY</Code>: token do Portal Parceiro da FlowCredi (Staging em dev/homol, Produção em produção). Tem validade; renovar antes de vencer.</>,
-                      <><Code>FLOWCREDI_WEBHOOK_SECRET</Code>: confere a assinatura (<Code>X-Flowcredi-Signature</Code>) dos avisos da FlowCredi. Diferente por ambiente; gerado no computador de quem configura, nunca enviado por mensagem.</>,
+                      <><Code>FLOWCREDI_API_KEY</Code>: token do Portal Parceiro da FlowCredi (Staging em dev/homol, Produção em produção). Tem validade: renovar antes de vencer.</>,
+                      <><Code>FLOWCREDI_WEBHOOK_SECRET</Code>: confere a assinatura (<Code>X-Flowcredi-Signature</Code>) dos avisos da FlowCredi. Diferente por ambiente.</>,
+                      <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: envio de e-mail pela <Code>notification-gateway</Code> (remetente "Wallet SBX Serviços Financeiros"). A senha de app é segredo.</>,
                     ],
                   },
                   {
-                    q: "O que não é segredo, mas fica no mesmo lugar?",
-                    a: <>Configurações:</>,
+                    q: "Configurações nos Secrets (não são segredo)",
+                    a: <>Ficam no mesmo cofre, mas o valor pode ser visto:</>,
                     bullets: [
-                      <><Code>FRONTEND_URL</Code>: endereço de reserva para CORS e redirecionamento da <Code>financial-gateway-gate</Code>.</>,
-                      <><Code>DEBUG_MODE</Code>: liga os logs detalhados (<Code>_shared/logger.ts</Code>).</>,
-                      <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: envio de e-mail pela <Code>notification-gateway</Code> (remetente "Wallet SBX Serviços Financeiros"). A senha de app é segredo.</>,
+                      <><Code>FRONTEND_URL</Code>: endereço do front (sem barra no fim). Usado pelo <Code>financial-gateway-gate</Code> (origem permitida e redirecionamento) e pelos links dos e-mails de acesso ao backoffice. Opcional: sem ele, o gate usa as outras origens e os e-mails saem sem link. Se preencher, tem que ser exatamente o domínio do front do ambiente.</>,
+                      <><Code>DEBUG_MODE</Code>: liga os logs detalhados (<Code>_shared/logger.ts</Code>). Desligado em produção.</>,
+                    ],
+                  },
+                  {
+                    q: "Vault do banco",
+                    a: <>Lidos só pelos jobs do <Code>pg_cron</Code>:</>,
+                    bullets: [
+                      <><Code>project_self_url</Code>: URL deste mesmo projeto (<Code>https://&lt;ref&gt;.supabase.co</Code>). Os três crons chamam as funções por ela; uma vez por projeto. Copiar o SQL de outro ambiente sem trocar a URL faz o cron chamar o projeto errado sem erro aparente.</>,
+                      <><Code>notification_dispatcher_secret</Code>, <Code>login_geo_resolver_secret</Code> e <Code>screening_daily_secret</Code>: espelhos dos três secrets HMAC acima, com o mesmo valor.</>,
+                    ],
+                  },
+                  {
+                    q: ".env do front",
+                    a: <>Configuração pública, lida no build do Vite:</>,
+                    bullets: [
+                      <><Code>VITE_SUPABASE_URL</Code>, <Code>VITE_SUPABASE_ANON_KEY</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code>: projeto do ambiente (painel: Project Settings → API). A chave é a pública.</>,
+                      <><Code>VITE_SBX_ENVIRONMENT</Code>: trava o ambiente da Superbid no login do cliente (<Code>getDefaultSbxEnvironment</Code> e <Code>isEnvironmentLocked</Code>, <Code>src/services/session.ts</Code>). <b>Dev e homologação: não usar</b>, para poder testar staging e produção. <b>Produção: obrigatório, com <Code>production</Code></b>; preenchida, o login usa esse ambiente e não deixa trocar. O Sandbox sempre pergunta o ambiente, de propósito: é a ferramenta de teste.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Domínios e rotas cadastrados"
+                description="Listas no código e cadastros no Supabase que dependem do endereço de cada ambiente."
+                items={[
+                  {
+                    q: "Domínios permitidos no código (revisar para produção)",
+                    a: <>Quatro listas; hoje todas aceitam <Code>superbid.net</Code> (inclui <Code>servicosfinanceiros.superbid.net</Code>):</>,
+                    bullets: [
+                      <><Code>supabase/functions/_shared/security.ts</Code> → <Code>ALLOWED_DOMAIN_SUFFIXES</Code>: origens aceitas no CORS e destinos aceitos no redirecionamento das funções (<Code>getSafeCorsOrigin</Code>, <Code>getSafeRedirectUrl</Code>). Também aceita <Code>localhost</Code>, <Code>127.0.0.1</Code>, <Code>lovable.app</Code>, <Code>lovableproject.com</Code> e <Code>lovable.dev</Code>.</>,
+                      <><Code>src/routes/financialGatewayGate.tsx</Code> → <Code>ALLOWED_RETURN_DOMAINS</Code>: para onde a página de erro do gate pode voltar (mesma lista do item acima; <Code>https</Code>, e <Code>http</Code> só em localhost).</>,
+                      <><Code>src/config/routes.ts</Code> → <Code>PARTNER_ORIGIN_DOMAINS</Code> e <Code>supabase/functions/financial-gateway-gate/index.ts</Code> → <Code>PARTNER_DOMAINS</Code>: quem pode postar na ponte <Code>/gate</Code> (só <Code>superbid.net</Code>; o domínio do próprio app entra sozinho).</>,
+                      <><b>Produção:</b> tirar <Code>localhost</Code>, <Code>127.0.0.1</Code> e os domínios do Lovable das duas primeiras listas. Qualquer pessoa pode publicar um site em <Code>*.lovable.app</Code>, então manter esses domínios em produção permite CORS e redirecionamento para sites de terceiros.</>,
+                    ],
+                  },
+                  {
+                    q: "Rotas cadastradas no Supabase Auth",
+                    a: <>Painel: Authentication → URL Configuration. Sem elas, o login volta para o lugar errado ou é recusado:</>,
+                    bullets: [
+                      <><b>Site URL:</b> o endereço do front do ambiente.</>,
+                      <><b>Redirect URLs:</b> <Code>{"<front>/backoffice/login"}</Code> (login do backoffice, <Code>AuthContext.tsx</Code>) e <Code>{"<front>/screening/login"}</Code> (login do Screening, <Code>ScreeningAuthContext.tsx</Code>).</>,
+                      <>O provedor do login (Google ou SAML) é configurado em Authentication → Providers / SSO, com os mesmos endereços de retorno.</>,
+                    ],
+                  },
+                  {
+                    q: "Rotas da jornada (orchestrator_configs)",
+                    a: <>Cada botão da home e cada jornada precisa de uma linha ativa em <Code>orchestrator_configs</Code> no ambiente. Em dev (05/12/2026):</>,
+                    bullets: [
+                      <><Code>carros</Code>: CATEGORY 10, PF e PJ (uma linha cada) → <Code>/financiamentos/veiculos</Code>.</>,
+                      <><Code>caminhoes</Code>: CATEGORY 11, PF e PJ → <Code>/financiamentos/veiculos</Code>.</>,
+                      <><Code>imoveis</Code>: CATEGORY 13, PF+PJ → <Code>/financiamentos/imoveis</Code>.</>,
+                      <><Code>cartao</Code>: PRODUCT 8, PF+PJ → <Code>/parcelamento/cartao</Code>.</>,
+                      <><Code>equityCarro</Code>: PRODUCT 7, PF+PJ → <Code>/emprestimos/auto-equity</Code>.</>,
+                      <><Code>equityImovel</Code>: PRODUCT 6, PF+PJ → <Code>/emprestimos/home-equity</Code>.</>,
+                      <><Code>seguroAuto</Code>: PRODUCT 9, PF+PJ → <Code>/seguros/auto</Code>.</>,
+                      <><Code>seguroResidencial</Code>: PRODUCT 10, PF+PJ, inativa (sem página).</>,
+                      <>Os códigos de categoria vêm da Superbid; os de produto, de <Code>product_types</Code>. Cada linha leva também o parceiro, <Code>rules</Code>, textos, aceites, FAQ, <Code>integration_details</Code> (por ambiente: <Code>partner_environment</Code>, URLs do parceiro) e, para a home, <Code>home_status</Code>, <Code>home_order</Code>, <Code>home_offer_filter</Code> e <Code>offer_query_keyword</Code>. Conferir no Sandbox ("Consultar rota") depois de cadastrar.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Roteiro de um ambiente novo"
+                description="O que configurar fora do código, na ordem. Nenhum valor real aparece aqui: gere cada um na hora."
+                items={[
+                  {
+                    q: "1. Banco e permissões",
+                    a: <>Estrutura e acesso das funções:</>,
+                    bullets: [
+                      <>Aplicar as migrações (<Code>supabase db push</Code>). Não editar migração já aplicada.</>,
+                      <>Criar o papel <Code>db_edge_worker</Code> com senha gerada na hora (comando e grants no topo de <Code>_shared/db.ts</Code>) e montar o <Code>DB_POOLER_URL</Code> com essa senha.</>,
+                      <>Conferir no <Code>supabase/config.toml</Code> o <Code>verify_jwt = false</Code> de <Code>financial-gateway-gate</Code>, <Code>financial-gateway-webhook</Code>, <Code>manage-backoffice-users</Code> e <Code>screening-daily</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "2. Secrets das Edge Functions",
+                    a: <>Criar todos da lista acima (seção "Secrets das Edge Functions"), com valores próprios do ambiente:</>,
+                    bullets: [
+                      <>Gerar os aleatórios (<Code>JWT_SECRET</Code>, <Code>NOTIFICATION_GATEWAY_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e os três HMAC) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
+                      <>Os de parceiro (Fandi, FlowCredi) e o SMTP vêm de quem administra cada conta.</>,
+                    ],
+                  },
+                  {
+                    q: "3. Vault (espelhos e URL)",
+                    a: <>No SQL Editor do ambiente:</>,
+                    bullets: [
+                      <><Code>{"select vault.create_secret('https://<ref>.supabase.co', 'project_self_url', 'URL deste projeto, usada pelos crons');"}</Code></>,
+                      <>Para cada HMAC, o mesmo valor do secret da função: <Code>{"select vault.create_secret('<valor>', 'screening_daily_secret', 'HMAC do cron do Screening');"}</Code> (idem <Code>notification_dispatcher_secret</Code> e <Code>login_geo_resolver_secret</Code>).</>,
+                      <>Se já existir: <Code>{"select vault.update_secret(id, '<valor>') from vault.secrets where name = '<nome>';"}</Code></>,
+                    ],
+                  },
+                  {
+                    q: "4. Crons do banco",
+                    a: <>O comando de cada job está no cabeçalho da função que ele chama (seção SETUP):</>,
+                    bullets: [
+                      <><Code>processar-notificacoes-pendentes</Code> (a cada minuto): <Code>notification-dispatcher/index.ts</Code>.</>,
+                      <><Code>resolver-geo-login-history</Code> (a cada 5 min): <Code>log-access/index.ts</Code>.</>,
+                      <><Code>screening-daily</Code> (20h de Brasília = <Code>0 23 * * *</Code> UTC): <Code>screening-daily/index.ts</Code>.</>,
+                      <>Limpezas diárias (<Code>edge_rate_limits_cleanup</Code> em <Code>_shared/rate-limit.ts</Code>, e as de <Code>cron.job_run_details</Code> e <Code>net._http_response</Code>): copiar do ambiente de referência com <Code>select jobname, schedule, command from cron.job;</Code></>,
+                      <>Testar cada um: <Code>{"do $$ begin execute (select command from cron.job where jobname = '<nome>'); end $$;"}</Code> e ver a resposta em <Code>net._http_response</Code> (401 = segredo diferente nos dois cofres).</>,
+                    ],
+                  },
+                  {
+                    q: "5. Login, Storage e painel",
+                    a: <>Configurações do Supabase fora do SQL:</>,
+                    bullets: [
+                      <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code>.</>,
+                      <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails).</>,
+                      <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/screening/login</Code> (card "Domínios e rotas cadastrados").</>,
+                      <>Authentication → Policies: ligar a proteção contra senhas vazadas.</>,
+                    ],
+                  },
+                  {
+                    q: "6. Front e publicação",
+                    a: <>Por último:</>,
+                    bullets: [
+                      <>Preencher o <Code>.env</Code> do front (seção ".env do front"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>.</>,
+                      <>Cadastrar as rotas da jornada em <Code>orchestrator_configs</Code> (card "Domínios e rotas cadastrados"). <b>Em produção</b>, tirar localhost e Lovable das listas de domínios do código antes de publicar.</>,
+                      <>Publicar todas as Edge Functions e regenerar <Code>src/integrations/supabase/types.ts</Code>.</>,
+                      <>Conferir: login do cliente e do backoffice, uma simulação com e-mail, o Sandbox e uma busca do Screening.</>,
                     ],
                   },
                 ]}
