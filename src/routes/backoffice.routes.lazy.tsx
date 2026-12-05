@@ -154,6 +154,7 @@ import { Command, CommandGroup, CommandItem, CommandList } from "@/components/ui
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { supabase } from "@/integrations/supabase/client";
 import { ICON_MAP } from "@/features/financial-hub/components/shared/icons-map";
@@ -276,7 +277,7 @@ function PaymentFactorsBuilder({ factors = {}, onChange }: { factors: Record<str
   return (
     <div className="space-y-2 pt-2 border-t border-border">
       <div className="flex justify-between items-center">
-        <label className="text-[10px] font-medium text-muted-foreground uppercase">Fatores de Pagamento por Prazo</label>
+        <label className="text-[10px] font-medium text-muted-foreground uppercase">Fatores de Pagamento por Prazo <HelpTip text="Fator por prazo (em meses) usado para calcular a parcela: valor financiado × fator. Usado no cartão e nos parceiros sem cálculo próprio." /></label>
         <button type="button" onClick={addEntry} className="text-[10px] font-medium text-foreground hover:underline flex items-center">
           <Plus size={12} className="mr-0.5" /> Adicionar Fator
         </button>
@@ -307,6 +308,22 @@ function PaymentFactorsBuilder({ factors = {}, onChange }: { factors: Record<str
 const fieldClass = "h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground";
 const fieldLabel = "text-[10px] font-medium text-muted-foreground uppercase";
 
+/** "?" ao lado do rótulo: explica o objetivo do campo ou da seção (passar o mouse ou tocar). */
+function HelpTip({ text }: { text: string }) {
+  return (
+    <TooltipProvider delayDuration={100}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button type="button" aria-label="Ajuda" onClick={(e) => e.preventDefault()} className="inline-flex align-middle ml-1 text-muted-foreground hover:text-foreground cursor-help">
+            <HelpCircle size={12} />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-xs rounded-none text-[11px] normal-case font-normal leading-snug">{text}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 /** Lista separada por vírgula, gravada ao sair do campo (permite digitar a vírgula). */
 function ListInput({ value, onCommit, upper = false }: { value?: string[]; onCommit: (v: string[] | undefined) => void; upper?: boolean }) {
   const joined = (value || []).join(", ");
@@ -336,9 +353,9 @@ const SUBCATEGORY_NAMES: Record<string, string> = {
 };
 
 function RowsBuilder<T extends Record<string, number | string | undefined>>({
-  title, keyLabel, columns, value, onChange, addLabel, description,
+  title, keyLabel, columns, value, onChange, addLabel, description, help,
 }: {
-  title: string; keyLabel: string; addLabel: string;
+  title: string; keyLabel: string; addLabel: string; help?: string;
   columns: { field: keyof T & string; label: string }[];
   value?: Record<string, T>; onChange: (v: Record<string, T> | undefined) => void;
   /** Coluna de texto ao lado da chave (gravada no campo `field`); `known` = nome padrão por chave. */
@@ -368,7 +385,7 @@ function RowsBuilder<T extends Record<string, number | string | undefined>>({
   return (
     <div className="space-y-2 pt-2 border-t border-border">
       <div className="flex justify-between items-center">
-        <label className={fieldLabel}>{title}</label>
+        <label className={fieldLabel}>{title}{help && <HelpTip text={help} />}</label>
         <button type="button" onClick={() => setRows([...rows, { key: "", vals: {} }])} className="text-[10px] font-medium text-foreground hover:underline flex items-center">
           <Plus size={12} className="mr-0.5" /> {addLabel}
         </button>
@@ -414,9 +431,9 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
     else next[key] = v;
     onChange(next as ProductRules);
   };
-  const num = (key: keyof ProductRules, label: string) => (
+  const num = (key: keyof ProductRules, label: string, help?: string) => (
     <div className="space-y-1">
-      <label className={fieldLabel}>{label}</label>
+      <label className={fieldLabel}>{label}{help && <HelpTip text={help} />}</label>
       <Input type="number" value={(rules[key] as number | undefined) ?? ""} onChange={(e) => set(key, e.target.value === "" ? undefined : Number(e.target.value))} className={fieldClass} />
     </div>
   );
@@ -425,20 +442,21 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
     <div className="space-y-3">
       <p className={fieldLabel}>Valores (R$)</p>
       <div className="grid grid-cols-3 gap-2">
-        {num("min_property_value", "Imóvel mínimo")}
-        {num("max_property_value", "Imóvel máximo")}
-        {num("min_vehicle_value", "Veículo mínimo")}
-        {num("min_financed_amount", "Financiado mínimo")}
-        {num("min_loan_amount", "Crédito mínimo")}
-        {num("min_monthly_income", "Renda mínima")}
+        {num("min_property_value", "Imóvel mínimo", "Menor valor de imóvel aceito (financiamento imobiliário e home equity). Também limita os lotes mostrados na vitrine.")}
+        {num("max_property_value", "Imóvel máximo", "Maior valor de imóvel aceito no financiamento imobiliário. Também limita os lotes mostrados na vitrine.")}
+        {num("min_vehicle_value", "Veículo mínimo", "Crédito com carro (car equity): menor valor do carro dado em garantia.")}
+        {num("min_financed_amount", "Financiado mínimo", "Financiamento imobiliário: menor valor que o cliente pode financiar. Vazio = R$ 10.000.")}
+        {num("min_loan_amount", "Crédito mínimo", "Crédito com imóvel (home equity): menor valor de crédito que o cliente pode pedir.")}
+        {num("min_monthly_income", "Renda mínima", "Financiamento imobiliário: menor renda mensal aceita na simulação.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Percentuais (%)</p>
       <div className="grid grid-cols-2 gap-2">
-        {num("max_financing_percentage", "Máx. financiável do bem")}
-        {num("max_loan_percentage", "Máx. do crédito sobre o bem")}
+        {num("max_financing_percentage", "Máx. financiável do bem", "Financiamento imobiliário: quanto do valor do imóvel pode ser financiado. Vazio = 90%. Os limites por subcategoria têm prioridade.")}
+        {num("max_loan_percentage", "Máx. do crédito sobre o bem", "Home equity: quanto do valor do imóvel pode virar crédito. Vazio = 60%.")}
       </div>
       <RowsBuilder<{ pct?: number }>
         title="Percentual máximo por tipo de imóvel"
+        help="Home equity: % máximo do crédito por tipo de imóvel (ex.: Terreno = 30). Tem prioridade sobre o campo Máx. do crédito sobre o bem."
         keyLabel="Tipo (ex.: Terreno)"
         addLabel="Adicionar tipo"
         columns={[{ field: "pct", label: "%" }]}
@@ -447,25 +465,26 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
       />
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Prazos (meses)</p>
       <div className="grid grid-cols-3 gap-2">
-        {num("min_term_months", "Mínimo")}
-        {num("max_term_months", "Máximo")}
-        {num("default_term_months", "Padrão")}
-        {num("term_step_months", "Passo")}
-        {num("min_loan_term_months", "Mínimo do crédito")}
+        {num("min_term_months", "Mínimo", "Financiamento imobiliário: menor prazo, em meses. Vazio = 36.")}
+        {num("max_term_months", "Máximo", "Maior prazo, em meses (financiamento imobiliário e home equity).")}
+        {num("default_term_months", "Padrão", "Prazo que já vem escolhido na simulação. Vazio = o prazo máximo.")}
+        {num("term_step_months", "Passo", "De quantos em quantos meses o prazo muda no seletor. Vazio = 12.")}
+        {num("min_loan_term_months", "Mínimo do crédito", "Home equity: menor prazo, em meses.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Elegibilidade</p>
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">
-        <label className={fieldLabel}>Aceita lotes de evento privado</label>
+        <label className={fieldLabel}>Aceita lotes de evento privado <HelpTip text="Ligado: lotes de evento privado da Superbid entram na vitrine, na contagem da home e na simulação. Desligado: esses lotes são recusados." /></label>
         <Switch checked={rules.allow_private_events !== false} onCheckedChange={(c) => set("allow_private_events", c)} />
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <div className="space-y-1"><label className={fieldLabel}>Tipos de imóvel bloqueados</label><ListInput value={rules.blocked_property_types} onCommit={(v) => set("blocked_property_types", v)} /></div>
-        <div className="space-y-1"><label className={fieldLabel}>UFs de licenciamento aceitas</label><ListInput upper value={rules.allowed_licensing_states} onCommit={(v) => set("allowed_licensing_states", v?.filter((u) => /^[A-Z]{2}$/.test(u)))} /></div>
-        {num("max_vehicle_age_years", "Idade máx. do veículo (anos)")}
-        <div className="space-y-1"><label className={fieldLabel}>Banco fixo</label><Input value={rules.fixed_bank ?? ""} onChange={(e) => set("fixed_bank", e.target.value.trim() ? e.target.value : undefined)} className={fieldClass} /></div>
+        <div className="space-y-1"><label className={fieldLabel}>Tipos de imóvel bloqueados <HelpTip text="Home equity: tipos de imóvel recusados, separados por vírgula (ex.: Terreno, Rural)." /></label><ListInput value={rules.blocked_property_types} onCommit={(v) => set("blocked_property_types", v)} /></div>
+        <div className="space-y-1"><label className={fieldLabel}>UFs de licenciamento aceitas <HelpTip text="Car equity: estados onde o carro pode estar licenciado, separados por vírgula (ex.: SP, RJ). Vazio = todos." /></label><ListInput upper value={rules.allowed_licensing_states} onCommit={(v) => set("allowed_licensing_states", v?.filter((u) => /^[A-Z]{2}$/.test(u)))} /></div>
+        {num("max_vehicle_age_years", "Idade máx. do veículo (anos)", "Car equity: idade máxima do carro dado em garantia.")}
+        <div className="space-y-1"><label className={fieldLabel}>Banco fixo <HelpTip text="Financiamento imobiliário: simula só com este banco. Vazio = sem banco fixo." /></label><Input value={rules.fixed_bank ?? ""} onChange={(e) => set("fixed_bank", e.target.value.trim() ? e.target.value : undefined)} className={fieldClass} /></div>
       </div>
       <RowsBuilder<{ description?: string; max_financing_percentage?: number; max_term_months?: number; min_term_months?: number }>
         title="Limites por subcategoria (* = demais)"
+        help="Financiamento imobiliário: % máximo e prazos por subcategoria do lote na Superbid. * vale para as demais. Campo vazio = usa os valores gerais acima."
         keyLabel="Código"
         addLabel="Adicionar subcategoria"
         description={{ field: "description", label: "Descrição", known: SUBCATEGORY_NAMES }}
@@ -845,7 +864,7 @@ function OrchestratorConfigEditor({
               <TabsContent value="general" className="space-y-5 mt-0">
                 <div className="grid grid-cols-2 gap-5">
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-medium text-muted-foreground uppercase">Tipo</label>
+                    <label className="text-[10px] font-medium text-muted-foreground uppercase">Tipo <HelpTip text="Nível em que a rota vale. Se mais de uma rota serve ao mesmo lote, vale a mais específica: Evento > Seller > Produto > Subcategoria > Categoria." /></label>
                     <Select value={formData.config_type} onValueChange={(v) => setFormData({ ...formData, config_type: v })}>
                       <SelectTrigger className="h-10 rounded-none border-border text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent className="rounded-none border-border text-xs">
@@ -858,7 +877,7 @@ function OrchestratorConfigEditor({
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-medium text-muted-foreground uppercase">Lookup ID <span className="text-destructive">*</span></label>
+                    <label className="text-[10px] font-medium text-muted-foreground uppercase">Lookup ID <HelpTip text="Código do item escolhido em Tipo: id do evento, do vendedor, do produto, da subcategoria ou da categoria." /> <span className="text-destructive">*</span></label>
                     {formData.config_type === "PRODUCT" ? (
                       <Select value={String(formData.lookup_id || "")} onValueChange={(v) => setFormData({ ...formData, lookup_id: v })}>
                         <SelectTrigger className="h-10 rounded-none border-border text-xs"><SelectValue placeholder="Selecione o produto..." /></SelectTrigger>
@@ -885,7 +904,7 @@ function OrchestratorConfigEditor({
                     )}
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-medium text-muted-foreground uppercase">Público</label>
+                    <label className="text-[10px] font-medium text-muted-foreground uppercase">Público <HelpTip text="Para quem a rota vale: pessoa física, jurídica ou as duas." /></label>
                     <Select value={formData.entity_type} onValueChange={(v) => setFormData({ ...formData, entity_type: v })}>
                       <SelectTrigger className="h-10 rounded-none border-border text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent className="rounded-none border-border text-xs">
@@ -896,7 +915,7 @@ function OrchestratorConfigEditor({
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-medium text-muted-foreground uppercase">Integração</label>
+                    <label className="text-[10px] font-medium text-muted-foreground uppercase">Integração <HelpTip text="Como a proposta chega ao parceiro. Fica gravado em cada simulação. Em E-mail, preencha o e-mail de destino na aba de regras." /></label>
                     <Select value={formData.integration_method} onValueChange={(v) => setFormData({ ...formData, integration_method: v })}>
                       <SelectTrigger className="h-10 rounded-none border-border text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent className="rounded-none border-border text-xs">
@@ -908,11 +927,11 @@ function OrchestratorConfigEditor({
                     </Select>
                   </div>
                   <div className="space-y-1.5 col-span-2">
-                    <label className="text-[10px] font-medium text-muted-foreground uppercase">URL de Destino</label>
+                    <label className="text-[10px] font-medium text-muted-foreground uppercase">URL de Destino <HelpTip text="Página da jornada aberta para o cliente quando esta rota é escolhida." /></label>
                     <Input value={formData.page_url} onChange={(e) => setFormData({ ...formData, page_url: e.target.value })} className="h-10 rounded-none font-mono text-xs border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" />
                   </div>
                   <div className="space-y-1.5 col-span-2">
-                    <label className="text-[10px] font-medium text-muted-foreground uppercase flex items-center gap-1.5">Vincular Parceiro <span className="text-destructive">*</span></label>
+                    <label className="text-[10px] font-medium text-muted-foreground uppercase flex items-center gap-1.5">Vincular Parceiro <HelpTip text="Parceiro financeiro que atende esta rota (nome, logo e integração)." /> <span className="text-destructive">*</span></label>
                     <Select value={String(formData.partner_id || "")} onValueChange={(v) => setFormData({ ...formData, partner_id: v })}>
                       <SelectTrigger className="h-10 rounded-none border-border text-xs"><SelectValue placeholder="Selecione um parceiro..." /></SelectTrigger>
                       <SelectContent className="max-h-60 rounded-none border-border text-xs">
@@ -921,10 +940,10 @@ function OrchestratorConfigEditor({
                     </Select>
                   </div>
                   <div className="col-span-2 p-3.5 bg-muted border border-border rounded-none space-y-3">
-                    <h4 className="font-medium text-xs text-foreground">Exibição na Home</h4>
+                    <h4 className="font-medium text-xs text-foreground">Exibição na Home <HelpTip text="Botão desta rota na página de produtos (home)." /></h4>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1.5">
-                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Botão</label>
+                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Botão <HelpTip text="Qual botão da home esta rota representa. Nenhum = não aparece na home." /></label>
                         <Select value={formData.home_key} onValueChange={(v) => setFormData({ ...formData, home_key: v })}>
                           <SelectTrigger className="h-10 rounded-none border-border text-xs bg-background"><SelectValue /></SelectTrigger>
                           <SelectContent className="rounded-none border-border text-xs">
@@ -934,7 +953,7 @@ function OrchestratorConfigEditor({
                         </Select>
                       </div>
                       <div className="space-y-1.5">
-                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Status</label>
+                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Status <HelpTip text="Visível: aparece e pode clicar. Em breve: aparece desabilitado. Oculto: não aparece." /></label>
                         <Select value={formData.home_status} onValueChange={(v) => setFormData({ ...formData, home_status: v })} disabled={formData.home_key === "none"}>
                           <SelectTrigger className="h-10 rounded-none border-border text-xs bg-background"><SelectValue /></SelectTrigger>
                           <SelectContent className="rounded-none border-border text-xs">
@@ -943,27 +962,26 @@ function OrchestratorConfigEditor({
                         </Select>
                       </div>
                       <div className="space-y-1.5">
-                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Ordem</label>
+                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Ordem <HelpTip text="Posição do botão na home (1 = primeiro)." /></label>
                         <Input type="number" min={1} value={formData.home_order} onChange={(e) => setFormData({ ...formData, home_order: e.target.value })} disabled={formData.home_key === "none"} className="h-10 rounded-none text-xs border-border bg-background focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" placeholder="Ex: 1" />
                       </div>
                       <div className="space-y-1.5 sm:col-span-2">
-                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Filtro de lotes (Superbid)</label>
+                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Filtro de lotes (Superbid) <HelpTip text="Filtro da Superbid para contar os lotes abertos do botão. Sem lote, o botão aparece desabilitado com Aguarde novos lotes. Vazio = não confere." /></label>
                         <Input value={formData.home_offer_filter} onChange={(e) => setFormData({ ...formData, home_offer_filter: e.target.value })} disabled={formData.home_key === "none"} className="h-10 rounded-none text-xs border-border bg-background focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground font-mono" placeholder="Ex: product.subCategory.category.description:carros" />
                       </div>
                       <div className="space-y-1.5">
-                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Palavra-chave dos lotes</label>
+                        <label className="text-[10px] font-medium text-muted-foreground uppercase">Palavra-chave dos lotes <HelpTip text="Só lotes com esta palavra, na home e na lista de lotes. Vazio = todos os lotes abertos do filtro." /></label>
                         <Input value={formData.offer_query_keyword} onChange={(e) => setFormData({ ...formData, offer_query_keyword: e.target.value })} disabled={formData.home_key === "none"} className="h-10 rounded-none text-xs border-border bg-background focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground font-mono" placeholder="Ex: financiamentosuperbidpay" />
                       </div>
                     </div>
-                    <p className="text-[10px] text-muted-foreground">Visível: aparece e pode clicar · Em breve: aparece desabilitado · Oculto: não aparece · Filtro de lotes: sem lote aberto com financiamento, aparece desabilitado com "Aguarde novos lotes" (vazio = não confere) · Palavra-chave: só lotes com a palavra, na home e na lista (vazio = todos os lotes abertos).</p>
                   </div>
                   <div className="col-span-2 grid grid-cols-2 gap-4 pt-2">
                     <div className="p-3.5 bg-muted border border-border rounded-none flex items-center justify-between">
-                      <div><h4 className="font-medium text-xs text-foreground">Status Ativo</h4></div>
+                      <div><h4 className="font-medium text-xs text-foreground">Status Ativo <HelpTip text="Desligado: a rota não é usada e o botão some da home." /></h4></div>
                       <Switch checked={formData.is_active} onCheckedChange={(v) => setFormData({ ...formData, is_active: v })} />
                     </div>
                     <div className="p-3.5 bg-muted border border-border rounded-none flex items-center justify-between">
-                      <div><h4 className="font-medium text-xs text-foreground">É Integrada?</h4></div>
+                      <div><h4 className="font-medium text-xs text-foreground">É Integrada? <HelpTip text="Ligado quando a proposta vai ao parceiro por integração automática. Fica gravado em cada simulação." /></h4></div>
                       <Switch checked={formData.is_integrated} onCheckedChange={(v) => setFormData({ ...formData, is_integrated: v })} />
                     </div>
                   </div>
@@ -980,14 +998,14 @@ function OrchestratorConfigEditor({
                   return (
                     <div className="space-y-5">
                       <div className="bg-card p-4 rounded-none border border-border shadow-sm space-y-3">
-                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">1. Credenciais & Canais</h4>
+                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">1. Credenciais & Canais <HelpTip text="Dados de contato e de integração com o parceiro." /></h4>
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">CNPJ da Loja</label><Input value={integration.cnpjLoja || ""} onChange={(e) => updateIntegration({ ...integration, cnpjLoja: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">URL do WhatsApp</label><Input value={integration.urlWhatsApp || ""} onChange={(e) => updateIntegration({ ...integration, urlWhatsApp: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">CNPJ da Loja <HelpTip text="CNPJ da loja enviado ao parceiro Fandi na proposta de veículos." /></label><Input value={integration.cnpjLoja || ""} onChange={(e) => updateIntegration({ ...integration, cnpjLoja: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">URL do WhatsApp <HelpTip text="Link ou número do WhatsApp do parceiro, mostrado ao cliente no botão de contato e na confirmação." /></label><Input value={integration.urlWhatsApp || ""} onChange={(e) => updateIntegration({ ...integration, urlWhatsApp: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1">
-                            <label className="text-[10px] font-medium text-muted-foreground uppercase">Ambiente do parceiro</label>
+                            <label className="text-[10px] font-medium text-muted-foreground uppercase">Ambiente do parceiro <HelpTip text="Ambiente do parceiro (Flowcredi) usado nas simulações. Staging = testes. Sem valor = produção." /></label>
                             <Select value={integration.partner_environment === "staging" ? "staging" : "production"} onValueChange={(v) => updateIntegration({ ...integration, partner_environment: v as "staging" | "production" })}>
                               <SelectTrigger className="h-8 text-xs rounded-none border-border focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
                               <SelectContent className="rounded-none border-border">
@@ -996,29 +1014,29 @@ function OrchestratorConfigEditor({
                               </SelectContent>
                             </Select>
                           </div>
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">URL de redirecionamento</label><Input value={integration.urlRedirect || ""} onChange={(e) => updateIntegration({ ...integration, urlRedirect: e.target.value || undefined })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">URL de redirecionamento <HelpTip text="Site do parceiro para onde o cliente é levado (usado no seguro auto)." /></label><Input value={integration.urlRedirect || ""} onChange={(e) => updateIntegration({ ...integration, urlRedirect: e.target.value || undefined })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         </div>
                         {formData.integration_method === "EMAIL" && (
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase flex items-center gap-1.5">E-mail de Destino <span className="text-destructive">*</span></label><Input type="email" value={integration.email || ""} onChange={(e) => updateIntegration({ ...integration, email: e.target.value })} className="h-8 text-xs font-mono border-border bg-muted rounded-none focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase flex items-center gap-1.5">E-mail de Destino <HelpTip text="E-mail que recebe as propostas quando a integração é por e-mail." /> <span className="text-destructive">*</span></label><Input type="email" value={integration.email || ""} onChange={(e) => updateIntegration({ ...integration, email: e.target.value })} className="h-8 text-xs font-mono border-border bg-muted rounded-none focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         )}
                       </div>
                       <div className="bg-card p-4 rounded-none border border-border shadow-sm space-y-3">
-                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">2. Regras — Parcelamento</h4>
-                        <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border"><label className="text-[10px] font-medium text-muted-foreground uppercase">Permite valor livre</label><Switch checked={rules.allow_custom_value === true} onCheckedChange={(c) => updateRules({ ...rules, allow_custom_value: c })} /></div>
-                        <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Opções de Parcelas</label><Input value={Array.isArray(rules.installment_options) ? rules.installment_options.join(", ") : ""} onChange={(e) => { const parsedArray = e.target.value.split(",").map((n) => Number(n.trim())).filter((n) => !isNaN(n) && n > 0); updateRules({ ...rules, installment_options: parsedArray }); }} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">2. Regras — Parcelamento <HelpTip text="Parcelas e entrada das simulações de veículos, parceiros e cartão." /></h4>
+                        <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border"><label className="text-[10px] font-medium text-muted-foreground uppercase">Permite valor livre <HelpTip text="Ligado: o cliente pode pedir valor acima do lote, até o Cap máximo." /></label><Switch checked={rules.allow_custom_value === true} onCheckedChange={(c) => updateRules({ ...rules, allow_custom_value: c })} /></div>
+                        <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Opções de Parcelas <HelpTip text="Prazos que o cliente pode escolher, separados por vírgula (ex.: 12, 24, 36)." /></label><Input value={Array.isArray(rules.installment_options) ? rules.installment_options.join(", ") : ""} onChange={(e) => { const parsedArray = e.target.value.split(",").map((n) => Number(n.trim())).filter((n) => !isNaN(n) && n > 0); updateRules({ ...rules, installment_options: parsedArray }); }} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         <PaymentFactorsBuilder factors={rules.payment_factors || {}} onChange={(newFactors) => updateRules({ ...rules, payment_factors: newFactors })} />
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Parcela Padrão</label><Input type="number" value={rules.default_installments ?? ""} onChange={(e) => updateRules({ ...rules, default_installments: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Máx Financiado</label><Input type="number" value={rules.max_financed_amount ?? ""} onChange={(e) => updateRules({ ...rules, max_financed_amount: e.target.value ? Number(e.target.value) : undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Parcela Padrão <HelpTip text="Prazo que já vem escolhido na simulação." /></label><Input type="number" value={rules.default_installments ?? ""} onChange={(e) => updateRules({ ...rules, default_installments: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Máx Financiado <HelpTip text="Cartão: maior valor que pode ser financiado, em R$. Vazio = sem limite." /></label><Input type="number" value={rules.max_financed_amount ?? ""} onChange={(e) => updateRules({ ...rules, max_financed_amount: e.target.value ? Number(e.target.value) : undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         </div>
                         <div className="grid grid-cols-3 gap-2 pt-1">
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Min Entrada (%)</label><Input type="number" value={rules.min_down_payment_percentage ?? 0} onChange={(e) => updateRules({ ...rules, min_down_payment_percentage: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Max Entrada (%)</label><Input type="number" value={rules.max_down_payment_percentage ?? 80} onChange={(e) => updateRules({ ...rules, max_down_payment_percentage: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Cap Máximo (%)</label><Input type="number" value={rules.max_offer_cap_percent ?? 50} onChange={(e) => updateRules({ ...rules, max_offer_cap_percent: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Min Entrada (%) <HelpTip text="Menor entrada aceita, em % do valor pedido." /></label><Input type="number" value={rules.min_down_payment_percentage ?? 0} onChange={(e) => updateRules({ ...rules, min_down_payment_percentage: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Max Entrada (%) <HelpTip text="Maior entrada aceita, em % do valor pedido." /></label><Input type="number" value={rules.max_down_payment_percentage ?? 80} onChange={(e) => updateRules({ ...rules, max_down_payment_percentage: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Cap Máximo (%) <HelpTip text="Com valor livre ligado: quanto o valor pedido pode passar do valor do lote, em %." /></label><Input type="number" value={rules.max_offer_cap_percent ?? 50} onChange={(e) => updateRules({ ...rules, max_offer_cap_percent: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         </div>
                       </div>
                       <div className="bg-card p-4 rounded-none border border-border shadow-sm space-y-3">
-                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">3. Regras — Valores, prazos e elegibilidade</h4>
+                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">3. Regras — Valores, prazos e elegibilidade <HelpTip text="Limites de valor e prazo e quem pode contratar. Campo vazio = sem regra (vale o padrão do produto)." /></h4>
                         <LimitsRulesBuilder rules={rules} onChange={updateRules} />
                       </div>
                     </div>
@@ -1036,16 +1054,16 @@ function OrchestratorConfigEditor({
                   return (
                     <div className="space-y-5">
                       <div className="bg-card p-4 rounded-none border border-border shadow-sm space-y-3">
-                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">1. Oferta Principal</h4>
+                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">1. Oferta Principal <HelpTip text="Título e subtítulo do painel da oferta na página da jornada." /></h4>
                         <TextPartsBuilder label="Título (Headline)" parts={offer.headline?.parts || []} onChange={(newParts) => updateConfig({ ...config, offer_panel: { ...offer, headline: { parts: newParts } } })} />
                         <TextPartsBuilder label="Subtítulo (Description)" parts={offer.description?.parts || []} onChange={(newParts) => updateConfig({ ...config, offer_panel: { ...offer, description: { parts: newParts } } })} />
                       </div>
                       <div className="bg-card p-4 rounded-none border border-border shadow-sm space-y-3">
-                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">2. Benefícios</h4>
+                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">2. Benefícios <HelpTip text="Vantagens listadas no painel da oferta, com ícone, título e descrição." /></h4>
                         <BenefitsBuilder benefits={offer.benefits || []} onChange={(newBenefits) => updateConfig({ ...config, offer_panel: { ...offer, benefits: newBenefits } })} />
                       </div>
                       <div className="bg-card p-4 rounded-none border border-border shadow-sm space-y-3">
-                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">3. Rodapé e Legal (Footer)</h4>
+                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">3. Rodapé e Legal (Footer) <HelpTip text="Texto legal no rodapé da página da jornada, com links." /></h4>
                         <FooterBuilder footer={footer} onChange={(newFooter) => updateConfig({ ...config, footer: newFooter })} />
                       </div>
                     </div>
@@ -1056,7 +1074,7 @@ function OrchestratorConfigEditor({
               <TabsContent value="legal" className="space-y-6 mt-0 pb-8 flex flex-col">
                 <div className="flex flex-col space-y-2">
                   <div className="flex justify-between items-center bg-muted p-2.5 rounded-none border border-border">
-                    <h3 className="font-medium text-foreground uppercase text-xs">Consentimentos (LGPD)</h3>
+                    <h3 className="font-medium text-foreground uppercase text-xs">Consentimentos (LGPD) <HelpTip text="Termos que o cliente aceita antes de seguir. Selecione uma palavra para virar link." /></h3>
                     <Button onClick={() => { const current = parsedPreview.consent_configs || []; const updated = [...current, { id: `consent_${Date.now()}`, template_text: "", is_required: true, position: current.length + 1, links: [] }]; setParsedPreview({ ...parsedPreview, consent_configs: updated }); setJsonEditors({ ...jsonEditors, consent_configs: JSON.stringify(updated, null, 2) }); }} size="sm" className="cta-gradient border-0 text-white text-[11px] h-7 rounded-none font-medium"><Plus size={12} className="mr-1" /> Add Termo</Button>
                   </div>
                   <div className="space-y-3">
@@ -1072,7 +1090,7 @@ function OrchestratorConfigEditor({
 
                 <div className="flex flex-col space-y-2 border-t border-border pt-5">
                   <div className="flex justify-between items-center bg-muted p-2.5 rounded-none border border-border">
-                    <h3 className="font-medium text-foreground uppercase text-xs">Dúvidas Frequentes (FAQs)</h3>
+                    <h3 className="font-medium text-foreground uppercase text-xs">Dúvidas Frequentes (FAQs) <HelpTip text="Perguntas e respostas mostradas na página da jornada." /></h3>
                     <Button onClick={() => { const current = parsedPreview.page_faqs || []; const updated = [...current, { question: "", answer: "", position: current.length + 1, bullets: [] }]; setParsedPreview({ ...parsedPreview, page_faqs: updated }); setJsonEditors({ ...jsonEditors, page_faqs: JSON.stringify(updated, null, 2) }); }} size="sm" className="cta-gradient border-0 text-white text-[11px] h-7 rounded-none font-medium"><Plus size={12} className="mr-1" /> Add FAQ</Button>
                   </div>
                   <div className="space-y-3">
