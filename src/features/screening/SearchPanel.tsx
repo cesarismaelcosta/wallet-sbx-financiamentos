@@ -11,7 +11,7 @@
  * - o aviso "Novos dados desde que você abriu esta tela" quando uma busca terminou depois do último
  *   carregamento da tela, com "Recarregar lista" (a lista não muda sozinha enquanto se avalia). O
  *   botão do cabeçalho ganha um ponto de aviso nesse caso;
- * - as ações "Buscar na Superbid" (diária: lotes novos, habilitados e encerrados; admin e manager)
+ * - as ações "Busca incremental" (diária: lotes novos, habilitados e encerrados; admin e manager)
  *   e "Busca completa" (relê todos os lotes; só admin), pela Edge Function `screening-run`.
  * Consulta as execuções (`get_screening_runs`) a cada 5 s enquanto uma roda e a cada 30 s fora disso.
  *
@@ -87,7 +87,7 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
     setStarting(true);
     try {
       await startManualScreeningRun(null, mode);
-      toast.success(mode === "full" ? "Busca completa iniciada." : "Busca na Superbid iniciada.");
+      toast.success(mode === "full" ? "Busca completa iniciada." : "Busca incremental iniciada.");
     } catch (err) {
       toast.error(err instanceof ScreeningError ? err.message : "Não foi possível iniciar a busca.");
     } finally {
@@ -180,7 +180,7 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
                     onClick={() => void start("incremental")}
                     className="cta-gradient h-10 flex-1 gap-2 rounded-none border-0 text-xs font-bold text-white"
                   >
-                    <RefreshCw className={`h-4 w-4 ${starting ? "animate-spin" : ""}`} /> Buscar na Superbid
+                    <RefreshCw className={`h-4 w-4 ${starting ? "animate-spin" : ""}`} /> Busca incremental
                   </Button>
                 )}
               </div>

@@ -183,11 +183,11 @@ export const EXCLUSION_LABELS: Record<string, string> = {
 /** Ordem da lista de lotes (como a vitrine da Superbid, sem "Relevância"). */
 export type ScreeningOrder = "value_desc" | "value_asc" | "visits" | "end_date" | "offer_id";
 export const ORDER_LABELS: Record<ScreeningOrder, string> = {
-  value_desc: "Maior valor",
-  value_asc: "Menor valor",
-  visits: "Mais visitados",
-  end_date: "Data de encerramento",
-  offer_id: "Código do produto",
+  value_desc: "Maior Valor",
+  value_asc: "Menor Valor",
+  visits: "Mais Visitados",
+  end_date: "Encerramento",
+  offer_id: "Código do Produto",
 };
 
 export const ROLE_LABELS: Record<ScreeningRole, string> = { viewer: "Leitura", manager: "Avaliação", admin: "Administração" };

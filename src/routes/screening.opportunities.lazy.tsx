@@ -7,7 +7,7 @@
  * - por motivo (agente não liberado, vendedor bloqueado, ano, subcategoria);
  * - por agente não liberado (lotes e valor somado); admin pode liberar o agente na busca ali mesmo;
  * - por vendedor bloqueado.
- * CSV de cada tabela. Filtros (Busca, Período) na barra no padrão do backoffice (`ScreeningFilterBar`). "Busca na Superbid" (`SearchPanel.tsx`): painel com a última busca e as ações;
+ * CSV de cada tabela. Filtros (Busca, Período) no padrão da tela de ofertas (`ScreeningFilterBar`). "Busca na Superbid" (`SearchPanel.tsx`): painel com a última busca e as ações;
  * a tela não recarrega sozinha.
  *
  * Banco: get_screening_lost_opportunities, get_screening_config, save_screening_manager (ver
@@ -19,7 +19,7 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Download, Loader2, UserCheck } from "lucide-react";
+import { CalendarClock, CheckCircle2, Download, ListFilter, Loader2, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
@@ -97,16 +97,18 @@ function LostOpportunitiesPage() {
   const filters: ScreeningFilter[] = [
     {
       key: "search",
+      icon: ListFilter,
       label: "Busca",
       value: searchId,
-      options: [{ value: ALL_SEARCHES, label: "Todas" }, ...searches.map((s) => ({ value: s.id, label: s.name }))],
+      options: [{ value: ALL_SEARCHES, label: "Todas as buscas" }, ...searches.map((s) => ({ value: s.id, label: s.name }))],
       onChange: setSearchId,
     },
     {
       key: "days",
+      icon: CalendarClock,
       label: "Período",
       value: String(days),
-      options: PERIODS.map((p) => ({ value: String(p), label: `${p} dias` })),
+      options: PERIODS.map((p) => ({ value: String(p), label: `Últimos ${p} dias` })),
       onChange: (value) => setDays(Number(value)),
     },
   ];
@@ -122,10 +124,8 @@ function LostOpportunitiesPage() {
         <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
       </div>
 
-      {/* Filtros (padrão do backoffice) */}
-      <div className="rounded-none border border-border bg-card shadow-xs [&>div]:border-b-0">
-        <ScreeningFilterBar filters={filters} />
-      </div>
+      {/* Filtros (padrão da tela de ofertas) */}
+      <ScreeningFilterBar filters={filters} />
 
       {loading && !data ? (
         <div className="flex justify-center p-16"><Loader2 className="h-6 w-6 animate-spin text-foreground" /></div>

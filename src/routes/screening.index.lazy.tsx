@@ -5,9 +5,9 @@
  * Cards no mesmo formato da vitrine (`CardOfferV`, oferta gravada em `offer_data`), por busca e
  * situação, com a contagem de cada situação. Só lotes com a oferta completa.
  *
- * Layout no padrão do Monitor de Simulações do backoffice: no cabeçalho só as ações (Exportar CSV e
- * Busca na Superbid); a lista fica num bloco com a barra de filtros no alto (Busca, Ordem, Prazo:
- * `ScreeningFilterBar`), as abas de situação e a paginação no rodapé.
+ * Cabeçalho com as ações (Exportar CSV e Busca na Superbid); filtros no padrão da tela de ofertas
+ * (`ScreeningFilterBar` = `DesktopDropdown` da vitrine: Busca, Prazo, Ordenar); abas de situação; cards
+ * na largura da tela; paginação no rodapé (padrão do backoffice).
  * - Situações: Pré-selecionados, Aprovados, Negados, Habilitados, Desligados e Fora dos filtros
  *   (com o motivo em cada card: agente não liberado, vendedor bloqueado, idade, subcategoria).
  * - Ordem: Maior valor (padrão), Menor valor, Mais visitados, Data de encerramento, Código do produto.
@@ -35,13 +35,13 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Download, Loader2, Lock, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { ArrowUpDown, CalendarClock, Check, ChevronLeft, ChevronRight, Download, ListFilter, Loader2, Lock, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { CardOfferV } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
+import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
 import { ScreeningFilterBar, type ScreeningFilter } from "@/features/screening/ScreeningFilters";
@@ -193,24 +193,27 @@ function ScreeningOffersPage() {
   const filters: ScreeningFilter[] = [
     {
       key: "search",
+      icon: ListFilter,
       label: "Busca",
       value: searchId,
-      options: [{ value: ALL_SEARCHES, label: "Todas" }, ...searches.map((s) => ({ value: s.id, label: s.name }))],
+      options: [{ value: ALL_SEARCHES, label: "Todas as buscas" }, ...searches.map((s) => ({ value: s.id, label: s.name }))],
       onChange: setSearchId,
     },
     {
-      key: "order",
-      label: "Ordem",
-      value: order,
-      options: (Object.keys(ORDER_LABELS) as ScreeningOrder[]).map((o) => ({ value: o, label: ORDER_LABELS[o] })),
-      onChange: (value) => setOrder(value as ScreeningOrder),
-    },
-    {
       key: "expired",
+      icon: CalendarClock,
       label: "Prazo",
       value: expired ? "expired" : "open",
       options: [{ value: "open", label: "Abertos" }, { value: "expired", label: "Vencidos" }],
       onChange: (value) => setExpired(value === "expired"),
+    },
+    {
+      key: "order",
+      icon: ArrowUpDown,
+      label: "Ordenar",
+      value: order,
+      options: (Object.keys(ORDER_LABELS) as ScreeningOrder[]).map((o) => ({ value: o, label: ORDER_LABELS[o] })),
+      onChange: (value) => setOrder(value as ScreeningOrder),
     },
   ];
 
@@ -229,36 +232,35 @@ function ScreeningOffersPage() {
         </div>
       </div>
 
-      <div className="flex flex-col rounded-none border border-border bg-card shadow-xs">
-        <ScreeningFilterBar filters={filters} />
+      <ScreeningFilterBar filters={filters} />
 
-        {/* Situações */}
-        <div className="flex flex-wrap gap-1 border-b border-border px-4">
-          {LIST_STATUSES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStatus(s)}
-              className={`-mb-px cursor-pointer border-b-2 px-3 py-3 text-xs transition-colors ${
-                status === s ? "border-brand-accent font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {STATUS_LABELS[s]} <span className="text-muted-foreground">({counts[s] ?? 0})</span>
-            </button>
-          ))}
-        </div>
+      {/* Situações */}
+      <div className="flex flex-wrap gap-1 border-b border-border">
+        {LIST_STATUSES.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setStatus(s)}
+            className={`-mb-px cursor-pointer border-b-2 px-3 py-3 text-xs transition-colors ${
+              status === s ? "border-brand-accent font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {STATUS_LABELS[s]} <span className="text-muted-foreground">({counts[s] ?? 0})</span>
+          </button>
+        ))}
+      </div>
 
-        <div className="p-4">
+      <div className="space-y-4">
           {loading ? (
             <div className="flex justify-center p-16"><Loader2 className="h-6 w-6 animate-spin text-foreground" /></div>
           ) : offers.length === 0 ? (
-            <div className="p-10 text-center text-xs text-muted-foreground">
+            <div className="rounded-none border border-border bg-card p-10 text-center text-xs text-muted-foreground">
               {expired ? "Nenhum lote vencido nesta situação." : "Nenhum lote aberto nesta situação."}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {offers.map((offer, idx) => (
-                <CardOfferV
+                <ScreeningOfferCard
                   key={offer.id}
                   item={offer.offer_data}
                   idx={idx}
@@ -293,11 +295,10 @@ function ScreeningOffersPage() {
               ))}
             </div>
           )}
-        </div>
 
         {/* Paginação (padrão do backoffice) */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-border bg-muted px-4 py-3">
+          <div className="flex items-center justify-between border border-border bg-muted px-4 py-3">
             <div className="text-xs font-medium text-muted-foreground">
               {offers.length === 0 ? "Nenhum resultado" : `${(page - 1) * PAGE_SIZE + 1} a ${(page - 1) * PAGE_SIZE + offers.length}`}
             </div>
