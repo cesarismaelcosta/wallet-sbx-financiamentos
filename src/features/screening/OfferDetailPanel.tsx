@@ -27,7 +27,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatEventDate, getOfferCategory, getSuperbidUrl, ModalityTag, type CardEventData, type CardOfferData } from "@/features/screening/ScreeningOfferCard";
-import { EventChip, MileageTag, offerNotes, TermTag } from "@/features/screening/ScreeningOfferRow";
+import { EventChip, MileageTag, offerNotes, SkeletonLines, TermTag } from "@/features/screening/ScreeningOfferRow";
 import {
   capitalDistanceLabel,
   fetchScreeningOfferDetail,
@@ -226,7 +226,7 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
           {/* Descrição */}
           <div className={cardClass}>
             <h4 className={cardTitleClass}><FileText className="h-3.5 w-3.5" /> Descrição</h4>
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : (
+            {loading ? <SkeletonLines lines={6} /> : (
               <p className="whitespace-pre-line leading-relaxed text-foreground">{descriptionText(detail?.description) || "Sem descrição."}</p>
             )}
           </div>
@@ -234,7 +234,7 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
           {/* Histórico */}
           <div className={cardClass}>
             <h4 className={cardTitleClass}><History className="h-3.5 w-3.5" /> Histórico</h4>
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : !detail?.history.length ? (
+            {loading ? <SkeletonLines lines={3} /> : !detail?.history.length ? (
               <div className="text-muted-foreground">Sem histórico.</div>
             ) : (
               <ul className="divide-y divide-border">

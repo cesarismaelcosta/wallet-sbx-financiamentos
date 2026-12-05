@@ -69,6 +69,39 @@ export function TermTag({ terms }: { terms?: string[] | null }) {
   );
 }
 
+/** Linhas de carregamento (padrão: skeleton, mesmo estilo do CardOfferVSkeleton). */
+export function SkeletonLines({ lines = 3 }: { lines?: number }) {
+  return (
+    <div className="animate-pulse space-y-2">
+      {Array.from({ length: lines }).map((_, i) => (
+        <div key={i} className={`h-3 rounded-none bg-neutral-200 dark:bg-neutral-800 ${i === lines - 1 ? "w-2/3" : "w-full"}`} />
+      ))}
+    </div>
+  );
+}
+
+/** Lote em linha carregando (mesmas medidas do ScreeningOfferRow). */
+export function ScreeningOfferRowSkeleton() {
+  return (
+    <div className="flex animate-pulse flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs dark:border-neutral-800 dark:bg-neutral-900 md:h-[220px] md:flex-row">
+      <div className="h-52 shrink-0 bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-[340px]" />
+      <div className="flex flex-1 flex-col gap-2 p-5">
+        <div className="h-6 w-28 bg-neutral-200 dark:bg-neutral-800" />
+        <div className="h-3 w-16 bg-neutral-200 dark:bg-neutral-800" />
+        <div className="h-4 w-3/4 bg-neutral-200 dark:bg-neutral-800" />
+        <div className="h-3 w-1/2 bg-neutral-200 dark:bg-neutral-800" />
+        <div className="mt-auto h-6 w-40 bg-neutral-200 dark:bg-neutral-800" />
+      </div>
+      <div className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-5 dark:border-neutral-800 md:w-[320px] md:border-l md:border-t-0">
+        <div className="h-3 w-3/4 bg-neutral-200 dark:bg-neutral-800" />
+        <div className="h-3 w-2/3 bg-neutral-200 dark:bg-neutral-800" />
+        <div className="h-6 w-full bg-neutral-100 dark:bg-neutral-800" />
+        <div className="mt-auto h-9 w-full bg-neutral-100 dark:bg-neutral-800" />
+      </div>
+    </div>
+  );
+}
+
 /**
  * Avisos do lote, na ordem em que aparecem (faixa de 2 linhas; o resto em "+N" com a lista no title):
  * 1. Motivos de Fora dos filtros, um por linha: "Agente de vendas rejeitado: NOME", "Vendedor

@@ -42,7 +42,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
-import { EventChip, MileageTag, offerNotes, ScreeningOfferRow, TermTag } from "@/features/screening/ScreeningOfferRow";
+import { EventChip, MileageTag, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag } from "@/features/screening/ScreeningOfferRow";
+import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
 import { OfferDetailPanel } from "@/features/screening/OfferDetailPanel";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
@@ -320,7 +321,11 @@ function ScreeningOffersPage() {
 
       <div className="space-y-4">
           {loading ? (
-            <div className="flex justify-center p-16"><Loader2 className="h-6 w-6 animate-spin text-foreground" /></div>
+            view === "list" ? (
+              <div className="space-y-3">{[1, 2, 3, 4].map((i) => <ScreeningOfferRowSkeleton key={i} />)}</div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">{[1, 2, 3, 4, 5, 6, 7, 8].map((i) => <CardOfferVSkeleton key={i} />)}</div>
+            )
           ) : offers.length === 0 ? (
             <div className="rounded-none border border-border bg-card p-10 text-center text-xs text-muted-foreground">
               {expired ? "Nenhum lote vencido nesta situação." : "Nenhum lote aberto nesta situação."}

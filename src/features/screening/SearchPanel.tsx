@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
+import { SkeletonLines } from "@/features/screening/ScreeningOfferRow";
 import {
   elapsedLabel,
   fetchScreeningRuns,
@@ -132,7 +133,7 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
             <div className={cardClass}>
               <h4 className={cardTitleClass}><Clock className="h-3.5 w-3.5" /> Última busca</h4>
               {loading ? (
-                <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</div>
+                <SkeletonLines lines={4} />
               ) : !last ? (
                 <div className="text-muted-foreground">Nenhuma busca feita ainda.</div>
               ) : (
