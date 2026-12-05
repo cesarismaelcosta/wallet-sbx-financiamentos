@@ -36,12 +36,12 @@
  * - home_key: botão da home (chave do flowsConfig em produtos.index.lazy.tsx).
  * - home_status: visible | coming_soon (Em breve, desabilitado) | hidden.
  * - home_order: ordem do botão. Migração: 20261003120000_orchestrator_configs_home_fields.sql
- * - home_offer_filter: filtro da Superbid para contar os lotes do botão (com a palavra
- *   financiamentosuperbidpay). Com filtro e total 0, a home mostra o botão desabilitado
+ * - home_offer_filter: filtro da Superbid para contar os lotes do botão (com a palavra de
+ *   offer_query_keyword). Com filtro e total 0, a home mostra o botão desabilitado
  *   com "Aguarde novos lotes". Vazio = não conta. Migração: 20261128100000_home_offer_filter.sql
  * - offer_query_keyword: palavra (keyword) da consulta de lotes na Superbid, usada na contagem
- *   da home e na lista (sbx-offer-query). Padrão financiamentosuperbidpay; vazio = todos os
- *   lotes abertos (teste). Vale a primeira preenchida entre as linhas do botão (PF e PJ).
+ *   da home e na lista (sbx-offer-query). Sem valor padrão: vazio = sem palavra (todos os
+ *   lotes abertos do filtro). Vale a primeira preenchida entre as linhas do botão (PF e PJ).
  *   Migração: 20261128120000_offer_query_keyword.sql
  *
  * ---------------------------------------------------------------------------

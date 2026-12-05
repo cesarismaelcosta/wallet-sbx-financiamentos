@@ -4,8 +4,13 @@
  *
  * Traduz produto + ordenação + filtros (categoria, imóveis: tipo e UF) para a consulta da
  * Superbid, chama a API de ofertas e devolve a lista no mesmo formato do detalhe de oferta
- * (`sbx-offer`). Regras de negócio no cabeçalho de `sbx-offer-query/index.ts` (keyword
- * `financiamentosuperbidpay`, configurável em `orchestrator_configs.offer_query_keyword`).
+ * (`sbx-offer`). Regras de negócio no cabeçalho de `sbx-offer-query/index.ts`. Keyword só a
+ * cadastrada em `orchestrator_configs.offer_query_keyword`; sem cadastro = sem keyword.
+ *
+ * Lotes abertos (`appendOpenOffersScope`): com keyword e rota que aceita evento privado
+ * (`rules.allow_private_events`, ausente = true), `filter=...;statusId:1`, que traz também lote de
+ * evento privado (a Superbid os exclui com `searchType=opened`); senão `searchType=opened`.
+ * Com keyword, os dois dão o mesmo total para eventos públicos (conferido em 2026-12-03).
  *
  * Usado por `sbx-offer-query` (com sessão: marca os lotes já simulados pelo cliente) e
  * `public-gateway` (`?action=offers`, sem login: sem marcação de simulação).
@@ -44,6 +49,36 @@ export const UF_STATE_MAP: Record<string, string> = {
   RS: "Rio Grande do Sul", RO: "Rondônia", RR: "Roraima", SC: "Santa Catarina",
   SP: "São Paulo", SE: "Sergipe", TO: "Tocantins",
 };
+
+/**
+ * Recorte de lotes abertos na consulta da Superbid. Com keyword e evento privado aceito pela rota:
+ * `statusId:1` no filtro (inclui evento privado). Senão: `searchType=opened` (só eventos públicos),
+ * como antes. Rotas sem keyword ficam no `opened`: sem keyword os dois recortes dão totais
+ * diferentes.
+ */
+export function appendOpenOffersScope(
+  params: URLSearchParams,
+  filter: string,
+  keyword: string,
+  allowPrivateEvents: boolean,
+): void {
+  if (keyword && allowPrivateEvents) {
+    params.append("filter", filter ? `${filter};statusId:1` : "statusId:1");
+    return;
+  }
+  params.append("searchType", "opened");
+  if (filter) params.append("filter", filter);
+}
+
+/**
+ * A rota aceita evento privado: nenhuma das linhas do botão tem `rules.allow_private_events = false`
+ * (ausente = aceita).
+ */
+export function routesAllowPrivateEvents(rows: Array<{ rules?: unknown }> | null | undefined): boolean {
+  return !(rows || []).some(
+    (r) => (r.rules as { allow_private_events?: unknown } | null | undefined)?.allow_private_events === false,
+  );
+}
 
 export const OFFER_BASE_URLS: Record<"production" | "staging", string> = {
   production: "https://offer-query.superbid.net",
@@ -147,30 +182,31 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
   // =========================================================================
   // FASE 3: ROTEAMENTO INTELIGENTE E TAXONOMIA
   // =========================================================================
+  // Keyword: só a cadastrada na rota (abaixo). `readKeyword` = produto que usa a keyword da rota.
   let keyword = "";
+  let readKeyword = false;
   let filter = "";
 
   switch (productName) {
     case "Fin. Carros":
-      keyword = "financiamentosuperbidpay";
+      readKeyword = true;
       filter = "product.subCategory.category.description:carros";
       break;
     case "Fin. Caminhões":
-      keyword = "financiamentosuperbidpay";
+      readKeyword = true;
       filter = "product.subCategory.category.description:caminhoes";
       break;
     case "Fin. Máquinas Agrícolas":
-      keyword = "financiamentosuperbidpay";
+      readKeyword = true;
       filter = "product.subCategory.category.description:maquinas_agricolas";
       break;
     case "Fin. Máquinas Amarelas":
-      keyword = "financiamentosuperbidpay";
+      readKeyword = true;
       filter = "product.subCategory.category.description:maquinas_pesadas";
       break;
     case "Fin. Imobiliário":
-      // Mesma marcação dos veículos: só imóveis com "financiamentosuperbidpay"
-      // na descrição do lote (padrão; configurável em offer_query_keyword, abaixo).
-      keyword = "financiamentosuperbidpay";
+      // Keyword da rota de imóveis (offer_query_keyword, abaixo).
+      readKeyword = true;
       filter = "product.productType.description:imoveis";
       if (propertyCategory) filter += `;product.subCategory.category.description:${propertyCategory}`;
       if (stateName) filter += `;product.location.state:${stateName}`;
@@ -194,10 +230,10 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
 
   // Keyword configurável (orchestrator_configs.offer_query_keyword, migração 20261128120000):
   // linhas do botão da home da categoria do produto (category_types.product_id).
-  // A primeira preenchida vale; todas vazias = sem keyword (todos os lotes abertos,
-  // para teste). Sem linha ou erro na leitura: mantém o padrão acima. Mesma regra
-  // da contagem da home (orchestrator-configs ?mode=home).
-  if (keyword) {
+  // A primeira preenchida vale; vazia, sem linha ou erro na leitura = sem keyword (todos
+  // os lotes abertos do filtro). Mesma regra da contagem da home (orchestrator-configs ?mode=home).
+  let allowPrivateEvents = true;
+  if (readKeyword) {
     try {
       const { data: categories, error: catError } = await supabase
         .from("category_types")
@@ -208,7 +244,7 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
       if (categoryIds.length > 0) {
         const { data: rows, error: cfgError } = await supabase
           .from("orchestrator_configs")
-          .select("offer_query_keyword")
+          .select("offer_query_keyword, rules")
           .eq("config_type", "CATEGORY")
           .in("lookup_id", categoryIds)
           .not("home_key", "is", null);
@@ -218,10 +254,12 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
             .map((r: { offer_query_keyword: string | null }) => (r.offer_query_keyword || "").trim())
             .find((kw: string) => kw !== "");
           keyword = configured || "";
+          allowPrivateEvents = routesAllowPrivateEvents(rows);
         }
       }
     } catch (cfgErr) {
-      logError("sbx-offer-query: leitura de offer_query_keyword (mantém o padrão)", cfgErr, { productId });
+      keyword = "";
+      logError("sbx-offer-query: leitura de offer_query_keyword (segue sem keyword)", cfgErr, { productId });
     }
   }
 
@@ -239,12 +277,11 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
   queryParams.append("portalId", "[2,15]");
   queryParams.append("locale", "pt_BR");
   queryParams.append("timeZoneId", "America/Sao_Paulo");
-  queryParams.append("searchType", "opened");
   queryParams.append("preOrderBy", "orderByFirstOpenedOffersAndSecondHasPhoto");
   queryParams.append("requestOrigin", "marketplace");
 
   if (keyword) queryParams.append("keyword", keyword);
-  if (filter) queryParams.append("filter", filter);
+  appendOpenOffersScope(queryParams, filter, keyword, allowPrivateEvents);
 
   let endpoint = "/offers/";
   if (categoryFilter) {

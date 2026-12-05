@@ -5,7 +5,8 @@
  * Lê as colunas home_key, home_status, home_order, home_offer_filter e offer_query_keyword de
  * `orchestrator_configs` e devolve como cada botão deve aparecer (visible / coming_soon /
  * no_offers; hidden não volta). Botão `visible` com filtro é conferido na Superbid (total 0 →
- * `no_offers`; falha → mantém `visible`). Linha inativa (`is_active = false`) conta como `hidden`
+ * `no_offers`; falha → mantém `visible`). Lotes abertos pelo mesmo recorte da vitrine
+ * (`appendOpenOffersScope`: com keyword e evento privado aceito pela rota, inclui evento privado). Linha inativa (`is_active = false`) conta como `hidden`
  * (2026-11-30): rota desativada não aparece na home. Regras completas no cabeçalho de
  * `orchestrator-configs/index.ts`.
  *
@@ -19,7 +20,7 @@
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { logError } from "./logger.ts";
-import { OFFER_BASE_URLS } from "./offer-query.ts";
+import { appendOpenOffersScope, OFFER_BASE_URLS, routesAllowPrivateEvents } from "./offer-query.ts";
 
 
 /** Tempo máximo de espera pela Superbid na contagem da home. */
@@ -35,15 +36,15 @@ export async function countOpenOffers(
   environment: "production" | "staging",
   filter: string,
   keyword: string,
+  allowPrivateEvents = false,
 ): Promise<number | null> {
   const params = new URLSearchParams();
   params.append("portalId", "[2,15]");
   params.append("locale", "pt_BR");
   params.append("timeZoneId", "America/Sao_Paulo");
-  params.append("searchType", "opened");
   params.append("requestOrigin", "marketplace");
   if (keyword) params.append("keyword", keyword);
-  params.append("filter", filter);
+  appendOpenOffersScope(params, filter, keyword, allowPrivateEvents);
   params.append("pageNumber", "1");
   params.append("pageSize", "1");
 
@@ -84,7 +85,7 @@ export async function resolveHomeProducts(
 ) {
   const { data, error } = await supabase
     .from("orchestrator_configs")
-    .select("home_key, home_status, home_order, home_offer_filter, offer_query_keyword, entity_type, is_active")
+    .select("home_key, home_status, home_order, home_offer_filter, offer_query_keyword, entity_type, is_active, rules")
     .not("home_key", "is", null);
 
   if (error) throw new Error(`Falha ao ler configurações da home: ${error.message}`);
@@ -102,9 +103,12 @@ export async function resolveHomeProducts(
   // Keyword por botão, de todas as linhas do botão (PF e PJ): a primeira preenchida;
   // todas vazias = "" (sem keyword). Mesma regra da sbx-offer-query.
   const keywordByKey = new Map<string, string>();
+  // Evento privado aceito por botão: nenhuma linha do botão com rules.allow_private_events = false
+  const rowsByKey = new Map<string, Array<{ rules?: unknown }>>();
   for (const row of data || []) {
     const kw = typeof row.offer_query_keyword === "string" ? row.offer_query_keyword.trim() : "";
     if (!keywordByKey.get(row.home_key)) keywordByKey.set(row.home_key, kw);
+    rowsByKey.set(row.home_key, [...(rowsByKey.get(row.home_key) || []), row]);
   }
 
   for (const row of data || []) {
@@ -133,7 +137,12 @@ export async function resolveHomeProducts(
   await Promise.all(products.map(async (p) => {
     const offerFilter = filterByKey.get(p.key);
     if (p.status !== "visible" || !offerFilter) return;
-    const total = await countOpenOffers(environment, offerFilter, keywordByKey.get(p.key) || "");
+    const total = await countOpenOffers(
+      environment,
+      offerFilter,
+      keywordByKey.get(p.key) || "",
+      routesAllowPrivateEvents(rowsByKey.get(p.key)),
+    );
     if (total === 0) p.status = "no_offers";
   }));
 
