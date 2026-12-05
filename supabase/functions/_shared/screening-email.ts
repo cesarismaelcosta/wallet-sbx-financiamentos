@@ -7,10 +7,10 @@
  *   1. pré-selecionados novos desta busca;
  *   2. pré-selecionados que já existiam e continuam abertos;
  *   3. novos fora dos filtros, com a quantidade por motivo e os principais lotes.
- * Cada lote com foto, título, valor, cidade/UF, encerramento e links (Screening e Superbid).
+ * Cada lote com foto, título, valor, cidade/UF, encerramento e o link da Superbid.
  * Mesmo padrão dos demais e-mails (`backoffice-access-email.ts`): HTML com escape de todo texto,
  * logo por cid, grava na `notification_outbox` (context_type SCREENING) e o envio é do
- * `notification-gateway`. Link do Screening: FRONTEND_URL (sem ela, só o link da Superbid).
+ * `notification-gateway`.
  * Não lança: falha no e-mail não desfaz a busca.
  *
  * -------------------------------------------------------------------------
@@ -104,15 +104,14 @@ function superbidUrl(card: DigestCard): string {
   return `https://www.superbid.net/oferta/${slug}-${card.offer_id}`;
 }
 
-function cardHtml(card: DigestCard, base: string, searchKey: string, showReasons: boolean): string {
+function cardHtml(card: DigestCard, showReasons: boolean): string {
   const year = [card.manufacture_year, card.model_year].filter(Boolean).join("/");
   const place = [card.city, card.state].filter(Boolean).join(" - ");
   const facts = [place, year, card.mileage_km ? `${Number(card.mileage_km).toLocaleString("pt-BR")} km` : "", `Encerra ${dateBr(card.end_date)}`].filter(Boolean).join(" · ");
   const reasons = showReasons && card.exclusion_reasons?.length
     ? `<div style="margin-top:4px;font-size:11px;color:#9a3412">${card.exclusion_reasons.map((r) => esc(REASONS[r] || r)).join(" · ")}${card.matched_terms?.length ? ` (${esc(card.matched_terms.join(", "))})` : ""}</div>`
     : "";
-  const links = `<a href="${esc(superbidUrl(card))}" style="color:#2246A7;font-size:12px;text-decoration:none">Ver na Superbid</a>` +
-    (base ? ` &nbsp;·&nbsp; <a href="${esc(`${base}/screening?busca=${encodeURIComponent(searchKey)}`)}" style="color:#2246A7;font-size:12px;text-decoration:none">Abrir no Screening</a>` : "");
+  const links = `<a href="${esc(superbidUrl(card))}" style="color:#2246A7;font-size:12px;text-decoration:none">Ver na Superbid</a>`;
   const photo = card.photo
     ? `<img src="${esc(card.photo)}" alt="" width="120" height="80" style="display:block;width:120px;height:80px;object-fit:cover;border:0" />`
     : `<div style="width:120px;height:80px;background:#f5f5f5"></div>`;
@@ -124,16 +123,15 @@ function cardHtml(card: DigestCard, base: string, searchKey: string, showReasons
     `<div style="margin-top:6px">${links}</div></td></tr>`;
 }
 
-function group(title: string, total: number, cards: DigestCard[], base: string, key: string, showReasons = false): string {
+function group(title: string, total: number, cards: DigestCard[], showReasons = false): string {
   const more = total > cards.length ? `<p style="margin:6px 0 0;font-size:12px;color:#737373">+ ${total - cards.length} no Screening.</p>` : "";
   const body = cards.length
-    ? `<table width="100%" border="0" cellspacing="0" cellpadding="0">${cards.map((c) => cardHtml(c, base, key, showReasons)).join("")}</table>${more}`
+    ? `<table width="100%" border="0" cellspacing="0" cellpadding="0">${cards.map((c) => cardHtml(c, showReasons)).join("")}</table>${more}`
     : `<p style="margin:0;font-size:13px;color:#737373">Nenhum lote.</p>`;
   return `<h4 style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">${esc(title)} (${total})</h4>${body}`;
 }
 
 function render(digest: Digest): { subject: string; html: string } {
-  const base = (Deno.env.get("FRONTEND_URL") || "").replace(/\/+$/, "");
   const searches = digest.searches || [];
   const totalNew = searches.reduce((n, s) => n + (s.new_preselected_total || 0), 0);
   const day = new Date(digest.started_at || Date.now()).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
@@ -141,15 +139,12 @@ function render(digest: Digest): { subject: string; html: string } {
     const reasons = Object.entries(s.new_excluded || {}).sort((a, b) => b[1] - a[1])
       .map(([r, n]) => `<tr><td style="padding:3px 12px 3px 0;font-size:13px;color:#525252">${esc(REASONS[r] || r)}</td><td style="padding:3px 0;font-size:13px;color:#171717;text-align:right">${n}</td></tr>`).join("");
     return `<h3 style="margin:30px 0 4px;font-size:18px;color:#2246A7">${esc(s.name)}</h3>` +
-      group("Pré-selecionados novos", s.new_preselected_total, s.new_preselected, base, s.search_key) +
-      group("Pré-selecionados que já existiam", s.open_preselected_total, s.open_preselected, base, s.search_key) +
+      group("Pré-selecionados novos", s.new_preselected_total, s.new_preselected) +
+      group("Pré-selecionados que já existiam", s.open_preselected_total, s.open_preselected) +
       `<h4 style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">Novos fora dos filtros (${s.new_excluded_total})</h4>` +
       (reasons ? `<table border="0" cellspacing="0" cellpadding="0">${reasons}</table>` : `<p style="margin:0;font-size:13px;color:#737373">Nenhum lote.</p>`) +
-      (s.excluded_sample?.length ? `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top:8px">${s.excluded_sample.map((c) => cardHtml(c, base, s.search_key, true)).join("")}</table>` : "");
+      (s.excluded_sample?.length ? `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top:8px">${s.excluded_sample.map((c) => cardHtml(c, true)).join("")}</table>` : "");
   }).join("");
-  const button = base
-    ? `<p style="margin:28px 0 0"><a href="${esc(`${base}/screening`)}" style="background:#171717;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:600;font-size:14px;display:inline-block">Abrir o Screening</a></p>`
-    : "";
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;padding:0;background-color:#f5f5f5;font-family:'Inter',Arial,sans-serif;">
 <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#f5f5f5;padding:20px 10px;"><tr><td align="center">
@@ -159,7 +154,6 @@ function render(digest: Digest): { subject: string; html: string } {
 <h2 style="margin:0 0 12px;color:#171717;font-size:20px;">Screening de ${esc(day)}</h2>
 <p style="font-size:15px;line-height:1.6;color:#525252;margin:0;">Resultado da busca diária na Superbid: ${totalNew} ${totalNew === 1 ? "lote novo pré-selecionado" : "lotes novos pré-selecionados"}.</p>
 ${sections}
-${button}
 </td></tr>
 <tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do Screening Wallet SBX. Você recebe porque é usuário ativo do Screening.</p></td></tr>
 </table></td></tr></table></body></html>`;
