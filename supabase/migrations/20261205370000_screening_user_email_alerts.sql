@@ -58,10 +58,10 @@ create trigger trg_updated_at_screening_users
   for each row execute function public.handle_updated_at();
 
 alter table public.screening_users enable row level security;
-create policy "Sem_Acesso_Direto" on public.screening_users
-  as restrictive for all to anon, authenticated using (false) with check (false);
 revoke all on public.screening_users from public, anon, authenticated;
 grant all on public.screening_users to service_role;
+create policy "Sem_Acesso_Direto" on public.screening_users
+  as restrictive for all to anon, authenticated using (false) with check (false);
 
 comment on table public.screening_users is
   'Screening: quem acessa o módulo /screening e com que perfil, pelo e-mail da conta do SSO do backoffice. viewer = vê lista, alertas e configuração; manager = também aprova e nega; admin = também edita buscas, agentes e vendedores bloqueados. O acesso vale só por estar ativo aqui (independe de backoffice_users). A liberação é dada pelo admin no backoffice. sbx_login (opcional) = login da Superbid da pessoa: mostra o link do Screening no menu do avatar do site (has_screening_access). email_alerts = seções do e-mail diário que a pessoa recebe (vazio = não recebe).';
