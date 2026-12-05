@@ -45,6 +45,7 @@ import {
   type ScreeningSearch,
 } from "@/features/screening/screening-api";
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
+import { SkeletonLines } from "@/features/screening/ScreeningOfferRow";
 
 export const Route = createLazyFileRoute("/screening/config")({
   component: ScreeningConfigPage,
@@ -95,7 +96,7 @@ function ScreeningConfigPage() {
       </div>
 
       {loading && !config ? (
-        <div className="flex justify-center p-16"><Loader2 className="h-6 w-6 animate-spin text-foreground" /></div>
+        <div className="space-y-4 rounded-none border border-border bg-card p-6"><SkeletonLines lines={8} /></div>
       ) : (
         <>
           {/* Buscas */}

@@ -275,6 +275,20 @@ function ScreeningOffersPage() {
 
       <ScreeningFilterBar
         filters={filters}
+        start={eventFilter ? (
+          <>
+            {/* Filtro de evento ativo (vem do botão do evento no card), na altura dos dropdowns */}
+            <span className="flex min-w-0 max-w-full items-center gap-2 rounded-none border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs font-medium text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100">
+              <span className="truncate">Evento {eventFilter.id}{eventFilter.name ? ` · ${eventFilter.name}` : ""}</span>
+              <button type="button" aria-label="Tirar o filtro do evento" onClick={() => setEventFilter(null)} className="shrink-0 cursor-pointer text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+            <button type="button" onClick={() => { setEventFilter(null); setTerm(""); setSearchId(ALL_SEARCHES); }} className="cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+              Limpar filtros
+            </button>
+          </>
+        ) : undefined}
         extra={
           <div className="ml-2 flex items-center gap-1.5 text-xs text-neutral-700 dark:text-neutral-300">
             <span className="mr-1 select-none">Exibir</span>
@@ -287,21 +301,6 @@ function ScreeningOffersPage() {
           </div>
         }
       />
-
-      {/* Filtro de evento ativo (vem do botão do evento no card) */}
-      {eventFilter && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="flex max-w-full items-center gap-2 rounded-none border border-border bg-muted px-2.5 py-1 text-foreground">
-            <span className="truncate">Evento {eventFilter.id}{eventFilter.name ? ` · ${eventFilter.name}` : ""}</span>
-            <button type="button" aria-label="Tirar o filtro do evento" onClick={() => setEventFilter(null)} className="cursor-pointer text-muted-foreground hover:text-foreground">
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </span>
-          <button type="button" onClick={() => { setEventFilter(null); setTerm(""); setSearchId(ALL_SEARCHES); }} className="cursor-pointer text-muted-foreground underline underline-offset-2 hover:text-foreground">
-            Limpar filtros
-          </button>
-        </div>
-      )}
 
       {/* Situações */}
       <div className="flex flex-wrap gap-1 border-b border-border">

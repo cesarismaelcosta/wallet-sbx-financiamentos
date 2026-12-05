@@ -24,10 +24,16 @@ export type ScreeningFilter = {
   onChange: (value: string) => void;
 };
 
-/** Filtros lado a lado (o último abre a lista alinhada à direita, como "Ordenar" na vitrine); `extra` vai no fim (ex.: Exibir). */
-export function ScreeningFilterBar({ filters, extra }: { filters: ScreeningFilter[]; extra?: ReactNode }) {
+/**
+ * Filtros lado a lado (o último abre a lista alinhada à direita, como "Ordenar" na vitrine); `extra` vai
+ * no fim (ex.: Exibir); `start` fica à esquerda na mesma linha quando cabe (ex.: filtro de evento ativo) e
+ * desce para a linha de cima dos filtros em tela estreita/celular.
+ */
+export function ScreeningFilterBar({ filters, extra, start }: { filters: ScreeningFilter[]; extra?: ReactNode; start?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
+    <div className="flex flex-wrap items-center gap-2">
+      {start && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{start}</div>}
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
       {filters.map((filter, i) => (
         <DesktopDropdown
           key={filter.key}
@@ -40,6 +46,7 @@ export function ScreeningFilterBar({ filters, extra }: { filters: ScreeningFilte
         />
       ))}
       {extra}
+      </div>
     </div>
   );
 }

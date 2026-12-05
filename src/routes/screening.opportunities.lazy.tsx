@@ -35,6 +35,7 @@ import {
   type ScreeningSearch,
 } from "@/features/screening/screening-api";
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
+import { SkeletonLines } from "@/features/screening/ScreeningOfferRow";
 import { ScreeningFilterBar, type ScreeningFilter } from "@/features/screening/ScreeningFilters";
 
 export const Route = createLazyFileRoute("/screening/opportunities")({
@@ -128,7 +129,7 @@ function LostOpportunitiesPage() {
       <ScreeningFilterBar filters={filters} />
 
       {loading && !data ? (
-        <div className="flex justify-center p-16"><Loader2 className="h-6 w-6 animate-spin text-foreground" /></div>
+        <div className="space-y-4 rounded-none border border-border bg-card p-6"><SkeletonLines lines={8} /></div>
       ) : (
         <>
           {/* Por motivo */}
