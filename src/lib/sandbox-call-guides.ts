@@ -25,7 +25,7 @@ import { HOME_ROUTE } from "@/config/routes";
 // ============================================================================
 
 /** Endereço de produção da Wallet SBX (o que vai no site da Superbid). */
-export const PRODUCTION_ORIGIN = "https://servicosfinanceiros.sbxos.com";
+export const PRODUCTION_ORIGIN = "https://servicosfinanceiros.superbid.net";
 
 /** UTMs dos banners da Wallet SBX nos sites da SBX. */
 export const BANNER_UTM_SOURCE = "superbid";

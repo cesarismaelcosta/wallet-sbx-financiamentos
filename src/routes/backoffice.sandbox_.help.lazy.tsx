@@ -525,7 +525,7 @@ function SandboxHelpPage() {
                     q: "Como o CORS e as comparações de segredo são protegidos?",
                     a: <>Em <Code>_shared/security.ts</Code> e <Code>server.ts</Code>:</>,
                     bullets: [
-                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista de domínios aceitos (localhost, prévias <Code>.lovable.app</Code>, <Code>superbid.net</Code> e <Code>sbxos.com</Code>, o domínio de produção da Wallet) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
+                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista de domínios aceitos (localhost, prévias <Code>.lovable.app</Code>, <Code>superbid.net</Code>, que inclui o domínio de produção da Wallet, <Code>servicosfinanceiros.superbid.net</Code>) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
                       <><Code>getSafeRedirectUrl()</Code> reduz a caminho interno qualquer endereço de fora da lista (evita redirecionamento para site externo).</>,
                       <>Segredos e assinaturas são comparados com <Code>safeCompare()</Code>, em tempo constante, para o tempo de resposta não revelar a chave.</>,
                     ],

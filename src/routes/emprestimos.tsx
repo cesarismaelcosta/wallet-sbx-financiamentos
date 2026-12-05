@@ -28,6 +28,6 @@ export const Route = createFileRoute("/emprestimos")({
           "Seu carro ou imóvel vira crédito com taxas menores para comprar em leilões da Superbid, no CPF ou no CNPJ, para você ou sua empresa. Simule online.",
       },
     ],
-    links: [{ rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/emprestimos" }],
+    links: [{ rel: "canonical", href: "https://servicosfinanceiros.superbid.net/emprestimos" }],
   }),
 });

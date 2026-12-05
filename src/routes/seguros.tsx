@@ -29,6 +29,6 @@ export const Route = createFileRoute("/seguros")({
           "Compare preços e coberturas de 9 seguradoras e proteja seu carro. Cotação on-line em poucos minutos, sem burocracia e sem custo.",
       },
     ],
-    links: [{ rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/seguros" }],
+    links: [{ rel: "canonical", href: "https://servicosfinanceiros.superbid.net/seguros" }],
   }),
 });

@@ -27,6 +27,6 @@ export const Route = createFileRoute("/sbxpay")({
           "Entenda a conta SBX Pay: como abrir, adicionar saldo, pagar um arremate, retirar dinheiro e encerrar. Conta autorizada pelo Banco Central, sem custo.",
       },
     ],
-    links: [{ rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/sbxpay" }],
+    links: [{ rel: "canonical", href: "https://servicosfinanceiros.superbid.net/sbxpay" }],
   }),
 });

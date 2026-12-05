@@ -22,7 +22,7 @@ export const Route = createFileRoute("/financiamentos")({
       { property: "og:description", content: "Financie carro, caminhão ou imóvel de leilão da Superbid no CPF ou no CNPJ, para você ou sua empresa: veículos em até 60x e imóveis em até 420 meses." },
     ],
     links: [
-      { rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/financiamentos" },
+      { rel: "canonical", href: "https://servicosfinanceiros.superbid.net/financiamentos" },
     ],
   }),
 });

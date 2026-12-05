@@ -22,7 +22,7 @@ export const Route = createFileRoute("/parcelamento")({
       { property: "og:description", content: "Encontrou um lote na Superbid? Compre no cartão de crédito, no CPF ou no CNPJ, para você ou sua empresa, e parcele em até 18x. Simule online." },
     ],
     links: [
-      { rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/parcelamento" },
+      { rel: "canonical", href: "https://servicosfinanceiros.superbid.net/parcelamento" },
     ],
   }),
 });
