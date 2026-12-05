@@ -140,7 +140,6 @@ const splitList = (text: string) => text.split(/[\n,;]+/).map((v) => v.trim()).f
 function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isAdmin: boolean; onSaved: () => Promise<void> }) {
   const [name, setName] = useState(search.name);
   const [offerFilter, setOfferFilter] = useState(search.offer_filter);
-  const [keyword, setKeyword] = useState(search.financing_keyword ?? "");
   const [maxAge, setMaxAge] = useState(search.max_age_years?.toString() ?? "");
   const [minValue, setMinValue] = useState(search.min_offer_value?.toString() ?? "");
   const [maxDamaged, setMaxDamaged] = useState(search.max_damaged_items?.toString() ?? "");
@@ -163,7 +162,6 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         id: search.id,
         name: name.trim(),
         offer_filter: offerFilter.trim(),
-        financing_keyword: keyword.trim(),
         max_age_years: maxAge,
         min_offer_value: minValue.replace(/\./g, "").replace(",", "."),
         max_damaged_items: maxDamaged,
@@ -199,8 +197,15 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
           <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!isAdmin} className={inputClass} maxLength={80} />
         </div>
         <div className="space-y-1.5">
-          <Label className={labelClass}>Palavra de financiamento (lote com ela = Habilitado)</Label>
-          <Input value={keyword} onChange={(e) => setKeyword(e.target.value)} disabled={!isAdmin} className={inputClass} />
+          <Label className={labelClass}>Palavra de financiamento (lote com ela = Habilitado) · da rota, só consulta</Label>
+          {/* Só consulta: a palavra é configurada na rota (Backoffice › Rotas, offer_query_keyword) */}
+          <Input
+            value={search.financing_keyword ?? "Sem palavra na rota (a busca não marca Habilitados)"}
+            readOnly
+            disabled
+            title="Configurada na rota, em Backoffice › Rotas"
+            className={`${inputClass} cursor-default bg-muted text-muted-foreground`}
+          />
         </div>
         <div className="space-y-1.5 md:col-span-2">
           <Label className={labelClass}>Filtro da API de ofertas</Label>

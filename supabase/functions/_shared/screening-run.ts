@@ -120,7 +120,7 @@
  * grant execute on function public.start_screening_run(text, text, uuid[], text) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_run_config — migração 20261205210000
+ * [BANCO] get_screening_run_config — migração 20261205300000
  * -------------------------------------------------------------------------
  * create or replace function public.get_screening_run_config(p_run_id uuid)
  * returns jsonb
@@ -149,7 +149,8 @@
  *         'search_key', s.search_key,
  *         'name', s.name,
  *         'offer_filter', s.offer_filter,
- *         'financing_keyword', s.financing_keyword,
+ *         -- Palavra de financiamento da rota (orchestrator_configs.offer_query_keyword, home_key = search_key)
+ *         'financing_keyword', (select min(oc.offer_query_keyword) from public.orchestrator_configs oc where oc.home_key = s.search_key and nullif(btrim(oc.offer_query_keyword), '') is not null),
  *         'max_age_years', s.max_age_years,
  *         'allowed_subcategory_ids', to_jsonb(s.allowed_subcategory_ids),
  *         'alert_terms', to_jsonb(s.alert_terms),

@@ -104,7 +104,9 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
     <>
       <Button onClick={() => setOpen(true)} className="cta-gradient relative rounded-none border-0 text-white">
         {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
-        {running ? "Buscando na Superbid…" : "Busca na Superbid"}
+        {/* Celular: texto curto */}
+        <span className="sm:hidden">{running ? "Buscando…" : "Buscar"}</span>
+        <span className="hidden sm:inline">{running ? "Buscando na Superbid…" : "Buscar na Superbid"}</span>
         {hasNewData && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-destructive" aria-label="Novos dados" />}
       </Button>
 

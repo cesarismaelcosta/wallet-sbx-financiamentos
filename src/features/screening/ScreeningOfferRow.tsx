@@ -9,7 +9,7 @@
  * 2. Lote: modalidade e encerramento, link da Superbid, nº do lote, título (2 linhas), cidade/UF,
  *    vendedor e, embaixo, o valor (lance atual, valor de venda…);
  * 3. Pré-seleção: agente, busca · subcategoria · ano, distância da capital e visitas; avisos
- *    (motivo de Fora dos filtros, avaliação, alertas: até 2, depois "+N"); Aprovar/Retirar/Voltar.
+ *    (motivo de Fora dos filtros, avaliação, alertas: até 2, depois "+N"); Aprovar/Retirar.
  * No celular os blocos ficam um embaixo do outro.
  * Usa os auxiliares de `ScreeningOfferCard.tsx` (link, data, modalidade); o card da vitrine não muda.
  *
@@ -18,7 +18,7 @@
  */
 
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ExternalLink, Filter, Loader2, Lock, MapPin, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, Filter, Loader2, Lock, MapPin, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   formatEventDate,
@@ -204,7 +204,7 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
 
 /**
  * Lote em linha.
- * @param canReview Perfil manager/admin (mostra Aprovar/Retirar/Voltar em lote aberto).
+ * @param canReview Perfil manager/admin (mostra Aprovar/Retirar em lote aberto).
  */
 export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject, onReopen, onOpen, onFilterEvent, onFilter }: {
   offer: ScreeningOffer;
@@ -319,7 +319,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
         <NoteList notes={notes} max={2} onFilter={onFilter} />
         {showButtons && (
           <div className="mt-auto flex gap-2">
-            {(offer.status === "preselected" || offer.status === "excluded") && (
+            {(offer.status === "preselected" || offer.status === "excluded" || offer.status === "rejected") && (
               <Button variant="outline" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={onApprove} disabled={busy}>
                 {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />} Aprovar
               </Button>
@@ -327,11 +327,6 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
             {(offer.status === "preselected" || offer.status === "approved") && (
               <Button variant="outline" className={buttonClass} onClick={onReject} disabled={busy}>
                 <X className="mr-1 h-4 w-4" /> Retirar
-              </Button>
-            )}
-            {(offer.status === "approved" || offer.status === "rejected") && (
-              <Button variant="outline" className={buttonClass} onClick={onReopen} disabled={busy}>
-                {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-1 h-4 w-4" />} Voltar
               </Button>
             )}
           </div>

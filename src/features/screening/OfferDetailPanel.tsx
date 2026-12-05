@@ -4,7 +4,7 @@
  *
  * Abre pelo clique na foto ou no título do lote (lista e colunas). Mesmo padrão do painel "Busca na
  * Superbid" (cabeçalho com etiqueta e título azul, blocos em cartão, ações no rodapé fixo):
- * 1. Foto no alto, inteira sobre fundo preto (como na Superbid), com setas e contador; selos (termo, km);
+ * 1. Foto no alto (16:10, preenchendo o quadro), com setas e contador; selos (termo, km);
  * 2. Modalidade e encerramento, lote, título, cidade/UF, vendedor, valor e link da Superbid;
  * 3. Dados: agente, busca, subcategoria, ano, km, visitas, distância da capital e o evento (botão que
  *    filtra a tela pelos lotes do evento);
@@ -24,11 +24,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink, FileText, History, Info, Loader2, MapPin, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatEventDate, getOfferCategory, getSuperbidUrl, ModalityTag, type CardEventData, type CardOfferData } from "@/features/screening/ScreeningOfferCard";
-import { EventChip, MileageTag, NoteList, offerNotes, SkeletonLines, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
+import { MileageTag, NoteList, offerNotes, SkeletonLines, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
 import {
   capitalDistanceLabel,
   fetchScreeningOfferDetail,
@@ -73,15 +71,15 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
   const [photoIndex, setPhotoIndex] = useState(0);
 
   const [eventDialog, setEventDialog] = useState(false);
-  const [eventReason, setEventReason] = useState("");
   const [savingEvent, setSavingEvent] = useState(false);
   const [sellerDialog, setSellerDialog] = useState(false);
-  const [sellerReason, setSellerReason] = useState("");
   const [savingRule, setSavingRule] = useState(false);
 
   useEffect(() => {
     setPhotoIndex(0);
     setDetail(null);
+    setEventDialog(false);
+    setSellerDialog(false);
     if (!offer) return;
     setLoading(true);
     fetchScreeningOfferDetail(offer.id)
@@ -132,25 +130,22 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
     () => saveScreeningBlockedSeller(offer.search_id, offer.seller_id as string, offer.seller_name, null, false),
     `Vendedor ${offer.seller_name || offer.seller_id} liberado na busca ${offer.search_name}. Os lotes dele foram recalculados.`);
   const confirmSeller = async () => {
-    const reason = sellerReason.trim();
-    if (!reason) return toast.error("Informe o motivo.");
+    const reason = "Vendedor retirado no Screening";
     await runRule(
       () => saveScreeningBlockedSeller(offer.search_id, offer.seller_id as string, offer.seller_name, reason, true),
       `Vendedor ${offer.seller_name || offer.seller_id} retirado da busca ${offer.search_name}. Os lotes dele foram recalculados.`);
     setSellerDialog(false);
-    setSellerReason("");
   };
 
   const confirmEvent = async () => {
-    const reason = eventReason.trim();
-    if (!reason) return toast.error("Informe o motivo.");
+    // Sem justificativa: o banco exige um motivo no lote retirado, vai o texto padrão
+    const reason = "Evento retirado no Screening";
     if (!offer.event_id) return;
     setSavingEvent(true);
     try {
       const count = await rejectScreeningEvent(offer.event_id, reason);
       toast.success(`${count} ${count === 1 ? "lote retirado" : "lotes retirados"} do evento ${offer.event_id}.`);
       setEventDialog(false);
-      setEventReason("");
       onReviewed();
       onClose();
     } catch (err) {
@@ -183,9 +178,9 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
         <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
           {/* Fotos */}
           <div className="space-y-2">
-            {/* Foto inteira sobre fundo preto (como na Superbid), baixa para sobrar espaço; navega pelas setas */}
-            <div className="group relative h-[34vh] min-h-[220px] w-full overflow-hidden bg-black">
-              {photo ? <img src={photo} alt="" className="h-full w-full object-contain" /> : <div className="flex h-full items-center justify-center text-muted-foreground">Sem foto</div>}
+            {/* Foto preenchendo o quadro, um pouco mais baixa que 4:3 (16:10); navega pelas setas */}
+            <div className="group relative aspect-[16/10] w-full overflow-hidden bg-neutral-100 dark:bg-neutral-800">
+              {photo ? <img src={photo} alt="" className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-muted-foreground">Sem foto</div>}
               <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
                 <TermTag terms={offer.matched_terms} />
                 <MileageTag offer={offer} />
@@ -217,8 +212,10 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
               {locationDisplay && <span className="flex items-center gap-1"><MapPin size={12} /> {locationDisplay}</span>}
               {sellerName && <span className="uppercase">{sellerName}</span>}
             </div>
-            {/* Evento: número e nome; clique filtra a tela pelos lotes do evento */}
-            <EventChip offer={offer} onFilterEvent={(id, name) => { onFilterEvent(id, name); onClose(); }} />
+            {/* Evento: número e nome (só informação) */}
+            {offer.event_id && (
+              <div className="text-muted-foreground">Evento {offer.event_id}{offer.event_description ? ` · ${offer.event_description}` : ""}</div>
+            )}
             <div className="text-2xl font-bold tracking-tight text-foreground">{price}</div>
           </div>
 
@@ -281,7 +278,27 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
           </div>
         </div>
 
-        {canAct && (isOpenStatus || offer.status === "rejected") && (
+        {/* Confirmação no próprio rodapé (sem abrir outra tela por cima) */}
+        {canAct && (eventDialog || sellerDialog) && (
+          <div className="shrink-0 space-y-2 border-t border-border bg-card p-4 shadow-xs">
+            <div className="text-sm font-semibold text-foreground">
+              {eventDialog ? `Retirar evento ${offer.event_id}` : `Retirar vendedor ${offer.seller_name || offer.seller_id}`}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {eventDialog
+                ? detail ? `${detail.event_open_count} ${detail.event_open_count === 1 ? "lote aberto será retirado" : "lotes abertos serão retirados"} (pré-selecionados, aprovados e fora dos filtros).` : "Todos os lotes abertos do evento serão retirados."
+                : `Todos os lotes deste vendedor na busca ${offer.search_name} vão para Fora dos filtros, agora e nas próximas buscas.`}
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" className="h-10 rounded-none text-xs" onClick={() => { setEventDialog(false); setSellerDialog(false); }}>Cancelar</Button>
+              <Button className="cta-gradient h-10 rounded-none border-0 text-xs font-bold text-white" disabled={savingEvent || savingRule} onClick={() => void (eventDialog ? confirmEvent() : confirmSeller())}>
+                {(savingEvent || savingRule) && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {eventDialog ? "Retirar evento" : "Retirar vendedor"}
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {canAct && !eventDialog && !sellerDialog && (isOpenStatus || offer.status === "rejected") && (
           <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border bg-card p-4 shadow-xs">
             {/* Regras da busca (o lote volta/sai por recálculo); Aprovar é só o lote */}
             {reasons.includes("manager_not_allowed") && offer.manager_id && (
@@ -295,12 +312,12 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
               </Button>
             )}
             {!reasons.includes("seller_blocked") && offer.seller_id && (
-              <Button variant="outline" disabled={savingRule} onClick={() => setSellerDialog(true)} className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground">
+              <Button variant="outline" disabled={savingRule} onClick={() => { setSellerDialog(true); setEventDialog(false); }} className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground">
                 <X className="h-4 w-4" /> Retirar vendedor
               </Button>
             )}
             {offer.event_id && (
-              <Button variant="outline" onClick={() => setEventDialog(true)} className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground">
+              <Button variant="outline" onClick={() => { setEventDialog(true); setSellerDialog(false); }} className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground">
                 <X className="h-4 w-4" /> Retirar evento
               </Button>
             )}
@@ -309,7 +326,7 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
                 <X className="h-4 w-4" /> Retirar
               </Button>
             )}
-            {(offer.status === "preselected" || offer.status === "excluded") && (
+            {(offer.status === "preselected" || offer.status === "excluded" || offer.status === "rejected") && (
               <Button onClick={() => onApprove(offer)} className="cta-gradient h-10 flex-1 gap-2 rounded-none border-0 text-xs font-bold text-white">
                 <Check className="h-4 w-4" /> Aprovar
               </Button>
@@ -317,49 +334,6 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
           </div>
         )}
 
-        {/* Retirar vendedor: motivo (bloqueia o vendedor na busca) */}
-        <Sheet open={sellerDialog} onOpenChange={setSellerDialog}>
-          <SheetContent side="bottom" className="rounded-none border-t border-border bg-card p-6">
-            <SheetHeader className="mb-4 text-left">
-              <SheetTitle className="text-lg font-bold text-foreground">Retirar vendedor {offer.seller_name || offer.seller_id}</SheetTitle>
-              <SheetDescription className="text-xs text-muted-foreground">
-                Todos os lotes deste vendedor na busca {offer.search_name} vão para Fora dos filtros (Vendedor), agora e nas próximas buscas.
-              </SheetDescription>
-            </SheetHeader>
-            <div className="space-y-2">
-              <Label htmlFor="seller-reason" className="text-xs text-foreground">Motivo *</Label>
-              <Textarea id="seller-reason" value={sellerReason} maxLength={500} rows={3} onChange={(e) => setSellerReason(e.target.value)} className="rounded-none border-border text-sm focus-visible:ring-1 focus-visible:ring-foreground" />
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" className="rounded-none" onClick={() => setSellerDialog(false)}>Cancelar</Button>
-                <Button className="cta-gradient rounded-none border-0 text-white" disabled={savingRule} onClick={() => void confirmSeller()}>
-                  {savingRule && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Retirar vendedor
-                </Button>
-              </div>
-            </div>
-          </SheetContent>
-        </Sheet>
-
-        {/* Retirar evento: motivo e confirmação com a quantidade */}
-        <Sheet open={eventDialog} onOpenChange={setEventDialog}>
-          <SheetContent side="bottom" className="rounded-none border-t border-border bg-card p-6">
-            <SheetHeader className="mb-4 text-left">
-              <SheetTitle className="text-lg font-bold text-foreground">Retirar evento {offer.event_id}</SheetTitle>
-              <SheetDescription className="text-xs text-muted-foreground">
-                {detail ? `${detail.event_open_count} ${detail.event_open_count === 1 ? "lote aberto será retirado" : "lotes abertos serão retirados"} (pré-selecionados, aprovados e fora dos filtros).` : "Todos os lotes abertos do evento serão retirados."}
-              </SheetDescription>
-            </SheetHeader>
-            <div className="space-y-2">
-              <Label htmlFor="event-reason" className="text-xs text-foreground">Motivo *</Label>
-              <Textarea id="event-reason" value={eventReason} maxLength={500} rows={3} onChange={(e) => setEventReason(e.target.value)} className="rounded-none border-border text-sm focus-visible:ring-1 focus-visible:ring-foreground" />
-              <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" className="rounded-none" onClick={() => setEventDialog(false)}>Cancelar</Button>
-                <Button className="cta-gradient rounded-none border-0 text-white" disabled={savingEvent} onClick={() => void confirmEvent()}>
-                  {savingEvent && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Retirar evento
-                </Button>
-              </div>
-            </div>
-          </SheetContent>
-        </Sheet>
       </SheetContent>
     </Sheet>
   );

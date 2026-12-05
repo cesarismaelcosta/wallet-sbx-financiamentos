@@ -20,6 +20,7 @@
  * get_screening_offers p_event_id, get_screening_offer_detail(p_screening_offer_id uuid) e
  *   save_screening_event_review(p_event_id bigint, p_reason text) (migração 20261205250000)
  * get_screening_offers p_manager_id / p_seller_id (migração 20261205260000)
+ * get_screening_lost_opportunities p_expired (Abertos/Vencidos, migração 20261205310000)
  * get_screening_config / save_screening_search: `exclusion_terms` (termos que tiram da lista, 20261205220000)
  * get_screening_config / save_screening_search: `max_age_years` (idade máxima pelo ano de fabricação,
  *   migração 20261205210000)
@@ -122,6 +123,7 @@ export type ScreeningSearch = {
   search_key: string;
   name: string;
   offer_filter: string;
+  /** Palavra de financiamento da rota (orchestrator_configs.offer_query_keyword, só consulta; 20261205300000). */
   financing_keyword: string | null;
   /** Idade máxima do veículo em anos, pelo ano de fabricação (vazio = qualquer idade). */
   max_age_years: number | null;
@@ -393,8 +395,8 @@ export async function saveScreeningRecipient(payload: Record<string, unknown>): 
 }
 
 /** Oportunidades perdidas nos últimos `days` dias. */
-export async function fetchLostOpportunities(searchId: string | null, days: number): Promise<LostOpportunities> {
-  const args = { p_days: days, ...(searchId ? { p_search_id: searchId } : {}) };
+export async function fetchLostOpportunities(searchId: string | null, days: number, expired = false): Promise<LostOpportunities> {
+  const args = { p_days: days, p_expired: expired, ...(searchId ? { p_search_id: searchId } : {}) };
   const { data, error } = await supabase.rpc("get_screening_lost_opportunities", args as RpcArgs<"get_screening_lost_opportunities">);
   return unwrap<LostOpportunities>(data, error);
 }
