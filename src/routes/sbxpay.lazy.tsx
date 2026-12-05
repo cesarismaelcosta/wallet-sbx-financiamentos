@@ -74,7 +74,7 @@ const STEPS = [
     summary: "Transferência, boleto ou cartão de crédito, conforme as opções de cada evento.",
     details: [
       "O valor só fica disponível depois da compensação: não deixe para a última hora.",
-      "O aporte pode ter tarifas conforme a forma escolhida (tabela no Fale Conosco).",
+      "O aporte pode ter tarifa conforme a forma escolhida (veja as tarifas nas perguntas frequentes).",
     ],
   },
   {
@@ -141,12 +141,31 @@ const YOUR_PART = [
   "Acompanhe o extrato e avise o atendimento se notar algo que não reconhece.",
 ];
 
-/** Perguntas frequentes. */
-const FAQ = [
+/** Tarifas por operação (pergunta "Quais são as tarifas da conta SBX Pay?"). */
+const TARIFFS = [
+  { label: "Pix (QR Code)", value: "Grátis" },
+  { label: "Pagamento com saldo", value: "Grátis" },
+  { label: "Transferência para adicionar saldo", value: "Grátis" },
+  { label: "Transferência para retirar", value: "Grátis" },
+  { label: "Boleto para adicionar saldo", value: "R$ 4,90" },
+];
+
+/** Acréscimo do pagamento com cartão de crédito, por faixa de parcelas. */
+const CARD_FEES = [
+  { installments: "1x", fee: "3%" },
+  { installments: "2x a 3x", fee: "10%" },
+  { installments: "4x a 6x", fee: "15%" },
+  { installments: "7x a 12x", fee: "19%" },
+  { installments: "13x a 15x", fee: "22%" },
+  { installments: "16x a 18x", fee: "26%" },
+];
+
+/** Perguntas frequentes. `tariffs` mostra a tabela de tarifas abaixo do texto. */
+const FAQ: { q: string; a: string; tariffs?: boolean }[] = [
   { q: "A SBX Pay é a mesma coisa que a Superbid Pay?", a: "Sim. A Superbid Pay mudou de nome para SBX Pay Instituição de Pagamento Ltda. A empresa, o CNPJ e a conta são os mesmos." },
   { q: "A conta SBX Pay é segura?", a: "Sim. É emitida por instituição de pagamento autorizada pelo Banco Central, exige verificação de identidade com prova de vida e todas as transações acontecem dentro da plataforma." },
   { q: "Não lembro de ter aberto uma conta. Isso é golpe?", a: "Não. A conta é criada junto com o cadastro na Superbid, mesmo que você nunca tenha dado um lance. Se não pretende usar a plataforma, pode encerrá-la quando quiser." },
-  { q: "Quanto custa ter a conta?", a: "A abertura e a manutenção não têm custo. Algumas formas de aporte podem ter tarifas, conforme a tabela vigente no Fale Conosco." },
+  { q: "Quais são as tarifas da conta SBX Pay?", a: "A abertura e a manutenção da conta não têm custo. Cada operação tem a tarifa abaixo.", tariffs: true },
   { q: "A conta SBX Pay é uma conta corrente?", a: "Não. É uma conta de pagamento pré-paga, só para pagar e receber valores de negociações na Superbid. Não oferece crédito e o saldo não rende juros." },
   { q: "Posso pagar um arremate direto para o vendedor?", a: "Não. Todos os pagamentos são feitos pela conta SBX Pay, dentro da plataforma. Desconfie de qualquer pedido de pagamento por fora." },
   { q: "Posso transferir dinheiro da conta de outra pessoa?", a: "Não. Transferências e retiradas só são aceitas entre contas com o mesmo CPF ou CNPJ do titular." },
@@ -171,6 +190,44 @@ const boxClass = "bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 da
 // =========================================================================
 
 /** Página pública "Conta SBX Pay: como funciona". */
+/** Resposta da pergunta de tarifas: operações e cartão em duas colunas (uma no celular), com linhas finas. */
+function TariffsTable() {
+  const rowClass =
+    "flex items-center justify-between gap-4 py-2 border-b border-neutral-200 dark:border-neutral-800 last:border-b-0 text-[13px] md:text-sm";
+  const valueClass = "text-neutral-900 dark:text-neutral-100 whitespace-nowrap";
+  return (
+    <div className="pb-5 space-y-4">
+      <div className="grid gap-6 md:grid-cols-2 md:gap-10">
+        <div>
+          <p className={`${blockTitleClass} mb-1`}>Operações</p>
+          <dl className="text-neutral-600 dark:text-neutral-400">
+            {TARIFFS.map((t) => (
+              <div key={t.label} className={rowClass}>
+                <dt>{t.label}</dt>
+                <dd className={valueClass}>{t.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <div>
+          <p className={`${blockTitleClass} mb-1`}>Cartão de crédito</p>
+          <dl className="text-neutral-600 dark:text-neutral-400">
+            {CARD_FEES.map((c) => (
+              <div key={c.installments} className={rowClass}>
+                <dt>{c.installments}</dt>
+                <dd className={valueClass}>+{c.fee}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </div>
+      <p className="text-[12px] md:text-[13px] text-neutral-500 dark:text-neutral-400">
+        Exemplo: R$ 1.000 em 12x são 12 parcelas de R$ 99,17.
+      </p>
+    </div>
+  );
+}
+
 function SbxPayPage() {
   const navigate = useNavigate();
   const { sessionToken, userProfile, logout } = useFinancialAuth();
@@ -382,6 +439,7 @@ function SbxPayPage() {
                   <ChevronDown className="w-4 h-4 shrink-0 text-neutral-500 transition-transform group-open:rotate-180" strokeWidth={1.5} />
                 </summary>
                 <p className="pb-4 text-[13px] md:text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">{f.a}</p>
+                {f.tariffs && <TariffsTable />}
               </details>
             ))}
           </div>
