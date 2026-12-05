@@ -17,7 +17,9 @@
  * `verify_jwt = false` no `supabase/config.toml` (o cron não manda JWT).
  *
  * Respostas: 202 `{ run_id }` · 400 `{ error: "invalid_run_id" }` ·
- * 409 `{ error: "run_in_progress", running_since }` · 422 `{ error: "no_active_search" }` ·
+ * 409 `{ error: "run_in_progress", running_since }` · 409 `{ error: "scheduled_already_ran" }` (já houve
+ * busca agendada, rodando ou concluída, nas últimas 20 h: chamada repetida não roda de novo) ·
+ * 422 `{ error: "no_active_search" }` ·
  * 500 `{ error: "start_failed" }`.
  *
  * -------------------------------------------------------------------------
@@ -95,6 +97,8 @@ serve(withSecurity("screening-daily", async (req: Request) => {
       return { status: 409, data: { error: "run_in_progress", running_since: started.runningSince ?? null } };
     }
     if (started.error === "no_active_search") return { status: 422, data: { error: "no_active_search" } };
+    // Já houve busca agendada nas últimas 20 h (migração 20261205390000): chamada repetida não roda de novo
+    if (started.error === "scheduled_already_ran") return { status: 409, data: { error: "scheduled_already_ran" } };
     return { status: 500, data: { error: "start_failed" } };
   }
 

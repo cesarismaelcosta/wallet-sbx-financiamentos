@@ -31,14 +31,14 @@
  *
  * @param {Request} req - Requisição recebida pela Edge Function.
  * @param {string} secretEnvVar - Nome da variável de ambiente com o segredo HMAC.
- * @param {number} [toleranceSeconds=30] - Janela máxima de aceitação do timestamp,
+ * @param {number} [toleranceSeconds=15] - Janela máxima de aceitação do timestamp,
  *   em segundos, para mitigar ataques de replay.
  * @returns {Promise<boolean>} `true` se a assinatura for válida e dentro da janela.
  */
 export async function verifyHmacSignature(
   req: Request,
   secretEnvVar: string,
-  toleranceSeconds = 30,
+  toleranceSeconds = 15, // 15 s (era 30; 2026-12-05): menos tempo para repetir uma chamada capturada
 ): Promise<boolean> {
   const timestamp = req.headers.get("x-timestamp");
   const signature = req.headers.get("x-signature");

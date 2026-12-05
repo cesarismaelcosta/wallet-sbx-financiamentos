@@ -50,7 +50,7 @@
  * 20261205120000, 20261205170000 (progress, closed_at) e 20261205180000 (screening_runs.mode).
  *
  * -------------------------------------------------------------------------
- * [BANCO] start_screening_run — migração 20261205180000
+ * [BANCO] start_screening_run — migrações 20261205180000 e 20261205390000 (agendada 1x a cada 20 h)
  * -------------------------------------------------------------------------
  * create or replace function public.start_screening_run(
  *   p_trigger_type text,
@@ -93,6 +93,16 @@
  *   end if;
  *   if cardinality(v_search_ids) = 0 and not exists (select 1 from public.screening_searches where is_active) then
  *     return jsonb_build_object('ok', false, 'error', 'no_active_search');
+ *   end if;
+ *
+ *   -- Agendada: no máximo uma (rodando ou concluída) a cada 20 h; repetição da chamada não roda de novo
+ *   if p_trigger_type = 'schedule' and exists (
+ *     select 1 from public.screening_runs r
+ *      where r.trigger_type = 'schedule'
+ *        and r.status in ('running', 'success')
+ *        and r.started_at > now() - interval '20 hours'
+ *   ) then
+ *     return jsonb_build_object('ok', false, 'error', 'scheduled_already_ran');
  *   end if;
  *
  *   -- Libera a execução presa: 5 min sem avançar (cada página gravada atualiza updated_at)

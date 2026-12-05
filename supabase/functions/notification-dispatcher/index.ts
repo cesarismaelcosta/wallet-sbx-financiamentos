@@ -182,17 +182,25 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
     async function processTask(task: OutboxTask): Promise<void> {
       debugLog(`5. Processando ID: ${task.id}`);
 
-      // 3.1. LOCK DE SEGURANÇA:
-      const { error: updateError } = await supabase
+      // 3.1. LOCK DE SEGURANÇA (atômico, 2026-12-05): só trava se AINDA estiver 'pending'. Duas
+      // rodadas sobrepostas (ou uma chamada repetida) não pegam o mesmo item: a segunda não acha
+      // linha para travar e pula, então o e-mail não sai duas vezes.
+      const { data: claimed, error: updateError } = await supabase
         .from('notification_outbox')
         .update({
           status: 'processing',
           updated_at: new Date().toISOString()
         })
-        .eq('id', task.id);
+        .eq('id', task.id)
+        .eq('status', 'pending')
+        .select('id');
 
       if (updateError) {
         debugLog(`6. Falha ao travar o ID ${task.id}:`, updateError);
+        return;
+      }
+      if (!claimed || claimed.length === 0) {
+        debugLog(`6. ID ${task.id} já foi pego por outra rodada; pulando.`);
         return;
       }
 
