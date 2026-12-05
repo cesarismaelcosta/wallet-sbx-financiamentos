@@ -430,10 +430,15 @@ export function alertLabel(alert: ScreeningAlert): string {
   }
 }
 
-/** Gera e baixa um CSV (separador ";" e BOM, para abrir certo no Excel). */
+/**
+ * Gera e baixa um CSV (separador ";" e BOM, para abrir certo no Excel).
+ * Texto que começa com = + - @ (ou tab/CR) ganha um ' na frente: títulos e nomes vêm da Superbid e
+ * poderiam virar fórmula ao abrir no Excel. Números (ex.: valores negativos) não mudam.
+ */
 export function downloadCsv(fileName: string, header: string[], rows: Array<Array<string | number | null | undefined>>): void {
   const escape = (value: string | number | null | undefined) => {
-    const text = value === null || value === undefined ? "" : String(value);
+    let text = value === null || value === undefined ? "" : String(value);
+    if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
     return /[";\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   const content = [header, ...rows].map((row) => row.map(escape).join(";")).join("\r\n");

@@ -109,6 +109,17 @@ function superbidUrl(card: DigestCard): string {
   return `https://www.superbid.net/oferta/${slug}-${card.offer_id}`;
 }
 
+/** Só fotos https do servidor de imagens da Superbid entram no e-mail (a URL vem do lote). */
+const PHOTO_HOST = "ms.sbwebservices.net";
+function safePhoto(url: string | null): string | null {
+  try {
+    const u = new URL(url || "");
+    return u.protocol === "https:" && u.hostname === PHOTO_HOST ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 function cardHtml(card: DigestCard, showReasons: boolean): string {
   const year = [card.manufacture_year, card.model_year].filter(Boolean).join("/");
   const place = [card.city, card.state].filter(Boolean).join(" - ");
@@ -117,8 +128,9 @@ function cardHtml(card: DigestCard, showReasons: boolean): string {
     ? `<div style="margin-top:4px;font-size:11px;color:#9a3412">${card.exclusion_reasons.map((r) => esc(REASONS[r] || r)).join(" · ")}${card.matched_terms?.length ? ` (${esc(card.matched_terms.join(", "))})` : ""}</div>`
     : "";
   const links = `<a href="${esc(superbidUrl(card))}" style="color:#2246A7;font-size:12px;text-decoration:none">Ver na Superbid</a>`;
-  const photo = card.photo
-    ? `<img src="${esc(card.photo)}" alt="" width="120" height="80" style="display:block;width:120px;height:80px;object-fit:cover;border:0" />`
+  const photoUrl = safePhoto(card.photo);
+  const photo = photoUrl
+    ? `<img src="${esc(photoUrl)}" alt="" width="120" height="80" style="display:block;width:120px;height:80px;object-fit:cover;border:0" />`
     : `<div style="width:120px;height:80px;background:#f5f5f5"></div>`;
   return `<tr><td style="padding:10px 0;border-bottom:1px solid #f0f0f0;vertical-align:top;width:132px">${photo}</td>` +
     `<td style="padding:10px 0 10px 12px;border-bottom:1px solid #f0f0f0;vertical-align:top">` +
