@@ -1,0 +1,360 @@
+/**
+ * @fileoverview Screening — chamadas ao banco e à Edge Function, tipos e utilitários das telas
+ * @path src/features/screening/screening-api.ts
+ *
+ * Tudo por RPC (`security definer`, migração 20261205160000): as tabelas screening_* não têm
+ * acesso direto. Erros voltam como código (`{ ok: false, error }`) e viram mensagem aqui
+ * (`screeningErrorMessage`); a mensagem do Postgres nunca vai para a tela.
+ * "Atualizar agora": Edge Function `screening-run` (login Google + perfil admin/manager).
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] funções usadas — migração 20261205160000 (SQL completo no arquivo da migração)
+ * -------------------------------------------------------------------------
+ * get_screening_session()                                  -> { email, name, role } | { error }
+ * get_screening_offers(p_search_id uuid, p_status text, p_page int, p_page_size int)
+ *                                                          -> { ok, total, counts, offers[] }
+ * save_screening_offer_review(p_screening_offer_id uuid, p_action text, p_reason text)
+ *                                                          -> { ok, status } (manager/admin)
+ * get_screening_runs(p_limit int)                          -> { ok, runs[] }
+ * get_screening_config()                                   -> { ok, role, searches[], recipients[] }
+ * save_screening_search(p_payload jsonb)                   -> { ok, id } (admin)
+ * save_screening_manager(p_search_id uuid, p_manager_id bigint, p_manager_name text, p_is_active bool)
+ * save_screening_blocked_seller(p_search_id uuid, p_seller_id text, p_seller_name text, p_reason text, p_is_active bool)
+ * save_screening_recipient(p_payload jsonb)                -> { ok, id } (admin)
+ * get_screening_lost_opportunities(p_search_id uuid, p_days int)
+ *                                                          -> { ok, by_reason, by_manager[], by_seller[] }
+ * Todas: `security definer`, search_path fixo, sessão Google + ativo em screening_users
+ * (current_screening_actor); execute só para authenticated.
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Claude
+ */
+
+import { supabase } from "@/integrations/supabase/client";
+import type { RpcArgs } from "@/integrations/supabase/client";
+import type { CardOfferItem } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
+
+// =========================================================================
+// [1] TIPOS
+// =========================================================================
+
+export type ScreeningRole = "viewer" | "manager" | "admin";
+export type ScreeningStatus = "preselected" | "approved" | "enabled" | "disabled" | "rejected" | "excluded";
+
+/** Alerta do lote (banco: private_event, capital_distance, city_not_found; Edge Function: term). */
+export type ScreeningAlert = { type: string; term?: string; excerpt?: string; value?: number };
+
+/** Lote na lista (get_screening_offers). */
+export type ScreeningOffer = {
+  id: string;
+  offer_id: number;
+  search_id: string;
+  search_name: string;
+  status: ScreeningStatus;
+  offer_data: CardOfferItem;
+  alerts: ScreeningAlert[];
+  is_private_event: boolean;
+  event_id: number | null;
+  manager_id: number | null;
+  manager_name: string | null;
+  seller_id: string | null;
+  seller_name: string | null;
+  subcategory_name: string | null;
+  manufacture_year: number | null;
+  model_year: number | null;
+  offer_value: number | null;
+  city: string | null;
+  state: string | null;
+  capital_distance_km: number | null;
+  end_date: string | null;
+  exclusion_reasons: string[];
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_reason: string | null;
+  enabled_at: string | null;
+  first_seen_at: string;
+};
+
+export type ScreeningOffersPage = {
+  total: number;
+  page: number;
+  page_size: number;
+  counts: Partial<Record<ScreeningStatus, number>>;
+  offers: ScreeningOffer[];
+};
+
+export type ScreeningManager = { id: string; manager_id: number; manager_name: string | null; is_active: boolean; updated_at: string; updated_by: string | null };
+export type ScreeningBlockedSeller = { id: string; seller_id: string; seller_name: string | null; reason: string; is_active: boolean; updated_at: string; updated_by: string | null };
+
+export type ScreeningSearch = {
+  id: string;
+  search_key: string;
+  name: string;
+  offer_filter: string;
+  financing_keyword: string | null;
+  min_year: number | null;
+  allowed_subcategory_ids: number[];
+  alert_terms: string[];
+  max_capital_distance_km: number | null;
+  is_active: boolean;
+  updated_at: string;
+  updated_by: string | null;
+  managers: ScreeningManager[];
+  blocked_sellers: ScreeningBlockedSeller[];
+};
+
+export type ScreeningRecipient = {
+  id: string;
+  name: string;
+  email: string | null;
+  slack_id: string | null;
+  channels: string[];
+  search_ids: string[];
+  is_active: boolean;
+};
+
+export type ScreeningConfig = { role: ScreeningRole; searches: ScreeningSearch[]; recipients: ScreeningRecipient[] };
+
+export type ScreeningRun = {
+  id: string;
+  trigger_type: "schedule" | "manual";
+  triggered_by: string;
+  status: "running" | "success" | "failed";
+  started_at: string;
+  finished_at: string | null;
+  counts: Partial<Record<string, number>>;
+  error_message: string | null;
+  search_names: string[];
+};
+
+export type LostByManager = { search_id: string; manager_id: number | null; manager_name: string | null; offers: number; total_value: number | null; is_allowed: boolean };
+export type LostBySeller = { search_id: string; seller_id: string | null; seller_name: string | null; offers: number; total_value: number | null };
+export type LostOpportunities = { since: string; by_reason: Record<string, number>; by_manager: LostByManager[]; by_seller: LostBySeller[] };
+
+/** Evento disparado pelo layout quando uma execução da busca termina (as telas recarregam). */
+export const SCREENING_RUN_FINISHED = "screening:run-finished";
+
+// =========================================================================
+// [2] TEXTOS
+// =========================================================================
+
+export const STATUS_LABELS: Record<ScreeningStatus, string> = {
+  preselected: "Pré-selecionados",
+  approved: "Aprovados",
+  enabled: "Habilitados",
+  disabled: "Desligados",
+  rejected: "Negados",
+  excluded: "Fora dos filtros",
+};
+
+/** Situação no singular (CSV, histórico). */
+export const STATUS_LABEL_ONE: Record<ScreeningStatus, string> = {
+  preselected: "Pré-selecionado",
+  approved: "Aprovado",
+  enabled: "Habilitado",
+  disabled: "Desligado",
+  rejected: "Negado",
+  excluded: "Fora dos filtros",
+};
+
+export const EXCLUSION_LABELS: Record<string, string> = {
+  manager_not_allowed: "Agente não liberado",
+  seller_blocked: "Vendedor bloqueado",
+  below_min_year: "Ano abaixo do mínimo",
+  subcategory_not_allowed: "Subcategoria fora da lista",
+};
+
+export const ROLE_LABELS: Record<ScreeningRole, string> = { viewer: "Leitura", manager: "Avaliação", admin: "Administração" };
+
+const ERROR_MESSAGES: Record<string, string> = {
+  forbidden: "Você não tem permissão para esta ação.",
+  invalid_status: "Situação inválida.",
+  invalid_action: "Ação inválida.",
+  invalid_transition: "O lote mudou de situação. Atualize a lista.",
+  reason_required: "Informe o motivo.",
+  reason_too_long: "O motivo tem até 500 caracteres.",
+  not_found: "Registro não encontrado. Atualize a tela.",
+  invalid_payload: "Confira os campos preenchidos.",
+  invalid_alert_terms: "Termos de alerta: até 100 termos de até 100 caracteres.",
+  search_key_in_use: "Já existe uma busca com esse código.",
+  search_not_found: "Busca não encontrada. Atualize a tela.",
+  invalid_manager_id: "Informe o código do agente (número).",
+  invalid_seller_id: "Informe o código do vendedor.",
+  email_in_use: "Este e-mail já está cadastrado.",
+  run_in_progress: "Já existe uma busca em andamento. Aguarde terminar.",
+  no_active_search: "Nenhuma busca ativa. Ative uma busca na configuração.",
+  search_not_active: "A busca escolhida está inativa.",
+  unauthenticated: "Sua sessão expirou. Entre de novo.",
+  google_only: "Entre com a conta Google corporativa.",
+  start_failed: "Não foi possível iniciar a busca. Tente novamente.",
+};
+
+/** Código de erro → mensagem da tela (nunca a mensagem do banco). */
+export function screeningErrorMessage(code: string | null | undefined): string {
+  return (code && ERROR_MESSAGES[code]) || "Não foi possível concluir. Tente novamente.";
+}
+
+/** Erro com o código devolvido pelo banco ou pela Edge Function. */
+export class ScreeningError extends Error {
+  constructor(public readonly code: string) {
+    super(screeningErrorMessage(code));
+    this.name = "ScreeningError";
+  }
+}
+
+// =========================================================================
+// [3] CHAMADAS
+// =========================================================================
+
+type RpcResult = { ok?: boolean; error?: string; [key: string]: unknown };
+
+/** Resposta de RPC do Screening: erro de rede/banco ou `{ ok: false }` viram ScreeningError. */
+function unwrap<T>(data: unknown, error: { message?: string } | null): T {
+  if (error) {
+    console.error("[screening] Erro na chamada:", error.message);
+    throw new ScreeningError("request_failed");
+  }
+  const result = (data ?? {}) as RpcResult;
+  if (result.ok !== true) throw new ScreeningError(String(result.error || "request_failed"));
+  return result as unknown as T;
+}
+
+/** Lotes por busca e situação. */
+export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningStatus; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
+  const args = {
+    p_status: params.status,
+    p_page: params.page,
+    p_page_size: params.pageSize,
+    ...(params.searchId ? { p_search_id: params.searchId } : {}),
+  };
+  const { data, error } = await supabase.rpc("get_screening_offers", args as RpcArgs<"get_screening_offers">);
+  return unwrap<ScreeningOffersPage>(data, error);
+}
+
+/** Todos os lotes da situação (CSV), de 500 em 500. */
+export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningStatus): Promise<ScreeningOffer[]> {
+  const all: ScreeningOffer[] = [];
+  for (let page = 1; page <= 40; page++) {
+    const result = await fetchScreeningOffers({ searchId, status, page, pageSize: 500 });
+    all.push(...result.offers);
+    if (all.length >= result.total || result.offers.length < 500) break;
+  }
+  return all;
+}
+
+/** Aprovar, negar (motivo) ou voltar para pré-selecionado. */
+export async function reviewScreeningOffer(screeningOfferId: string, action: "approve" | "reject" | "reopen", reason?: string): Promise<ScreeningStatus> {
+  const args = { p_screening_offer_id: screeningOfferId, p_action: action, ...(reason ? { p_reason: reason } : {}) };
+  const { data, error } = await supabase.rpc("save_screening_offer_review", args as RpcArgs<"save_screening_offer_review">);
+  return unwrap<{ status: ScreeningStatus }>(data, error).status;
+}
+
+/** Últimas execuções da busca. */
+export async function fetchScreeningRuns(limit = 5): Promise<ScreeningRun[]> {
+  const { data, error } = await supabase.rpc("get_screening_runs", { p_limit: limit } as RpcArgs<"get_screening_runs">);
+  return unwrap<{ runs: ScreeningRun[] }>(data, error).runs;
+}
+
+/** Buscas, agentes, vendedores bloqueados e destinatários. */
+export async function fetchScreeningConfig(): Promise<ScreeningConfig> {
+  const { data, error } = await supabase.rpc("get_screening_config");
+  return unwrap<ScreeningConfig>(data, error);
+}
+
+/** Cria ou edita uma busca (admin). */
+export async function saveScreeningSearch(payload: Record<string, unknown>): Promise<string> {
+  const { data, error } = await supabase.rpc("save_screening_search", { p_payload: payload } as unknown as RpcArgs<"save_screening_search">);
+  return unwrap<{ id: string }>(data, error).id;
+}
+
+/** Agente aceito na busca: cadastra, liga ou desliga (admin). */
+export async function saveScreeningManager(searchId: string, managerId: number, managerName: string | null, isActive: boolean): Promise<void> {
+  const args = { p_search_id: searchId, p_manager_id: managerId, p_is_active: isActive, ...(managerName ? { p_manager_name: managerName } : {}) };
+  const { data, error } = await supabase.rpc("save_screening_manager", args as RpcArgs<"save_screening_manager">);
+  unwrap(data, error);
+}
+
+/** Vendedor bloqueado na busca: bloqueia (motivo), religa ou desbloqueia (admin). */
+export async function saveScreeningBlockedSeller(searchId: string, sellerId: string, sellerName: string | null, reason: string | null, isActive: boolean): Promise<void> {
+  const args = {
+    p_search_id: searchId,
+    p_seller_id: sellerId,
+    p_is_active: isActive,
+    ...(sellerName ? { p_seller_name: sellerName } : {}),
+    ...(reason ? { p_reason: reason } : {}),
+  };
+  const { data, error } = await supabase.rpc("save_screening_blocked_seller", args as RpcArgs<"save_screening_blocked_seller">);
+  unwrap(data, error);
+}
+
+/** Cria ou edita um destinatário do aviso diário (admin). */
+export async function saveScreeningRecipient(payload: Record<string, unknown>): Promise<string> {
+  const { data, error } = await supabase.rpc("save_screening_recipient", { p_payload: payload } as unknown as RpcArgs<"save_screening_recipient">);
+  return unwrap<{ id: string }>(data, error).id;
+}
+
+/** Oportunidades perdidas nos últimos `days` dias. */
+export async function fetchLostOpportunities(searchId: string | null, days: number): Promise<LostOpportunities> {
+  const args = { p_days: days, ...(searchId ? { p_search_id: searchId } : {}) };
+  const { data, error } = await supabase.rpc("get_screening_lost_opportunities", args as RpcArgs<"get_screening_lost_opportunities">);
+  return unwrap<LostOpportunities>(data, error);
+}
+
+/** "Atualizar agora": abre a busca manual (todas as ativas ou uma). Devolve o id da execução. */
+export async function startManualScreeningRun(searchId: string | null): Promise<string> {
+  const { data, error } = await supabase.functions.invoke("screening-run", { body: searchId ? { search_id: searchId } : {} });
+  if (error) {
+    const payload = await (error as { context?: Response }).context?.json?.().catch(() => null);
+    throw new ScreeningError(typeof payload?.error === "string" ? payload.error : "start_failed");
+  }
+  return String((data as { run_id?: string })?.run_id ?? "");
+}
+
+// =========================================================================
+// [4] FORMATAÇÃO E CSV
+// =========================================================================
+
+export const formatMoney = (value: number | null | undefined) =>
+  value === null || value === undefined ? "—" : value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+export const formatDateTime = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—";
+
+/** Link do lote na Superbid (mesmo formato do CardOfferV). */
+export function superbidOfferUrl(offer: ScreeningOffer): string {
+  const description = String(offer.offer_data?.offer?.offer_description ?? "");
+  const slug = description.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return `https://www.superbid.net/oferta/${slug}-${offer.offer_id}`;
+}
+
+/** Texto do alerta (card e CSV). */
+export function alertLabel(alert: ScreeningAlert): string {
+  switch (alert.type) {
+    case "term": return `Termo "${alert.term ?? ""}" na descrição`;
+    case "capital_distance": return `${Number(alert.value ?? 0).toLocaleString("pt-BR")} km da capital`;
+    case "city_not_found": return "Cidade não localizada";
+    case "private_event": return "Evento privado";
+    default: return alert.type;
+  }
+}
+
+/** Gera e baixa um CSV (separador ";" e BOM, para abrir certo no Excel). */
+export function downloadCsv(fileName: string, header: string[], rows: Array<Array<string | number | null | undefined>>): void {
+  const escape = (value: string | number | null | undefined) => {
+    const text = value === null || value === undefined ? "" : String(value);
+    return /[";\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const content = [header, ...rows].map((row) => row.map(escape).join(";")).join("\r\n");
+  const blob = new Blob(["﻿" + content], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** Data de hoje para nome de arquivo (AAAA-MM-DD). */
+export const todayStamp = () => new Date().toISOString().slice(0, 10);

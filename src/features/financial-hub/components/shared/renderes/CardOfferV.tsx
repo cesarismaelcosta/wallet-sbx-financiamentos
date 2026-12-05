@@ -40,6 +40,10 @@
  * [SEM LOGIN]: prop `requiresLogin` troca a seta do botão de simular por um cadeado (o clique
  * leva ao login e, depois dele, de volta para a lista).
  *
+ * [SCREENING]: props opcionais `photoBadge` (selo no canto superior esquerdo da foto, ex.: "Evento
+ * privado") e `footer` (substitui o botão de simular: alertas e botões Aprovar/Negar do módulo
+ * /screening). Sem elas, o card fica como antes.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
@@ -112,6 +116,10 @@ interface CardOfferVProps {
   valueRange?: { min?: number; max?: number };
   /** Sem login: cadeado no lugar da seta do botão de simular. */
   requiresLogin?: boolean;
+  /** Selo no canto superior esquerdo da foto (Screening: "Evento privado"). */
+  photoBadge?: React.ReactNode;
+  /** Conteúdo no lugar do botão de simular (Screening: alertas e avaliação). */
+  footer?: React.ReactNode;
 }
 
 const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
@@ -219,7 +227,7 @@ function ModalityTag({ category, formattedDate }: { category: OfferCategory; for
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: CardOfferV
 // =========================================================================
-function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin }: CardOfferVProps) {
+function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, footer }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};
   const sellerData = item.seller || {};
@@ -384,6 +392,8 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
             />
           )}
 
+          {photoBadge && <div className="absolute top-2 left-2 z-10">{photoBadge}</div>}
+
           <span className="absolute bottom-2 left-2 bg-neutral-900/80 backdrop-blur-sm text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
             Lote #{offerData.lot_number || offerData.offer_id}
           </span>
@@ -490,7 +500,9 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
       {/* CALL TO ACTION (CTA)                                             */}
       {/* ================================================================ */}
       <div className="p-4 pt-0">
-        {isSold || isOutOfRange ? (
+        {footer ? (
+          footer
+        ) : isSold || isOutOfRange ? (
           <div className="h-11" aria-hidden="true" />
         ) : hasSimulationError ? (
           <div className="relative w-full h-11 overflow-hidden rounded-none border border-neutral-200 dark:border-neutral-700 shadow-xs bg-white dark:bg-neutral-900">

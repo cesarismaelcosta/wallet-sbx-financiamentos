@@ -1,0 +1,377 @@
+/**
+ * @fileoverview Screening — lista de lotes para avaliação
+ * @path src/routes/screening.index.lazy.tsx
+ *
+ * Cards no mesmo formato da vitrine (`CardOfferV`, oferta gravada em `offer_data`), por busca e
+ * situação, com a contagem de cada situação. Só lotes com a oferta completa e ainda não encerrados.
+ *
+ * - Selo "Evento privado" sobre a foto.
+ * - Alertas: termos na descrição (com o trecho), distância até a capital da UF, cidade não
+ *   localizada. Só alertam, não excluem.
+ * - Avaliação (manager e admin): Pré-selecionado → Aprovar / Negar (motivo obrigatório);
+ *   Aprovado → Negar / Voltar; Negado → Voltar. Habilitado e Desligado vêm da Superbid (palavra de
+ *   financiamento no lote), sem botão.
+ * - CSV com todos os lotes da situação e busca escolhidas.
+ * - Recarrega quando a busca na Superbid termina (evento `screening:run-finished`).
+ *
+ * Banco: get_screening_offers, save_screening_offer_review, get_screening_config (ver
+ * `src/features/screening/screening-api.ts`).
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Claude
+ */
+
+import { createLazyFileRoute } from "@tanstack/react-router";
+import { useCallback, useEffect, useState } from "react";
+import { Check, Download, Loader2, Lock, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CardOfferV } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
+import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
+import {
+  alertLabel,
+  downloadCsv,
+  fetchAllScreeningOffers,
+  fetchScreeningConfig,
+  fetchScreeningOffers,
+  formatDateTime,
+  reviewScreeningOffer,
+  SCREENING_RUN_FINISHED,
+  ScreeningError,
+  STATUS_LABEL_ONE,
+  STATUS_LABELS,
+  superbidOfferUrl,
+  todayStamp,
+  type ScreeningOffer,
+  type ScreeningOffersPage,
+  type ScreeningSearch,
+  type ScreeningStatus,
+} from "@/features/screening/screening-api";
+
+export const Route = createLazyFileRoute("/screening/")({
+  component: ScreeningOffersPage,
+});
+
+/** Situações da lista (Fora dos filtros fica em Oportunidades perdidas). */
+const LIST_STATUSES: ScreeningStatus[] = ["preselected", "approved", "rejected", "enabled", "disabled"];
+const PAGE_SIZE = 30;
+const ALL_SEARCHES = "all";
+const noop = () => {};
+
+function ScreeningOffersPage() {
+  const { screeningUser } = useScreeningAuth();
+  const canReview = screeningUser?.role === "admin" || screeningUser?.role === "manager";
+
+  const [searches, setSearches] = useState<ScreeningSearch[]>([]);
+  const [searchId, setSearchId] = useState<string>(ALL_SEARCHES);
+  const [status, setStatus] = useState<ScreeningStatus>("preselected");
+  const [data, setData] = useState<ScreeningOffersPage | null>(null);
+  const [offers, setOffers] = useState<ScreeningOffer[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<ScreeningOffer | null>(null);
+  const [reason, setReason] = useState("");
+
+  const selectedSearch = searchId === ALL_SEARCHES ? null : searchId;
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, page: 1, pageSize: PAGE_SIZE });
+      setData(result);
+      setOffers(result.offers);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedSearch, status]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    fetchScreeningConfig()
+      .then((config) => setSearches(config.searches))
+      .catch((err: Error) => toast.error(err.message));
+  }, []);
+
+  // Busca na Superbid terminou: recarrega
+  useEffect(() => {
+    const handler = () => void load();
+    window.addEventListener(SCREENING_RUN_FINISHED, handler);
+    return () => window.removeEventListener(SCREENING_RUN_FINISHED, handler);
+  }, [load]);
+
+  const loadMore = async () => {
+    if (!data) return;
+    setLoadingMore(true);
+    try {
+      const next = await fetchScreeningOffers({ searchId: selectedSearch, status, page: data.page + 1, pageSize: PAGE_SIZE });
+      setData(next);
+      setOffers((prev) => [...prev, ...next.offers]);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  /** Aplica a avaliação e tira o lote da lista atual (ele mudou de situação). */
+  const review = async (offer: ScreeningOffer, action: "approve" | "reject" | "reopen", rejectReason?: string) => {
+    setBusyId(offer.id);
+    try {
+      const newStatus = await reviewScreeningOffer(offer.id, action, rejectReason);
+      toast.success(`Lote ${offer.offer_id}: ${STATUS_LABEL_ONE[newStatus].toLowerCase()}.`);
+      setOffers((prev) => prev.filter((o) => o.id !== offer.id));
+      setData((prev) => prev && {
+        ...prev,
+        total: Math.max(prev.total - 1, 0),
+        counts: {
+          ...prev.counts,
+          [offer.status]: Math.max((prev.counts[offer.status] ?? 1) - 1, 0),
+          [newStatus]: (prev.counts[newStatus] ?? 0) + 1,
+        },
+      });
+      return true;
+    } catch (err) {
+      toast.error(err instanceof ScreeningError ? err.message : "Não foi possível salvar a avaliação.");
+      if (err instanceof ScreeningError && err.code === "invalid_transition") void load();
+      return false;
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const confirmReject = async () => {
+    if (!rejecting) return;
+    const text = reason.trim();
+    if (!text) return toast.error("Informe o motivo.");
+    if (await review(rejecting, "reject", text)) {
+      setRejecting(null);
+      setReason("");
+    }
+  };
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const all = await fetchAllScreeningOffers(selectedSearch, status);
+      downloadCsv(
+        `screening_${STATUS_LABELS[status].toLowerCase().replace(/\s+/g, "-")}_${todayStamp()}.csv`,
+        ["Lote", "Busca", "Situação", "Descrição", "Valor", "Cidade", "UF", "Distância da capital (km)", "Agente", "Código do agente",
+          "Vendedor", "Código do vendedor", "Subcategoria", "Ano de fabricação", "Ano do modelo", "Encerramento", "Evento privado",
+          "Alertas", "Avaliado por", "Avaliado em", "Motivo", "Link"],
+        all.map((o) => [
+          o.offer_id, o.search_name, STATUS_LABEL_ONE[o.status], String(o.offer_data?.offer?.offer_description ?? ""),
+          o.offer_value ?? "", o.city ?? "", o.state ?? "", o.capital_distance_km ?? "", o.manager_name ?? "", o.manager_id ?? "",
+          o.seller_name ?? "", o.seller_id ?? "", o.subcategory_name ?? "", o.manufacture_year ?? "", o.model_year ?? "",
+          formatDateTime(o.end_date), o.is_private_event ? "Sim" : "Não", o.alerts.map(alertLabel).join(" | "),
+          o.reviewed_by ?? "", o.reviewed_at ? formatDateTime(o.reviewed_at) : "", o.review_reason ?? "", superbidOfferUrl(o),
+        ]),
+      );
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const counts = data?.counts ?? {};
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="page-header-title">Lotes</h1>
+          <p className="text-sm text-muted-foreground">Lotes encontrados pela busca na Superbid, para avaliação de financiamento.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={searchId} onValueChange={setSearchId}>
+            <SelectTrigger className="h-9 w-44 rounded-none text-xs"><SelectValue /></SelectTrigger>
+            <SelectContent className="rounded-none">
+              <SelectItem value={ALL_SEARCHES} className="text-xs">Todas as buscas</SelectItem>
+              {searches.map((s) => <SelectItem key={s.id} value={s.id} className="text-xs">{s.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Button variant="outline" size="sm" className="rounded-none text-xs" onClick={exportCsv} disabled={exporting || loading || !data?.total}>
+            {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />} CSV
+          </Button>
+          <Button size="sm" className="cta-gradient rounded-none border-0 text-xs text-white" onClick={() => void load()} disabled={loading}>
+            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar
+          </Button>
+        </div>
+      </div>
+
+      {/* Situações */}
+      <div className="flex flex-wrap gap-1 border-b border-border">
+        {LIST_STATUSES.map((s) => (
+          <button
+            key={s}
+            type="button"
+            onClick={() => setStatus(s)}
+            className={`-mb-px cursor-pointer border-b-2 px-3 py-2 text-xs transition-colors ${
+              status === s ? "border-brand-accent font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {STATUS_LABELS[s]} <span className="text-muted-foreground">({counts[s] ?? 0})</span>
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="flex justify-center p-16"><Loader2 className="h-6 w-6 animate-spin text-foreground" /></div>
+      ) : offers.length === 0 ? (
+        <div className="rounded-none border border-border bg-card p-10 text-center text-xs text-muted-foreground">
+          Nenhum lote nesta situação.
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            {offers.map((offer, idx) => (
+              <CardOfferV
+                key={offer.id}
+                item={offer.offer_data}
+                idx={idx}
+                isCartao={false}
+                loading={false}
+                onSimulate={noop}
+                photoBadge={offer.is_private_event ? (
+                  <span className="flex items-center gap-1 rounded-none bg-[#2246A7] px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">
+                    <Lock size={10} /> Evento privado
+                  </span>
+                ) : undefined}
+                footer={
+                  <OfferFooter
+                    offer={offer}
+                    canReview={canReview}
+                    busy={busyId === offer.id}
+                    onApprove={() => void review(offer, "approve")}
+                    onReject={() => { setReason(""); setRejecting(offer); }}
+                    onReopen={() => void review(offer, "reopen")}
+                  />
+                }
+              />
+            ))}
+          </div>
+          {data && offers.length < data.total && (
+            <div className="flex justify-center">
+              <Button variant="outline" size="sm" className="rounded-none text-xs" onClick={loadMore} disabled={loadingMore}>
+                {loadingMore && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Carregar mais ({offers.length} de {data.total})
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Negar: motivo obrigatório */}
+      <Dialog open={!!rejecting} onOpenChange={(open) => { if (!open) setRejecting(null); }}>
+        <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-md sm:rounded-none">
+          <DialogHeader>
+            <DialogTitle className="text-base text-foreground">Negar o lote {rejecting?.offer_id}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 pt-2">
+            <Label htmlFor="reject-reason" className="text-xs text-foreground">Motivo *</Label>
+            <Textarea
+              id="reject-reason"
+              value={reason}
+              maxLength={500}
+              rows={3}
+              onChange={(e) => setReason(e.target.value)}
+              className="rounded-none text-sm"
+            />
+            <p className="text-right text-[11px] text-muted-foreground">{reason.length}/500</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" className="rounded-none text-xs" onClick={() => setRejecting(null)}>Cancelar</Button>
+            <Button className="cta-gradient rounded-none border-0 text-xs text-white" onClick={confirmReject} disabled={busyId === rejecting?.id}>
+              {busyId === rejecting?.id && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Negar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+// =========================================================================
+// RODAPÉ DO CARD: dados da pré-seleção, alertas e avaliação
+// =========================================================================
+
+function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen }: {
+  offer: ScreeningOffer;
+  canReview: boolean;
+  busy: boolean;
+  onApprove: () => void;
+  onReject: () => void;
+  onReopen: () => void;
+}) {
+  const alerts = offer.alerts.filter((a) => a.type !== "private_event");
+  const year = [offer.manufacture_year, offer.model_year].filter(Boolean).join("/");
+  const buttonClass = "h-9 flex-1 rounded-none text-xs";
+
+  return (
+    <div className="space-y-3">
+      <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+        <div className="truncate">Agente: {offer.manager_name || "—"}</div>
+        <div className="truncate">
+          {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
+          {offer.capital_distance_km !== null ? ` · ${Number(offer.capital_distance_km).toLocaleString("pt-BR")} km da capital` : ""}
+        </div>
+      </div>
+
+      {alerts.length > 0 && (
+        <ul className="space-y-1">
+          {alerts.map((alert, i) => (
+            <li key={i} className="flex items-start gap-1.5 rounded-none bg-amber-50 px-2 py-1 text-[11px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200" title={alert.excerpt || undefined}>
+              <TriangleAlert size={12} className="mt-0.5 shrink-0" />
+              <span className="min-w-0">
+                {alertLabel(alert)}
+                {alert.excerpt && <span className="block truncate text-amber-800/80 dark:text-amber-200/70">{alert.excerpt}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {offer.status === "rejected" && offer.review_reason && (
+        <div className="rounded-none bg-neutral-100 px-2 py-1 text-[11px] text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+          Negado por {offer.reviewed_by}: {offer.review_reason}
+        </div>
+      )}
+      {offer.status === "approved" && offer.reviewed_by && (
+        <div className="text-[11px] text-neutral-500 dark:text-neutral-400">Aprovado por {offer.reviewed_by} em {formatDateTime(offer.reviewed_at)}</div>
+      )}
+      {offer.status === "enabled" && (
+        <div className="text-[11px] text-neutral-500 dark:text-neutral-400">Habilitado na Superbid em {formatDateTime(offer.enabled_at)}</div>
+      )}
+
+      {canReview && (offer.status === "preselected" || offer.status === "approved" || offer.status === "rejected") && (
+        <div className="flex gap-2">
+          {offer.status === "preselected" && (
+            <Button variant="outline" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={onApprove} disabled={busy}>
+              {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />} Aprovar
+            </Button>
+          )}
+          {(offer.status === "preselected" || offer.status === "approved") && (
+            <Button variant="outline" className={buttonClass} onClick={onReject} disabled={busy}>
+              <X className="mr-1 h-4 w-4" /> Negar
+            </Button>
+          )}
+          {(offer.status === "approved" || offer.status === "rejected") && (
+            <Button variant="outline" className={buttonClass} onClick={onReopen} disabled={busy}>
+              {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-1 h-4 w-4" />} Voltar
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
