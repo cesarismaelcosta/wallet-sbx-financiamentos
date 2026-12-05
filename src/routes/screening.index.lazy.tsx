@@ -14,9 +14,10 @@
  * - Chave Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
  *   busca, calculado na hora da consulta): "Pré-selecionado vencido", "Habilitado vencido" etc.
  *   Nada some da tela. Lote vencido ganha o selo "Vencido" sobre a foto.
- * - "Atualizar" só recarrega a lista; a busca na Superbid fica no menu lateral.
+ * - Paginação no padrão do backoffice: 50 por página, "1 a 50" e Anterior / Próxima.
  * - CSV com todos os lotes da situação e busca escolhidas.
- * - Recarrega quando a busca na Superbid termina (evento `screening:run-finished`).
+ * - "Busca na Superbid" (`SearchPanel.tsx`): painel com a última busca e as ações. A lista não
+ *   recarrega sozinha; busca concluída depois do carregamento avisa e oferece "Recarregar lista".
  *
  * Banco: get_screening_offers, save_screening_offer_review, get_screening_config (ver
  * `src/features/screening/screening-api.ts`).
@@ -27,7 +28,7 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { Check, Download, Loader2, Lock, RefreshCw, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Download, Loader2, Lock, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -36,6 +37,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CardOfferV } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
+import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
 import {
   alertLabel,
   downloadCsv,
@@ -44,7 +46,6 @@ import {
   fetchScreeningOffers,
   formatDateTime,
   reviewScreeningOffer,
-  SCREENING_RUN_FINISHED,
   ScreeningError,
   STATUS_LABEL_ONE,
   STATUS_LABELS,
@@ -62,7 +63,7 @@ export const Route = createLazyFileRoute("/screening/")({
 
 /** Situações da lista (Fora dos filtros fica em Oportunidades perdidas). */
 const LIST_STATUSES: ScreeningListStatus[] = ["preselected", "approved", "rejected", "enabled", "disabled"];
-const PAGE_SIZE = 30;
+const PAGE_SIZE = 50;
 const ALL_SEARCHES = "all";
 const noop = () => {};
 
@@ -76,8 +77,9 @@ function ScreeningOffersPage() {
   const [expired, setExpired] = useState(false);
   const [data, setData] = useState<ScreeningOffersPage | null>(null);
   const [offers, setOffers] = useState<ScreeningOffer[]>([]);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [exporting, setExporting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<ScreeningOffer | null>(null);
@@ -88,14 +90,20 @@ function ScreeningOffersPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, page: 1, pageSize: PAGE_SIZE });
+      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, page, pageSize: PAGE_SIZE });
       setData(result);
       setOffers(result.offers);
+      setLoadedAt(Date.now());
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
       setLoading(false);
     }
+  }, [selectedSearch, status, expired, page]);
+
+  // Troca de busca, situação ou Abertos / Vencidos volta para a primeira página
+  useEffect(() => {
+    setPage(1);
   }, [selectedSearch, status, expired]);
 
   useEffect(() => {
@@ -107,27 +115,6 @@ function ScreeningOffersPage() {
       .then((config) => setSearches(config.searches))
       .catch((err: Error) => toast.error(err.message));
   }, []);
-
-  // Busca na Superbid terminou: recarrega
-  useEffect(() => {
-    const handler = () => void load();
-    window.addEventListener(SCREENING_RUN_FINISHED, handler);
-    return () => window.removeEventListener(SCREENING_RUN_FINISHED, handler);
-  }, [load]);
-
-  const loadMore = async () => {
-    if (!data) return;
-    setLoadingMore(true);
-    try {
-      const next = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, page: data.page + 1, pageSize: PAGE_SIZE });
-      setData(next);
-      setOffers((prev) => [...prev, ...next.offers]);
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setLoadingMore(false);
-    }
-  };
 
   /** Aplica a avaliação e tira o lote da lista atual (ele mudou de situação). */
   const review = async (offer: ScreeningOffer, action: "approve" | "reject" | "reopen", rejectReason?: string) => {
@@ -189,6 +176,7 @@ function ScreeningOffersPage() {
   };
 
   const counts = (expired ? data?.counts?.expired : data?.counts?.open) ?? {};
+  const totalPages = data ? Math.ceil(data.total / PAGE_SIZE) : 0;
 
   return (
     <div className="space-y-6">
@@ -199,7 +187,7 @@ function ScreeningOffersPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={searchId} onValueChange={setSearchId}>
-            <SelectTrigger className="h-9 w-44 rounded-none text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-9 w-44 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
             <SelectContent className="rounded-none">
               <SelectItem value={ALL_SEARCHES} className="text-xs">Todas as buscas</SelectItem>
               {searches.map((s) => <SelectItem key={s.id} value={s.id} className="text-xs">{s.name}</SelectItem>)}
@@ -208,9 +196,7 @@ function ScreeningOffersPage() {
           <Button variant="outline" size="sm" className="rounded-none text-xs" onClick={exportCsv} disabled={exporting || loading || !data?.total}>
             {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />} CSV
           </Button>
-          <Button size="sm" className="cta-gradient rounded-none border-0 text-xs text-white" onClick={() => void load()} disabled={loading}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar
-          </Button>
+          <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
         </div>
       </div>
 
@@ -294,11 +280,33 @@ function ScreeningOffersPage() {
               />
             ))}
           </div>
-          {data && offers.length < data.total && (
-            <div className="flex justify-center">
-              <Button variant="outline" size="sm" className="rounded-none text-xs" onClick={loadMore} disabled={loadingMore}>
-                {loadingMore && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Carregar mais ({offers.length} de {data.total})
-              </Button>
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between border border-border bg-muted px-4 py-3">
+              <div className="text-xs font-medium text-muted-foreground">
+                {`${(page - 1) * PAGE_SIZE + 1} a ${(page - 1) * PAGE_SIZE + offers.length}`}
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page === 1 || loading}
+                  className="h-8 rounded-none border-border text-xs text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground"
+                >
+                  <ChevronLeft className="mr-1 h-3.5 w-3.5" />
+                  Anterior
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page >= totalPages || loading}
+                  className="h-8 rounded-none border-border text-xs text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground"
+                >
+                  Próxima
+                  <ChevronRight className="ml-1 h-3.5 w-3.5" />
+                </Button>
+              </div>
             </div>
           )}
         </>
@@ -318,7 +326,7 @@ function ScreeningOffersPage() {
               maxLength={500}
               rows={3}
               onChange={(e) => setReason(e.target.value)}
-              className="rounded-none text-sm"
+              className="rounded-none border-border text-sm focus-visible:ring-1 focus-visible:ring-foreground"
             />
             <p className="text-right text-[11px] text-muted-foreground">{reason.length}/500</p>
           </div>

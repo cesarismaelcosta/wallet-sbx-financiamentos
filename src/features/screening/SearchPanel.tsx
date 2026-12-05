@@ -1,0 +1,231 @@
+/**
+ * @fileoverview Screening — botão e painel "Busca na Superbid"
+ * @path src/features/screening/SearchPanel.tsx
+ *
+ * Botão no cabeçalho das telas do módulo (Lotes, Oportunidades perdidas, Buscas e filtros) que abre
+ * um painel lateral com:
+ * - a última busca (quando, diária ou completa, quem disparou, duração, lotes lidos, novos,
+ *   pré-selecionados, fora dos filtros, encerrados, ou o motivo da falha) e as anteriores;
+ * - o andamento enquanto a busca roda ("Carros · página 3 de 17" e barra);
+ * - o aviso "Novos dados desde que você abriu esta tela" quando uma busca terminou depois do último
+ *   carregamento da tela, com "Recarregar lista" (a lista não muda sozinha enquanto se avalia). O
+ *   botão do cabeçalho ganha um ponto de aviso nesse caso;
+ * - as ações "Buscar na Superbid" (diária: lotes novos, habilitados e encerrados; admin e manager)
+ *   e "Busca completa" (relê todos os lotes; só admin), pela Edge Function `screening-run`.
+ * Consulta as execuções (`get_screening_runs`) a cada 5 s enquanto uma roda e a cada 30 s fora disso.
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Claude
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { AlertCircle, CheckCircle2, ListRestart, Loader2, RefreshCw, Search } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
+import {
+  elapsedLabel,
+  fetchScreeningRuns,
+  formatDateTime,
+  runProgressFraction,
+  runProgressLabel,
+  ScreeningError,
+  startManualScreeningRun,
+  type ScreeningRun,
+} from "@/features/screening/screening-api";
+
+/** Sem avançar por este tempo, a execução é tida como parada (mesma regra de start_screening_run). */
+const STALL_MS = 5 * 60 * 1000;
+const RUN_MODE: Record<ScreeningRun["mode"], string> = { incremental: "Diária", full: "Completa" };
+
+/** Execução rodando e avançando (não parada). */
+const isRunning = (run: ScreeningRun | null | undefined) =>
+  run?.status === "running" && Date.now() - new Date(run.updated_at).getTime() <= STALL_MS;
+
+/**
+ * Botão "Busca na Superbid" e o painel lateral.
+ * @param loadedAt Quando a tela carregou a lista pela última vez (ms); busca concluída depois disso = aviso.
+ * @param onReload Recarrega a lista da tela ("Recarregar lista").
+ */
+export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number; onReload: () => void }) {
+  const { screeningUser } = useScreeningAuth();
+  const canRun = screeningUser?.role === "admin" || screeningUser?.role === "manager";
+  const canRunFull = screeningUser?.role === "admin";
+  const [open, setOpen] = useState(false);
+  const [runs, setRuns] = useState<ScreeningRun[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [starting, setStarting] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setRuns(await fetchScreeningRuns(5));
+    } catch (err) {
+      console.error("[screening] Falha ao ler as buscas:", (err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const last = runs[0] ?? null;
+  const running = isRunning(last);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    const timer = setInterval(() => void load(), running ? 5000 : 30000);
+    return () => clearInterval(timer);
+  }, [running, load]);
+
+  // Busca concluída depois do último carregamento da tela
+  const hasNewData = !!last && last.status === "success" && !!last.finished_at && new Date(last.finished_at).getTime() > loadedAt;
+
+  const start = async (mode: "incremental" | "full") => {
+    setStarting(true);
+    try {
+      await startManualScreeningRun(null, mode);
+      toast.success(mode === "full" ? "Busca completa iniciada." : "Busca na Superbid iniciada.");
+    } catch (err) {
+      toast.error(err instanceof ScreeningError ? err.message : "Não foi possível iniciar a busca.");
+    } finally {
+      await load();
+      setStarting(false);
+    }
+  };
+
+  return (
+    <>
+      <Button variant="outline" size="sm" className="relative rounded-none text-xs" onClick={() => setOpen(true)}>
+        {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
+        {running ? "Buscando na Superbid…" : "Busca na Superbid"}
+        {hasNewData && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full fill-gradient" aria-label="Novos dados" />}
+      </Button>
+
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="right" className="w-full overflow-y-auto rounded-none sm:max-w-md">
+          <SheetHeader>
+            <SheetTitle>Busca na Superbid</SheetTitle>
+            <SheetDescription className="text-xs">Lotes lidos da Superbid para a pré-seleção de financiamento.</SheetDescription>
+          </SheetHeader>
+
+          <div className="mt-6 space-y-6 text-xs">
+            {hasNewData && (
+              <div className="flex items-start justify-between gap-3 border border-border bg-accent p-3">
+                <div>
+                  <div className="font-semibold text-foreground">Novos dados desde que você abriu esta tela</div>
+                  <div className="text-muted-foreground">A busca de {formatDateTime(last?.finished_at)} terminou depois do último carregamento.</div>
+                </div>
+                <Button size="sm" className="cta-gradient shrink-0 rounded-none border-0 text-xs text-white" onClick={() => { onReload(); setOpen(false); }}>
+                  Recarregar lista
+                </Button>
+              </div>
+            )}
+
+            {/* Última busca */}
+            <section className="space-y-2">
+              <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Última busca</h3>
+              {loading ? (
+                <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando…</div>
+              ) : !last ? (
+                <div className="text-muted-foreground">Nenhuma busca feita ainda.</div>
+              ) : (
+                <RunDetails run={last} />
+              )}
+            </section>
+
+            {/* Ações */}
+            {(canRun || canRunFull) && (
+              <section className="space-y-2">
+                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Buscar de novo</h3>
+                {canRun && (
+                  <Button variant="outline" className="h-auto w-full justify-start rounded-none py-2 text-left text-xs" disabled={starting || running} onClick={() => void start("incremental")}>
+                    <RefreshCw className={`mr-3 h-4 w-4 shrink-0 ${starting ? "animate-spin" : ""}`} />
+                    <span>
+                      <span className="block font-semibold">Buscar na Superbid</span>
+                      <span className="block font-normal text-muted-foreground">Lotes novos, habilitados e encerrados. Alguns segundos.</span>
+                    </span>
+                  </Button>
+                )}
+                {canRunFull && (
+                  <Button variant="outline" className="h-auto w-full justify-start rounded-none py-2 text-left text-xs" disabled={starting || running} onClick={() => void start("full")}>
+                    <ListRestart className="mr-3 h-4 w-4 shrink-0" />
+                    <span>
+                      <span className="block font-semibold">Busca completa</span>
+                      <span className="block font-normal text-muted-foreground">Relê todos os lotes (preço, agente, prazo). Cerca de 1 minuto.</span>
+                    </span>
+                  </Button>
+                )}
+                {running && <div className="text-muted-foreground">Uma busca está em andamento. Aguarde terminar para buscar de novo.</div>}
+              </section>
+            )}
+
+            {/* Anteriores */}
+            {runs.length > 1 && (
+              <section className="space-y-2">
+                <h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Buscas anteriores</h3>
+                <ul className="divide-y divide-border border border-border">
+                  {runs.slice(1).map((run) => (
+                    <li key={run.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                      <span className="flex items-center gap-2">
+                        {run.status === "success" ? <CheckCircle2 className="h-3.5 w-3.5 text-success" /> : <AlertCircle className="h-3.5 w-3.5 text-destructive" />}
+                        {formatDateTime(run.started_at)} · {RUN_MODE[run.mode] ?? ""}
+                      </span>
+                      <span className="text-muted-foreground">{run.status === "success" ? `${run.counts.found ?? 0} lotes` : "com falha"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
+/** Detalhes de uma execução: andamento (rodando), resumo (concluída) ou motivo (falha/parada). */
+function RunDetails({ run }: { run: ScreeningRun }) {
+  const counts = run.counts ?? {};
+  const running = isRunning(run);
+  const stalled = run.status === "running" && !running;
+  const percent = Math.round(runProgressFraction(run) * 100);
+  const who = run.trigger_type === "manual" ? `manual, por ${run.triggered_by}` : "agendada";
+
+  return (
+    <div className="space-y-2 border border-border p-3">
+      <div className="flex items-center gap-2 font-semibold text-foreground">
+        {running ? <Loader2 className="h-4 w-4 animate-spin" /> : run.status === "success" ? <CheckCircle2 className="h-4 w-4 text-success" /> : <AlertCircle className="h-4 w-4 text-destructive" />}
+        {running ? "Em andamento" : stalled ? "Parada" : run.status === "success" ? "Concluída" : "Com falha"}
+      </div>
+      <div className="text-muted-foreground">
+        {RUN_MODE[run.mode] ?? ""} ({who}) · {formatDateTime(run.started_at)}
+        {run.status === "success" ? ` · ${elapsedLabel(run.started_at, run.finished_at)}` : running ? ` · ${elapsedLabel(run.started_at)}` : ""}
+      </div>
+      {running && (
+        <>
+          <div className="text-foreground">{runProgressLabel(run)}</div>
+          <div className="h-1 w-full bg-accent">
+            <div className="h-1 fill-gradient transition-all duration-500" style={{ width: `${Math.max(percent, 3)}%` }} />
+          </div>
+        </>
+      )}
+      {(counts.found ?? 0) > 0 && (
+        <>
+        <div className="pt-1 text-[10px] text-muted-foreground">Contagem no momento da busca (filtros alterados depois recalculam os lotes, não este resumo).</div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+          <dt className="text-muted-foreground">Lotes lidos</dt><dd className="text-right">{counts.found}</dd>
+          <dt className="text-muted-foreground">Novos</dt><dd className="text-right">{counts.new_offers ?? 0}</dd>
+          <dt className="text-muted-foreground">Pré-selecionados</dt><dd className="text-right">{counts.preselected ?? 0}</dd>
+          <dt className="text-muted-foreground">Fora dos filtros</dt><dd className="text-right">{counts.excluded ?? 0}</dd>
+          <dt className="text-muted-foreground">Habilitados</dt><dd className="text-right">{counts.enabled ?? 0}</dd>
+          <dt className="text-muted-foreground">Encerrados</dt><dd className="text-right">{counts.expired ?? 0}</dd>
+        </dl>
+        </>
+      )}
+      {run.status === "failed" && run.error_message && <div className="text-destructive">{run.error_message}</div>}
+      {stalled && <div className="text-destructive">Ficou 5 minutos sem avançar desde {formatDateTime(run.updated_at)}. Uma nova busca a encerra.</div>}
+    </div>
+  );
+}

@@ -13,6 +13,7 @@
  * Todos os perfis veem; só admin do Screening altera (as funções do banco conferem de novo).
  * Ao salvar busca, agente ou vendedor, o banco recalcula na hora os lotes já gravados
  * (Pré-selecionado ⇄ Fora dos filtros), sem nova busca na Superbid.
+ * "Busca na Superbid" (`SearchPanel.tsx`) no cabeçalho, como nas demais telas.
  * Banco: get_screening_config, save_screening_search, save_screening_manager,
  * save_screening_blocked_seller, save_screening_recipient (ver `src/features/screening/screening-api.ts`).
  *
@@ -22,7 +23,7 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Pencil, Plus, RefreshCw, Save, ToggleLeft, ToggleRight } from "lucide-react";
+import { Loader2, Pencil, Plus, Save, ToggleLeft, ToggleRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,12 +44,13 @@ import {
   type ScreeningRecipient,
   type ScreeningSearch,
 } from "@/features/screening/screening-api";
+import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
 
 export const Route = createLazyFileRoute("/screening/config")({
   component: ScreeningConfigPage,
 });
 
-const inputClass = "h-9 rounded-none text-xs";
+const inputClass = "h-9 rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground";
 const labelClass = "text-[10px] font-semibold uppercase tracking-wider text-muted-foreground";
 const headerClass = "border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground";
 
@@ -58,12 +60,14 @@ function ScreeningConfigPage() {
   const [config, setConfig] = useState<ScreeningConfig | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const result = await fetchScreeningConfig();
       setConfig(result);
+      setLoadedAt(Date.now());
       setSelectedId((current) => current ?? result.searches[0]?.id ?? null);
     } catch (err) {
       toast.error((err as Error).message);
@@ -87,9 +91,7 @@ function ScreeningConfigPage() {
             {isAdmin ? "Filtros, alertas, agentes liberados e vendedores bloqueados de cada busca." : "Somente leitura: alterações são feitas por um administrador do Screening."}
           </p>
         </div>
-        <Button size="sm" className="cta-gradient rounded-none border-0 text-xs text-white" onClick={() => void load()} disabled={loading}>
-          <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar
-        </Button>
+        <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
       </div>
 
       {loading && !config ? (
@@ -209,7 +211,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         </div>
         <div className="space-y-1.5">
           <Label className={labelClass}>Termos de alerta na descrição (um por linha)</Label>
-          <Textarea value={terms} onChange={(e) => setTerms(e.target.value)} disabled={!isAdmin} rows={4} className="rounded-none text-xs" />
+          <Textarea value={terms} onChange={(e) => setTerms(e.target.value)} disabled={!isAdmin} rows={4} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
         </div>
       </div>
 

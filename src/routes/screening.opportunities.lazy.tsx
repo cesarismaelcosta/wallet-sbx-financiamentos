@@ -7,7 +7,8 @@
  * - por motivo (agente não liberado, vendedor bloqueado, ano, subcategoria);
  * - por agente não liberado (lotes e valor somado); admin pode liberar o agente na busca ali mesmo;
  * - por vendedor bloqueado.
- * CSV de cada tabela.
+ * CSV de cada tabela. "Busca na Superbid" (`SearchPanel.tsx`): painel com a última busca e as ações;
+ * a tela não recarrega sozinha.
  *
  * Banco: get_screening_lost_opportunities, get_screening_config, save_screening_manager (ver
  * `src/features/screening/screening-api.ts`).
@@ -18,7 +19,7 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Download, Loader2, RefreshCw, UserCheck } from "lucide-react";
+import { CheckCircle2, Download, Loader2, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -30,11 +31,11 @@ import {
   fetchScreeningConfig,
   formatMoney,
   saveScreeningManager,
-  SCREENING_RUN_FINISHED,
   todayStamp,
   type LostOpportunities,
   type ScreeningSearch,
 } from "@/features/screening/screening-api";
+import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
 
 export const Route = createLazyFileRoute("/screening/opportunities")({
   component: LostOpportunitiesPage,
@@ -51,6 +52,7 @@ function LostOpportunitiesPage() {
   const [days, setDays] = useState(30);
   const [data, setData] = useState<LostOpportunities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const selectedSearch = searchId === ALL_SEARCHES ? null : searchId;
@@ -60,6 +62,7 @@ function LostOpportunitiesPage() {
     setLoading(true);
     try {
       setData(await fetchLostOpportunities(selectedSearch, days));
+      setLoadedAt(Date.now());
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -74,12 +77,6 @@ function LostOpportunitiesPage() {
   useEffect(() => {
     fetchScreeningConfig().then((c) => setSearches(c.searches)).catch((err: Error) => toast.error(err.message));
   }, []);
-
-  useEffect(() => {
-    const handler = () => void load();
-    window.addEventListener(SCREENING_RUN_FINISHED, handler);
-    return () => window.removeEventListener(SCREENING_RUN_FINISHED, handler);
-  }, [load]);
 
   /** Libera o agente na busca (admin). O banco recalcula na hora os lotes dele já gravados. */
   const allowManager = async (search: string, managerId: number, managerName: string | null) => {
@@ -108,21 +105,19 @@ function LostOpportunitiesPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={searchId} onValueChange={setSearchId}>
-            <SelectTrigger className="h-9 w-44 rounded-none text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-9 w-44 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
             <SelectContent className="rounded-none">
               <SelectItem value={ALL_SEARCHES} className="text-xs">Todas as buscas</SelectItem>
               {searches.map((s) => <SelectItem key={s.id} value={s.id} className="text-xs">{s.name}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
-            <SelectTrigger className="h-9 w-36 rounded-none text-xs"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-9 w-36 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
             <SelectContent className="rounded-none">
               {PERIODS.map((p) => <SelectItem key={p} value={String(p)} className="text-xs">Últimos {p} dias</SelectItem>)}
             </SelectContent>
           </Select>
-          <Button size="sm" className="cta-gradient rounded-none border-0 text-xs text-white" onClick={() => void load()} disabled={loading}>
-            <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar
-          </Button>
+          <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
         </div>
       </div>
 
