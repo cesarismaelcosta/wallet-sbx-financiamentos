@@ -283,14 +283,14 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       </div>
 
       {/* Dados do lote (como a lista da Superbid) */}
-      <div className="flex min-w-0 flex-1 flex-col px-5 py-[var(--spacing-lg)]">
+      <div className="flex min-w-0 flex-1 flex-col px-5 py-6">
         <div className="flex items-start justify-between gap-3">
           <ModalityTag category={category} formattedDate={formattedDate} />
           <a href={getSuperbidUrl(data)} target="_blank" rel="noopener noreferrer" title="Ver na Superbid" className="text-neutral-400 transition-colors hover:text-neutral-900 dark:hover:text-neutral-100">
             <ExternalLink size={16} />
           </a>
         </div>
-        <div className="mt-xs text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Lote {data.lot_number || data.offer_id}</div>
+        <div className="mt-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Lote {data.lot_number || data.offer_id}</div>
         {/* shrink-0: na coluna flex o título com line-clamp encolhia e cortava a 3ª linha pela metade; assim fica em 2 linhas com "..." */}
         <div onClick={onOpen} className="line-clamp-2 shrink-0 cursor-pointer text-xs font-medium uppercase leading-snug text-neutral-900 hover:underline dark:text-neutral-100" title={data.offer_description}>
           {data.offer_description || "Produto sem descrição"}
@@ -300,7 +300,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           {sellerName && <span className="truncate uppercase">{sellerName}</span>}
         </div>
         <div className="mt-1"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
-        <div className="mt-auto pt-sm">
+        <div className="mt-auto pt-3">
           <div className="text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">{priceLabel}</div>
           <div className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">{price}</div>
         </div>
