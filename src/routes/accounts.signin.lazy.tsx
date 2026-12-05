@@ -268,7 +268,8 @@ export function CustomLogin() {
         const serverRedirectUrl = response.initial_visit?.final_redirect_url || HOME_ROUTE;
 
         try {
-          const isRelative = serverRedirectUrl.startsWith("/") && !serverRedirectUrl.startsWith("//");
+          // "/\site.com" vira "//site.com" no navegador: barra invertida e controle não são relativos
+          const isRelative = serverRedirectUrl.startsWith("/") && !serverRedirectUrl.startsWith("//") && !/[\\\u0000-\u001f]/.test(serverRedirectUrl);
           const isSameOrigin = serverRedirectUrl.startsWith(window.location.origin);
 
           if (isRelative || isSameOrigin) {

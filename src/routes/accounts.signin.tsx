@@ -50,7 +50,9 @@ export interface SigninSearch {
 // =========================================================================
 function sanitizeRedirectUri(uri: unknown): string | undefined {
   if (typeof uri !== "string") return undefined;
-  // Permite apenas caminhos relativos seguros (/path) e barra protocol-relative (//evil.com)
+  // Barra invertida e caracteres de controle: o navegador trata "/\site.com" como "//site.com" (externo)
+  if (/[\\\u0000-\u001f]/.test(uri)) return undefined;
+  // Permite apenas caminhos relativos seguros (/path); recusa protocol-relative (//evil.com)
   if (uri.startsWith("/") && !uri.startsWith("//")) {
     return uri;
   }

@@ -48,12 +48,16 @@ const ALLOWED_RETURN_DOMAINS = [
 
 function sanitizeReturnUri(uri: unknown): string | undefined {
   if (typeof uri !== "string" || !uri) return undefined;
+  // Barra invertida e caracteres de controle: o navegador trata "/\site.com" como "//site.com" (externo)
+  if (/[\\\u0000-\u001f]/.test(uri)) return undefined;
   // caminho relativo interno
   if (uri.startsWith("/") && !uri.startsWith("//")) return uri;
   // URL completa: só se o domínio estiver na lista permitida (mesma do backend, _shared/security.ts)
   try {
     const { protocol, hostname } = new URL(uri);
-    if (protocol !== "https:" && protocol !== "http:") return undefined;
+    // https; http só para desenvolvimento local
+    const local = hostname === "localhost" || hostname === "127.0.0.1";
+    if (protocol !== "https:" && !(protocol === "http:" && local)) return undefined;
     const ok = ALLOWED_RETURN_DOMAINS.some(
       (d) => hostname === d || hostname.endsWith(`.${d}`),
     );
