@@ -40,7 +40,7 @@ import { sql } from "../_shared/db.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { validateOfferAccess } from "../_shared/gateKeeper.ts";
 import { hydrateVisitContext, pickThin } from "../_shared/hydrate-data.ts";
-import { resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
+import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { persistVisitData, syncHydratedOffer } from "./persist-data.ts";
 import { debugLog } from "../_shared/logger.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
@@ -303,6 +303,11 @@ serve(
             );
           }
 
+          // Lote de evento privado em rota que não aceita (rules.allow_private_events = false)
+          if (!isHomeRoute && isPrivateEventBlocked(config.rules, ctx.trustedEvent?.is_private_event)) {
+            throw new Error("OFFER_NOT_AVAILABLE");
+          }
+
           const offerValue = ctx.trustedOffer?.offer_value ? parseFloat(String(ctx.trustedOffer.offer_value)) : null;
           const minDown = config.rules?.min_down_payment_percentage ?? null;
 
@@ -504,6 +509,11 @@ serve(
 
             if (!resolved.page_url) {
               throw new Error("Nenhuma configuracao de destino ativa encontrada para esta acao.");
+            }
+
+            // Lote de evento privado em rota que não aceita (rules.allow_private_events = false)
+            if (isPrivateEventBlocked(resolved.rules, ctx.trustedEvent?.is_private_event)) {
+              throw new Error("OFFER_NOT_AVAILABLE");
             }
 
             // Injeta configurações de compliance e roteamento profundo do parceiro

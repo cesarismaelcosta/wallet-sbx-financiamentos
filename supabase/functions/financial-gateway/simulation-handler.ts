@@ -41,7 +41,7 @@ import {
 } from "../_shared/types.ts";
 import { STATUS } from "../_shared/types.ts";
 
-import { resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
+import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { processSimulationFandi } from "./fandi-service.ts";
 import { processSimulationCreditCard } from "./credit-card-service.ts";
 import { processFlowcrediMortgage } from "./flowcredi-mortgage-service.ts";
@@ -159,6 +159,15 @@ export async function processSimulation(
     categoryId: offer.category_id ?? null,
     entityType: entity.entity_type ?? "F",
   });
+
+  // Lote de evento privado em rota que não aceita (rules.allow_private_events = false):
+  // mesma resposta de oferta indisponível do bloco de integridade acima.
+  if (isPrivateEventBlocked(resolvedConfig.rules, event.is_private_event)) {
+    throw Object.assign(new Error("Esta oferta não está mais disponível ou não foi encontrada."), {
+      errorCode: "OFFER_NOT_FOUND",
+      fallback_url: getSafeRedirectUrl(payload.interaction_context?.origin_url),
+    });
+  }
 
   // Mescla inteligente: mantém o que veio do client/upstream ou aplica o resolvido pelo servidor
   payload.page_configs = (payload.page_configs && Object.keys(payload.page_configs).length > 0) 

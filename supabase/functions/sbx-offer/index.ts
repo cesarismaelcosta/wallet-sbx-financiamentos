@@ -26,6 +26,7 @@ import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { Vehicle } from "../_shared/types.ts";
 import type { UpstreamGroup, UpstreamProperty, UpstreamPhoto } from "../_shared/hydrate-data.ts";
 import { debugLog } from "../_shared/logger.ts";
+import { findUpstreamOffer, isPrivateEventOffer, UpstreamOfferHttpError } from "../_shared/upstream-offer.ts";
 
 const OFFER_BASE_URLS = {
   production: "https://offer-query.superbid.net",
@@ -65,29 +66,28 @@ serve(
       const offerBaseUrl = OFFER_BASE_URLS[env] || OFFER_BASE_URLS.staging;
       const eventBaseUrl = EVENT_BASE_URLS[env] || EVENT_BASE_URLS.staging;
 
-      const upstreamUrl = `${offerBaseUrl}/offers/?portalId=[2,15]&locale=pt_BR&timeZoneId=America/Sao_Paulo&searchType=opened&filter=id:[${offerId}]&pageNumber=1&pageSize=15&orderBy=price:desc&requestOrigin=marketplace&preOrderBy=orderByFirstOpenedOffersAndSecondHasPhoto`;
-
       debugLog(`[sbx-offer] Buscando oferta ID: ${offerId} no ambiente seguro: ${env}`);
 
-      // Requisição limpa e pública para a Superbid (Sem necessidade de Bearer Token do usuário)
-      const response = await fetch(upstreamUrl, {
-        method: "GET",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-          Origin: "https://www.superbid.net",
-          Referer: "https://www.superbid.net/",
-        },
-      });
-
-      if (!response.ok) {
-        throw Object.assign(new Error(`Falha na API da Superbid (${response.status})`), {
+      // Requisição pública para a Superbid (sem Bearer Token do usuário). Lote aberto de evento
+      // público ou, na falta dele, aberto de evento privado (`_shared/upstream-offer.ts`).
+      // deno-lint-ignore no-explicit-any -- lote cru da Superbid, lido campo a campo abaixo
+      let rawOffer: any;
+      try {
+        rawOffer = await findUpstreamOffer(offerBaseUrl, offerId, {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+            Origin: "https://www.superbid.net",
+            Referer: "https://www.superbid.net/",
+          },
+        });
+      } catch (upstreamErr: unknown) {
+        const status = upstreamErr instanceof UpstreamOfferHttpError ? upstreamErr.status : "rede";
+        throw Object.assign(new Error(`Falha na API da Superbid (${status})`), {
           errorCode: "UPSTREAM_ERROR",
         });
       }
-
-      const data = await response.json();
-      const rawOffer = data.offers?.[0];
 
       if (!rawOffer) {
         throw Object.assign(new Error(`Oferta não encontrada (Lote: ${offerId}).`), { errorCode: "OFFER_NOT_FOUND" });
@@ -169,6 +169,7 @@ serve(
             modality_id: eventData.modalityId ?? null,
             modality_desc: eventData.modalityDesc || "",
             status_id: eventData.statusId ?? null,
+            is_private_event: isPrivateEventOffer(rawOffer),
           },
           seller: {
             seller_id: String(rawOffer.seller?.id || ""),

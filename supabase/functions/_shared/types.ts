@@ -67,6 +67,7 @@ export interface Event {
   event_description: string;
   event_start_date: string;
   event_end_date: string;
+  is_private_event?: boolean; // auction.permissionTypeId = 2 (`_shared/upstream-offer.ts`)
   [key: string]: unknown; // Captura campos como 'numero_leilao' ou 'tipo_evento' (event_details)
 }
 
@@ -364,6 +365,7 @@ export interface IntegrationDetails {
  */
 export interface JourneyRules {
   id?: string | number;
+  allow_private_events?: boolean; // aceita lote de evento privado (ausente = true)
   payment_factors?: Record<string, number>; // prazo (meses) -> fator da parcela
   allow_custom_value?: boolean;
   max_offer_cap_percent?: number;

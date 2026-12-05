@@ -46,7 +46,7 @@ import { debugLog } from "../_shared/logger.ts";
 
 // 🔥 NOVA ARQUITETURA: Fonte Única da Verdade Server-Side
 import { hydrateVisitContext, pickThin } from "../_shared/hydrate-data.ts";
-import { resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
+import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { sql } from "../_shared/db.ts";
 import type { SimulationPayload } from "../_shared/types.ts";
 
@@ -140,6 +140,11 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
         categoryId: ctx.trustedOffer?.category_id ?? null,
         entityType: ctx.trustedEntity.entity_type,
       });
+
+      // Lote de evento privado em rota que não aceita (rules.allow_private_events = false)
+      if (isPrivateEventBlocked(config.rules, ctx.trustedEvent?.is_private_event)) {
+        throw new Error("OFFER_NOT_AVAILABLE");
+      }
 
       // Precedência: config do banco > sugestão do cliente. Cliente não escolhe parceiro.
       const trustedPartnerId = config.partner_id ?? thin.partner_id ?? null;

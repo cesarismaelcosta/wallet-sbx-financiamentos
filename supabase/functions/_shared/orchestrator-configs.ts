@@ -95,6 +95,16 @@ const EMPTY_CONFIG: ResolvedConfig = {
 const SELECT_COLS =
   "id, page_url, partner_id, is_integrated, integration_method, integration_details, entity_type, rules, consent_configs, page_configs, page_faqs";
   
+/**
+ * O lote é de evento privado e a rota não aceita (`rules.allow_private_events === false`).
+ * Sem a chave na rota, aceita (padrão `true`). `isPrivateEvent` vem do lote hidratado
+ * (`event.is_private_event`, de `_shared/upstream-offer.ts`). Quem chama recusa como
+ * oferta indisponível.
+ */
+export function isPrivateEventBlocked(rules: JourneyRules | null | undefined, isPrivateEvent: unknown): boolean {
+  return isPrivateEvent === true && rules?.allow_private_events === false;
+}
+
 export async function resolveOrchestratorConfigs(args: {
   supabase: SupabaseClient;
   eventId?: string | number | null;

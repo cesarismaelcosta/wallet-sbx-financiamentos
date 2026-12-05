@@ -293,6 +293,8 @@ export interface ProductRules {
   /** Home equity: % máximo do imóvel por tipo e tipos não aceitos. */
   loan_percentage_by_type?: Record<string, number>;
   blocked_property_types?: string[];
+  /** Aceita lote de evento privado (auction.permissionTypeId = 2). Ausente = true. */
+  allow_private_events?: boolean;
   /** Faixa de valor do bem financiável (ex.: imóveis). */
   min_property_value?: number;
   max_property_value?: number;

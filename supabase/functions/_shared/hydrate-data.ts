@@ -32,6 +32,7 @@
  */
 
 import { debugLog } from "./logger.ts";
+import { findUpstreamOffer, isPrivateEventOffer, UpstreamOfferHttpError } from "./upstream-offer.ts";
 import { Vehicle, type ThinPayload } from "./types.ts";
 import type { S2SEntity } from "./s2s.ts";
 
@@ -141,6 +142,8 @@ export interface TrustedOfferBundle {
     modality_id: number | null;
     modality_desc: string;
     status_id: number | null;
+    /** Lote de evento privado (auction.permissionTypeId = 2, `_shared/upstream-offer.ts`). */
+    is_private_event: boolean;
   };
   seller: { seller_id: string; legal_name: string; trade_name: string; economic_group: string };
 }
@@ -445,25 +448,16 @@ export async function fetchOfferUpstream(
     const baseUrl =
       environment === "production" ? "https://offer-query.superbid.net" : "https://offer-query.stage.superbid.net";
 
-    const params = new URLSearchParams({
-      portalId: "[2,15]",
-      locale: "pt_BR",
-      timeZoneId: "America/Sao_Paulo",
-      searchType: "opened",
-      filter: `id:[${offerId}]`,
-      pageNumber: "1",
-      pageSize: "15",
-      orderBy: "price:desc",
-      requestOrigin: "marketplace",
-      preOrderBy: "orderByFirstOpenedOffersAndSecondHasPhoto",
-    });
-
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
 
-    let response: Response;
+    // Lote aberto de evento público ou, na falta dele, aberto de evento privado
+    // (`_shared/upstream-offer.ts`). Se a rota aceita evento privado é decidido na
+    // resolução da rota (`isPrivateEventBlocked`).
+    // deno-lint-ignore no-explicit-any -- lote cru da Superbid, lido campo a campo abaixo
+    let offer: any;
     try {
-      response = await fetch(`${baseUrl}/offers/?${params.toString()}`, {
+      offer = await findUpstreamOffer(baseUrl, offerId, {
         method: "GET",
         signal: controller.signal,
         headers: {
@@ -474,20 +468,16 @@ export async function fetchOfferUpstream(
         },
       });
     } catch (err: unknown) {
-      const reason = (err as Error | null)?.name === "AbortError" ? "TIMEOUT" : "NETWORK";
-      debugLog(`🚨 [Hydrate][UPSTREAM_${reason}] Env: ${environment} | Offer: ${offerId}`);
+      if (err instanceof UpstreamOfferHttpError) {
+        debugLog(`🚨 [Hydrate][UPSTREAM_REJECT] Env: ${environment} | Status: ${err.status}`);
+      } else {
+        const reason = (err as Error | null)?.name === "AbortError" ? "TIMEOUT" : "NETWORK";
+        debugLog(`🚨 [Hydrate][UPSTREAM_${reason}] Env: ${environment} | Offer: ${offerId}`);
+      }
       throw new Error("UPSTREAM_CONNECTION_ERROR");
     } finally {
       clearTimeout(timer);
     }
-
-    if (!response.ok) {
-      debugLog(`🚨 [Hydrate][UPSTREAM_REJECT] Env: ${environment} | Status: ${response.status}`);
-      throw new Error("UPSTREAM_CONNECTION_ERROR");
-    }
-
-    const apiData = await response.json().catch(() => ({}));
-    const offer = apiData.offers?.[0];
 
     if (!offer) {
       debugLog(`🚨 [Hydrate] Lote ${offerId} inexistente ou suprimido pela API.`);
@@ -569,6 +559,7 @@ export async function fetchOfferUpstream(
         modality_id: eventData.modalityId ?? null,
         modality_desc: eventData.modalityDesc || "",
         status_id: eventData.statusId ?? null,
+        is_private_event: isPrivateEventOffer(offer),
       },
       seller: {
         seller_id: String(offer.seller?.id || ""),

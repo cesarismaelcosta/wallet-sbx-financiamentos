@@ -29,7 +29,7 @@
  *    max_financing_percentage, max_loan_percentage, loan_percentage_by_type,
  *    min/max/default_term_months, term_step_months, min_loan_term_months,
  *    blocked_property_types, allowed_licensing_states, max_vehicle_age_years, fixed_bank,
- *    subcategory_limits.
+ *    subcategory_limits, allow_private_events (aceita lote de evento privado; ausente = sim).
  * Chave nova em rules/integration_details: incluir aqui e em ProductRules/IntegrationDetails.
  *
  * [EXIBIÇÃO NA HOME] (aba Geral > "Exibição na Home"):
@@ -425,6 +425,10 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         {num("min_loan_term_months", "Mínimo do crédito")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Elegibilidade</p>
+      <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">
+        <label className={fieldLabel}>Aceita lotes de evento privado</label>
+        <Switch checked={rules.allow_private_events !== false} onCheckedChange={(c) => set("allow_private_events", c)} />
+      </div>
       <div className="grid grid-cols-2 gap-2">
         <div className="space-y-1"><label className={fieldLabel}>Tipos de imóvel bloqueados</label><ListInput value={rules.blocked_property_types} onCommit={(v) => set("blocked_property_types", v)} /></div>
         <div className="space-y-1"><label className={fieldLabel}>UFs de licenciamento aceitas</label><ListInput upper value={rules.allowed_licensing_states} onCommit={(v) => set("allowed_licensing_states", v?.filter((u) => /^[A-Z]{2}$/.test(u)))} /></div>
