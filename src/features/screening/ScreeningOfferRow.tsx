@@ -33,7 +33,8 @@ import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, fipePercent, format
 
 /** Tipo do aviso: define cor e ícone. av, seller e term são clicáveis (filtram a tela). */
 export type NoteKind = "av" | "seller" | "term" | "rule" | "review" | "alert";
-export type Note = { text: string; title?: string; tone: "info" | "alert"; kind: NoteKind; filterValue?: string };
+/** sub = 2ª linha da tag (ex.: data embaixo de "Aprovado por …"); ocupa o lugar de 2 tags. */
+export type Note = { text: string; sub?: string; title?: string; tone: "info" | "alert"; kind: NoteKind; filterValue?: string };
 /** Filtro pedido pelo clique numa tag de motivo. */
 export type NoteFilter = { kind: "av" | "seller" | "term"; value: string; label: string };
 
@@ -54,7 +55,15 @@ const NOTE_CLASS: Record<NoteKind, string> = {
 export function NoteList({ notes, max, onFilter, wrap }: { notes: Note[]; max?: number; onFilter?: (f: NoteFilter) => void; wrap?: boolean }) {
   // Com limite: mostra as primeiras `max` tags (motivos vêm antes dos alertas) e o excedente vira um
   // "+N" discreto dentro da última tag visível, com a lista no title (não troca a tag por um aviso amarelo)
-  const shown = max ? notes.slice(0, max) : notes;
+  // Tag com 2ª linha (sub) conta como 2 no limite
+  const shown: Note[] = [];
+  let lines = 0;
+  for (const n of notes) {
+    const size = n.sub && !wrap ? 2 : 1;
+    if (max && lines + size > max && shown.length) break;
+    shown.push(n);
+    lines += size;
+  }
   const hidden = notes.slice(shown.length);
   const hiddenTitle = hidden.map((n) => n.title ?? n.text).join("\n");
   return (
@@ -66,11 +75,18 @@ export function NoteList({ notes, max, onFilter, wrap }: { notes: Note[]; max?: 
             key={i}
             title={note.title ?? note.text}
             onClick={clickable ? (e) => { e.stopPropagation(); onFilter!({ kind: note.kind as NoteFilter["kind"], value: note.filterValue!, label: note.text }); } : undefined}
-            className={`flex items-center gap-1.5 rounded-none px-2 text-[11px] ${wrap ? "py-1.5" : "h-6"} ${NOTE_CLASS[note.kind]} ${clickable ? "cursor-pointer hover:opacity-80" : ""}`}
+            className={`flex items-center gap-1.5 rounded-none px-2 text-[11px] ${wrap ? "py-1.5" : note.sub ? "h-[52px]" : "h-6"} ${NOTE_CLASS[note.kind]} ${clickable ? "cursor-pointer hover:opacity-80" : ""}`}
           >
             {clickable && <Filter size={12} className="shrink-0 text-brand-accent" />}
             {note.kind === "alert" && <TriangleAlert size={12} className="shrink-0" />}
-            <span className={`min-w-0 flex-1 ${wrap ? "" : "truncate"}`}>{wrap ? note.title ?? note.text : note.text}</span>
+            {note.sub && !wrap ? (
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{note.text}</span>
+                <span className="block truncate">{note.sub}</span>
+              </span>
+            ) : (
+              <span className={`min-w-0 flex-1 ${wrap ? "" : "truncate"}`}>{wrap ? note.title ?? note.text : note.text}</span>
+            )}
             {hidden.length > 0 && i === shown.length - 1 && (
               <span title={hiddenTitle} onClick={(e) => e.stopPropagation()} className="ml-1 shrink-0 cursor-help rounded-none bg-white/70 px-1.5 text-[10px] font-semibold text-neutral-600 dark:bg-neutral-900/60 dark:text-neutral-300">
                 +{hidden.length}
@@ -198,7 +214,7 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
     }
   }
   if (offer.status === "rejected" && offer.review_reason) notes.push({ text: `Retirado por ${offer.reviewed_by}: ${offer.review_reason}`, tone: "info", kind: "review" });
-  if (offer.status === "approved" && offer.reviewed_by) notes.push({ text: `Aprovado por ${offer.reviewed_by} em ${formatDateTime(offer.reviewed_at)}`, tone: "info", kind: "review" });
+  if (offer.status === "approved" && offer.reviewed_by) notes.push({ text: `Aprovado por ${offer.reviewed_by}`, sub: `em ${formatDateTime(offer.reviewed_at)}`, title: `Aprovado por ${offer.reviewed_by} em ${formatDateTime(offer.reviewed_at)}`, tone: "info", kind: "review" });
   if (offer.status === "enabled") {
     notes.push({ text: `Habilitado em ${formatDateTime(offer.enabled_at)}${offer.closed_at ? ` · encerrado em ${formatDateTime(offer.closed_at)}` : ""}`, tone: "info", kind: "review" });
   }
