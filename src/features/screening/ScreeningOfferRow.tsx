@@ -121,16 +121,15 @@ export function EventChip({ offer, onFilterEvent }: { offer: ScreeningOffer; onF
 /** "Agente: NOME" com funil: clique filtra os lotes desse agente de vendas (como o do evento). */
 export function ManagerChip({ offer, onFilter }: { offer: ScreeningOffer; onFilter?: (f: NoteFilter) => void }) {
   const name = offer.manager_name || "—";
-  // Fora dos filtros por agente não liberado: o aviso de AV já tem o funil (não repete)
-  if (!offer.manager_id || !onFilter || (offer.status === "excluded" && offer.exclusion_reasons.includes("manager_not_allowed"))) {
-    return <div className="truncate">Agente: {name}</div>;
-  }
+  // Agente não liberado (motivo do filtro): a própria linha vira a faixa cinza do motivo (sem repetir abaixo)
+  const reason = offer.exclusion_reasons.includes("manager_not_allowed");
+  if (!offer.manager_id || !onFilter) return <div className={`truncate ${reason ? `px-2 py-0.5 ${NOTE_CLASS.av}` : ""}`}>Agente: {name}</div>;
   return (
     <button
       type="button"
-      title="Ver todos os lotes deste agente de vendas"
+      title={reason ? `Agente de vendas não liberado: ${name}. Clique para ver todos os lotes dele.` : "Ver todos os lotes deste agente de vendas"}
       onClick={(e) => { e.stopPropagation(); onFilter({ kind: "av", value: String(offer.manager_id), label: name }); }}
-      className="flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-left transition-colors hover:text-neutral-900 dark:hover:text-neutral-100"
+      className={`flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-left transition-colors hover:text-neutral-900 dark:hover:text-neutral-100 ${reason ? `px-2 py-0.5 ${NOTE_CLASS.av}` : ""}`}
     >
       <Filter size={12} className="shrink-0 text-brand-accent" />
       <span className="truncate">Agente: {name}</span>
@@ -217,6 +216,8 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
   if (offer.status === "excluded" || offer.status === "enabled" || offer.status === "enabled_error") {
     for (const reason of offer.exclusion_reasons) {
       if (reason === "manager_not_allowed") {
+        // Mostrado na linha "Agente" (faixa cinza com funil), não repete aqui
+        if (offer.manager_id) continue;
         notes.push({ text: `${offer.manager_name || offer.manager_id || "—"}`, title: `Agente de vendas não liberado: ${offer.manager_name || offer.manager_id || "—"}`, tone: reasonTone, kind: "av", filterValue: offer.manager_id ? String(offer.manager_id) : undefined });
       } else if (reason === "seller_blocked") {
         notes.push({ text: `${offer.seller_name || offer.seller_id || "—"}`, title: `Vendedor rejeitado: ${offer.seller_name || offer.seller_id || "—"}`, tone: reasonTone, kind: "seller", filterValue: offer.seller_id ?? undefined });
