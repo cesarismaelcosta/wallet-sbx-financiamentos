@@ -42,7 +42,7 @@ export function FipeChooseDialog({ offer, onClose, onChosen }: {
 
   return (
     <Dialog open={!!offer} onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-lg sm:rounded-none">
+      <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-2xl sm:rounded-none">
         <DialogHeader>
           <DialogTitle className="text-base text-foreground">Escolher a versão FIPE</DialogTitle>
           <DialogDescription className="text-xs">
@@ -61,8 +61,8 @@ export function FipeChooseDialog({ offer, onClose, onChosen }: {
                 onClick={() => void choose(c.fipe_code)}
                 className="flex w-full cursor-pointer items-center justify-between gap-3 border border-border px-3 py-2 text-left transition-colors hover:bg-muted disabled:cursor-wait"
               >
-                <span className="text-foreground">{c.model}{c.model_year ? ` · ${c.model_year}` : ""}</span>
-                <span className="flex shrink-0 items-center gap-2 font-mono text-foreground">
+                <span className="min-w-0 truncate whitespace-nowrap text-foreground" title={c.model}>{c.model}{c.model_year ? ` · ${c.model_year}` : ""}</span>
+                <span className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-foreground">
                   {saving === c.fipe_code && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   {c.fipe_code} · {c.price ?? "—"}{pct !== null ? ` · ${pct}%` : ""}
                 </span>
