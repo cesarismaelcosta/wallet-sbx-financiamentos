@@ -45,7 +45,8 @@ const BELOW = "Lote abaixo do mínimo da FIPE: foi para Fora dos filtros.";
 
 export function FipeDialog({ offer, onClose, onChosen }: {
   offer: ScreeningOffer | null;
-  onClose: () => void;
+  /** Fechar; saved = a consulta gravou a FIPE com a janela aberta (a lista recarrega). */
+  onClose: (saved: boolean) => void;
   /** FIPE gravada (a lista recarrega). */
   onChosen: () => void;
 }) {
@@ -58,6 +59,8 @@ export function FipeDialog({ offer, onClose, onChosen }: {
   const [error, setError] = useState<string | null>(null);
   const keepError = (err: unknown, fallback: string) => setError(err instanceof ScreeningError ? err.message : fallback);
   const [description, setDescription] = useState<string | null>(null);
+  // "Consultar de novo" que achou uma versão: já gravada; a janela fica aberta mostrando o resultado
+  const [consulted, setConsulted] = useState<FipeCandidate | null>(null);
 
   useEffect(() => {
     setCandidates(offer?.fipe?.status === "options" ? offer.fipe.candidates : []);
@@ -65,6 +68,7 @@ export function FipeDialog({ offer, onClose, onChosen }: {
     const sb = String((offer?.offer_data?.offer as { vehicle_details?: { fipe_code?: string } } | undefined)?.vehicle_details?.fipe_code ?? "").replace(/\D/g, "");
     setCode(sb.length === 7 ? `${sb.slice(0, 6)}-${sb.slice(6)}` : offer?.fipe?.status === "found" ? String(offer.fipe.code ?? "") : "");
     setByCodeFound(null);
+    setConsulted(null);
     setError(null);
     setDescription(null);
     if (!offer) return;
@@ -102,7 +106,12 @@ export function FipeDialog({ offer, onClose, onChosen }: {
       const [r] = await lookupOffersFipe([offer.id]);
       if (!r) setError("Lote fora da consulta da FIPE (só Pré-selecionados, Aprovados e Habilitados com erro abertos).");
       else if (r.reason === "source_unavailable") setError("FIPE indisponível agora. Tente mais tarde.");
-      else if (r.status === "found") done(`FIPE ${r.candidates[0].fipe_code} encontrada e gravada.`, r.below_fipe);
+      // Achou uma versão: fica gravada e a janela continua aberta, com o resultado no topo para conferir
+      else if (r.status === "found") {
+        setConsulted(r.candidates[0]);
+        setCandidates([]);
+        if (r.below_fipe) setError(BELOW);
+      }
       else if (r.status === "options") {
         setCandidates(r.candidates);
         setError(null);
@@ -152,7 +161,7 @@ export function FipeDialog({ offer, onClose, onChosen }: {
   ];
 
   return (
-    <Dialog open={!!offer} onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Dialog open={!!offer} onOpenChange={(open) => { if (!open) onClose(!!consulted); }}>
       <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-2xl sm:rounded-none">
         <DialogHeader>
           <DialogTitle className="text-base text-foreground">
@@ -165,7 +174,17 @@ export function FipeDialog({ offer, onClose, onChosen }: {
 
         <div className="space-y-4 text-xs">
           {/* FIPE gravada (para conferir o valor) */}
-          {offer?.fipe?.status === "found" && (
+          {consulted && (
+            <div className="border border-border bg-muted/40 px-3 py-2 text-foreground">
+              Consultada e gravada agora: <span className="font-mono">{consulted.fipe_code}</span> · {consulted.model} · {consulted.price ?? "—"}
+              {(() => {
+                const price = consulted.price ? Number(consulted.price.replace(/[^0-9,]/g, "").replace(",", ".")) : NaN;
+                return offer?.offer_value && price > 0 ? ` · lote a ${Math.round((offer.offer_value / price) * 100)}%` : "";
+              })()}
+              {consulted.reference_month ? ` · tabela ${consulted.reference_month}` : ""}
+            </div>
+          )}
+          {!consulted && offer?.fipe?.status === "found" && (
             <div className="border border-border bg-muted/40 px-3 py-2 text-foreground">
               Gravada: <span className="font-mono">{offer.fipe.code}</span> · {offer.fipe.model ?? "—"} · {formatMoney(offer.fipe.value)}
               {offer.offer_value && offer.fipe.value ? ` · lote a ${Math.round((offer.offer_value / offer.fipe.value) * 100)}%` : ""}
@@ -230,7 +249,7 @@ export function FipeDialog({ offer, onClose, onChosen }: {
         <DialogError message={error} />
 
         <DialogFooter>
-          <Button variant="outline" className="rounded-none text-xs" onClick={onClose}>Cancelar</Button>
+          <Button variant="outline" className="rounded-none text-xs" onClick={() => onClose(!!consulted)}>{consulted ? "Fechar" : "Cancelar"}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

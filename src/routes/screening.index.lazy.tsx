@@ -646,7 +646,7 @@ function ScreeningOffersPage() {
 
       <FipeDialog
         offer={fipeChoosing}
-        onClose={() => { setFipeChoosing(null); setFixAfterFipe(null); }}
+        onClose={(saved) => { setFipeChoosing(null); if (saved) void load(); else setFixAfterFipe(null); }}
         onChosen={() => { setFipeChoosing(null); void load(); }}
       />
 
