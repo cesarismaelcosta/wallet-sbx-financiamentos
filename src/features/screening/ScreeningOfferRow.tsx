@@ -172,8 +172,8 @@ export function SkeletonLines({ lines = 3 }: { lines?: number }) {
 /** Lote em linha carregando (mesmas medidas do ScreeningOfferRow). */
 export function ScreeningOfferRowSkeleton() {
   return (
-    <div className="flex animate-pulse flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs dark:border-neutral-800 dark:bg-neutral-900 md:h-66 md:flex-row">
-      <div className="h-52 shrink-0 bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-89" />
+    <div className="flex animate-pulse flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs dark:border-neutral-800 dark:bg-neutral-900 md:min-h-60 md:flex-row">
+      <div className="h-52 shrink-0 bg-neutral-100 dark:bg-neutral-800 md:h-auto md:w-85" />
       <div className="flex flex-1 flex-col gap-2 p-5">
         <div className="h-6 w-28 bg-neutral-200 dark:bg-neutral-800" />
         <div className="h-3 w-16 bg-neutral-200 dark:bg-neutral-800" />
@@ -368,11 +368,11 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   const buttonClass = "h-9 flex-1 rounded-none text-xs";
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-66 md:flex-row">
+    <div className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:min-h-60 md:flex-row">
       {/* Foto */}
-      <div className="group relative h-52 shrink-0 cursor-pointer bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-89" onClick={onOpen}>
+      <div className="group relative h-52 shrink-0 cursor-pointer bg-neutral-100 dark:bg-neutral-800 md:h-auto md:w-85" onClick={onOpen}>
         {photo ? (
-          <img src={photo} alt="" loading="lazy" className={`h-full w-full object-cover ${offer.is_expired ? "grayscale" : ""}`} />
+          <img src={photo} alt="" loading="lazy" className={`absolute inset-0 h-full w-full object-cover ${offer.is_expired ? "grayscale" : ""}`} />
         ) : (
           <div className="flex h-full items-center justify-center text-[11px] text-neutral-400">Sem foto</div>
         )}
@@ -404,7 +404,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       </div>
 
       {/* Dados do lote (como a lista da Superbid) */}
-      {/* Altura fixa (220 px): linhas com shrink-0 para nenhuma ser espremida/cortada; espaços menores */}
+      {/* Altura mínima de 240 px: cresce só quando o título quebra em 2 linhas (tela estreita); linhas com shrink-0 */}
       <div className="flex min-w-0 flex-1 flex-col px-5 py-3">
         <div className="flex shrink-0 items-start justify-between gap-3">
           <ModalityTag category={category} formattedDate={formattedDate} />
