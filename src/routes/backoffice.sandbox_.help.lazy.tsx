@@ -1081,7 +1081,7 @@ function SandboxHelpPage() {
                 items={[
                   {
                     q: "Quando a busca roda?",
-                    a: <>Todo dia às 20h de Brasília, pelo job <Code>screening-daily</Code> do <Code>pg_cron</Code> (<Code>0 23 * * *</Code> UTC), e quando um manager ou admin clica em "Buscar na Superbid".</>,
+                    a: <>Todo dia às 20h de Brasília, pelo job <Code>screening-daily</Code> do <Code>pg_cron</Code> (<Code>0 23 * * *</Code> UTC), sempre a Busca completa; e quando um manager ou admin clica em "Buscar na Superbid" (incremental) ou um admin em "Busca completa".</>,
                     bullets: [
                       <>O job chama a Edge Function <Code>screening-daily</Code> com HMAC: segredo no Vault (<Code>screening_daily_secret</Code>) e o mesmo valor no secret <Code>SCREENING_DAILY_SECRET</Code>. <Code>verify_jwt = false</Code> no <Code>config.toml</Code>.</>,
                       <>O botão chama a Edge Function <Code>screening-run</Code>. Só uma busca por vez (<Code>start_screening_run</Code>).</>,
@@ -1090,7 +1090,7 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Qual a diferença entre incremental e completa?",
-                    a: <>A incremental (diária) traz lotes novos, os que passaram a aceitar financiamento e os encerrados. A completa relê todos os lotes (preço, agente, prazo) e é só para admin.</>,
+                    a: <>A completa relê todos os lotes (preço, agente, prazo, financiamento) e roda sozinha todo dia às 20h; pelo botão, só admin. A incremental traz só lotes novos, os que passaram a aceitar financiamento e os encerrados, e roda só pelo botão.</>,
                   },
                   {
                     q: "Como a FIPE entra no Screening?",

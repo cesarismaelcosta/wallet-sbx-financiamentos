@@ -14,11 +14,21 @@ Na dúvida entre "fazer" e "perguntar", **pergunte**.
 4. **Siga o padrão que já existe** no código vizinho. Não crie um padrão novo sem aprovação.
 5. **Verifique antes de entregar:** `npx tsc --noEmit` (erros no design system protegido são antigos e
    não são seus); confira no banco e nos logs depois de cada teste de envio.
-6. **Deploy é feito pelo dono do projeto.** Não publique Edge Functions nem rode migrations por conta própria.
+6. **Deploy é feito pelo dono do projeto.** Não publique Edge Functions nem rode migrations por conta própria; só quando o dono pedir, e só no dev.
 7. **Pacotes para o Lovable (homol):** zip com nome versionado
    (`lovable_sync_AAAA-MM-DD_<tema>[_vN].zip`), com `00_LEIA.md` e prompts numerados.
    **Nunca sobrescreva** um zip já gerado; crie uma nova versão.
 8. Respostas curtas e objetivas. Não gaste tokens com relatórios que não foram pedidos.
+9. **Ideia não pedida é perguntada antes** (chamada nova a uma API, limite, texto explicativo,
+   regra de negócio). "Todos" quer dizer todos os lotes da aba ou da busca, nunca só a página.
+10. **Erro de API externa** (Superbid, Webdesk, FIPE) aparece como veio: código HTTP e texto da
+    resposta, sem interpretar ("produto não encontrado", "ambiente errado"…).
+11. **Erro em janela ou painel aparece dentro dele** (faixa vermelha), nunca só em aviso flutuante,
+    que fica atrás da janela.
+12. **Ao corrigir um erro, procure o mesmo padrão nos outros arquivos** antes de dar por concluído.
+13. **Antes de dizer "pronto", diga o que foi testado e o que não foi.**
+14. **Pacote de homologação:** só patch nos arquivos que já existem lá (nunca arquivo inteiro onde há
+    login SAML), a partir do último pacote aplicado; configuração vai como SQL no mesmo pacote.
 
 ## 2. Arquivos protegidos (não alterar)
 
@@ -44,7 +54,7 @@ Edge Functions principais:
 | `financial-gateway` | Simulação e envio aos parceiros (`simulation-handler.ts` → `<parceiro>-service.ts`) e gravação (`persist-data.ts`). |
 | `financial-gateway-webhook` | Recebe avisos dos parceiros (`/financial-gateway-webhook/<parceiro>`). |
 | `public-gateway` | Páginas sem login (home, ofertas, `/sbxpay`): botões da home, lotes, visita anônima e login com o destino assinado. `authMode: 'public'`, limite por IP. |
-| `screening-daily` | Busca diária do Screening, chamada pelo pg_cron com assinatura HMAC (`SCREENING_DAILY_SECRET`). |
+| `screening-daily` | Busca do Screening pelo pg_cron (todo dia, completa), com assinatura HMAC (`SCREENING_DAILY_SECRET`). |
 | `screening-run` | Busca manual do Screening (botão "Buscar na Superbid"; manager e admin). |
 | `fipe-lookup` | "Consultar FIPE" do Screening (aba Pré-selecionados e janela da FIPE; manager e admin). Grava a FIPE no nosso banco. |
 | `screening-financing` | Login da pessoa na Superbid (Keycloak, PKCE) e financiamento no produto do Webdesk: Habilitar, Voltar para aprovado e Retirar (manager e admin). |
@@ -343,7 +353,8 @@ Todo arquivo começa com um cabeçalho:
 - Cards e detalhe do Screening são cópias próprias (`ScreeningOfferCard`, `ScreeningOfferRow`,
   `OfferDetailPanel`). O card do cliente (`CardOfferV.tsx`) não muda por causa do Screening.
 - Busca na Superbid: motor em `_shared/screening-run.ts`, em etapas (lista, palavra de financiamento,
-  encerrados). Diária (incremental) pelo cron ou manual; completa (relê tudo) só admin. A palavra de
+  encerrados). Cron (`screening-daily`, 20h de Brasília): sempre a completa (relê tudo), todo dia;
+  incremental só pelo botão (manager/admin); completa pelo botão só admin. A palavra de
   financiamento vem de `orchestrator_configs.offer_query_keyword` (`home_key` = `search_key`).
 - Filtros por busca em `screening_searches` (idade, km, valor mínimo, avarias, motor do laudo, termos,
   subcategorias), agentes de vendas liberados em `screening_managers` e vendedores rejeitados em

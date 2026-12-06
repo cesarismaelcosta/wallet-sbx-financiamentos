@@ -6,10 +6,10 @@
  * Superbid" e "Busca completa" do menu).
  *
  * [MODOS] (`screening_runs.mode`)
- * - incremental (diária; cron de segunda a sábado e "Buscar na Superbid"): só o que mudou.
+ * - incremental (botão "Busca incremental"; não roda no cron): só o que mudou.
  *   Lotes novos (listagem por id decrescente; para na primeira página sem lote novo), lotes com a
  *   palavra de financiamento e encerrados pela data de fim gravada (sem chamar a Superbid).
- * - full (completa; cron de domingo e "Busca completa", só admin): relê todos os lotes (maior
+ * - full (completa; cron todo dia às 20h e botão "Busca completa", só admin): relê todos os lotes (maior
  *   valor primeiro), atualizando preço, agente e prazo, e confere pelo id os que sumiram.
  * Mudança de configuração não precisa de busca: o banco recalcula os lotes gravados
  * (`recalculate_screening_search`, chamada pelas funções de cadastro).

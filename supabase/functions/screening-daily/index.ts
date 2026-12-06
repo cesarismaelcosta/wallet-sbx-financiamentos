@@ -4,9 +4,8 @@
  *
  * Dois usos, os dois com assinatura HMAC:
  * - pg_cron uma vez por dia (corpo `{}`): abre a execução (todas as buscas ativas, "system") e roda a
- *   1ª etapa da busca em segundo plano (`_shared/screening-run.ts`). Modo: domingo (horário de
- *   Brasília) = busca completa (`full`, relê todos os lotes); demais dias = diária (`incremental`,
- *   só lotes novos, habilitados e vencidos);
+ *   1ª etapa da busca em segundo plano (`_shared/screening-run.ts`). Modo: sempre a busca completa
+ *   (`full`, relê todos os lotes), todo dia; a incremental fica só no botão do Screening;
  * - continuação (corpo `{ "run_id": "<uuid>" }`): a etapa anterior (desta função ou do `screening-run`)
  *   pede a próxima quando o tempo da etapa acaba. Execução que não está rodando: só encerra.
  * Responde na hora (202) com o id da execução.
@@ -74,10 +73,9 @@ import { continueScreeningRun, runInBackground, startScreeningRun } from "../_sh
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Domingo em Brasília = busca completa; demais dias = diária. */
+/** Busca agendada: sempre a completa, todo dia (a incremental fica só no botão do Screening). */
 function scheduledMode(): "full" | "incremental" {
-  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short" }).format(new Date());
-  return weekday === "Sun" ? "full" : "incremental";
+  return "full";
 }
 
 serve(withSecurity("screening-daily", async (req: Request) => {
