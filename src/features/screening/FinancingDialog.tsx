@@ -97,10 +97,12 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
   const consultFipe = async () => {
     if (!offer) return;
     setFipeBusy(true);
+    ws.setError(null);
     try {
       const [r] = await lookupOffersFipe([offer.id]);
-      if (!r) toast.error("Lote fora da consulta da FIPE (só Pré-selecionados e Aprovados abertos).");
-      else if (r.reason === "source_unavailable") toast.error("FIPE indisponível agora. Tente mais tarde.");
+      // Erros dentro da janela (o aviso flutuante fica atrás dela)
+      if (!r) ws.setError("Lote fora da consulta da FIPE (só Pré-selecionados e Aprovados abertos).");
+      else if (r.reason === "source_unavailable") ws.setError("FIPE indisponível agora. Tente mais tarde.");
       else {
         const found = r.status === "found" ? r.candidates[0] : null;
         setFipe({
@@ -111,7 +113,7 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
         onFipeChanged();
       }
     } catch (err) {
-      toast.error(err instanceof ScreeningError ? err.message : "Não foi possível consultar a FIPE.");
+      ws.setError(err instanceof ScreeningError ? err.message : "Não foi possível consultar a FIPE.");
     } finally {
       setFipeBusy(false);
     }
@@ -120,13 +122,14 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
   const choose = async (code: string) => {
     if (!offer || !fipe) return;
     setFipeBusy(true);
+    ws.setError(null);
     try {
       await chooseOfferFipe(offer.id, code);
       const c = fipe.candidates.find((x) => x.fipe_code === code);
       setFipe({ ...fipe, code, model: c?.model ?? null, value: c?.price ? parsePrice(c.price) : null, reference: c?.reference_month ?? null, status: "found", candidates: [] });
       onFipeChanged();
     } catch (err) {
-      toast.error(err instanceof ScreeningError ? err.message : "Não foi possível gravar a FIPE.");
+      ws.setError(err instanceof ScreeningError ? err.message : "Não foi possível gravar a FIPE.");
     } finally {
       setFipeBusy(false);
     }

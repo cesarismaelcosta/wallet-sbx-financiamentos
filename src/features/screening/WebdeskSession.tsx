@@ -18,7 +18,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Loader2, LogIn, LogOut } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ScreeningError, screeningErrorMessage, type FinancingAction, type ScreeningOffer } from "@/features/screening/screening-api";
@@ -107,9 +106,10 @@ export function useWebdeskSession(open: boolean, onLoggedIn?: () => void) {
   // Sai na hora na tela; o encerramento na Superbid segue em segundo plano
   const logout = () => {
     setSession(null);
+    // A tela já mostra "Entrar no Webdesk"; só avisa (dentro da janela) se a Superbid não confirmou
+    setError(null);
     void superbidLogout().then((ok) => {
-      if (ok) toast.success("Você saiu do Webdesk.");
-      else toast.error("Saiu nesta tela, mas a Superbid não confirmou o fim da sessão.", { duration: Infinity, closeButton: true });
+      if (!ok) setError("Saiu nesta tela, mas a Superbid não confirmou o fim da sessão.");
     });
   };
   const loggedHere = !!session && session.environment === env;
