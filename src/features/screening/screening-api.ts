@@ -249,6 +249,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   fipe_code_not_found: "Código Fipe não encontrado para o ano do lote.",
   fipe_unavailable: "FIPE indisponível agora. Tente mais tarde.",
   year_missing: "Lote sem ano do modelo.",
+  fipe_required: "Sem FIPE não aprova: consulte, escolha a versão ou informe o Código Fipe.",
   forbidden: "Você não tem permissão para esta ação.",
   invalid_status: "Situação inválida.",
   invalid_order: "Ordem inválida.",

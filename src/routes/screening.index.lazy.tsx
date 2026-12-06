@@ -16,7 +16,8 @@
  * - Alertas: termos na descrição (com o trecho), distância até a capital da UF, cidade não
  *   localizada. Só alertam, não excluem.
  * - Avaliação (manager e admin): Pré-selecionado → Aprovar / Retirar (motivo obrigatório);
- *   Aprovado → Retirar; Retirado → Aprovar (direto, sem passar por Pré-selecionado).
+ *   Aprovado → Retirar; Retirado → Aprovar (direto, sem passar por Pré-selecionado). Busca com FIPE
+ *   (% mínimo da FIPE preenchido): sem FIPE encontrada, Aprovar fica desabilitado (fipe_required).
  * - Financiamento na Superbid (manager e admin; `FinancingDialog`, login da pessoa na Superbid):
  *   Aprovado → Habilitar; Habilitado aberto → Voltar (para Aprovados) ou Retirar (motivo). Os dois
  *   últimos gravam "Aceita financiamento" = Não e tiram a palavra da descrição no Webdesk.
@@ -52,7 +53,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
-import { EventChip, FipeLine, isFipeSearch, MileageTag, NoteList, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
+import { EventChip, FipeLine, FIPE_REQUIRED_TITLE, fipeBlocksApproval, isFipeSearch, MileageTag, NoteList, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
 import { OfferDetailPanel } from "@/features/screening/OfferDetailPanel";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
@@ -663,9 +664,11 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
       {canReview && !offer.is_expired && (["preselected", "approved", "rejected", "excluded"].includes(offer.status) || (offer.status === "enabled" && !offer.closed_at && !!onFinancing)) ? (
         <div className="flex gap-2">
           {(offer.status === "preselected" || offer.status === "excluded" || offer.status === "rejected") && (
-            <Button variant="outline" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={onApprove} disabled={busy}>
-              {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />} Aprovar
-            </Button>
+            <span className="flex flex-1" title={fipeBlocksApproval(offer) ? FIPE_REQUIRED_TITLE : undefined}>
+              <Button variant="outline" className={`${buttonClass} w-full hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={onApprove} disabled={busy || fipeBlocksApproval(offer)}>
+                {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />} Aprovar
+              </Button>
+            </span>
           )}
           {(offer.status === "preselected" || offer.status === "approved") && (
             <Button variant="outline" className={buttonClass} onClick={onReject} disabled={busy}>

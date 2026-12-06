@@ -26,7 +26,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatEventDate, getOfferCategory, getSuperbidUrl, ModalityTag, type CardEventData, type CardOfferData } from "@/features/screening/ScreeningOfferCard";
-import { MileageTag, NoteList, offerNotes, SkeletonLines, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
+import { FIPE_REQUIRED_TITLE, fipeBlocksApproval, MileageTag, NoteList, offerNotes, SkeletonLines, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
 import {
   capitalDistanceLabel,
   fetchScreeningOfferDetail,
@@ -327,9 +327,11 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
               </Button>
             )}
             {(offer.status === "preselected" || offer.status === "excluded" || offer.status === "rejected") && (
-              <Button onClick={() => onApprove(offer)} className="cta-gradient h-10 flex-1 gap-2 rounded-none border-0 text-xs font-bold text-white">
-                <Check className="h-4 w-4" /> Aprovar
-              </Button>
+              <span className="flex flex-1" title={fipeBlocksApproval(offer) ? FIPE_REQUIRED_TITLE : undefined}>
+                <Button onClick={() => onApprove(offer)} disabled={fipeBlocksApproval(offer)} className="cta-gradient h-10 w-full gap-2 rounded-none border-0 text-xs font-bold text-white">
+                  <Check className="h-4 w-4" /> Aprovar
+                </Button>
+              </span>
             )}
           </div>
         )}

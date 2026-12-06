@@ -208,8 +208,12 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
   return notes;
 }
 
-/** FIPE só vale para carros e caminhões (buscas de veículo). */
-export const isFipeSearch = (offer: ScreeningOffer) => /carro|caminh/i.test(offer.search_name);
+/** Busca com FIPE = "Valor mínimo em % da FIPE" preenchido na configuração (migração 20261206140000). */
+export const isFipeSearch = (offer: ScreeningOffer) => offer.fipe?.min_percent !== null && offer.fipe?.min_percent !== undefined;
+
+/** Busca com FIPE e lote sem FIPE encontrada: não aprova (o banco recusa com fipe_required). */
+export const fipeBlocksApproval = (offer: ScreeningOffer) => isFipeSearch(offer) && offer.fipe?.status !== "found";
+export const FIPE_REQUIRED_TITLE = "Sem FIPE não aprova: consulte, escolha a versão ou informe o Código Fipe.";
 
 /**
  * Linha da FIPE (carros e caminhões): código, valor e % do lote (vermelho abaixo do mínimo da
@@ -365,9 +369,11 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
         {showButtons && (
           <div className="mt-auto flex gap-2">
             {(offer.status === "preselected" || offer.status === "excluded" || offer.status === "rejected") && (
-              <Button variant="outline" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={onApprove} disabled={busy}>
-                {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />} Aprovar
-              </Button>
+              <span className="flex flex-1" title={fipeBlocksApproval(offer) ? FIPE_REQUIRED_TITLE : undefined}>
+                <Button variant="outline" className={`${buttonClass} w-full hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={onApprove} disabled={busy || fipeBlocksApproval(offer)}>
+                  {busy ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />} Aprovar
+                </Button>
+              </span>
             )}
             {(offer.status === "preselected" || offer.status === "approved") && (
               <Button variant="outline" className={buttonClass} onClick={onReject} disabled={busy}>

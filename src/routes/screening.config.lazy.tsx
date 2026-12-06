@@ -240,7 +240,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         </div>
         {hasFipe && (
           <div className="space-y-1.5">
-            <Label className={labelClass}>Valor mínimo em % da FIPE (abaixo disso, provável sinistro: Fora dos filtros; vazio = sem corte)</Label>
+            <Label className={labelClass}>Valor mínimo em % da FIPE (abaixo disso, Fora dos filtros; preenchido = consulta a FIPE e só aprova com FIPE; vazio = sem FIPE)</Label>
             <Input value={minFipe} onChange={(e) => setMinFipe(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="decimal" maxLength={6} placeholder="Ex.: 40" />
           </div>
         )}
