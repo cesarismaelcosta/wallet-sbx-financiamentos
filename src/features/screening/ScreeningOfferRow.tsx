@@ -423,9 +423,15 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
         {/* Categoria entre o título e a localização (sai da coluna da direita) */}
         <div className="mt-1 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
           {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}
+          {offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}
         </div>
         <div className="mt-1 flex min-w-0 items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
-          {locationDisplay && <span className="flex shrink-0 items-center gap-1"><MapPin size={12} /> {locationDisplay}</span>}
+          {locationDisplay && (
+            <span className="flex shrink-0 items-center gap-1">
+              <MapPin size={12} /> {locationDisplay}
+              {capitalDistanceLabel(offer.capital_distance_km) ? ` · ${capitalDistanceLabel(offer.capital_distance_km)}` : ""}
+            </span>
+          )}
           {sellerName && <span className="truncate uppercase">{sellerName}</span>}
         </div>
         <div className="mt-1"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
@@ -441,12 +447,10 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           <ManagerChip offer={offer} onFilter={onFilter} />
           {/* FIPE (carros e caminhões): código, valor e % do lote; versão no title */}
           <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />
-          {/* Ano ao lado do lote (coluna do meio), como no card vertical */}
-          <div className="truncate">
-            {!["preselected", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km ? `${mileageLabel(offer.mileage_km)} · ` : ""}
-            {capitalDistanceLabel(offer.capital_distance_km) || "Distância da capital: —"}
-            {offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}
-          </div>
+          {/* Ano, categoria, visitas e distância ficam na coluna do meio; aqui só o km quando não há a tag na foto */}
+          {!["preselected", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km ? (
+            <div className="truncate">{mileageLabel(offer.mileage_km)}</div>
+          ) : null}
         </div>
         <NoteList notes={notes} max={2} onFilter={onFilter} />
         {showButtons && (
