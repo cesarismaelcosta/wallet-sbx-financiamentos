@@ -124,6 +124,12 @@ interface CardOfferVProps {
   photoBadge?: React.ReactNode;
   /** Conteúdo no lugar do botão de simular (Screening: alertas e avaliação). */
   footer?: React.ReactNode;
+  /** Screening: selo no canto superior direito da foto ("JÁ HABILITOU · N"). */
+  photoBadgeRight?: React.ReactNode;
+  /** Screening: linhas logo abaixo do título (FIPE, ano e agente). */
+  afterTitle?: React.ReactNode;
+  /** Screening: linha logo abaixo da localização (o evento, como no card horizontal). */
+  afterLocation?: React.ReactNode;
   /** Screening: clique na foto ou no título abre o detalhe do lote. */
   onOpen?: () => void;
 }
@@ -233,7 +239,7 @@ export function ModalityTag({ category, formattedDate }: { category: OfferCatego
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: CardOfferV
 // =========================================================================
-function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, footer, onOpen }: CardOfferVProps) {
+function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, photoBadgeRight, footer, afterTitle, afterLocation, onOpen }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};
   const sellerData = item.seller || {};
@@ -400,10 +406,8 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
           )}
 
           {photoBadge && <div className="absolute top-2 left-2 z-10">{photoBadge}</div>}
+          {photoBadgeRight && <div className="absolute top-2 right-2 z-10 flex flex-col items-end">{photoBadgeRight}</div>}
 
-          <span className="absolute bottom-2 left-2 bg-neutral-900/80 backdrop-blur-sm text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
-            Lote #{offerData.lot_number || 1} · Oferta {offerData.offer_id}
-          </span>
 
           {isSold && (
             <span className="absolute top-2 right-2 bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
@@ -467,10 +471,10 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
                 <ExternalLink size={18} strokeWidth={1.5} />
               </a>
             </div>
-            {/* Fora do leilão a tag não traz a data: encerramento na linha de baixo (ao lado cortava) */}
-            {!isLeilao && formattedDate !== "—" && (
-              <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Encerra {formattedDate}</div>
-            )}
+            {/* Encerramento em todos os cards (também no leilão), para os cards da linha ficarem alinhados */}
+            <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+              {formattedDate !== "—" ? `Encerra ${formattedDate}` : "\u00a0"}
+            </div>
 
             <h3
               onClick={onOpen}
@@ -478,6 +482,11 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
             >
               {offerDesc}
             </h3>
+            {/* Lote e oferta logo abaixo do título (texto, como no card horizontal) */}
+            <div className="mt-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+              Lote {offerData.lot_number || 1} · Oferta {offerData.offer_id}
+            </div>
+            {afterTitle}
 
             {/* AQUI: Vendedor primeiro (text-xs), Localização depois (text-[11px]) */}
             <div className="space-y-1 mt-2">
@@ -486,6 +495,7 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
                 <MapPin size={12} strokeWidth={1.5} className="shrink-0" />
                 <span className="truncate">{locationDisplay}</span>
               </div>
+              {afterLocation}
             </div>
           </div>
 

@@ -579,6 +579,17 @@ function ScreeningOffersPage() {
                       )}
                     </div>
                   ) : undefined}
+                  photoBadgeRight={<SellerEnabledTag offer={offer} />}
+                  afterTitle={
+                    <div className="mt-1 space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                      {/* FIPE logo abaixo do título; ano e agente perto do lote */}
+                      {isFipeSearch(offer) && <FipeLine offer={offer} onOpen={canReview ? () => setFipeChoosing(offer) : undefined} />}
+                      <div className="truncate">
+                        {[[offer.manufacture_year, offer.model_year].filter(Boolean).join("/"), `Agente: ${offer.manager_name || "—"}`].filter(Boolean).join(" · ")}
+                      </div>
+                    </div>
+                  }
+                  afterLocation={<div className="text-[11px]"><EventChip offer={offer} onFilterEvent={filterEvent} /></div>}
                   footer={
                     <OfferFooter
                       offer={offer}
@@ -716,20 +727,14 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
   return (
     <div className="space-y-3">
       <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-        <div className="flex items-center justify-between gap-2">
-          <span className="truncate">Agente: {offer.manager_name || "—"}{offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}</span>
-          <SellerEnabledTag offer={offer} />
-        </div>
-        {/* FIPE (carros e caminhões): código, valor e % do lote; linha vazia nas outras buscas (cards alinhados) */}
-        <div className="h-4">{isFipeSearch(offer) && <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />}</div>
+        {/* Ano, agente e FIPE ficam abaixo do título (afterTitle) */}
         <div className="truncate">
           {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}
         </div>
         {/* Ano na linha de baixo (não corta com subcategoria longa) */}
         <div className="truncate">
-          {[year, ["preselected", "enabled", "enabled_error"].includes(offer.status) ? "" : mileageLabel(offer.mileage_km), offer.capital_distance_km !== null ? capitalDistanceLabel(offer.capital_distance_km) : ""].filter(Boolean).join(" · ") || "\u00a0"}
+          {[["preselected", "enabled", "enabled_error"].includes(offer.status) ? "" : mileageLabel(offer.mileage_km), offer.capital_distance_km !== null ? capitalDistanceLabel(offer.capital_distance_km) : "", offer.visits !== null ? `${offer.visits.toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ") || "\u00a0"}
         </div>
-        <div className="h-4"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
       </div>
 
       <NoteList notes={notes} max={2} onFilter={onFilter} />

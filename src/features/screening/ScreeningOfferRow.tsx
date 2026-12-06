@@ -366,6 +366,8 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
             </button>
           </>
         )}
+        {/* JÁ HABILITOU · N no canto superior direito da foto */}
+        <div className="absolute right-2 top-2 z-10 flex flex-col items-end"><SellerEnabledTag offer={offer} /></div>
         <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
           <TermTag terms={offer.matched_terms} />
           <MileageTag offer={offer} />
@@ -411,10 +413,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       {/* Pré-seleção: dados, avisos e avaliação */}
       <div className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-5 dark:border-neutral-800 md:w-[320px] md:border-l md:border-t-0">
         <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate">Agente: {offer.manager_name || "—"}</span>
-            <SellerEnabledTag offer={offer} />
-          </div>
+          <div className="truncate">Agente: {offer.manager_name || "—"}</div>
           {/* FIPE (carros e caminhões): código, valor e % do lote; versão no title */}
           <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />
           <div className="truncate">
