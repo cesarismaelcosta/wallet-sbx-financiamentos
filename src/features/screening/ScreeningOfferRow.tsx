@@ -412,7 +412,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           </a>
         </div>
         <div className="mt-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-          Lote {data.lot_number || 1} · Oferta {data.offer_id}
+          Lote {data.lot_number || 1} · Oferta {data.offer_id}{year ? ` · ${year}` : ""}
           {/* Fora do leilão (Mercado Balcão etc.) a data não aparece na tag de modalidade: encerramento aqui */}
           {category !== "leilao_tradicional" && formattedDate !== "—" ? ` · Encerra ${formattedDate}` : ""}
         </div>
@@ -440,9 +440,9 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           <div className="truncate">
             {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}
           </div>
-          {/* Ano na linha de baixo (não corta com subcategoria longa) */}
+          {/* Ano ao lado do lote (coluna do meio), como no card vertical */}
           <div className="truncate">
-            {year ? `${year} · ` : ""}{!["preselected", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km ? `${mileageLabel(offer.mileage_km)} · ` : ""}
+            {!["preselected", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km ? `${mileageLabel(offer.mileage_km)} · ` : ""}
             {capitalDistanceLabel(offer.capital_distance_km) || "Distância da capital: —"}
             {offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}
           </div>
