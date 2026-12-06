@@ -107,6 +107,8 @@ export async function loginWithPopup(env: SuperbidEnv, returnTo: string): Promis
   return await new Promise<boolean>((resolve, reject) => {
     const channel = new BroadcastChannel(LOGIN_CHANNEL);
     let done = false;
+    // Recebeu a volta do login: a troca pelo token pode demorar mais que o popup fechar
+    let received = false;
     const finish = (fn: () => void) => {
       if (done) return;
       done = true;
@@ -117,12 +119,15 @@ export async function loginWithPopup(env: SuperbidEnv, returnTo: string): Promis
     };
     channel.onmessage = (e: MessageEvent<LoginMessage>) => {
       if (e.data?.type !== "superbid-login") return;
+      received = true;
       if (e.data.error || !e.data.code) return finish(() => reject(new Error("superbid_login_failed")));
       const params = new URLSearchParams({ code: e.data.code, state: e.data.state ?? "" });
       finishSuperbidLogin(params).then(() => finish(() => resolve(true)), (err) => finish(() => reject(err)));
     };
     // Janela fechada sem login
-    const timer = window.setInterval(() => { if (w.closed) window.setTimeout(() => finish(() => resolve(false)), 1500); }, 500);
+    const timer = window.setInterval(() => {
+      if (w.closed && !received) window.setTimeout(() => { if (!received) finish(() => resolve(false)); }, 1500);
+    }, 500);
   });
 }
 

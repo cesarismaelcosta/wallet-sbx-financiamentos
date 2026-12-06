@@ -137,9 +137,10 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
     }
   };
   const login = () => { void getToken(); };
-  const logout = async () => {
-    await superbidLogout();
+  // Sai na hora na tela; o encerramento na Superbid segue em segundo plano
+  const logout = () => {
     setSession(null);
+    void superbidLogout();
     toast.success("Você saiu do Webdesk.");
   };
 
@@ -303,7 +304,7 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
                 <div className={labelClass}>Webdesk</div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="truncate text-foreground" title="A alteração sai no seu nome">{session?.email || "usuário da Superbid"}</span>
-                  <Button variant="ghost" className="h-7 shrink-0 rounded-none px-2 text-xs" onClick={() => void logout()}>
+                  <Button variant="ghost" className="h-7 shrink-0 rounded-none px-2 text-xs" onClick={logout}>
                     <LogOut className="mr-1 h-3.5 w-3.5" /> Sair
                   </Button>
                 </div>
