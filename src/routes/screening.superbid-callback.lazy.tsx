@@ -28,6 +28,7 @@ function SuperbidCallbackPage() {
   const [error, setError] = useState<string | null>(null);
   // Trata a volta uma vez só (o efeito pode rodar 2 vezes em desenvolvimento)
   const started = useRef(false);
+  const [popupDone, setPopupDone] = useState(false);
 
   useEffect(() => {
     if (started.current) return;
@@ -39,6 +40,7 @@ function SuperbidCallbackPage() {
       const channel = new BroadcastChannel(LOGIN_CHANNEL);
       channel.postMessage(msg);
       channel.close();
+      setPopupDone(true);
       window.close();
       return;
     }
@@ -52,7 +54,9 @@ function SuperbidCallbackPage() {
 
   return (
     <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-      {error ? (
+      {popupDone ? (
+        <p>Login concluído. Pode fechar esta janela.</p>
+      ) : error ? (
         <>
           <AlertCircle className="h-6 w-6 text-destructive" />
           <p>{error}</p>

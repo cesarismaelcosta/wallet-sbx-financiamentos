@@ -351,14 +351,15 @@ Todo arquivo começa com um cabeçalho:
   com os motivos em `exclusion_reasons`; mudar filtro recalcula a busca (`recalculate_screening_search`).
 - FIPE (carros e caminhões): `_shared/fipe.ts` (parallelum, 500 consultas/dia sem token; reserva: site da
   FIPE). O motor consulta os pré-selecionados e aprovados novos no fim da busca; o resto, botão
-  "Consultar FIPE" (`fipe-lookup`). Fica só em `screening_offers.fipe_*` (não vai para a Superbid).
+  "Consultar FIPE" (`fipe-lookup`). Fica em `screening_offers.fipe_*`; o código vai para o Webdesk ao habilitar.
   Corte: `screening_searches.min_fipe_percent` (valor do lote abaixo desse % da FIPE → `below_fipe`).
   Busca com FIPE = `screening_searches.fipe_vehicle_type` (cars/trucks): só ela consulta a FIPE e só
   aprova lote com FIPE encontrada (`fipe_required`). O % mínimo é só o corte.
 - Financiamento na Superbid (`screening-financing` + `_shared/superbid-webdesk.ts`): token da própria
   pessoa (cliente público `platform-client`, realm `sbws`), nunca gravado; sessão só no sessionStorage,
   renovada enquanto o Screening está aberto e encerrada no "Sair". Habilitar = palavra da rota na
-  descrição + "Aceita financiamento" = Sim; Voltar/Retirar = tira a palavra + "Não".
+  descrição + "Aceita financiamento" = Sim + Código Fipe (o encontrado no Screening); Voltar/Retirar =
+  tira a palavra + "Não". Login do Webdesk em popup (a tela não recarrega).
 - E-mail diário: depois da busca agendada concluída sem erros, `_shared/screening-email.ts` lê
   `get_screening_daily_digest` e grava na `notification_outbox` (`SCREENING`) o e-mail dos usuários
   ativos, cada um só com as seções marcadas em `screening_users.email_alerts` (pré-selecionados novos,

@@ -14,13 +14,14 @@
  * POST { action: "logout", environment, refresh_token } -> { ok }  encerra a sessão na Superbid
  *   (sai do Webdesk também); chamada ao sair do Screening.
  * POST { action: "enable" | "back_to_approved" | "reject", screening_offer_id, superbid_token, reason? }
- *   enable           (Aprovados)   palavra da rota na descrição + "Aceita financiamento" = Sim → Habilitado
+ *   enable           (Aprovados)   palavra da rota na descrição + "Aceita financiamento" = Sim + Código Fipe
+ *                                  (FIPE encontrada no Screening) → Habilitado
  *   back_to_approved (Habilitados) tira a palavra + "Aceita financiamento" = Não → Aprovado
  *   reject           (Habilitados) idem, com motivo obrigatório → Retirado
  *   Passos: 1. lote no status certo (get_screening_financing_target); 2. ambiente pelo emissor do
  *   token; oferta na API pública → produto; 3. produto no Webdesk (GET), na categoria da busca
  *   (Carros 10000, Caminhões 10022); 4. PUT; 5. confere a palavra na oferta pública (verified);
- *   6. grava a mudança e o histórico (save_screening_financing). O Código Fipe não vai para a Superbid.
+ *   6. grava a mudança e o histórico (save_screening_financing).
  *   -> 200 { ok, status, product_id, environment, keyword_changed, verified }
  * Erros (código, nunca o texto da Superbid): unauthenticated, google_only, forbidden, invalid_payload,
  *   not_found, invalid_status, reason_required, keyword_not_configured, superbid_login_required,
@@ -147,7 +148,7 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     if (info.exp * 1000 < Date.now()) return { status: 401, data: { error: "superbid_session_expired" } };
 
     const [row] = await sql`select public.get_screening_financing_target(${id}::uuid) as r`;
-    const target = (row?.r ?? {}) as { ok?: boolean; error?: string; offer_id?: number; status?: string; search_key?: string; keyword?: string };
+    const target = (row?.r ?? {}) as { ok?: boolean; error?: string; offer_id?: number; status?: string; search_key?: string; keyword?: string; fipe?: { code?: string | null; status?: string | null } };
     if (target.ok !== true) return { status: 404, data: { error: "not_found" } };
     if (target.status !== expected[action]) return { status: 409, data: { error: "invalid_status", status: target.status } };
     const keyword = String(target.keyword ?? "").trim();
@@ -160,7 +161,9 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     if (on && allowed.length && !allowed.includes(Number(product.categoryId))) {
       return { status: 422, data: { error: "category_mismatch", category_id: product.categoryId } };
     }
-    const result = await setFinancing(info.env, token, product, keyword, on);
+    // Código Fipe do Screening (FIPE encontrada) vai junto ao habilitar
+    const fipeCode = target.fipe?.status === "found" && /^\d{6}-\d$/.test(String(target.fipe?.code ?? "")) ? String(target.fipe?.code) : null;
+    const result = await setFinancing(info.env, token, product, keyword, on, fipeCode);
 
     // Confere na oferta pública (a Superbid reflete na hora; se não, segue e avisa)
     let verified = false;

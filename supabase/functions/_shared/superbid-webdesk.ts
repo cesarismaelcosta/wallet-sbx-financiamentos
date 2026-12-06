@@ -14,8 +14,8 @@
  *   do "Salvar Alterações" do Webdesk. O PUT aceita só os campos enviados.
  * - Oferta: API pública de ofertas (`offer-query`), para achar produto e confirmar a descrição.
  * Campos do financiamento no produto: `ccf.financiamento = { codigofipe, aceitafinanciamento }`
- * (grupo "Financiamento" das categorias Carros 10000 e Caminhões 10022). Só `aceitafinanciamento`
- * é gravado; o Código Fipe fica no nosso banco.
+ * (grupo "Financiamento" das categorias Carros 10000 e Caminhões 10022). Habilitar grava os dois
+ * (codigofipe = FIPE encontrada no Screening); desligar grava só aceitafinanciamento = Não.
  * - Sair: `logout` encerra a sessão no Keycloak (POST /logout com o refresh token).
  *
  * @author César Ismael Pereira da Costa
@@ -132,11 +132,12 @@ export function removeKeyword(desc: string, keyword: string): string {
 
 /**
  * Liga (on) ou desliga o financiamento no produto do Webdesk:
- * - on:  palavra da rota na descrição (`<p>palavra</p>`, se faltar) e "Aceita financiamento" = Sim;
- * - off: tira a palavra da descrição e "Aceita financiamento" = Não.
- * O Código Fipe não é gravado na Superbid (fica só no nosso banco). Mantém o resto do produto.
+ * - on:  palavra da rota na descrição (`<p>palavra</p>`, se faltar), "Aceita financiamento" = Sim e
+ *        o Código Fipe gravado no Screening (campo codigofipe), quando houver;
+ * - off: tira a palavra da descrição e "Aceita financiamento" = Não (Código Fipe fica como está).
+ * Mantém o resto do produto.
  */
-export async function setFinancing(env: SuperbidEnv, token: string, p: Record<string, unknown>, keyword: string, on: boolean) {
+export async function setFinancing(env: SuperbidEnv, token: string, p: Record<string, unknown>, keyword: string, on: boolean, fipeCode: string | null = null) {
   const desc = String(p.detailedDesc ?? "");
   const hasKeyword = desc.toLowerCase().includes(keyword.toLowerCase());
   const ccf = (p.ccf && typeof p.ccf === "object" && !Array.isArray(p.ccf)) ? p.ccf as Record<string, unknown> : {};
@@ -158,7 +159,14 @@ export async function setFinancing(env: SuperbidEnv, token: string, p: Record<st
     externalId: p.externalId,
     photoIllustrative: p.photoIllustrative,
     inConditions: p.inConditions,
-    ccf: { ...ccf, financiamento: { ...((ccf.financiamento as Record<string, unknown>) ?? {}), aceitafinanciamento: on ? "Sim" : "Não" } },
+    ccf: {
+      ...ccf,
+      financiamento: {
+        ...((ccf.financiamento as Record<string, unknown>) ?? {}),
+        aceitafinanciamento: on ? "Sim" : "Não",
+        ...(on && fipeCode ? { codigofipe: fipeCode } : {}),
+      },
+    },
   };
   const res = await fetch(`${SUPERBID_URLS[env].cortex}/product/${p.productId}`, {
     method: "PUT", headers: webdeskHeaders(token), body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS),

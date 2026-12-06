@@ -21,7 +21,7 @@
  * Quem chama: mesma regra da `screening-run` — sessão Google do Supabase Auth (isGoogleSession;
  * em homologação, SAML) e perfil manager ou admin no Screening (grava no lote).
  * Erros: 401 unauthenticated · 403 google_only / forbidden · 400 invalid_payload · 404 not_found.
- * O Código Fipe fica só no nosso banco (não vai para a Superbid). Sem secret.
+ * A consulta grava a FIPE no nosso banco; o Código Fipe vai para o Webdesk ao habilitar (screening-financing). Sem secret.
  *
  * -------------------------------------------------------------------------
  * [BANCO] migração 20261206110000_screening_fipe (SQL completo na migração)

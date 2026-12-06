@@ -6,7 +6,7 @@
  * - enable (aba Aprovados): palavra da rota na descrição e "Aceita financiamento" = Sim → Habilitado;
  * - back_to_approved (aba Habilitados): tira a palavra e "Aceita financiamento" = Não → Aprovado;
  * - reject (aba Habilitados): idem, com motivo obrigatório → Retirado.
- * FIPE (só no nosso banco, não vai para a Superbid): mostra a gravada e o % do valor do lote; sem
+ * FIPE (gravada no Screening; o código vai para o Webdesk ao habilitar): mostra a gravada e o % do valor do lote; sem
  * consulta, "Consultar FIPE"; com mais de uma versão, a pessoa escolhe (Edge Function fipe-lookup).
  * Login do Webdesk (`superbid-login.ts`) no ambiente escolhido, numa janela pequena (popup): esta
  * janela fica aberta e, na ação sem sessão (ou vencida), o login abre e a ação continua sozinha.
@@ -40,7 +40,7 @@ export type FinancingRequest = { offer: ScreeningOffer; action: FinancingAction;
 const TEXTS: Record<FinancingAction, { title: string; description: string; button: string; done: string }> = {
   enable: {
     title: "Habilitar financiamento",
-    description: 'Grava no produto da Superbid a palavra de financiamento na descrição e "Aceita financiamento" = Sim. O lote passa a Habilitado.',
+    description: 'Grava no produto do Webdesk a palavra de financiamento na descrição, o Código Fipe e "Aceita financiamento" = Sim. O lote passa a Habilitado.',
     button: "Habilitar financiamento",
     done: "Financiamento habilitado na Superbid.",
   },

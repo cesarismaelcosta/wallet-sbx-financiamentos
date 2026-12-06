@@ -79,9 +79,17 @@ export async function startSuperbidLogin(env: SuperbidEnv, returnTo: string) {
 export const LOGIN_CHANNEL = "screening-superbid-login";
 export type LoginMessage = { type: "superbid-login"; code: string | null; state: string | null; error: string | null };
 
-/** Login aberto no popup? (a página de volta lê o que a aba de origem guardou antes de abrir). */
+const POPUP_NAME = "superbid-login";
+// state do login aberto no popup (localStorage: o popup não vê o sessionStorage da aba de origem).
+// Só o state (não é segredo); apagado quando o login termina.
+const POPUP_STATE_KEY = "screening.superbid.popup_state";
+
+/** Esta janela é o popup do login? (state da volta = o guardado pela aba de origem, ou nome da janela). */
 export function isPopupLogin(): boolean {
-  return !!read<{ popup?: boolean }>(PENDING_KEY)?.popup;
+  let state: string | null = null;
+  try { state = localStorage.getItem(POPUP_STATE_KEY); } catch { /* sem storage */ }
+  const back = new URLSearchParams(window.location.search).get("state");
+  return (!!state && state === back) || window.name === POPUP_NAME;
 }
 
 /**
@@ -91,9 +99,11 @@ export function isPopupLogin(): boolean {
  */
 export async function loginWithPopup(env: SuperbidEnv, returnTo: string): Promise<boolean> {
   // Abre já (no clique), senão o navegador bloqueia; o endereço do login vem logo depois
-  const w = window.open("", "superbid-login", "popup,width=520,height=680");
+  const w = window.open("", POPUP_NAME, "popup,width=520,height=680");
   if (!w) throw new Error("popup_blocked");
-  w.location.href = await authUrl(env, returnTo, true);
+  const url = await authUrl(env, returnTo, true);
+  try { localStorage.setItem(POPUP_STATE_KEY, new URL(url).searchParams.get("state") ?? ""); } catch { /* sem storage */ }
+  w.location.href = url;
   return await new Promise<boolean>((resolve, reject) => {
     const channel = new BroadcastChannel(LOGIN_CHANNEL);
     let done = false;
@@ -102,6 +112,7 @@ export async function loginWithPopup(env: SuperbidEnv, returnTo: string): Promis
       done = true;
       window.clearInterval(timer);
       channel.close();
+      try { localStorage.removeItem(POPUP_STATE_KEY); } catch { /* sem storage */ }
       fn();
     };
     channel.onmessage = (e: MessageEvent<LoginMessage>) => {

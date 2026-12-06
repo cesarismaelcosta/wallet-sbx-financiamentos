@@ -1094,7 +1094,7 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Como a FIPE entra no Screening?",
-                    a: <>Carros e caminhões. O valor fica só no nosso banco (<Code>screening_offers.fipe_*</Code>), não vai para a Superbid; serve para o corte "Valor mínimo em % da FIPE" da busca (abaixo disso, Fora dos filtros com o motivo "Abaixo da FIPE": provável sinistro).</>,
+                    a: <>Carros e caminhões. O valor fica no nosso banco (<Code>screening_offers.fipe_*</Code>); o Código Fipe vai para o Webdesk ao habilitar o financiamento. Serve para o corte "Valor mínimo em % da FIPE" da busca (abaixo disso, Fora dos filtros com o motivo "Abaixo da FIPE": provável sinistro).</>,
                     bullets: [
                       <>Motor: no fim da busca, consulta os pré-selecionados e aprovados ainda sem FIPE (até 60 por execução), pelo título e ano (<Code>_shared/fipe.ts</Code>).</>,
                       <>Fonte: <Code>fipe.parallelum.com.br</Code>, gratuita, 500 consultas por dia sem token (sem secret); reserva: site oficial da FIPE.</>,
