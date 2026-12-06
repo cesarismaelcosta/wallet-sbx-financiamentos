@@ -563,7 +563,7 @@ function ScreeningOffersPage() {
                   loading={false}
                   onSimulate={noop}
                   onOpen={() => setDetailOffer(offer)}
-                  photoBadge={offer.is_private_event || offer.is_expired || offer.matched_terms?.length || (offer.status === "preselected" && offer.mileage_km) ? (
+                  photoBadge={offer.is_private_event || offer.is_expired || offer.matched_terms?.length || (["preselected", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km) ? (
                     <div className="flex flex-col items-start gap-1">
                       <TermTag terms={offer.matched_terms} />
                       <MileageTag offer={offer} />
@@ -723,9 +723,11 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
         {/* FIPE (carros e caminhões): código, valor e % do lote; linha vazia nas outras buscas (cards alinhados) */}
         <div className="h-4">{isFipeSearch(offer) && <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />}</div>
         <div className="truncate">
-          {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
-          {offer.status !== "preselected" && offer.mileage_km ? ` · ${mileageLabel(offer.mileage_km)}` : ""}
-          {offer.capital_distance_km !== null ? ` · ${capitalDistanceLabel(offer.capital_distance_km)}` : ""}
+          {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}
+        </div>
+        {/* Ano na linha de baixo (não corta com subcategoria longa) */}
+        <div className="truncate">
+          {[year, ["preselected", "enabled", "enabled_error"].includes(offer.status) ? "" : mileageLabel(offer.mileage_km), offer.capital_distance_km !== null ? capitalDistanceLabel(offer.capital_distance_km) : ""].filter(Boolean).join(" · ") || "\u00a0"}
         </div>
         <div className="h-4"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
       </div>

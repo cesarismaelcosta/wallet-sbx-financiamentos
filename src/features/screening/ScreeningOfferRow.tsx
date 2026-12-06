@@ -66,6 +66,8 @@ export function NoteList({ notes, max, onFilter, wrap }: { notes: Note[]; max?: 
   }
   const hidden = notes.slice(shown.length);
   const hiddenTitle = hidden.map((n) => n.title ?? n.text).join("\n");
+  // Sem aviso: não reserva espaço (o card vertical ficava com um vazio grande antes dos botões)
+  if (notes.length === 0) return null;
   return (
     <ul className={max ? `space-y-1 overflow-hidden ${max === 2 ? "h-13" : ""}` : "space-y-1"}>
       {shown.map((note, i) => {
@@ -118,7 +120,8 @@ export function EventChip({ offer, onFilterEvent }: { offer: ScreeningOffer; onF
 
 /** Tag azul na foto com a quilometragem (só nos pré-selecionados). */
 export function MileageTag({ offer }: { offer: ScreeningOffer }) {
-  if (offer.status !== "preselected" || !offer.mileage_km) return null;
+  // Pré-selecionados, Habilitados e Habilitado com erro
+  if (!["preselected", "enabled", "enabled_error"].includes(offer.status) || !offer.mileage_km) return null;
   return (
     <span className="rounded-none bg-[#2246A7] px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">
       {mileageLabel(offer.mileage_km)}
@@ -234,15 +237,15 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
 }
 
 /**
- * Tag "JÁ HABILITOU · N" (Pré-selecionados e Aprovados): o vendedor já teve N outros lotes Habilitados
- * (ou Habilitado com erro), inclusive encerrados.
+ * Tag "JÁ HABILITOU · N" (Pré-selecionados, Aprovados, Habilitados e Habilitado com erro; preta, como
+ * "Vencido"): o vendedor já teve N outros lotes Habilitados (ou Habilitado com erro), inclusive encerrados.
  */
 export function SellerEnabledTag({ offer }: { offer: ScreeningOffer }) {
   const n = Number(offer.seller_enabled_count ?? 0);
-  if (!n || (offer.status !== "preselected" && offer.status !== "approved")) return null;
+  if (!n || !["preselected", "approved", "enabled", "enabled_error"].includes(offer.status)) return null;
   return (
     <span
-      className="shrink-0 rounded-none bg-[#2246A7] px-1.5 py-0.5 font-mono text-[9px] font-light uppercase tracking-[0.12em] text-white"
+      className="shrink-0 rounded-none bg-neutral-900/80 px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white"
       title={`Este vendedor (${offer.seller_name || offer.seller_id || "—"}) já teve ${n} ${n === 1 ? "lote habilitado" : "lotes habilitados"} no Screening (financiamento ligado na Superbid).`}
     >
       JÁ HABILITOU · {n}
@@ -385,7 +388,11 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
             <ExternalLink size={16} />
           </a>
         </div>
-        <div className="mt-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Lote {data.lot_number || 1} · Oferta {data.offer_id}</div>
+        <div className="mt-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+          Lote {data.lot_number || 1} · Oferta {data.offer_id}
+          {/* Fora do leilão (Mercado Balcão etc.) a data não aparece na tag de modalidade: encerramento aqui */}
+          {category !== "leilao_tradicional" && formattedDate !== "—" ? ` · Encerra ${formattedDate}` : ""}
+        </div>
         {/* shrink-0: na coluna flex o título com line-clamp encolhia e cortava a 3ª linha pela metade; assim fica em 2 linhas com "..." */}
         <div onClick={onOpen} className="line-clamp-2 shrink-0 cursor-pointer text-xs font-medium uppercase leading-snug text-neutral-900 hover:underline dark:text-neutral-100" title={data.offer_description}>
           {data.offer_description || "Produto sem descrição"}
@@ -411,10 +418,11 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           {/* FIPE (carros e caminhões): código, valor e % do lote; versão no title */}
           <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />
           <div className="truncate">
-            {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
-            {offer.status !== "preselected" && offer.mileage_km ? ` · ${mileageLabel(offer.mileage_km)}` : ""}
+            {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}
           </div>
+          {/* Ano na linha de baixo (não corta com subcategoria longa) */}
           <div className="truncate">
+            {year ? `${year} · ` : ""}{!["preselected", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km ? `${mileageLabel(offer.mileage_km)} · ` : ""}
             {capitalDistanceLabel(offer.capital_distance_km) || "Distância da capital: —"}
             {offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}
           </div>

@@ -467,6 +467,10 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
                 <ExternalLink size={18} strokeWidth={1.5} />
               </a>
             </div>
+            {/* Fora do leilão a tag não traz a data: encerramento na linha de baixo (ao lado cortava) */}
+            {!isLeilao && formattedDate !== "—" && (
+              <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Encerra {formattedDate}</div>
+            )}
 
             <h3
               onClick={onOpen}
