@@ -404,14 +404,15 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       </div>
 
       {/* Dados do lote (como a lista da Superbid) */}
-      <div className="flex min-w-0 flex-1 flex-col px-5 py-4">
-        <div className="flex items-start justify-between gap-3">
+      {/* Altura fixa (220 px): linhas com shrink-0 para nenhuma ser espremida/cortada; espaços menores */}
+      <div className="flex min-w-0 flex-1 flex-col px-5 py-3">
+        <div className="flex shrink-0 items-start justify-between gap-3">
           <ModalityTag category={category} formattedDate={formattedDate} />
           <a href={getSuperbidUrl(data)} target="_blank" rel="noopener noreferrer" title="Ver na Superbid" className="text-neutral-400 transition-colors hover:text-neutral-900 dark:hover:text-neutral-100">
             <ExternalLink size={16} />
           </a>
         </div>
-        <div className="mt-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+        <div className="mt-1.5 shrink-0 truncate text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
           Lote {data.lot_number || 1} · Oferta {data.offer_id}{year ? ` · ${year}` : ""}
           {/* Fora do leilão (Mercado Balcão etc.) a data não aparece na tag de modalidade: encerramento aqui */}
           {category !== "leilao_tradicional" && formattedDate !== "—" ? ` · Encerra ${formattedDate}` : ""}
@@ -421,11 +422,11 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           {data.offer_description || "Produto sem descrição"}
         </div>
         {/* Categoria entre o título e a localização (sai da coluna da direita) */}
-        <div className="mt-1 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+        <div className="mt-1 shrink-0 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
           {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}
           {offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}
         </div>
-        <div className="mt-1 flex min-w-0 items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
+        <div className="mt-1 flex min-w-0 shrink-0 items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
           {locationDisplay && (
             <span className="flex shrink-0 items-center gap-1">
               <MapPin size={12} /> {locationDisplay}
@@ -434,8 +435,8 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           )}
           {sellerName && <span className="truncate uppercase">{sellerName}</span>}
         </div>
-        <div className="mt-1"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
-        <div className="mt-auto pt-3">
+        <div className="mt-1 shrink-0"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
+        <div className="mt-auto shrink-0 pt-2">
           <div className="text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">{priceLabel}</div>
           <div className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">{price}</div>
         </div>
