@@ -420,6 +420,10 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
         <div onClick={onOpen} className="line-clamp-2 shrink-0 cursor-pointer text-xs font-medium uppercase leading-snug text-neutral-900 hover:underline dark:text-neutral-100" title={data.offer_description}>
           {data.offer_description || "Produto sem descrição"}
         </div>
+        {/* Categoria entre o título e a localização (sai da coluna da direita) */}
+        <div className="mt-1 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+          {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}
+        </div>
         <div className="mt-1 flex min-w-0 items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
           {locationDisplay && <span className="flex shrink-0 items-center gap-1"><MapPin size={12} /> {locationDisplay}</span>}
           {sellerName && <span className="truncate uppercase">{sellerName}</span>}
@@ -437,9 +441,6 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           <ManagerChip offer={offer} onFilter={onFilter} />
           {/* FIPE (carros e caminhões): código, valor e % do lote; versão no title */}
           <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />
-          <div className="truncate">
-            {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}
-          </div>
           {/* Ano ao lado do lote (coluna do meio), como no card vertical */}
           <div className="truncate">
             {!["preselected", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km ? `${mileageLabel(offer.mileage_km)} · ` : ""}
