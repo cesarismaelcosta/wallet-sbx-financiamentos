@@ -5,7 +5,8 @@
  * `useWebdeskSession`: ambiente (produção/staging, lembrado nesta aba), sessão da Superbid desta aba,
  * login na página toda (`superbid-login.ts`) e, quando a janela reabre na volta do login, a troca do
  * código pelo token ("Entrando no Webdesk…" dentro da janela).
- * `WebdeskBlock`: "Ambiente do Webdesk" (com aviso em staging) e, no fim separado por uma linha,
+ * `WebdeskBlock`: "Ambiente do Webdesk" (só sem VITE_SBX_ENVIRONMENT; com ela, o ambiente é fixo,
+ * como no login do cliente) e, no fim separado por uma linha,
  * "WEBDESK e-mail Sair" — ou "Entrar no Webdesk".
  * Pendência do login (FINANCING_PENDING_KEY): o que reabrir na volta — janela individual (lote,
  * ação, motivo) ou em lote (lotes) — e se a ação já tinha sido pedida (resume: continua sozinha).
@@ -20,6 +21,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ScreeningError, screeningErrorMessage, type FinancingAction, type ScreeningOffer } from "@/features/screening/screening-api";
+import { getDefaultSbxEnvironment, isEnvironmentLocked } from "@/services/session";
 import {
   completeLoginReturn, ensureSuperbidToken, getSuperbidSession, hasLoginReturn, startSuperbidLogin, superbidLogout,
   type SuperbidEnv,
@@ -57,7 +59,9 @@ const returnTo = () => window.location.pathname + window.location.search;
  * código na volta do login (resume = a ação já tinha sido pedida).
  */
 export function useWebdeskSession(open: boolean, onLoggedIn?: () => void) {
+  // VITE_SBX_ENVIRONMENT preenchido (produção): ambiente fixo, sem escolha na tela
   const [env, setEnvState] = useState<SuperbidEnv>(() => {
+    if (isEnvironmentLocked()) return getDefaultSbxEnvironment();
     try { return sessionStorage.getItem(ENV_KEY) === "staging" ? "staging" : "production"; } catch { return "production"; }
   });
   const [session, setSession] = useState(getSuperbidSession);
@@ -86,6 +90,7 @@ export function useWebdeskSession(open: boolean, onLoggedIn?: () => void) {
   }, [open]);
 
   const setEnv = (value: SuperbidEnv) => {
+    if (isEnvironmentLocked()) return;
     setEnvState(value);
     try { sessionStorage.setItem(ENV_KEY, value); } catch { /* aba sem storage */ }
   };
@@ -115,20 +120,20 @@ const labelClass = "text-[10px] font-semibold uppercase tracking-wider text-mute
 export function WebdeskBlock({ ws, onLogin }: { ws: ReturnType<typeof useWebdeskSession>; onLogin: () => void }) {
   return (
     <>
-      <div className="space-y-2">
-        <div className={labelClass}>Ambiente do Webdesk</div>
-        <div className="flex gap-4">
-          {(["production", "staging"] as const).map((value) => (
-            <Label key={value} className="flex cursor-pointer items-center gap-2 text-xs font-normal">
-              <input type="radio" name="superbid-env" checked={ws.env === value} onChange={() => ws.setEnv(value)} />
-              {value === "production" ? "Produção" : "Staging (teste)"}
-            </Label>
-          ))}
+      {/* Escolha do ambiente só sem VITE_SBX_ENVIRONMENT (dev e homologação) */}
+      {!isEnvironmentLocked() && (
+        <div className="space-y-2">
+          <div className={labelClass}>Ambiente do Webdesk</div>
+          <div className="flex gap-4">
+            {(["production", "staging"] as const).map((value) => (
+              <Label key={value} className="flex cursor-pointer items-center gap-2 text-xs font-normal">
+                <input type="radio" name="superbid-env" checked={ws.env === value} onChange={() => ws.setEnv(value)} />
+                {value === "production" ? "Produção" : "Staging (teste)"}
+              </Label>
+            ))}
+          </div>
         </div>
-        {ws.env === "staging" && (
-          <div className="text-muted-foreground">Os lotes do Screening são de produção: em staging a oferta só existe se for um lote de teste.</div>
-        )}
-      </div>
+      )}
       <div className="space-y-1 border-t border-border pt-3">
         <div className={labelClass}>Webdesk</div>
         {ws.loggingIn ? (

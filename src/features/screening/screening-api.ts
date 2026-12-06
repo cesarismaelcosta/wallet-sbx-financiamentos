@@ -240,12 +240,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   superbid_login_required: "Entre no Webdesk para gravar o financiamento.",
   superbid_login_failed: "Não foi possível entrar no Webdesk. Tente de novo.",
   superbid_session_expired: "Sua sessão do Webdesk expirou. Entre de novo.",
-  webdesk_forbidden: "Seu usuário da Superbid não tem acesso ao Webdesk.",
-  offer_not_found: "Oferta não encontrada na Superbid (confira o ambiente escolhido).",
-  product_not_found: "Produto não encontrado no Webdesk deste ambiente (os lotes do Screening são de produção).",
-  offer_unavailable: "A Superbid não respondeu. Tente de novo.",
-  product_unavailable: "Não foi possível ler o produto na Superbid.",
-  product_update_failed: "A Superbid não aceitou a alteração do produto.",
+  offer_not_found: "A API de ofertas da Superbid não devolveu esta oferta.",
   category_mismatch: "O produto está em outra categoria na Superbid. Ajuste no Webdesk.",
   keyword_not_configured: "A rota desta busca não tem palavra de financiamento.",
   superbid_unavailable: "A Superbid não respondeu. Tente de novo.",
@@ -286,8 +281,9 @@ export function screeningErrorMessage(code: string | null | undefined): string {
 
 /** Erro com o código devolvido pelo banco ou pela Edge Function. */
 export class ScreeningError extends Error {
-  constructor(public readonly code: string) {
-    super(screeningErrorMessage(code));
+  /** message: texto pronto (ex.: resposta da Superbid como veio); sem ele, o texto do código. */
+  constructor(public readonly code: string, message?: string) {
+    super(message ?? screeningErrorMessage(code));
     this.name = "ScreeningError";
   }
 }
@@ -443,7 +439,14 @@ export async function startManualScreeningRun(searchId: string | null, mode: "in
 /** Lê o código de erro devolvido por uma Edge Function. */
 async function edgeError(error: unknown, fallback: string): Promise<ScreeningError> {
   const payload = await (error as { context?: Response }).context?.json?.().catch(() => null);
-  return new ScreeningError(typeof payload?.error === "string" ? payload.error : fallback);
+  const code = typeof payload?.error === "string" ? payload.error : fallback;
+  // Resposta da Superbid/Webdesk: mostra o status e o texto como vieram (sem interpretar)
+  if (code === "webdesk_error") {
+    const status = typeof payload?.http_status === "number" ? payload.http_status : "?";
+    const detail = typeof payload?.detail === "string" && payload.detail ? `: ${payload.detail}` : " (sem texto na resposta)";
+    return new ScreeningError(code, `Superbid respondeu HTTP ${status}${detail}`);
+  }
+  return new ScreeningError(code);
 }
 
 export type FipeCandidate = { brand: string; model: string; model_year: number; fipe_code: string; price: string | null; reference_month: string | null };

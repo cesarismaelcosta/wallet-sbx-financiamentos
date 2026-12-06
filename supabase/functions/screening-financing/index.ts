@@ -23,10 +23,11 @@
  *   (Carros 10000, Caminhões 10022); 4. PUT; 5. grava a mudança e o histórico
  *   (save_screening_financing). Sem consulta à API de ofertas depois (o Webdesk já respondeu).
  *   -> 200 { ok, status, product_id, environment, keyword_changed }
- * Erros (código, nunca o texto da Superbid): unauthenticated, google_only, forbidden, invalid_payload,
+ * Erros (código; só webdesk_error traz o texto da resposta da Superbid): unauthenticated, google_only, forbidden, invalid_payload,
  *   not_found, invalid_status, reason_required, keyword_not_configured, superbid_login_required,
- *   superbid_session_expired, webdesk_forbidden, offer_not_found, product_not_found, category_mismatch,
- *   product_update_failed, superbid_unavailable.
+ *   superbid_session_expired (Webdesk 401), webdesk_error (outra resposta da Superbid/Webdesk: devolve
+ *   http_status e detail = texto da resposta, como veio), offer_not_found (API de ofertas sem a oferta),
+ *   category_mismatch, superbid_unavailable (sem resposta).
  *
  * -------------------------------------------------------------------------
  * [BANCO] migração 20261206120000_screening_financing (SQL completo na migração)
@@ -182,8 +183,8 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     return { status: 200, data: { ok: true, status: s.status, product_id: offer.productId, environment: info.env, keyword_changed: result.keywordChanged } };
   } catch (err) {
     if (err instanceof SuperbidError) {
-      logError("[screening-financing] Superbid", err, { code: err.code });
-      return { status: err.status, data: { error: err.code } };
+      logError("[screening-financing] Superbid", err, { code: err.code, http_status: err.httpStatus, response: err.responseText });
+      return { status: err.status, data: { error: err.code, http_status: err.httpStatus, detail: err.responseText || null } };
     }
     logError("[screening-financing] Falha inesperada", err);
     return { status: 502, data: { error: "superbid_unavailable" } };

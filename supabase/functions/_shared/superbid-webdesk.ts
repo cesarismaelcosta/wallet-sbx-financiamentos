@@ -39,11 +39,21 @@ export const SUPERBID_URLS: Record<SuperbidEnv, { sso: string; cortex: string; o
 export const SUPERBID_CLIENT_ID = "platform-client";
 const TIMEOUT_MS = 10000;
 
-/** Erro com código para a tela (nunca o texto da Superbid). */
+/**
+ * Erro da Superbid para a tela: código, e — quando veio de uma resposta HTTP da Superbid/Webdesk —
+ * o status e o texto da resposta (até 300 caracteres), mostrados como vieram, sem interpretação.
+ */
 export class SuperbidError extends Error {
-  constructor(public code: string, public status = 502, detail = "") {
+  constructor(public code: string, public status = 502, detail = "", public httpStatus: number | null = null, public responseText = "") {
     super(`${code}${detail ? `: ${detail}` : ""}`);
   }
+}
+
+/** Erro de uma resposta HTTP da Superbid/Webdesk: 401 = sessão expirada (pede login); outros, como vieram. */
+async function httpError(res: Response, where: string): Promise<SuperbidError> {
+  const text = (await res.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 300);
+  const code = res.status === 401 ? "superbid_session_expired" : "webdesk_error";
+  return new SuperbidError(code, res.status === 401 ? 401 : 502, `${where} HTTP ${res.status}`, res.status, text);
 }
 
 /** Ambiente pelo emissor do token; token fora do Keycloak da Superbid = null. */
@@ -97,7 +107,7 @@ export async function fetchOffer(env: SuperbidEnv, offerId: number) {
     headers: { Accept: "application/json", Origin: "https://www.superbid.net", Referer: "https://www.superbid.net/" },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (!res.ok) throw new SuperbidError("offer_unavailable", 502, String(res.status));
+  if (!res.ok) throw await httpError(res, "offer-query");
   const json = (await res.json()) as { offers?: Record<string, unknown>[] };
   const offer = json.offers?.[0];
   if (!offer) throw new SuperbidError("offer_not_found", 404);
@@ -115,10 +125,7 @@ function webdeskHeaders(token: string) {
 /** Produto no Webdesk (403 = a pessoa não tem acesso ao Webdesk). */
 export async function getProduct(env: SuperbidEnv, token: string, productId: number): Promise<Record<string, unknown>> {
   const res = await fetch(`${SUPERBID_URLS[env].cortex}/product/${productId}`, { headers: webdeskHeaders(token), signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (res.status === 401) throw new SuperbidError("superbid_session_expired", 401);
-  if (res.status === 403) throw new SuperbidError("webdesk_forbidden", 403);
-  if (res.status === 404) throw new SuperbidError("product_not_found", 404);
-  if (!res.ok) throw new SuperbidError("product_unavailable", 502, String(res.status));
+  if (!res.ok) throw await httpError(res, "GET product");
   return (await res.json()) as Record<string, unknown>;
 }
 
@@ -172,9 +179,7 @@ export async function setFinancing(env: SuperbidEnv, token: string, p: Record<st
   const res = await fetch(`${SUPERBID_URLS[env].cortex}/product/${p.productId}`, {
     method: "PUT", headers: webdeskHeaders(token), body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS),
   });
-  if (res.status === 401) throw new SuperbidError("superbid_session_expired", 401);
-  if (res.status === 403) throw new SuperbidError("webdesk_forbidden", 403);
-  if (!res.ok) throw new SuperbidError("product_update_failed", 502, `${res.status} ${(await res.text()).slice(0, 200)}`);
+  if (!res.ok) throw await httpError(res, "PUT product");
   return { keywordChanged: on ? !hasKeyword : hasKeyword };
 }
 
