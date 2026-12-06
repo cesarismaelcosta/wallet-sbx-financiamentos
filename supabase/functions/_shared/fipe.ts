@@ -212,15 +212,26 @@ async function lookupWith(src: Source, type: FipeVehicleType, title: string, yea
   const scored = cands
     .map((m) => ({ m, score: extra.filter((w) => hits(m.name, w)).length }))
     .sort((a, b) => b.score - a.score);
-  const top = scored[0].score;
-  const pool = scored.filter((s) => s.score === top).map((s) => s.m).slice(0, MAX_MODELS_CHECKED);
+  // Número do modelo no título (ex.: 11180): se algum candidato tem, fica só com esses
+  const nums = parsed.tokens.slice(0, 4).filter((w) => /^\d{3,}/.test(w) && !/^\d+X\d+$/.test(w)).map((w) => w.replace(/[A-Z]+$/, ""));
+  const withNum = nums.length ? scored.filter((x) => nums.some((n) => flat(x.m.name).includes(n))) : [];
+  const ranked = withNum.length ? withNum : scored;
 
+  // Do maior desempate para o menor: a versão com mais palavras pode não ter o ano do lote
+  // (ex.: "11-180 Delivery 4x2 (E6)" só a partir de 2023; 2022 está em "11-180 Delivery (E5)").
+  // Para no primeiro nível que tiver o ano; no máximo MAX_MODELS_CHECKED modelos.
   const out: FipeCandidate[] = [];
-  for (const m of pool) {
-    const ys = await src.years(type, brand.code, m.code);
-    const y = ys.find((v) => String(v.code).startsWith(String(year)));
-    if (y) out.push(await src.value(type, brand.code, m.code, String(y.code)));
-    if (out.length >= MAX_CANDIDATES) break;
+  let checked = 0;
+  const levels = [...new Set(ranked.map((x) => x.score))];
+  for (const level of levels) {
+    for (const { m } of ranked.filter((x) => x.score === level)) {
+      if (checked >= MAX_MODELS_CHECKED || out.length >= MAX_CANDIDATES) break;
+      checked++;
+      const ys = await src.years(type, brand.code, m.code);
+      const y = ys.find((v) => String(v.code).startsWith(String(year)));
+      if (y) out.push(await src.value(type, brand.code, m.code, String(y.code)));
+    }
+    if (out.length || checked >= MAX_MODELS_CHECKED) break;
   }
   if (!out.length) return { ...base, brand: brand.name, search, status: "not_found", reason: "year_not_in_fipe" };
   return { ...base, brand: brand.name, search, candidates: out, status: out.length === 1 ? "found" : "options", reason: null };
