@@ -19,19 +19,19 @@
  *   back_to_approved (Habilitados) tira a palavra + "Aceita financiamento" = Não → Aprovado
  *   reject           (Habilitados) idem, com motivo obrigatório → Retirado
  *   Passos: 1. lote no status certo (get_screening_financing_target); 2. ambiente pelo emissor do
- *   token; oferta na API pública → produto; 3. produto no Webdesk (GET), na categoria da busca
- *   (Carros 10000, Caminhões 10022); 4. PUT; 5. confere a palavra na oferta pública (verified);
- *   6. grava a mudança e o histórico (save_screening_financing).
- *   -> 200 { ok, status, product_id, environment, keyword_changed, verified }
+ *   token; produto guardado pelo motor (offer_data.offer.product_id; lote antigo: API pública); 3. produto no Webdesk (GET), na categoria da busca
+ *   (Carros 10000, Caminhões 10022); 4. PUT; 5. grava a mudança e o histórico
+ *   (save_screening_financing). Sem consulta à API de ofertas depois (o Webdesk já respondeu).
+ *   -> 200 { ok, status, product_id, environment, keyword_changed }
  * Erros (código, nunca o texto da Superbid): unauthenticated, google_only, forbidden, invalid_payload,
  *   not_found, invalid_status, reason_required, keyword_not_configured, superbid_login_required,
- *   superbid_session_expired, webdesk_forbidden, offer_not_found, category_mismatch,
+ *   superbid_session_expired, webdesk_forbidden, offer_not_found, product_not_found, category_mismatch,
  *   product_update_failed, superbid_unavailable.
  *
  * -------------------------------------------------------------------------
  * [BANCO] migração 20261206120000_screening_financing (SQL completo na migração)
  * -------------------------------------------------------------------------
- * get_screening_financing_target(p_screening_offer_id uuid) -> { ok, offer_id, status, closed_at,
+ * get_screening_financing_target(p_screening_offer_id uuid) -> { ok, offer_id, product_id (20261206150000), status, closed_at,
  *   search_key, keyword, title, model_year, fipe{code,value,status} }  (security definer; só db_edge_worker e service_role)
  * save_screening_financing(p_screening_offer_id uuid, p_actor text, p_payload jsonb) -> { ok, status }
  *   payload.action enable (approved→enabled, ENABLE) | back_to_approved (enabled→approved, DISABLE)
@@ -47,7 +47,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { sql } from "../_shared/db.ts";
-import { debugLog, logError } from "../_shared/logger.ts";
+import { logError } from "../_shared/logger.ts";
 import {
   envFromToken, exchangeCode, fetchOffer, getProduct, logout, refreshToken, setFinancing, SuperbidError, type SuperbidEnv,
 } from "../_shared/superbid-webdesk.ts";
@@ -148,14 +148,19 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     if (info.exp * 1000 < Date.now()) return { status: 401, data: { error: "superbid_session_expired" } };
 
     const [row] = await sql`select public.get_screening_financing_target(${id}::uuid) as r`;
-    const target = (row?.r ?? {}) as { ok?: boolean; error?: string; offer_id?: number; status?: string; search_key?: string; keyword?: string; fipe?: { code?: string | null; status?: string | null } };
+    const target = (row?.r ?? {}) as { ok?: boolean; error?: string; offer_id?: number; product_id?: number | null; status?: string; search_key?: string; keyword?: string; fipe?: { code?: string | null; status?: string | null } };
     if (target.ok !== true) return { status: 404, data: { error: "not_found" } };
     if (target.status !== expected[action]) return { status: 409, data: { error: "invalid_status", status: target.status } };
     const keyword = String(target.keyword ?? "").trim();
     if (!keyword) return { status: 422, data: { error: "keyword_not_configured" } };
 
-    const offer = await fetchOffer(info.env, Number(target.offer_id));
-    if (!offer.productId) throw new SuperbidError("offer_not_found", 404);
+    // Produto guardado pelo motor; lote antigo (sem o número): pergunta à API de ofertas
+    let productId = Number(target.product_id) || 0;
+    if (!productId) {
+      productId = (await fetchOffer(info.env, Number(target.offer_id))).productId;
+      if (!productId) throw new SuperbidError("offer_not_found", 404);
+    }
+    const offer = { productId };
     const product = await getProduct(info.env, token, offer.productId);
     const allowed = CATEGORY_BY_SEARCH[String(target.search_key)] ?? [];
     if (on && allowed.length && !allowed.includes(Number(product.categoryId))) {
@@ -164,15 +169,6 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     // Código Fipe do Screening (FIPE encontrada) vai junto ao habilitar
     const fipeCode = target.fipe?.status === "found" && /^\d{6}-\d$/.test(String(target.fipe?.code ?? "")) ? String(target.fipe?.code) : null;
     const result = await setFinancing(info.env, token, product, keyword, on, fipeCode);
-
-    // Confere na oferta pública (a Superbid reflete na hora; se não, segue e avisa)
-    let verified = false;
-    try {
-      const after = await fetchOffer(info.env, Number(target.offer_id));
-      verified = after.description.toLowerCase().includes(keyword.toLowerCase()) === on;
-    } catch (err) {
-      debugLog("[screening-financing] Conferência da oferta falhou:", (err as Error).message);
-    }
 
     const [saved] = await sql`
       select public.save_screening_financing(${id}::uuid, ${who.email}, ${{
@@ -183,7 +179,7 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     const s = (saved?.r ?? {}) as { ok?: boolean; error?: string; status?: string };
     if (s.ok !== true) return { status: 409, data: { error: s.error || "save_failed", product_id: offer.productId } };
 
-    return { status: 200, data: { ok: true, status: s.status, product_id: offer.productId, environment: info.env, keyword_changed: result.keywordChanged, verified } };
+    return { status: 200, data: { ok: true, status: s.status, product_id: offer.productId, environment: info.env, keyword_changed: result.keywordChanged } };
   } catch (err) {
     if (err instanceof SuperbidError) {
       logError("[screening-financing] Superbid", err, { code: err.code });

@@ -146,7 +146,7 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
       if (!token) return;
       clearFinancingPending();
       const r = await setOfferFinancing(offer.id, action, token, action === "reject" ? reason.trim() : undefined);
-      toast.success(r.verified ? texts.done : `${texts.done} A oferta pública ainda não mostrou a alteração.`);
+      toast.success(texts.done);
       onDone(offer, r.status);
     } catch (err) {
       const e = err as ScreeningError;

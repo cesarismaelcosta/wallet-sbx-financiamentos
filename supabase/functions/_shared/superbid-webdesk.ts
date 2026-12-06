@@ -117,6 +117,7 @@ export async function getProduct(env: SuperbidEnv, token: string, productId: num
   const res = await fetch(`${SUPERBID_URLS[env].cortex}/product/${productId}`, { headers: webdeskHeaders(token), signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status === 401) throw new SuperbidError("superbid_session_expired", 401);
   if (res.status === 403) throw new SuperbidError("webdesk_forbidden", 403);
+  if (res.status === 404) throw new SuperbidError("product_not_found", 404);
   if (!res.ok) throw new SuperbidError("product_unavailable", 502, String(res.status));
   return (await res.json()) as Record<string, unknown>;
 }

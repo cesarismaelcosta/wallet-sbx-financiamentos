@@ -47,7 +47,8 @@
  * e 5 s). Sem resposta, a execução fecha como "failed" com a página que falhou.
  * Sempre a API de produção (os lotes reais), em todos os ambientes do hub.
  *
- * [DADOS] offer_data = card do lote no formato da vitrine (`buildOfferCard` de `offer-query.ts`).
+ * [DADOS] offer_data = card do lote no formato da vitrine (`buildOfferCard` de `offer-query.ts`),
+ * com `offer.product_id` (número do produto da Superbid, para o Habilitar ir direto ao Webdesk).
  * Nada de dado pessoal no log: só ids de lote, página e contagens.
  *
  * Funções do banco (todas `security definer`, `search_path` fixo; só db_edge_worker e service_role
@@ -985,6 +986,17 @@ const pagesFor = (total: number) => Math.min(Math.max(Math.ceil(total / PAGE_SIZ
 // =========================================================================
 
 /** Dados do lote para `save_screening_offer` (o banco decide situação e motivos). */
+/**
+ * Card do lote com o número do produto da Superbid (`offer.product_id`): o Habilitar grava no
+ * produto do Webdesk direto, sem perguntar de novo à API de ofertas.
+ */
+function withProductId<T>(card: T, raw: RawOffer): T {
+  const productId = toPositiveInt((raw.product as { productId?: unknown } | undefined)?.productId);
+  const offer = (card as { offer?: Record<string, unknown> } | null)?.offer;
+  if (productId && offer) offer.product_id = productId;
+  return card;
+}
+
 function buildSavePayload(raw: RawOffer, hasKeyword: boolean, alertTerms: string[]): Record<string, unknown> {
   const groups = raw.product?.template?.groups || [];
   const description = raw.offerDescription?.offerDescription || raw.product?.shortDesc || "";
@@ -1007,7 +1019,7 @@ function buildSavePayload(raw: RawOffer, hasKeyword: boolean, alertTerms: string
     city: location?.city || null,
     state: stateToUf(location?.state),
     end_date: raw.endDate || null,
-    offer_data: buildOfferCard(raw),
+    offer_data: withProductId(buildOfferCard(raw), raw),
     description,
     alerts: findTermAlerts(description, alertTerms),
     data_complete: true,

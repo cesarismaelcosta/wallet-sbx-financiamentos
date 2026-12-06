@@ -242,6 +242,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   superbid_session_expired: "Sua sessão do Webdesk expirou. Entre de novo.",
   webdesk_forbidden: "Seu usuário da Superbid não tem acesso ao Webdesk.",
   offer_not_found: "Oferta não encontrada na Superbid (confira o ambiente escolhido).",
+  product_not_found: "Produto não encontrado no Webdesk deste ambiente (os lotes do Screening são de produção).",
   offer_unavailable: "A Superbid não respondeu. Tente de novo.",
   product_unavailable: "Não foi possível ler o produto na Superbid.",
   product_update_failed: "A Superbid não aceitou a alteração do produto.",
@@ -484,7 +485,7 @@ export async function superbidToken(body: Record<string, unknown>): Promise<{ ac
 export type FinancingAction = "enable" | "back_to_approved" | "reject";
 
 /** Liga/desliga o financiamento do lote no Webdesk e muda a situação no Screening. */
-export async function setOfferFinancing(screeningOfferId: string, action: FinancingAction, superbidToken: string, reason?: string): Promise<{ status: ScreeningStatus; product_id: number; environment: string; keyword_changed: boolean; verified: boolean }> {
+export async function setOfferFinancing(screeningOfferId: string, action: FinancingAction, superbidToken: string, reason?: string): Promise<{ status: ScreeningStatus; product_id: number; environment: string; keyword_changed: boolean }> {
   const { data, error } = await supabase.functions.invoke("screening-financing", {
     body: { action, screening_offer_id: screeningOfferId, superbid_token: superbidToken, ...(reason ? { reason } : {}) },
   });
