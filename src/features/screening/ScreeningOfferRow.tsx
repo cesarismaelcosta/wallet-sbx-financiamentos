@@ -67,7 +67,7 @@ export function NoteList({ notes, max, onFilter, wrap }: { notes: Note[]; max?: 
   const hidden = notes.slice(shown.length);
   const hiddenTitle = hidden.map((n) => n.title ?? n.text).join("\n");
   return (
-    <ul className={max ? `space-y-1 overflow-hidden ${max === 2 ? "h-[52px]" : ""}` : "space-y-1"}>
+    <ul className={max ? `space-y-1 overflow-hidden ${max === 2 ? "h-13" : ""}` : "space-y-1"}>
       {shown.map((note, i) => {
         const clickable = !!onFilter && !!note.filterValue && (note.kind === "av" || note.kind === "seller" || note.kind === "term");
         return (
@@ -75,7 +75,7 @@ export function NoteList({ notes, max, onFilter, wrap }: { notes: Note[]; max?: 
             key={i}
             title={note.title ?? note.text}
             onClick={clickable ? (e) => { e.stopPropagation(); onFilter!({ kind: note.kind as NoteFilter["kind"], value: note.filterValue!, label: note.text }); } : undefined}
-            className={`flex items-center gap-1.5 rounded-none px-2 text-[11px] ${wrap ? "py-1.5" : note.sub ? "h-[52px]" : "h-6"} ${NOTE_CLASS[note.kind]} ${clickable ? "cursor-pointer hover:opacity-80" : ""}`}
+            className={`flex items-center gap-1.5 rounded-none px-2 text-[11px] ${wrap ? "py-1.5" : note.sub ? "h-13" : "h-6"} ${NOTE_CLASS[note.kind]} ${clickable ? "cursor-pointer hover:opacity-80" : ""}`}
           >
             {clickable && <Filter size={12} className="shrink-0 text-brand-accent" />}
             {note.kind === "alert" && <TriangleAlert size={12} className="shrink-0" />}
@@ -150,8 +150,8 @@ export function SkeletonLines({ lines = 3 }: { lines?: number }) {
 /** Lote em linha carregando (mesmas medidas do ScreeningOfferRow). */
 export function ScreeningOfferRowSkeleton() {
   return (
-    <div className="flex animate-pulse flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs dark:border-neutral-800 dark:bg-neutral-900 md:h-[220px] md:flex-row">
-      <div className="h-52 shrink-0 bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-[340px]" />
+    <div className="flex animate-pulse flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs dark:border-neutral-800 dark:bg-neutral-900 md:h-55 md:flex-row">
+      <div className="h-52 shrink-0 bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-85" />
       <div className="flex flex-1 flex-col gap-2 p-5">
         <div className="h-6 w-28 bg-neutral-200 dark:bg-neutral-800" />
         <div className="h-3 w-16 bg-neutral-200 dark:bg-neutral-800" />
@@ -318,9 +318,9 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   const buttonClass = "h-9 flex-1 rounded-none text-xs";
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-[220px] md:flex-row">
+    <div className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-55 md:flex-row">
       {/* Foto */}
-      <div className="group relative h-52 shrink-0 cursor-pointer bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-[340px]" onClick={onOpen}>
+      <div className="group relative h-52 shrink-0 cursor-pointer bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-85" onClick={onOpen}>
         {photo ? (
           <img src={photo} alt="" loading="lazy" className={`h-full w-full object-cover ${offer.is_expired ? "grayscale" : ""}`} />
         ) : (
