@@ -58,7 +58,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
-import { EventChip, FipeLine, SellerEnabledTag, FIPE_REQUIRED_TITLE, fipeBlocksApproval, isFipeSearch, MileageTag, NoteList, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
+import { EventChip, FipeLine, ManagerChip, SellerEnabledTag, FIPE_REQUIRED_TITLE, fipeBlocksApproval, isFipeSearch, MileageTag, NoteList, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
 import { OfferDetailPanel } from "@/features/screening/OfferDetailPanel";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
@@ -585,7 +585,7 @@ function ScreeningOffersPage() {
                     <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
                       {/* FIPE logo abaixo do título; agente na linha de baixo (o ano fica ao lado do lote) */}
                       {isFipeSearch(offer) && <FipeLine offer={offer} onOpen={canReview ? () => setFipeChoosing(offer) : undefined} />}
-                      <div className="mt-2 truncate">Agente: {offer.manager_name || "—"}</div>
+                      <div className="mt-2"><ManagerChip offer={offer} onFilter={applyNoteFilter} /></div>
                     </div>
                   }
                   afterLocation={<div className="text-[11px]"><EventChip offer={offer} onFilterEvent={filterEvent} /></div>}

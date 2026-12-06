@@ -118,6 +118,23 @@ export function EventChip({ offer, onFilterEvent }: { offer: ScreeningOffer; onF
   );
 }
 
+/** "Agente: NOME" com funil: clique filtra os lotes desse agente de vendas (como o do evento). */
+export function ManagerChip({ offer, onFilter }: { offer: ScreeningOffer; onFilter?: (f: NoteFilter) => void }) {
+  const name = offer.manager_name || "—";
+  if (!offer.manager_id || !onFilter) return <div className="truncate">Agente: {name}</div>;
+  return (
+    <button
+      type="button"
+      title="Ver todos os lotes deste agente de vendas"
+      onClick={(e) => { e.stopPropagation(); onFilter({ kind: "av", value: String(offer.manager_id), label: name }); }}
+      className="flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-left transition-colors hover:text-neutral-900 dark:hover:text-neutral-100"
+    >
+      <Filter size={12} className="shrink-0 text-brand-accent" />
+      <span className="truncate">Agente: {name}</span>
+    </button>
+  );
+}
+
 /** Tag azul na foto com a quilometragem (só nos pré-selecionados). */
 export function MileageTag({ offer }: { offer: ScreeningOffer }) {
   // Pré-selecionados, Habilitados e Habilitado com erro
@@ -413,7 +430,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       {/* Pré-seleção: dados, avisos e avaliação */}
       <div className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-5 dark:border-neutral-800 md:w-[320px] md:border-l md:border-t-0">
         <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-          <div className="truncate">Agente: {offer.manager_name || "—"}</div>
+          <ManagerChip offer={offer} onFilter={onFilter} />
           {/* FIPE (carros e caminhões): código, valor e % do lote; versão no title */}
           <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />
           <div className="truncate">
