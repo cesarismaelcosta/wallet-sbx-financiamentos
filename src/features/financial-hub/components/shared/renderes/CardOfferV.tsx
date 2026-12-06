@@ -385,7 +385,7 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
           )}
 
           <span className="absolute bottom-2 left-2 bg-neutral-900/80 backdrop-blur-sm text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
-            Lote #{offerData.lot_number || offerData.offer_id}
+            Lote #{offerData.lot_number || 1} · Oferta {offerData.offer_id}
           </span>
 
           {isSold && (
