@@ -4,14 +4,15 @@
  *
  * A Superbid (Keycloak) devolve aqui com `code` e `state`. `finishSuperbidLogin` confere o state,
  * troca o código pelo token (Edge Function screening-financing) e volta para a tela de onde a
- * pessoa saiu, que reabre a janela "Habilitar financiamento".
+ * pessoa saiu, que reabre a janela de financiamento. Trata a volta uma vez só (useRef e, em
+ * `finishSuperbidLogin`, o mesmo code reaproveita a troca em andamento).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
 
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { finishSuperbidLogin } from "@/features/screening/superbid-login";
@@ -24,8 +25,12 @@ export const Route = createLazyFileRoute("/screening/superbid-callback")({
 function SuperbidCallbackPage() {
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  // Trata a volta uma vez só (o efeito pode rodar 2 vezes em desenvolvimento)
+  const started = useRef(false);
 
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
     finishSuperbidLogin(new URLSearchParams(window.location.search))
       .then((back) => {
         window.history.replaceState(null, "", back);

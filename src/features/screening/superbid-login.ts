@@ -68,8 +68,20 @@ export async function startSuperbidLogin(env: SuperbidEnv, returnTo: string) {
   window.location.assign(`${SSO[env]}/auth?${q}`);
 }
 
+// Volta do login em andamento (pelo code): a mesma volta processada de novo (ex.: efeito do React
+// rodando 2 vezes em desenvolvimento) reaproveita o resultado, sem trocar o código de novo.
+let finishing: { code: string; promise: Promise<string> } | null = null;
+
 /** Na volta do login: confere o state, troca o código e guarda a sessão. Devolve o caminho de volta. */
-export async function finishSuperbidLogin(params: URLSearchParams): Promise<string> {
+export function finishSuperbidLogin(params: URLSearchParams): Promise<string> {
+  const code = params.get("code") ?? "";
+  if (finishing && finishing.code === code) return finishing.promise;
+  const promise = exchangeOnce(params);
+  finishing = { code, promise };
+  return promise;
+}
+
+async function exchangeOnce(params: URLSearchParams): Promise<string> {
   const pending = read<{ verifier: string; state: string; env: SuperbidEnv; back: string }>(PENDING_KEY);
   sessionStorage.removeItem(PENDING_KEY);
   const code = params.get("code");
