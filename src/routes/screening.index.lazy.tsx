@@ -23,7 +23,7 @@
  *   últimos gravam "Aceita financiamento" = Não e tiram a palavra da descrição no Webdesk.
  *   Na volta do login da Superbid, a tela abre a aba do lote e reabre a janela.
  * - Habilitar todos (aba Aprovados): `FinancingBatchDialog`, um login para todos os aprovados abertos
- *   da busca (não só a página), um por um, com ✓ ou o erro em cada linha. Volta do login: a janela (individual ou em
+ *   da busca (não só a página), um por um, em painel lateral só com o andamento e os erros. Volta do login: a janela (individual ou em
  *   lote) reabre na hora, por cima da lista carregando, e continua a ação se já tinha sido pedida.
  * - FIPE (carros e caminhões; só no nosso banco): linha própria com código, valor e % do lote
  *   (`FipeLine`); "escolher versão (N)" e "FIPE não encontrada" abrem `FipeDialog`. "Consultar FIPE" nas abas

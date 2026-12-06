@@ -1109,7 +1109,7 @@ function SandboxHelpPage() {
                     q: "Como funciona o financiamento na Superbid (Habilitar, Voltar, Retirar)?",
                     a: <>Manager ou admin entra na Superbid com o próprio usuário (mesmo login do Webdesk) e o Screening grava o produto no Webdesk em nome da pessoa (Edge Function <Code>screening-financing</Code>).</>,
                     bullets: [
-                      <>Aprovados → Habilitar: palavra de financiamento da rota na descrição, Código Fipe e "Aceita financiamento" = Sim. O lote vai para Habilitados. "Habilitar todos (N)" (aba Aprovados): um login para todos os aprovados abertos da página, um por um, com ✓ ou o erro em cada linha.</>,
+                      <>Aprovados → Habilitar: palavra de financiamento da rota na descrição, Código Fipe e "Aceita financiamento" = Sim. O lote vai para Habilitados. "Habilitar todos (N)" (aba Aprovados): painel lateral com o andamento (total, habilitados, com erro, faltam e os erros); um login para todos os aprovados abertos da busca, um por um.</>,
                       <>Habilitados → Voltar (para Aprovados) ou Retirar (com motivo): tira a palavra da descrição e grava "Aceita financiamento" = Não.</>,
                       <>Ambiente na janela: Produção (os lotes do Screening são de produção) ou Staging (teste).</>,
                       <>Sessão do Webdesk: só nesta aba do navegador, renovada enquanto o Screening está aberto. Login na página toda; na volta, a janela de financiamento reabre por cima da lista, mostra "Entrando no Webdesk…" e continua a ação se ela já tinha sido pedida. Erro da Superbid aparece dentro da janela. "Sair" do Screening sai do Webdesk também.</>,
