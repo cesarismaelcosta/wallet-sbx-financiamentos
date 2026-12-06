@@ -56,6 +56,18 @@ export type ScreeningListStatus = ScreeningStatus;
 /** Alerta do lote (banco: private_event, capital_distance, city_not_found; Edge Function: term). */
 export type ScreeningAlert = { type: string; term?: string; excerpt?: string; value?: number };
 
+/** FIPE gravada no lote: found (código e valor), options (escolher entre candidates), not_found ou null (sem consulta). */
+export type ScreeningFipe = {
+  code: string | null;
+  model: string | null;
+  value: number | null;
+  reference: string | null;
+  status: "found" | "options" | "not_found" | null;
+  candidates: FipeCandidate[];
+  checked_at: string | null;
+  min_percent: number | null;
+};
+
 /** Lote na lista (get_screening_offers). */
 export type ScreeningOffer = {
   id: string;
@@ -87,6 +99,8 @@ export type ScreeningOffer = {
   max_damaged_items: number | null;
   /** Quilometragem tirada do título/descrição (migração 20261205230000). */
   mileage_km: number | null;
+  /** FIPE do lote (migração 20261206110000; só no nosso banco). min_percent = corte da busca. */
+  fipe: ScreeningFipe;
   /** Termos que tiram da lista achados no título/descrição (tag na foto). */
   matched_terms: string[];
   city: string | null;
@@ -130,6 +144,8 @@ export type ScreeningSearch = {
   max_mileage_km: number | null;
   /** Valor mínimo (lance/venda), máximo de itens avariados no laudo e se motor ruim sai (20261205280000). */
   min_offer_value: number | null;
+  /** Valor mínimo em % da FIPE (20261206110000): abaixo disso, Fora dos filtros (below_fipe). Vazio = sem corte. */
+  min_fipe_percent: number | null;
   max_damaged_items: number | null;
   exclude_bad_engine: boolean;
   allowed_subcategory_ids: number[];
@@ -200,6 +216,7 @@ export const EXCLUSION_LABELS: Record<string, string> = {
   damaged_items: "Avarias acima do limite",
   bad_engine: "Motor ruim (laudo)",
   subcategory_not_allowed: "Subcategoria fora da lista",
+  below_fipe: "Abaixo da FIPE",
 };
 
 /** Ordem da lista de lotes (como a vitrine da Superbid, sem "Relevância"). */
@@ -215,6 +232,20 @@ export const ORDER_LABELS: Record<ScreeningOrder, string> = {
 export const ROLE_LABELS: Record<ScreeningRole, string> = { viewer: "Visualizador", manager: "Gerente", admin: "Administrador" };
 
 const ERROR_MESSAGES: Record<string, string> = {
+  // Habilitar financiamento (Edge Functions screening-financing e fipe-lookup)
+  superbid_login_required: "Entre na Superbid para gravar o financiamento.",
+  superbid_login_failed: "Não foi possível entrar na Superbid. Tente de novo.",
+  superbid_session_expired: "Sua sessão da Superbid expirou. Entre de novo.",
+  webdesk_forbidden: "Seu usuário da Superbid não tem acesso ao Webdesk.",
+  offer_not_found: "Oferta não encontrada na Superbid (confira o ambiente escolhido).",
+  offer_unavailable: "A Superbid não respondeu. Tente de novo.",
+  product_unavailable: "Não foi possível ler o produto na Superbid.",
+  product_update_failed: "A Superbid não aceitou a alteração do produto.",
+  category_mismatch: "O produto está em outra categoria na Superbid. Ajuste no Webdesk.",
+  keyword_not_configured: "A rota desta busca não tem palavra de financiamento.",
+  superbid_unavailable: "A Superbid não respondeu. Tente de novo.",
+  lookup_failed: "Não foi possível consultar a FIPE.",
+  fipe_not_in_candidates: "Versão FIPE não encontrada. Consulte de novo.",
   forbidden: "Você não tem permissão para esta ação.",
   invalid_status: "Situação inválida.",
   invalid_order: "Ordem inválida.",
@@ -398,6 +429,67 @@ export async function startManualScreeningRun(searchId: string | null, mode: "in
     throw new ScreeningError(typeof payload?.error === "string" ? payload.error : "start_failed");
   }
   return String((data as { run_id?: string })?.run_id ?? "");
+}
+
+/** Lê o código de erro devolvido por uma Edge Function. */
+async function edgeError(error: unknown, fallback: string): Promise<ScreeningError> {
+  const payload = await (error as { context?: Response }).context?.json?.().catch(() => null);
+  return new ScreeningError(typeof payload?.error === "string" ? payload.error : fallback);
+}
+
+export type FipeCandidate = { brand: string; model: string; model_year: number; fipe_code: string; price: string | null; reference_month: string | null };
+export type FipeResult = { id: string; offer_id: number; status: "found" | "options" | "not_found"; reason: string | null; below_fipe: boolean; candidates: FipeCandidate[] };
+
+/** Lotes por chamada da consulta manual da FIPE (Edge Function fipe-lookup aceita até 25). */
+export const FIPE_LOOKUP_BATCH = 25;
+
+/** Consulta e grava a FIPE dos lotes (Pré-selecionados e Aprovados; Edge Function fipe-lookup). */
+export async function lookupOffersFipe(screeningOfferIds: string[]): Promise<FipeResult[]> {
+  const { data, error } = await supabase.functions.invoke("fipe-lookup", { body: { action: "lookup", screening_offer_ids: screeningOfferIds } });
+  if (error) throw await edgeError(error, "lookup_failed");
+  return ((data as { results?: FipeResult[] })?.results ?? []);
+}
+
+/** Grava a versão FIPE escolhida (lote com mais de uma versão). */
+export async function chooseOfferFipe(screeningOfferId: string, fipeCode: string): Promise<{ below_fipe: boolean }> {
+  const { data, error } = await supabase.functions.invoke("fipe-lookup", { body: { action: "choose", screening_offer_id: screeningOfferId, fipe_code: fipeCode } });
+  if (error) throw await edgeError(error, "lookup_failed");
+  return { below_fipe: (data as { below_fipe?: boolean })?.below_fipe === true };
+}
+
+/** Login da Superbid: troca o código (PKCE), renova ou encerra (Edge Function screening-financing). */
+export async function superbidToken(body: Record<string, unknown>): Promise<{ access_token: string; refresh_token: string | null; expires_in: number; environment: "staging" | "production"; email: string | null }> {
+  const { data, error } = await supabase.functions.invoke("screening-financing", { body });
+  if (error) throw await edgeError(error, "superbid_login_failed");
+  return data as never;
+}
+
+/** Ação de financiamento: enable (Aprovados) · back_to_approved / reject (Habilitados). */
+export type FinancingAction = "enable" | "back_to_approved" | "reject";
+
+/** Liga/desliga o financiamento do lote no Webdesk e muda a situação no Screening. */
+export async function setOfferFinancing(screeningOfferId: string, action: FinancingAction, superbidToken: string, reason?: string): Promise<{ status: ScreeningStatus; product_id: number; environment: string; keyword_changed: boolean; verified: boolean }> {
+  const { data, error } = await supabase.functions.invoke("screening-financing", {
+    body: { action, screening_offer_id: screeningOfferId, superbid_token: superbidToken, ...(reason ? { reason } : {}) },
+  });
+  if (error) throw await edgeError(error, "superbid_unavailable");
+  return data as never;
+}
+
+/** Texto curto da FIPE na linha/card: valor e % do lote, versão a escolher, sem FIPE ou pendente. */
+export function fipeLabel(offer: ScreeningOffer): string {
+  const f = offer.fipe;
+  if (!f?.status) return "FIPE pendente";
+  if (f.status === "options") return "FIPE: escolher versão";
+  if (f.status === "not_found" || !f.value) return "Sem FIPE";
+  const pct = fipePercent(offer);
+  return `FIPE ${formatMoney(f.value)}${pct !== null ? ` (${pct}%)` : ""}`;
+}
+
+/** % do valor do lote sobre a FIPE (null sem valor). */
+export function fipePercent(offer: ScreeningOffer): number | null {
+  const v = offer.fipe?.value;
+  return v && offer.offer_value ? Math.round((offer.offer_value / v) * 100) : null;
 }
 
 // =========================================================================

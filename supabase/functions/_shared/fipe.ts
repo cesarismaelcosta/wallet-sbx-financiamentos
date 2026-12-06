@@ -1,0 +1,262 @@
+/**
+ * @fileoverview FIPE — busca do Código Fipe pelo título do lote (marca, modelo e ano)
+ * @path supabase/functions/_shared/fipe.ts
+ *
+ * Usada pela Edge Function `fipe-lookup` (e, depois, pelo motor do Screening). Sem secret.
+ * Fontes, nesta ordem:
+ *   1. `fipe.parallelum.com.br` (API gratuita que espelha a tabela FIPE; 500 consultas/dia por IP,
+ *      sem token). Marcas e modelos ficam em memória por 24 h (cada lote gasta só anos + valores).
+ *   2. Site oficial da FIPE (`veiculos.fipe.org.br`, chamadas internas da página de consulta), se a
+ *      primeira falhar ou estourar o limite. Pode mudar sem aviso; por isso é só reserva.
+ * Como acha: marca pelo título (lista de apelidos), modelo pelas palavras logo depois da marca
+ * (sem pontuação; "2730CE" também tenta "2730"), mais palavras do título como desempate (4X2, GS,
+ * LTZ…), e o ano do modelo. Resultado:
+ *   found     = um candidato com o ano → código certo;
+ *   options   = 2 a 5 candidatos → a pessoa escolhe;
+ *   not_found = sem marca/modelo/ano na FIPE (ex.: semirreboque, que a FIPE não cobre).
+ * Não lança: erro de rede vira `not_found` com o motivo `source_unavailable`.
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Claude
+ */
+
+import { debugLog } from "./logger.ts";
+
+// =========================================================================
+// [1] TIPOS E CONSTANTES
+// =========================================================================
+
+export type FipeVehicleType = "cars" | "trucks";
+
+export type FipeCandidate = {
+  brand: string;
+  model: string;
+  model_year: number;
+  fipe_code: string;
+  price: string | null;
+  reference_month: string | null;
+};
+
+export type FipeLookup = {
+  status: "found" | "options" | "not_found";
+  reason: string | null;
+  source: "parallelum" | "fipe" | null;
+  brand: string | null;
+  search: string | null;
+  candidates: FipeCandidate[];
+};
+
+const PARALLELUM = "https://fipe.parallelum.com.br/api/v2";
+const FIPE_SITE = "https://veiculos.fipe.org.br/api/veiculos";
+const TIMEOUT_MS = 8000;
+const CACHE_MS = 24 * 60 * 60 * 1000;
+const MAX_MODELS_CHECKED = 8;
+const MAX_CANDIDATES = 5;
+
+/** Marca no título → nomes possíveis na FIPE. */
+const BRAND_ALIASES: Record<string, string[]> = {
+  "MERCEDES-BENZ": ["MERCEDES"], "MERCEDES": ["MERCEDES"],
+  "VOLKSWAGEN": ["VW", "VOLKSWAGEN"], "VW": ["VW", "VOLKSWAGEN"],
+  "CHEVROLET": ["CHEVROLET", "GM"], "GM": ["CHEVROLET", "GM"],
+  "TOYOTA": ["TOYOTA"], "FORD": ["FORD"], "FIAT": ["FIAT"], "RENAULT": ["RENAULT"], "HONDA": ["HONDA"],
+  "HYUNDAI": ["HYUNDAI"], "NISSAN": ["NISSAN"], "JEEP": ["JEEP"], "MITSUBISHI": ["MITSUBISHI"],
+  "PEUGEOT": ["PEUGEOT"], "CITROEN": ["CITROEN"], "KIA": ["KIA"], "VOLVO": ["VOLVO"], "BMW": ["BMW"],
+  "AUDI": ["AUDI"], "BYD": ["BYD"], "CAOA CHERY": ["CHERY"], "CHERY": ["CHERY"], "RAM": ["RAM"],
+  "IVECO": ["IVECO"], "SCANIA": ["SCANIA"], "DAF": ["DAF"], "MAN": ["MAN"], "AGRALE": ["AGRALE"],
+  "INTERNATIONAL": ["INTERNATIONAL"], "SHACMAN": ["SHACMAN"], "SINOTRUK": ["SINOTRUK"], "JAC": ["JAC"],
+};
+
+// =========================================================================
+// [2] TEXTO
+// =========================================================================
+
+const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+const flat = (s: string) => norm(s).replace(/[^A-Z0-9]/g, "");
+
+/** Marca do título e as palavras do modelo logo depois dela. */
+function parseTitle(title: string): { brandKey: string; tokens: string[] } | null {
+  const t = norm(title.split(",")[0]).replace(/\(.*?\)/g, " ");
+  const keys = Object.keys(BRAND_ALIASES).sort((a, b) => b.length - a.length);
+  for (const key of keys) {
+    const re = new RegExp(`(^|[^A-Z])${key.replace(/[-]/g, "\\-")}([^A-Z]|$)`);
+    const m = re.exec(t);
+    if (!m) continue;
+    const after = t.slice(m.index + m[0].length - (m[2] ? 1 : 0)).trim();
+    const tokens = after.split(/\s+/).map(flat).filter(Boolean);
+    return { brandKey: key, tokens };
+  }
+  return null;
+}
+
+// =========================================================================
+// [3] HTTP E CACHE
+// =========================================================================
+
+const cache = new Map<string, { at: number; value: unknown }>();
+
+async function getJson(url: string, init?: RequestInit, cacheable = false): Promise<unknown> {
+  if (cacheable) {
+    const hit = cache.get(url + (init?.body ?? ""));
+    if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  }
+  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${url.split("?")[0]}`);
+  const value = await res.json();
+  if (cacheable) cache.set(url + (init?.body ?? ""), { at: Date.now(), value });
+  return value;
+}
+
+/** Fonte de dados: as duas expõem o mesmo formato para a busca. */
+type Source = {
+  name: "parallelum" | "fipe";
+  brands(type: FipeVehicleType): Promise<{ code: string; name: string }[]>;
+  models(type: FipeVehicleType, brand: string): Promise<{ code: string; name: string }[]>;
+  years(type: FipeVehicleType, brand: string, model: string): Promise<{ code: string; name: string }[]>;
+  value(type: FipeVehicleType, brand: string, model: string, year: string): Promise<FipeCandidate>;
+};
+
+const parallelum: Source = {
+  name: "parallelum",
+  brands: async (type) => (await getJson(`${PARALLELUM}/${type}/brands`, undefined, true)) as { code: string; name: string }[],
+  models: async (type, b) => (await getJson(`${PARALLELUM}/${type}/brands/${b}/models`, undefined, true)) as { code: string; name: string }[],
+  years: async (type, b, m) => (await getJson(`${PARALLELUM}/${type}/brands/${b}/models/${m}/years`, undefined, true)) as { code: string; name: string }[],
+  value: async (type, b, m, y) => {
+    const d = (await getJson(`${PARALLELUM}/${type}/brands/${b}/models/${m}/years/${y}`)) as Record<string, unknown>;
+    return {
+      brand: String(d.brand ?? ""), model: String(d.model ?? ""), model_year: Number(d.modelYear ?? 0),
+      fipe_code: String(d.codeFipe ?? ""), price: d.price ? String(d.price) : null,
+      reference_month: d.referenceMonth ? String(d.referenceMonth).trim() : null,
+    };
+  },
+};
+
+/** Site oficial: POST de formulário; precisa do código da tabela do mês. */
+const FIPE_TYPE: Record<FipeVehicleType, string> = { cars: "1", trucks: "3" };
+const FIPE_TYPE_NAME: Record<FipeVehicleType, string> = { cars: "carro", trucks: "caminhao" };
+async function fipePost(path: string, body: Record<string, string>, cacheable = true): Promise<unknown> {
+  return await getJson(`${FIPE_SITE}/${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "X-Requested-With": "XMLHttpRequest" },
+    body: new URLSearchParams(body).toString(),
+  }, cacheable);
+}
+async function fipeTable(): Promise<string> {
+  const list = (await fipePost("ConsultarTabelaDeReferencia", {})) as { Codigo: number }[];
+  return String(list[0].Codigo);
+}
+const fipeSite: Source = {
+  name: "fipe",
+  brands: async (type) => {
+    const ref = await fipeTable();
+    const list = (await fipePost("ConsultarMarcas", { codigoTabelaReferencia: ref, codigoTipoVeiculo: FIPE_TYPE[type] })) as { Label: string; Value: string }[];
+    return list.map((x) => ({ code: x.Value, name: x.Label }));
+  },
+  models: async (type, b) => {
+    const ref = await fipeTable();
+    const r = (await fipePost("ConsultarModelos", { codigoTabelaReferencia: ref, codigoTipoVeiculo: FIPE_TYPE[type], codigoMarca: b })) as { Modelos: { Label: string; Value: number }[] };
+    return r.Modelos.map((x) => ({ code: String(x.Value), name: x.Label }));
+  },
+  years: async (type, b, m) => {
+    const ref = await fipeTable();
+    const list = (await fipePost("ConsultarAnoModelo", { codigoTabelaReferencia: ref, codigoTipoVeiculo: FIPE_TYPE[type], codigoMarca: b, codigoModelo: m })) as { Label: string; Value: string }[];
+    return list.map((x) => ({ code: x.Value, name: x.Label }));
+  },
+  value: async (type, b, m, y) => {
+    const ref = await fipeTable();
+    const [ano, comb] = y.split("-");
+    const d = (await fipePost("ConsultarValorComTodosParametros", {
+      codigoTabelaReferencia: ref, codigoTipoVeiculo: FIPE_TYPE[type], codigoMarca: b, codigoModelo: m,
+      anoModelo: ano, codigoTipoCombustivel: comb ?? "1", tipoVeiculo: FIPE_TYPE_NAME[type], modeloCodigoExterno: "", tipoConsulta: "tradicional",
+    }, false)) as Record<string, unknown>;
+    return {
+      brand: String(d.Marca ?? ""), model: String(d.Modelo ?? ""), model_year: Number(d.AnoModelo ?? 0),
+      fipe_code: String(d.CodigoFipe ?? ""), price: d.Valor ? String(d.Valor) : null,
+      reference_month: d.MesReferencia ? String(d.MesReferencia).trim() : null,
+    };
+  },
+};
+
+// =========================================================================
+// [4] BUSCA
+// =========================================================================
+
+async function lookupWith(src: Source, type: FipeVehicleType, title: string, year: number): Promise<FipeLookup> {
+  const base = { source: src.name, brand: null, search: null, candidates: [] as FipeCandidate[] };
+  const parsed = parseTitle(title);
+  if (!parsed) return { ...base, status: "not_found", reason: "brand_not_identified" };
+
+  const brands = await src.brands(type);
+  const aliases = BRAND_ALIASES[parsed.brandKey];
+  const brand = brands.find((b) => aliases.some((a) => norm(b.name).includes(a)));
+  if (!brand) return { ...base, status: "not_found", reason: "brand_not_in_fipe" };
+
+  const [t1 = "", t2 = "", ...rest] = parsed.tokens;
+  const search = [t1, t2].filter(Boolean).join(" ");
+  const models = await src.models(type, brand.code);
+  // 1ª palavra obrigatória; "2730CE" → tenta "2730" se não achar inteira
+  let cands = models.filter((m) => flat(m.name).includes(t1));
+  if (!cands.length && /^\d+[A-Z]+$/.test(t1)) cands = models.filter((m) => flat(m.name).includes(t1.replace(/[A-Z]+$/, "")));
+  if (!cands.length) return { ...base, brand: brand.name, search, status: "not_found", reason: "model_not_in_fipe" };
+  // Desempate: quantas palavras do título aparecem no nome do modelo
+  // "2730CE" também vale como "2730" (letras grudadas no número)
+  const hits = (name: string, w: string) => flat(name).includes(w) || (/^\d+[A-Z]+$/.test(w) && flat(name).includes(w.replace(/[A-Z]+$/, "")));
+  const extra = [t1, t2, ...rest].filter((w) => w.length >= 2);
+  const scored = cands
+    .map((m) => ({ m, score: extra.filter((w) => hits(m.name, w)).length }))
+    .sort((a, b) => b.score - a.score);
+  const top = scored[0].score;
+  const pool = scored.filter((s) => s.score === top).map((s) => s.m).slice(0, MAX_MODELS_CHECKED);
+
+  const out: FipeCandidate[] = [];
+  for (const m of pool) {
+    const ys = await src.years(type, brand.code, m.code);
+    const y = ys.find((v) => String(v.code).startsWith(String(year)));
+    if (y) out.push(await src.value(type, brand.code, m.code, String(y.code)));
+    if (out.length >= MAX_CANDIDATES) break;
+  }
+  if (!out.length) return { ...base, brand: brand.name, search, status: "not_found", reason: "year_not_in_fipe" };
+  return { ...base, brand: brand.name, search, candidates: out, status: out.length === 1 ? "found" : "options", reason: null };
+}
+
+/**
+ * Busca o Código Fipe do lote. Tenta o parallelum; se der erro de rede/limite, o site da FIPE.
+ * @param type cars (carros, pickups, utilitários) ou trucks (caminhões)
+ * @param title título do lote (ex.: "CAMINHÃO BASCULANTE MERCEDES-BENZ ATEGO 2730CE, 2023/2024")
+ * @param year ano do modelo
+ */
+export async function lookupFipe(type: FipeVehicleType, title: string, year: number): Promise<FipeLookup> {
+  for (const src of [parallelum, fipeSite]) {
+    try {
+      return await lookupWith(src, type, title, year);
+    } catch (err) {
+      debugLog(`[fipe] ${src.name} indisponível: ${(err as Error).message}`);
+    }
+  }
+  return { status: "not_found", reason: "source_unavailable", source: null, brand: null, search: null, candidates: [] };
+}
+
+/** Lote vindo de get_screening_fipe_targets. */
+export type FipeTarget = {
+  id: string;
+  offer_id: number;
+  vehicle_type: FipeVehicleType;
+  title: string;
+  model_year: number | null;
+  fipe_code: string | null;
+};
+
+/**
+ * FIPE de um lote do Screening: busca pelo título e ano; se a Superbid já mandou o Código Fipe e ele
+ * está entre as versões achadas, fica só ele. Sem ano no lote = not_found (year_missing).
+ * `source_unavailable` não deve ser gravado (o lote fica pendente para a próxima tentativa).
+ */
+export async function resolveFipe(t: FipeTarget): Promise<FipeLookup> {
+  if (!t.model_year || !t.title.trim()) {
+    return { status: "not_found", reason: "year_missing", source: null, brand: null, search: null, candidates: [] };
+  }
+  const r = await lookupFipe(t.vehicle_type, t.title, t.model_year);
+  const given = t.fipe_code && /^\d{6}-\d$/.test(t.fipe_code) ? t.fipe_code : null;
+  const match = given ? r.candidates.find((c) => c.fipe_code === given) : undefined;
+  if (match) return { ...r, status: "found", reason: null, candidates: [match] };
+  return r;
+}

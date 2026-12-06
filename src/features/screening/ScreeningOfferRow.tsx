@@ -9,7 +9,8 @@
  * 2. Lote: modalidade e encerramento, link da Superbid, nº do lote, título (2 linhas), cidade/UF,
  *    vendedor e, embaixo, o valor (lance atual, valor de venda…);
  * 3. Pré-seleção: agente, busca · subcategoria · ano, distância da capital e visitas; avisos
- *    (motivo de Fora dos filtros, avaliação, alertas: até 2, depois "+N"); Aprovar/Retirar.
+ *    (motivo de Fora dos filtros, avaliação, alertas: até 2, depois "+N"), FIPE (veículos);
+ *    Aprovar/Retirar; Habilitar (Aprovado); Voltar/Retirar (Habilitado aberto, desliga na Superbid).
  * No celular os blocos ficam um embaixo do outro.
  * Usa os auxiliares de `ScreeningOfferCard.tsx` (link, data, modalidade); o card da vitrine não muda.
  *
@@ -18,7 +19,7 @@
  */
 
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ExternalLink, Filter, Loader2, Lock, MapPin, TriangleAlert, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, Filter, Landmark, Loader2, Lock, MapPin, TriangleAlert, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   formatEventDate,
@@ -28,7 +29,7 @@ import {
   type CardEventData,
   type CardOfferData,
 } from "@/features/screening/ScreeningOfferCard";
-import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, mileageLabel, formatDateTime, type ScreeningOffer } from "@/features/screening/screening-api";
+import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, fipeLabel, fipePercent, mileageLabel, formatDateTime, type FinancingAction, type ScreeningOffer } from "@/features/screening/screening-api";
 
 /** Tipo do aviso: define cor e ícone. av, seller e term são clicáveis (filtram a tela). */
 export type NoteKind = "av" | "seller" | "term" | "rule" | "review" | "alert";
@@ -188,6 +189,9 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
         notes.push({ text: `Km (${mileageLabel(offer.mileage_km) || "acima do máximo"})`, title: `Quilometragem acima do máximo da busca: ${mileageLabel(offer.mileage_km) || "—"}`, tone: "info", kind: "rule" });
       } else if (reason === "damaged_items") {
         notes.push({ text: `Avarias (> ${offer.max_damaged_items ?? "limite"})`, title: `${offer.laudo?.damaged_items ?? "?"} itens avariados no laudo (máximo ${offer.max_damaged_items ?? "—"})`, tone: "info", kind: "rule" });
+      } else if (reason === "below_fipe") {
+        const pct = fipePercent(offer);
+        notes.push({ text: `FIPE (${pct ?? "?"}% < ${offer.fipe?.min_percent ?? "mín."}%)`, title: `Valor do lote abaixo de ${offer.fipe?.min_percent ?? "—"}% da FIPE (${offer.fipe?.code ?? "—"}, ${offer.fipe?.model ?? ""})`, tone: "info", kind: "rule" });
       } else if (reason === "bad_engine") {
         notes.push({ text: `Motor: ${offer.laudo?.engine ?? "ruim"}`, title: `Laudo do motor: ${offer.laudo?.engine ?? "—"}`, tone: "info", kind: "rule" });
       } else notes.push({ text: EXCLUSION_LABELS[reason] ?? reason, tone: "info", kind: "rule" });
@@ -204,11 +208,14 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
   return notes;
 }
 
+/** FIPE só vale para carros e caminhões (buscas de veículo). */
+export const isFipeSearch = (offer: ScreeningOffer) => /carro|caminh/i.test(offer.search_name);
+
 /**
  * Lote em linha.
  * @param canReview Perfil manager/admin (mostra Aprovar/Retirar em lote aberto).
  */
-export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject, onReopen, onOpen, onFilterEvent, onFilter }: {
+export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject, onReopen, onOpen, onFilterEvent, onFilter, onFinancing }: {
   offer: ScreeningOffer;
   /** Clique na tag de motivo (AV, Vendedor, Termo): filtra a tela. */
   onFilter?: (f: NoteFilter) => void;
@@ -221,6 +228,8 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   onApprove: () => void;
   onReject: () => void;
   onReopen: () => void;
+  /** Financiamento na Superbid (FinancingDialog): Aprovado → Habilitar; Habilitado → Voltar / Retirar. */
+  onFinancing?: (action: FinancingAction) => void;
 }) {
   const data: CardOfferData = (offer.offer_data?.offer || {}) as CardOfferData;
   const event: CardEventData = (offer.offer_data?.event || {}) as CardEventData;
@@ -245,7 +254,9 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   const year = [offer.manufacture_year, offer.model_year].filter(Boolean).join("/");
 
   const notes = offerNotes(offer);
-  const showButtons = canReview && !offer.is_expired && ["preselected", "approved", "rejected", "excluded"].includes(offer.status);
+  // Habilitado: só aberto (sem encerramento) e com a janela de financiamento
+  const showButtons = canReview && !offer.is_expired && (["preselected", "approved", "rejected", "excluded"].includes(offer.status)
+    || (offer.status === "enabled" && !offer.closed_at && !!onFinancing));
   const buttonClass = "h-9 flex-1 rounded-none text-xs";
 
   return (
@@ -309,7 +320,10 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       {/* Pré-seleção: dados, avisos e avaliação */}
       <div className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-5 dark:border-neutral-800 md:w-[320px] md:border-l md:border-t-0">
         <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-          <div className="truncate">Agente: {offer.manager_name || "—"}</div>
+          {/* FIPE (carros e caminhões): valor e % do lote; código e versão no title */}
+          <div className="truncate" title={offer.fipe?.code ? `FIPE ${offer.fipe.code} · ${offer.fipe.model ?? ""}` : undefined}>
+            Agente: {offer.manager_name || "—"}{isFipeSearch(offer) ? ` · ${fipeLabel(offer)}` : ""}
+          </div>
           <div className="truncate">
             {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
             {offer.status !== "preselected" && offer.mileage_km ? ` · ${mileageLabel(offer.mileage_km)}` : ""}
@@ -331,6 +345,21 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
               <Button variant="outline" className={buttonClass} onClick={onReject} disabled={busy}>
                 <X className="mr-1 h-4 w-4" /> Retirar
               </Button>
+            )}
+            {offer.status === "approved" && onFinancing && (
+              <Button variant="outline" title="Habilitar financiamento na Superbid" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={() => onFinancing("enable")} disabled={busy}>
+                <Landmark className="mr-1 h-4 w-4" /> Habilitar
+              </Button>
+            )}
+            {offer.status === "enabled" && onFinancing && (
+              <>
+                <Button variant="outline" title="Desligar o financiamento na Superbid e voltar para Aprovados" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={() => onFinancing("back_to_approved")} disabled={busy}>
+                  <Undo2 className="mr-1 h-4 w-4" /> Voltar
+                </Button>
+                <Button variant="outline" title="Desligar o financiamento na Superbid e retirar o lote" className={buttonClass} onClick={() => onFinancing("reject")} disabled={busy}>
+                  <X className="mr-1 h-4 w-4" /> Retirar
+                </Button>
+              </>
             )}
           </div>
         )}

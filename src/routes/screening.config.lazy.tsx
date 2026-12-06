@@ -5,7 +5,8 @@
  * Por busca (Carros, Caminhões, Imóveis…):
  * - filtros e alertas: filtro da API de ofertas, palavra de financiamento (lote com ela = Habilitado),
  *   idade máxima do veículo (anos, pelo ano de fabricação), subcategorias aceitas (vazio = todas), termos de alerta na descrição, distância
- *   máxima da capital da UF (alerta) e se a busca está ativa;
+ *   máxima da capital da UF (alerta), valor mínimo em % da FIPE (carros e caminhões; 20261206110000) e
+ *   se a busca está ativa;
  * - agentes de vendas liberados (código e nome do manager na Superbid; só lotes deles entram);
  * - vendedores bloqueados (código, nome e motivo; lotes deles nunca entram).
  *
@@ -137,6 +138,9 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
   const [maxAge, setMaxAge] = useState(search.max_age_years?.toString() ?? "");
   const [maxKm, setMaxKm] = useState(search.max_mileage_km?.toString() ?? "");
   const [minValue, setMinValue] = useState(search.min_offer_value?.toString() ?? "");
+  // % mínimo da FIPE: só carros e caminhões (FIPE gravada pelo motor e pelo "Consultar FIPE")
+  const [minFipe, setMinFipe] = useState(search.min_fipe_percent?.toString().replace(".", ",") ?? "");
+  const hasFipe = /carro|caminh/i.test(search.search_key);
   const [maxDamaged, setMaxDamaged] = useState(search.max_damaged_items?.toString() ?? "");
   const [badEngine, setBadEngine] = useState(!!search.exclude_bad_engine);
   const [subcategories, setSubcategories] = useState(search.allowed_subcategory_ids.join(", "));
@@ -151,6 +155,10 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
     if (subcategoryIds.some((v) => !/^\d+$/.test(v))) return toast.error("Subcategorias: só códigos numéricos.");
     if (maxAge && !/^\d{1,2}$/.test(maxAge)) return toast.error("Idade máxima: número de anos (1 a 99).");
     if (distance && !/^\d+$/.test(distance)) return toast.error("Distância: número inteiro de km.");
+    const fipePercent = minFipe.trim().replace(",", ".");
+    if (fipePercent && !(/^\d{1,3}(\.\d{1,2})?$/.test(fipePercent) && Number(fipePercent) > 0 && Number(fipePercent) <= 100)) {
+      return toast.error("% mínimo da FIPE: de 1 a 100.");
+    }
     setSaving(true);
     try {
       await saveScreeningSearch({
@@ -160,6 +168,7 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         max_age_years: maxAge,
         max_mileage_km: maxKm.replace(/\D/g, ""),
         min_offer_value: minValue.replace(/\./g, "").replace(",", "."),
+        min_fipe_percent: hasFipe ? fipePercent : (search.min_fipe_percent ?? ""),
         max_damaged_items: maxDamaged,
         exclude_bad_engine: badEngine,
         allowed_subcategory_ids: subcategoryIds,
@@ -229,6 +238,12 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
           <Label className={labelClass}>Valor mínimo em R$ (lance atual ou valor de venda; vazio = sem mínimo)</Label>
           <Input value={minValue} onChange={(e) => setMinValue(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="decimal" maxLength={12} />
         </div>
+        {hasFipe && (
+          <div className="space-y-1.5">
+            <Label className={labelClass}>Valor mínimo em % da FIPE (abaixo disso, provável sinistro: Fora dos filtros; vazio = sem corte)</Label>
+            <Input value={minFipe} onChange={(e) => setMinFipe(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="decimal" maxLength={6} placeholder="Ex.: 40" />
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label className={labelClass}>Máximo de itens avariados no laudo (vazio = sem limite)</Label>
           <Input value={maxDamaged} onChange={(e) => setMaxDamaged(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="numeric" maxLength={3} />

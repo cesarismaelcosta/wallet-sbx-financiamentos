@@ -9,6 +9,9 @@
  * encerrada (ela é a mesma do backoffice; encerrar derrubaria o backoffice junto). A tela de login
  * mostra o erro e o botão "Sair desta conta".
  *
+ * Superbid (financiamento): enquanto há usuário do Screening, a sessão da Superbid desta aba é
+ * renovada (`startSuperbidKeepAlive`); "Sair" sai da Superbid também (`superbidLogout`).
+ *
  * -------------------------------------------------------------------------
  * [BANCO] get_screening_session — migração 20261205160000
  * -------------------------------------------------------------------------
@@ -42,6 +45,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { ScreeningRole } from "@/features/screening/screening-api";
+import { startSuperbidKeepAlive, superbidLogout } from "@/features/screening/superbid-login";
 
 // =========================================================================
 // [1] TIPOS
@@ -141,8 +145,16 @@ export function ScreeningAuthProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Sessão da Superbid (financiamento) fica ativa enquanto o Screening estiver aberto e logado
+  useEffect(() => {
+    if (!screeningUser) return;
+    return startSuperbidKeepAlive();
+  }, [screeningUser]);
+
   const signOut = useCallback(async () => {
     validatedEmailRef.current = null;
+    // Sai da Superbid antes (a Edge Function precisa da sessão do Supabase)
+    await superbidLogout();
     await supabase.auth.signOut();
     setSession(null);
     setScreeningUser(null);

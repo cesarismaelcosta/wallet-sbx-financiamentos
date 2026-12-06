@@ -16,8 +16,14 @@
  * - Alertas: termos na descrição (com o trecho), distância até a capital da UF, cidade não
  *   localizada. Só alertam, não excluem.
  * - Avaliação (manager e admin): Pré-selecionado → Aprovar / Retirar (motivo obrigatório);
- *   Aprovado → Retirar; Retirado → Aprovar (direto, sem passar por Pré-selecionado). Habilitado e Desligado vêm da Superbid (palavra de
- *   financiamento no lote), sem botão.
+ *   Aprovado → Retirar; Retirado → Aprovar (direto, sem passar por Pré-selecionado).
+ * - Financiamento na Superbid (manager e admin; `FinancingDialog`, login da pessoa na Superbid):
+ *   Aprovado → Habilitar; Habilitado aberto → Voltar (para Aprovados) ou Retirar (motivo). Os dois
+ *   últimos gravam "Aceita financiamento" = Não e tiram a palavra da descrição no Webdesk.
+ *   Na volta do login da Superbid, a tela abre a aba do lote e reabre a janela.
+ * - FIPE (carros e caminhões; só no nosso banco): valor e % na linha; "Consultar FIPE" nas abas
+ *   Pré-selecionados e Aprovados consulta os lotes da página ainda sem FIPE (Edge Function
+ *   fipe-lookup; a consulta gratuita aceita 500 por dia, por isso só nessas abas).
  * - Prazo Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
  *   busca, calculado na hora da consulta): "Pré-selecionado vencido", "Habilitado vencido" etc.
  *   Nada some da tela. Lote vencido ganha o selo "Vencido" sobre a foto.
@@ -34,15 +40,16 @@
  */
 
 import { createLazyFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
-import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, List, Loader2, Lock, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, Gauge, Landmark, List, Loader2, Lock, Undo2, X } from "lucide-react";
+import { clearFinancingPending, FinancingDialog, takeFinancingPending, type FinancingRequest } from "@/features/screening/FinancingDialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
-import { EventChip, MileageTag, NoteList, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
+import { EventChip, isFipeSearch, MileageTag, NoteList, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
 import { OfferDetailPanel } from "@/features/screening/OfferDetailPanel";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
@@ -57,7 +64,10 @@ import {
   fetchAllScreeningOffers,
   fetchScreeningConfig,
   fetchScreeningOffers,
+  fipeLabel,
+  FIPE_LOOKUP_BATCH,
   formatDateTime,
+  lookupOffersFipe,
   ORDER_LABELS,
   reviewScreeningOffer,
   ScreeningError,
@@ -65,8 +75,10 @@ import {
   STATUS_LABELS,
   superbidOfferUrl,
   todayStamp,
+  type FinancingAction,
   type ScreeningListStatus,
   type ScreeningOffer,
+  type ScreeningStatus,
   type ScreeningOffersPage,
   type ScreeningOrder,
   type ScreeningSearch,
@@ -104,12 +116,18 @@ function ScreeningOffersPage() {
   const searchKey = String((location.search as Record<string, unknown>)?.busca ?? "");
   const currentSearch = searches.find((s) => s.search_key === searchKey) ?? null;
   const searchId = currentSearch?.id ?? ALL_SEARCHES;
-  const [status, setStatus] = useState<ScreeningListStatus>("preselected");
+  // Volta do login da Superbid: abre na aba do lote que estava com a janela aberta
+  const [status, setStatus] = useState<ScreeningListStatus>(() => (takeFinancingPending()?.status as ScreeningListStatus | undefined) ?? "preselected");
   const [expired, setExpired] = useState(false);
   const [order, setOrder] = useState<ScreeningOrder>("value_desc");
   const [terms, setTerms] = useState<string[]>([]);
   const [eventFilter, setEventFilter] = useState<{ id: number; name: string | null } | null>(null);
   const [detailOffer, setDetailOffer] = useState<ScreeningOffer | null>(null);
+  // Financiamento na Superbid (Habilitar / Voltar / Retirar); reabre na volta do login da Superbid
+  const [financing, setFinancing] = useState<FinancingRequest | null>(null);
+  const [pendingFinancing] = useState(takeFinancingPending);
+  const pendingHandled = useRef(false);
+  const [fipeBusy, setFipeBusy] = useState(false);
   const filterEvent = (id: number, name: string | null) => setEventFilter({ id, name });
   const [managerFilter, setManagerFilter] = useState<{ id: number; name: string } | null>(null);
   const [sellerFilter, setSellerFilter] = useState<{ id: string; name: string } | null>(null);
@@ -165,6 +183,61 @@ function ScreeningOffersPage() {
     void load();
   }, [load]);
 
+  // Volta do login da Superbid: reabre a janela de financiamento do lote (ação e motivo guardados)
+  useEffect(() => {
+    if (!pendingFinancing || loading) return;
+    if (searches.length === 0 || pendingHandled.current) return;
+    pendingHandled.current = true;
+    clearFinancingPending();
+    const found = offers.find((o) => o.id === pendingFinancing.id);
+    if (found) setFinancing({ offer: found, action: pendingFinancing.action, reason: pendingFinancing.reason });
+    else toast.error("O lote da Superbid não está nesta página. Abra o lote de novo.");
+  }, [offers, loading, pendingFinancing, searches.length]);
+
+  /** Lote saiu desta aba (avaliação ou financiamento): tira da lista e acerta as contagens. */
+  const moveOffer = (offer: ScreeningOffer, newStatus: ScreeningStatus) => {
+    setOffers((prev) => prev.filter((o) => o.id !== offer.id));
+    setData((prev) => {
+      if (!prev) return prev;
+      const group = offer.is_expired ? "expired" : "open";
+      const counts = { ...prev.counts[group] };
+      counts[offer.status] = Math.max((counts[offer.status] ?? 1) - 1, 0);
+      counts[newStatus] = (counts[newStatus] ?? 0) + 1;
+      return { ...prev, total: Math.max(prev.total - 1, 0), counts: { ...prev.counts, [group]: counts } };
+    });
+  };
+
+  // FIPE: lotes da página (carros e caminhões) ainda sem consulta, nas abas Pré-selecionados e Aprovados
+  const fipePending = (status === "preselected" || status === "approved") && !expired
+    ? offers.filter((o) => isFipeSearch(o) && !o.fipe?.status)
+    : [];
+  const consultFipe = async () => {
+    setFipeBusy(true);
+    try {
+      let found = 0, below = 0, options = 0, none = 0, unavailable = 0;
+      for (let i = 0; i < fipePending.length; i += FIPE_LOOKUP_BATCH) {
+        const results = await lookupOffersFipe(fipePending.slice(i, i + FIPE_LOOKUP_BATCH).map((o) => o.id));
+        for (const r of results) {
+          if (r.reason === "source_unavailable") unavailable++;
+          else if (r.status === "found") found++;
+          else if (r.status === "options") options++;
+          else none++;
+          if (r.below_fipe) below++;
+        }
+        if (unavailable) break;
+      }
+      const parts = [`${found} com FIPE`, options ? `${options} com versão a escolher` : "", none ? `${none} sem FIPE` : "", below ? `${below} abaixo do mínimo (Fora dos filtros)` : ""].filter(Boolean);
+      if (unavailable) toast.error(`FIPE indisponível agora. ${parts.join(", ")}.`);
+      else toast.success(`FIPE consultada: ${parts.join(", ")}.`);
+    } catch (err) {
+      toast.error(err instanceof ScreeningError ? err.message : "Não foi possível consultar a FIPE.");
+    } finally {
+      setFipeBusy(false);
+      void load();
+    }
+  };
+  const openFinancing = (offer: ScreeningOffer, action: FinancingAction) => setFinancing({ offer, action });
+
   useEffect(() => {
     fetchScreeningConfig()
       .then((config) => {
@@ -184,15 +257,7 @@ function ScreeningOffersPage() {
     try {
       const newStatus = await reviewScreeningOffer(offer.id, action, rejectReason);
       toast.success(`Lote ${offer.offer_id}: ${STATUS_LABEL_ONE[newStatus].toLowerCase()}.`);
-      setOffers((prev) => prev.filter((o) => o.id !== offer.id));
-      setData((prev) => {
-        if (!prev) return prev;
-        const group = offer.is_expired ? "expired" : "open";
-        const counts = { ...prev.counts[group] };
-        counts[offer.status] = Math.max((counts[offer.status] ?? 1) - 1, 0);
-        counts[newStatus] = (counts[newStatus] ?? 0) + 1;
-        return { ...prev, total: Math.max(prev.total - 1, 0), counts: { ...prev.counts, [group]: counts } };
-      });
+      moveOffer(offer, newStatus);
       return true;
     } catch (err) {
       toast.error(err instanceof ScreeningError ? err.message : "Não foi possível salvar a avaliação.");
@@ -285,6 +350,12 @@ function ScreeningOffersPage() {
         </div>
         {/* Celular: os dois botões dividem a linha; tela maior: lado a lado à direita */}
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center [&>button]:w-full sm:[&>button]:w-auto">
+          {canReview && (status === "preselected" || status === "approved") && !expired && (
+            <Button variant="outline" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title="Consulta a FIPE dos carros e caminhões desta página ainda sem FIPE (a consulta gratuita aceita 500 por dia)" className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
+              {fipeBusy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Gauge className="mr-2 h-4 w-4" />}
+              Consultar FIPE{fipePending.length ? ` (${fipePending.length})` : ""}
+            </Button>
+          )}
           <Button variant="outline" onClick={exportCsv} disabled={exporting || loading || !data?.total} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
             {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
             {/* Celular: texto curto */}
@@ -391,6 +462,7 @@ function ScreeningOffersPage() {
                   onOpen={() => setDetailOffer(offer)}
                   onFilterEvent={filterEvent}
                   onFilter={applyNoteFilter}
+                  onFinancing={(action) => openFinancing(offer, action)}
                 />
               ))}
             </div>
@@ -431,6 +503,7 @@ function ScreeningOffersPage() {
                       onReopen={() => void review(offer, "reopen")}
                       onFilterEvent={filterEvent}
                       onFilter={applyNoteFilter}
+                      onFinancing={(action) => openFinancing(offer, action)}
                     />
                   }
                 />
@@ -469,6 +542,13 @@ function ScreeningOffersPage() {
           </div>
         )}
       </div>
+
+      <FinancingDialog
+        request={financing}
+        onClose={() => setFinancing(null)}
+        onDone={(offer, newStatus) => { setFinancing(null); moveOffer(offer, newStatus); }}
+        onFipeChanged={() => void load()}
+      />
 
       <OfferDetailPanel
         offer={detailOffer}
@@ -515,7 +595,7 @@ function ScreeningOffersPage() {
 // RODAPÉ DO CARD: dados da pré-seleção, alertas e avaliação
 // =========================================================================
 
-function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, onFilterEvent, onFilter }: {
+function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, onFilterEvent, onFilter, onFinancing }: {
   offer: ScreeningOffer;
   onFilter: (f: NoteFilter) => void;
   onFilterEvent: (eventId: number, name: string | null) => void;
@@ -524,6 +604,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
   onApprove: () => void;
   onReject: () => void;
   onReopen: () => void;
+  onFinancing?: (action: FinancingAction) => void;
 }) {
   const year = [offer.manufacture_year, offer.model_year].filter(Boolean).join("/");
   const buttonClass = "h-9 flex-1 rounded-none text-xs";
@@ -534,7 +615,10 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
   return (
     <div className="space-y-3">
       <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-        <div className="truncate">Agente: {offer.manager_name || "—"}{offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}</div>
+        {/* FIPE (carros e caminhões): valor e % do lote; código e versão no title */}
+        <div className="truncate" title={offer.fipe?.code ? `FIPE ${offer.fipe.code} · ${offer.fipe.model ?? ""}` : undefined}>
+          Agente: {offer.manager_name || "—"}{offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}{isFipeSearch(offer) ? ` · ${fipeLabel(offer)}` : ""}
+        </div>
         <div className="truncate">
           {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
           {offer.status !== "preselected" && offer.mileage_km ? ` · ${mileageLabel(offer.mileage_km)}` : ""}
@@ -546,7 +630,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
       <NoteList notes={notes} max={2} onFilter={onFilter} />
 
       {/* Lote vencido: só consulta (sem avaliação) */}
-      {canReview && !offer.is_expired && ["preselected", "approved", "rejected", "excluded"].includes(offer.status) ? (
+      {canReview && !offer.is_expired && (["preselected", "approved", "rejected", "excluded"].includes(offer.status) || (offer.status === "enabled" && !offer.closed_at && !!onFinancing)) ? (
         <div className="flex gap-2">
           {(offer.status === "preselected" || offer.status === "excluded" || offer.status === "rejected") && (
             <Button variant="outline" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={onApprove} disabled={busy}>
@@ -557,6 +641,21 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
             <Button variant="outline" className={buttonClass} onClick={onReject} disabled={busy}>
               <X className="mr-1 h-4 w-4" /> Retirar
             </Button>
+          )}
+          {offer.status === "approved" && onFinancing && (
+            <Button variant="outline" title="Habilitar financiamento na Superbid" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={() => onFinancing("enable")} disabled={busy}>
+              <Landmark className="mr-1 h-4 w-4" /> Habilitar
+            </Button>
+          )}
+          {offer.status === "enabled" && onFinancing && (
+            <>
+              <Button variant="outline" title="Desligar o financiamento na Superbid e voltar para Aprovados" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={() => onFinancing("back_to_approved")} disabled={busy}>
+                <Undo2 className="mr-1 h-4 w-4" /> Voltar
+              </Button>
+              <Button variant="outline" title="Desligar o financiamento na Superbid e retirar o lote" className={buttonClass} onClick={() => onFinancing("reject")} disabled={busy}>
+                <X className="mr-1 h-4 w-4" /> Retirar
+              </Button>
+            </>
           )}
         </div>
       ) : (

@@ -1,0 +1,192 @@
+/**
+ * @fileoverview Edge Function: SCREENING-FINANCING — liga/desliga o financiamento do lote na Superbid
+ * @path supabase/functions/screening-financing/index.ts
+ *
+ * Quem chama: manager ou admin do Screening (sessão Google do Supabase Auth, como a screening-run;
+ * em homologação, SAML). A gravação na Superbid sai no nome da pessoa, com o token do login dela
+ * na Superbid (Keycloak, cliente público `platform-client`, Authorization Code + PKCE).
+ *
+ * POST { action: "login", environment, code, verifier, redirect_uri }
+ *   -> { access_token, refresh_token, expires_in, environment, email }  troca o código do login da
+ *      Superbid pelo token (o Keycloak não libera CORS para o navegador). redirect_uri tem de ser
+ *      <origem>/screening/superbid-callback.
+ * POST { action: "refresh", environment, refresh_token } -> idem, renovado.
+ * POST { action: "logout", environment, refresh_token } -> { ok }  encerra a sessão na Superbid
+ *   (sai do Webdesk também); chamada ao sair do Screening.
+ * POST { action: "enable" | "back_to_approved" | "reject", screening_offer_id, superbid_token, reason? }
+ *   enable           (Aprovados)   palavra da rota na descrição + "Aceita financiamento" = Sim → Habilitado
+ *   back_to_approved (Habilitados) tira a palavra + "Aceita financiamento" = Não → Aprovado
+ *   reject           (Habilitados) idem, com motivo obrigatório → Retirado
+ *   Passos: 1. lote no status certo (get_screening_financing_target); 2. ambiente pelo emissor do
+ *   token; oferta na API pública → produto; 3. produto no Webdesk (GET), na categoria da busca
+ *   (Carros 10000, Caminhões 10022); 4. PUT; 5. confere a palavra na oferta pública (verified);
+ *   6. grava a mudança e o histórico (save_screening_financing). O Código Fipe não vai para a Superbid.
+ *   -> 200 { ok, status, product_id, environment, keyword_changed, verified }
+ * Erros (código, nunca o texto da Superbid): unauthenticated, google_only, forbidden, invalid_payload,
+ *   not_found, invalid_status, reason_required, keyword_not_configured, superbid_login_required,
+ *   superbid_session_expired, webdesk_forbidden, offer_not_found, category_mismatch,
+ *   product_update_failed, superbid_unavailable.
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] migração 20261206120000_screening_financing (SQL completo na migração)
+ * -------------------------------------------------------------------------
+ * get_screening_financing_target(p_screening_offer_id uuid) -> { ok, offer_id, status, closed_at,
+ *   search_key, keyword, title, model_year, fipe{code,value,status} }  (security definer; só db_edge_worker e service_role)
+ * save_screening_financing(p_screening_offer_id uuid, p_actor text, p_payload jsonb) -> { ok, status }
+ *   payload.action enable (approved→enabled, ENABLE) | back_to_approved (enabled→approved, DISABLE)
+ *   | reject (enabled→rejected, REJECT, payload.reason); histórico em screening_offer_updates
+ *   (details: action, product_id, environment).
+ * get_screening_user_role(p_email text) — migração 20261205150000 (perfil ativo ou null)
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Claude
+ */
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { withSecurity } from "../_shared/server.ts";
+import { sql } from "../_shared/db.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
+import {
+  envFromToken, exchangeCode, fetchOffer, getProduct, logout, refreshToken, setFinancing, SuperbidError, type SuperbidEnv,
+} from "../_shared/superbid-webdesk.ts";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+const ROLES = ["admin", "manager"];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Categoria do produto na Superbid aceita por busca (grupo "Financiamento" existe nelas). */
+const CATEGORY_BY_SEARCH: Record<string, number[]> = { carros: [10000], caminhoes: [10022] };
+
+/** Sessão do Supabase Auth feita com Google (mesma regra da screening-run). */
+function isGoogleSession(token: string): boolean {
+  try {
+    const part = token.split(".")[1] || "";
+    const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "=")));
+    const amr = Array.isArray(json?.amr) ? json.amr : [];
+    const providers = Array.isArray(json?.app_metadata?.providers) ? json.app_metadata.providers : [];
+    return amr.some((m: { method?: string }) => m?.method === "oauth") && providers.includes("google");
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Quem pede: sessão Google válida e perfil manager/admin no Screening. */
+async function ensureReviewer(authHeader: string | null) {
+  if (!authHeader) return { ok: false as const, status: 401, error: "unauthenticated" };
+  const token = authHeader.replace(/bearer\s+/i, "").trim();
+  const client = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: { user }, error } = await client.auth.getUser(token);
+  if (error || !user?.email) return { ok: false as const, status: 401, error: "unauthenticated" };
+  if (!isGoogleSession(token)) return { ok: false as const, status: 403, error: "google_only" };
+  const email = user.email.toLowerCase();
+  const [row] = await sql`select public.get_screening_user_role(${email}) as role`;
+  if (!ROLES.includes(String(row?.role ?? ""))) return { ok: false as const, status: 403, error: "forbidden" };
+  return { ok: true as const, email };
+}
+
+const isEnv = (v: unknown): v is SuperbidEnv => v === "staging" || v === "production";
+
+/** Endereço de volta do login: só a rota do Screening, em https (http só em localhost). */
+function validRedirect(uri: unknown): uri is string {
+  try {
+    const u = new URL(String(uri));
+    const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+    return (u.protocol === "https:" || (u.protocol === "http:" && local)) && u.pathname === "/screening/superbid-callback" && !u.search && !u.hash;
+  } catch {
+    return false;
+  }
+}
+
+serve(withSecurity("screening-financing", async (req: Request) => {
+  const who = await ensureReviewer(req.headers.get("authorization"));
+  if (!who.ok) return { status: who.status, data: { error: who.error } };
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+
+  try {
+    // ---------------------------------------------------------------- login
+    if (body.action === "login" || body.action === "refresh") {
+      if (!isEnv(body.environment)) return { status: 400, data: { error: "invalid_payload" } };
+      let tokens;
+      if (body.action === "login") {
+        const code = typeof body.code === "string" ? body.code : "";
+        const verifier = typeof body.verifier === "string" ? body.verifier : "";
+        if (!code || code.length > 4000 || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) || !validRedirect(body.redirect_uri)) {
+          return { status: 400, data: { error: "invalid_payload" } };
+        }
+        tokens = await exchangeCode(body.environment, code, verifier, body.redirect_uri);
+      } else {
+        const refresh = typeof body.refresh_token === "string" ? body.refresh_token : "";
+        if (!refresh || refresh.length > 8000) return { status: 400, data: { error: "invalid_payload" } };
+        tokens = await refreshToken(body.environment, refresh);
+      }
+      const info = envFromToken(tokens.access_token);
+      if (!info || info.env !== body.environment) return { status: 401, data: { error: "superbid_login_failed" } };
+      return { status: 200, data: { ...tokens, environment: info.env, email: info.email } };
+    }
+
+    // --------------------------------------------------------------- logout
+    if (body.action === "logout") {
+      const refresh = typeof body.refresh_token === "string" ? body.refresh_token : "";
+      if (!isEnv(body.environment) || !refresh || refresh.length > 8000) return { status: 400, data: { error: "invalid_payload" } };
+      return { status: 200, data: { ok: await logout(body.environment, refresh) } };
+    }
+
+    // ------------------------------------------- enable / back_to_approved / reject
+    const action = String(body.action ?? "");
+    const expected: Record<string, string> = { enable: "approved", back_to_approved: "enabled", reject: "enabled" };
+    if (!expected[action]) return { status: 400, data: { error: "invalid_payload" } };
+    const on = action === "enable";
+    const id = String(body.screening_offer_id ?? "");
+    const token = typeof body.superbid_token === "string" ? body.superbid_token : "";
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    if (!UUID_RE.test(id) || reason.length > 500) return { status: 400, data: { error: "invalid_payload" } };
+    if (action === "reject" && !reason) return { status: 400, data: { error: "reason_required" } };
+    const info = token ? envFromToken(token) : null;
+    if (!info) return { status: 401, data: { error: "superbid_login_required" } };
+    if (info.exp * 1000 < Date.now()) return { status: 401, data: { error: "superbid_session_expired" } };
+
+    const [row] = await sql`select public.get_screening_financing_target(${id}::uuid) as r`;
+    const target = (row?.r ?? {}) as { ok?: boolean; error?: string; offer_id?: number; status?: string; search_key?: string; keyword?: string };
+    if (target.ok !== true) return { status: 404, data: { error: "not_found" } };
+    if (target.status !== expected[action]) return { status: 409, data: { error: "invalid_status", status: target.status } };
+    const keyword = String(target.keyword ?? "").trim();
+    if (!keyword) return { status: 422, data: { error: "keyword_not_configured" } };
+
+    const offer = await fetchOffer(info.env, Number(target.offer_id));
+    if (!offer.productId) throw new SuperbidError("offer_not_found", 404);
+    const product = await getProduct(info.env, token, offer.productId);
+    const allowed = CATEGORY_BY_SEARCH[String(target.search_key)] ?? [];
+    if (on && allowed.length && !allowed.includes(Number(product.categoryId))) {
+      return { status: 422, data: { error: "category_mismatch", category_id: product.categoryId } };
+    }
+    const result = await setFinancing(info.env, token, product, keyword, on);
+
+    // Confere na oferta pública (a Superbid reflete na hora; se não, segue e avisa)
+    let verified = false;
+    try {
+      const after = await fetchOffer(info.env, Number(target.offer_id));
+      verified = after.description.toLowerCase().includes(keyword.toLowerCase()) === on;
+    } catch (err) {
+      debugLog("[screening-financing] Conferência da oferta falhou:", (err as Error).message);
+    }
+
+    const [saved] = await sql`
+      select public.save_screening_financing(${id}::uuid, ${who.email}, ${{
+        action, reason: reason || null, product_id: offer.productId, environment: info.env,
+        ip: req.headers.get("cf-connecting-ip") ?? "", country: req.headers.get("cf-ipcountry") ?? "",
+        user_agent: (req.headers.get("user-agent") ?? "").slice(0, 500),
+      } as never}::jsonb) as r`;
+    const s = (saved?.r ?? {}) as { ok?: boolean; error?: string; status?: string };
+    if (s.ok !== true) return { status: 409, data: { error: s.error || "save_failed", product_id: offer.productId } };
+
+    return { status: 200, data: { ok: true, status: s.status, product_id: offer.productId, environment: info.env, keyword_changed: result.keywordChanged, verified } };
+  } catch (err) {
+    if (err instanceof SuperbidError) {
+      logError("[screening-financing] Superbid", err, { code: err.code });
+      return { status: err.status, data: { error: err.code } };
+    }
+    logError("[screening-financing] Falha inesperada", err);
+    return { status: 502, data: { error: "superbid_unavailable" } };
+  }
+}));

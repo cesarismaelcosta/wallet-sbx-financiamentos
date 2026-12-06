@@ -75,6 +75,9 @@ const ScreeningLoginLazyRouteImport = createFileRoute('/screening/login')()
 const ScreeningOpportunitiesLazyRouteImport = createFileRoute(
   '/screening/opportunities',
 )()
+const ScreeningSuperbidCallbackLazyRouteImport = createFileRoute(
+  '/screening/superbid-callback',
+)()
 const SegurosAutoLazyRouteImport = createFileRoute('/seguros/auto')()
 const BackofficeSandboxHelpLazyRouteImport = createFileRoute(
   '/backoffice/sandbox_/help',
@@ -327,6 +330,14 @@ const ScreeningOpportunitiesLazyRoute =
   } as any).lazy(() =>
     import('./routes/screening.opportunities.lazy').then((d) => d.Route),
   )
+const ScreeningSuperbidCallbackLazyRoute =
+  ScreeningSuperbidCallbackLazyRouteImport.update({
+    id: '/superbid-callback',
+    path: '/superbid-callback',
+    getParentRoute: () => ScreeningRoute,
+  } as any).lazy(() =>
+    import('./routes/screening.superbid-callback.lazy').then((d) => d.Route),
+  )
 const SegurosAutoLazyRoute = SegurosAutoLazyRouteImport.update({
   id: '/auto',
   path: '/auto',
@@ -376,6 +387,7 @@ export interface FileRoutesByFullPath {
   '/screening/config': typeof ScreeningConfigLazyRoute
   '/screening/login': typeof ScreeningLoginLazyRoute
   '/screening/opportunities': typeof ScreeningOpportunitiesLazyRoute
+  '/screening/superbid-callback': typeof ScreeningSuperbidCallbackLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice/': typeof BackofficeIndexLazyRoute
   '/produtos/': typeof ProdutosIndexLazyRoute
@@ -414,6 +426,7 @@ export interface FileRoutesByTo {
   '/screening/config': typeof ScreeningConfigLazyRoute
   '/screening/login': typeof ScreeningLoginLazyRoute
   '/screening/opportunities': typeof ScreeningOpportunitiesLazyRoute
+  '/screening/superbid-callback': typeof ScreeningSuperbidCallbackLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice': typeof BackofficeIndexLazyRoute
   '/produtos': typeof ProdutosIndexLazyRoute
@@ -456,6 +469,7 @@ export interface FileRoutesById {
   '/screening/config': typeof ScreeningConfigLazyRoute
   '/screening/login': typeof ScreeningLoginLazyRoute
   '/screening/opportunities': typeof ScreeningOpportunitiesLazyRoute
+  '/screening/superbid-callback': typeof ScreeningSuperbidCallbackLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice/': typeof BackofficeIndexLazyRoute
   '/produtos/': typeof ProdutosIndexLazyRoute
@@ -499,6 +513,7 @@ export interface FileRouteTypes {
     | '/screening/config'
     | '/screening/login'
     | '/screening/opportunities'
+    | '/screening/superbid-callback'
     | '/seguros/auto'
     | '/backoffice/'
     | '/produtos/'
@@ -537,6 +552,7 @@ export interface FileRouteTypes {
     | '/screening/config'
     | '/screening/login'
     | '/screening/opportunities'
+    | '/screening/superbid-callback'
     | '/seguros/auto'
     | '/backoffice'
     | '/produtos'
@@ -578,6 +594,7 @@ export interface FileRouteTypes {
     | '/screening/config'
     | '/screening/login'
     | '/screening/opportunities'
+    | '/screening/superbid-callback'
     | '/seguros/auto'
     | '/backoffice/'
     | '/produtos/'
@@ -861,6 +878,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ScreeningOpportunitiesLazyRouteImport
       parentRoute: typeof ScreeningRoute
     }
+    '/screening/superbid-callback': {
+      id: '/screening/superbid-callback'
+      path: '/superbid-callback'
+      fullPath: '/screening/superbid-callback'
+      preLoaderRoute: typeof ScreeningSuperbidCallbackLazyRouteImport
+      parentRoute: typeof ScreeningRoute
+    }
     '/seguros/auto': {
       id: '/seguros/auto'
       path: '/auto'
@@ -976,6 +1000,7 @@ interface ScreeningRouteChildren {
   ScreeningConfigLazyRoute: typeof ScreeningConfigLazyRoute
   ScreeningLoginLazyRoute: typeof ScreeningLoginLazyRoute
   ScreeningOpportunitiesLazyRoute: typeof ScreeningOpportunitiesLazyRoute
+  ScreeningSuperbidCallbackLazyRoute: typeof ScreeningSuperbidCallbackLazyRoute
   ScreeningIndexLazyRoute: typeof ScreeningIndexLazyRoute
 }
 
@@ -983,6 +1008,7 @@ const ScreeningRouteChildren: ScreeningRouteChildren = {
   ScreeningConfigLazyRoute: ScreeningConfigLazyRoute,
   ScreeningLoginLazyRoute: ScreeningLoginLazyRoute,
   ScreeningOpportunitiesLazyRoute: ScreeningOpportunitiesLazyRoute,
+  ScreeningSuperbidCallbackLazyRoute: ScreeningSuperbidCallbackLazyRoute,
   ScreeningIndexLazyRoute: ScreeningIndexLazyRoute,
 }
 
@@ -1018,12 +1044,3 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

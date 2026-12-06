@@ -46,6 +46,8 @@ Edge Functions principais:
 | `public-gateway` | Páginas sem login (home, ofertas, `/sbxpay`): botões da home, lotes, visita anônima e login com o destino assinado. `authMode: 'public'`, limite por IP. |
 | `screening-daily` | Busca diária do Screening, chamada pelo pg_cron com assinatura HMAC (`SCREENING_DAILY_SECRET`). |
 | `screening-run` | Busca manual do Screening (botão "Buscar na Superbid"; manager e admin). |
+| `fipe-lookup` | "Consultar FIPE" do Screening (abas Pré-selecionados e Aprovados; manager e admin). Grava a FIPE só no nosso banco. |
+| `screening-financing` | Login da pessoa na Superbid (Keycloak, PKCE) e financiamento no produto do Webdesk: Habilitar, Voltar para aprovado e Retirar (manager e admin). |
 
 ## 4. Configuração: tudo em `orchestrator_configs`
 
@@ -347,6 +349,14 @@ Todo arquivo começa com um cabeçalho:
   subcategorias), agentes de vendas liberados em `screening_managers` e vendedores rejeitados em
   `screening_blocked_sellers`. Lote fora de algum filtro fica `excluded`
   com os motivos em `exclusion_reasons`; mudar filtro recalcula a busca (`recalculate_screening_search`).
+- FIPE (carros e caminhões): `_shared/fipe.ts` (parallelum, 500 consultas/dia sem token; reserva: site da
+  FIPE). O motor consulta os pré-selecionados e aprovados novos no fim da busca; o resto, botão
+  "Consultar FIPE" (`fipe-lookup`). Fica só em `screening_offers.fipe_*` (não vai para a Superbid).
+  Corte: `screening_searches.min_fipe_percent` (valor do lote abaixo desse % da FIPE → `below_fipe`).
+- Financiamento na Superbid (`screening-financing` + `_shared/superbid-webdesk.ts`): token da própria
+  pessoa (cliente público `platform-client`, realm `sbws`), nunca gravado; sessão só no sessionStorage,
+  renovada enquanto o Screening está aberto e encerrada no "Sair". Habilitar = palavra da rota na
+  descrição + "Aceita financiamento" = Sim; Voltar/Retirar = tira a palavra + "Não".
 - E-mail diário: depois da busca agendada concluída sem erros, `_shared/screening-email.ts` lê
   `get_screening_daily_digest` e grava na `notification_outbox` (`SCREENING`) o e-mail dos usuários
   ativos, cada um só com as seções marcadas em `screening_users.email_alerts` (pré-selecionados novos,

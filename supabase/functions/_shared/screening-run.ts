@@ -35,7 +35,12 @@
  *    consulta pelo id; encerrado = grava `is_closed`.
  * 4. expire: data de fim vencida (`close_screening_expired_offers`), sem chamar a Superbid:
  *    Pré-selecionado e Fora dos filtros somem da tela; Habilitado vira "Habilitado encerrado".
- * Depois da última busca, fecha a execução (`finish_screening_run`).
+ * 5. FIPE (depois da última busca, no tempo que sobrou da etapa; até FIPE_BATCH lotes):
+ *    pré-selecionados e aprovados ainda sem consulta → `_shared/fipe.ts` (resolveFipe) →
+ *    `save_screening_offer_fipe`. Pré-selecionado com valor abaixo do % mínimo da FIPE da busca
+ *    (`min_fipe_percent`) vai para Fora dos filtros (below_fipe). Falha não derruba a execução; o
+ *    que ficar pendente sai na próxima ou no botão "Consultar FIPE" (Edge Function fipe-lookup).
+ * Depois disso, fecha a execução (`finish_screening_run`).
  *
  * [API DA SUPERBID] filtro da busca + `statusId:1` (inclui evento privado), `orderBy=price:desc`.
  * A API recusa chamadas em sequência rápida (503): cada página tem até 3 tentativas (espera 2 s
@@ -231,7 +236,8 @@
  * grant execute on function public.save_screening_offers(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] save_screening_offer — migração 20261205280000
+ * [BANCO] save_screening_offer — migração 20261205280000; na 20261206110000 a chamada de
+ *   get_screening_exclusion_reasons passa também v_old.fipe_value (troca por texto, conferida)
  * -------------------------------------------------------------------------
  * create or replace function public.save_screening_offer(p_run_id uuid, p_search_id uuid, p_offer jsonb)
  * returns jsonb
@@ -491,7 +497,8 @@
  * grant execute on function public.save_screening_offer(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_exclusion_reasons — migração 20261205280000
+ * [BANCO] get_screening_exclusion_reasons — migração 20261205280000; na 20261206110000 ganha o 9º
+ *   argumento p_fipe_value numeric (motivo below_fipe: offer_value < p_fipe_value × min_fipe_percent / 100)
  * -------------------------------------------------------------------------
  * create or replace function public.get_screening_exclusion_reasons(
  *   p_search_id uuid, p_manager_id bigint, p_seller_id text,
@@ -719,6 +726,11 @@
  * grant execute on function public.finish_screening_run(uuid, text, jsonb, text) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
+ * [BANCO] get_screening_fipe_targets(p_ids uuid[], p_limit int) e
+ *   save_screening_offer_fipe(p_screening_offer_id uuid, p_result jsonb, p_actor text) — migração
+ *   20261206110000 (SQL na migração e resumo em supabase/functions/fipe-lookup/index.ts)
+ * -------------------------------------------------------------------------
+ *
  * [BANCO] normalize_screening_name — migração 20261205150000
  * -------------------------------------------------------------------------
  * create or replace function public.normalize_screening_name(p_name text)
@@ -736,6 +748,7 @@
  */
 
 import { sql } from "./db.ts";
+import { resolveFipe, type FipeTarget } from "./fipe.ts";
 import { debugLog, logError } from "./logger.ts";
 import { queueScreeningDailyEmail } from "./screening-email.ts";
 import { OFFER_BASE_URLS, UF_STATE_MAP, buildOfferCard } from "./offer-query.ts";
@@ -752,6 +765,8 @@ const PAGE_SIZE = 60;
 const MAX_PAGES = 50;
 /** Tempo de uma etapa; depois disso a próxima etapa continua (limite da Edge Function ~150 s). */
 const STEP_BUDGET_MS = 75_000;
+/** Lotes por execução na consulta da FIPE (gratuita: 500 por dia). */
+const FIPE_BATCH = 60;
 /** Tempo máximo de cada chamada à API de ofertas. */
 const FETCH_TIMEOUT_MS = 20_000;
 /** Espera antes da 2ª e da 3ª tentativa de uma página (a API devolve 503 em sequência rápida). */
@@ -1192,6 +1207,8 @@ async function runStep(runId: string): Promise<"done" | "continue"> {
       await saveProgress(runId, progress);
     }
     const c = progress.counts;
+    // FIPE dos lotes novos (pré-selecionados e aprovados sem consulta), no tempo que sobrou. Não lança.
+    await checkPendingFipe(deadline);
     await finishRun(runId, c.errors > 0 ? "failed" : "success", c, c.errors > 0 ? `${c.errors} lote(s) com erro ao gravar ou conferir.` : null);
     debugLog(`[screening] Execução ${runId} encerrada.`, c);
     // Busca agendada concluída: e-mail diário aos usuários do Screening (não lança)
@@ -1211,6 +1228,33 @@ async function runStep(runId: string): Promise<"done" | "continue"> {
       logError("[screening] Não foi possível fechar a execução", finishErr, { runId });
     }
     return "done";
+  }
+}
+
+/**
+ * FIPE dos lotes pendentes (get_screening_fipe_targets sem ids = pré-selecionados e aprovados sem
+ * consulta), até o fim da etapa e no máximo FIPE_BATCH por execução (a consulta gratuita aceita
+ * 500 por dia). Pré-selecionado abaixo do % mínimo da FIPE vai para Fora dos filtros
+ * (save_screening_offer_fipe). Fonte fora do ar: para e deixa pendente. Nunca lança.
+ */
+async function checkPendingFipe(deadline: number): Promise<void> {
+  try {
+    if (deadline - Date.now() < 5_000) return;
+    const [row] = await sql`select public.get_screening_fipe_targets(null, ${FIPE_BATCH}) as r`;
+    const targets = ((row?.r as { offers?: FipeTarget[] })?.offers ?? []);
+    let done = 0, below = 0;
+    for (const t of targets) {
+      if (Date.now() > deadline) break;
+      const r = await resolveFipe(t);
+      if (r.reason === "source_unavailable") break;
+      const [saved] = await sql`
+        select public.save_screening_offer_fipe(${t.id}::uuid, ${{ status: r.status, candidates: r.candidates } as never}::jsonb, 'system') as r`;
+      if ((saved?.r as { below_fipe?: boolean })?.below_fipe === true) below++;
+      done++;
+    }
+    debugLog(`[screening] FIPE: ${done} de ${targets.length} lote(s) consultados; ${below} abaixo do corte.`);
+  } catch (err) {
+    logError("[screening] Consulta da FIPE falhou", err);
   }
 }
 

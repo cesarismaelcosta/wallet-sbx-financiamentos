@@ -75,6 +75,7 @@ const REASONS: Record<string, string> = {
   seller_blocked: "Vendedor rejeitado",
   above_max_age: "Idade acima do limite",
   subcategory_not_allowed: "Subcategoria fora da lista",
+  below_fipe: "Abaixo da FIPE",
   term_found: "Termo no título/descrição",
   below_min_value: "Valor abaixo do mínimo",
   above_max_mileage: "Km acima do máximo",

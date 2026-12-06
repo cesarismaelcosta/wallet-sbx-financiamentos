@@ -757,7 +757,7 @@ function SandboxHelpPage() {
                       <><b>Mapeamento de campos:</b> <Code>email</Code> de <Code>email</Code>, <Code>mail</Code> ou <Code>…/claims/emailaddress</Code>; <Code>first_name</Code> de <Code>first_name</Code>, <Code>givenName</Code> ou <Code>…/claims/givenname</Code>; <Code>last_name</Code> de <Code>last_name</Code>, <Code>surname</Code> ou <Code>…/claims/surname</Code>.</>,
                       <><b>Redirect URLs</b> (Authentication → URL Configuration): <Code>{"<origem>/backoffice/login"}</Code> e <Code>{"<origem>/screening/login"}</Code>. Conferir no painel: é o que mais quebra o login.</>,
                       <><b>Front:</b> <Code>AuthContext.tsx</Code> e <Code>ScreeningAuthContext.tsx</Code> chamam <Code>{'signInWithSSO({ domain: "superbid.net" })'}</Code> e voltam para <Code>/backoffice/login</Code> e <Code>/screening/login</Code>; as telas de login falam de SSO (sem o logo do Google). Erro <Code>saml_only</Code> em <Code>screening-api.ts</Code>.</>,
-                      <><b>Edge Functions:</b> <Code>manage-backoffice-users</Code> e <Code>screening-run</Code> usam <Code>isSamlSession</Code> (em dev, <Code>isGoogleSession</Code>).</>,
+                      <><b>Edge Functions:</b> <Code>manage-backoffice-users</Code>, <Code>screening-run</Code>, <Code>fipe-lookup</Code> e <Code>screening-financing</Code> usam <Code>isSamlSession</Code> (em dev, <Code>isGoogleSession</Code>).</>,
                       <><b>Banco:</b> exigem <Code>{'amr @> [{"method":"sso/saml"}]'}</Code> as funções <Code>check_user_role</Code>, <Code>current_backoffice_actor</Code>, <Code>get_backoffice_session</Code>, <Code>is_current_user_backoffice</Code>, <Code>is_current_user_backoffice_admin</Code> (SQL <Code>20261130120000_backoffice_login_saml</Code>), <Code>current_screening_actor</Code> e <Code>get_screening_session</Code> (pacote do Screening). Em dev exigem Google (<Code>oauth</Code>).</>,
                     ],
                   },
@@ -1091,6 +1091,27 @@ function SandboxHelpPage() {
                   {
                     q: "Qual a diferença entre incremental e completa?",
                     a: <>A incremental (diária) traz lotes novos, os que passaram a aceitar financiamento e os encerrados. A completa relê todos os lotes (preço, agente, prazo) e é só para admin.</>,
+                  },
+                  {
+                    q: "Como a FIPE entra no Screening?",
+                    a: <>Carros e caminhões. O valor fica só no nosso banco (<Code>screening_offers.fipe_*</Code>), não vai para a Superbid; serve para o corte "Valor mínimo em % da FIPE" da busca (abaixo disso, Fora dos filtros com o motivo "Abaixo da FIPE": provável sinistro).</>,
+                    bullets: [
+                      <>Motor: no fim da busca, consulta os pré-selecionados e aprovados ainda sem FIPE (até 60 por execução), pelo título e ano (<Code>_shared/fipe.ts</Code>).</>,
+                      <>Fonte: <Code>fipe.parallelum.com.br</Code>, gratuita, 500 consultas por dia sem token (sem secret); reserva: site oficial da FIPE.</>,
+                      <>Botão "Consultar FIPE" (abas Pré-selecionados e Aprovados): lotes da página ainda sem FIPE, pela Edge Function <Code>fipe-lookup</Code>. Só nessas abas, para não passar das 500 por dia.</>,
+                      <>Mais de uma versão na FIPE: escolher na janela "Habilitar financiamento". Implementos (ex.: semirreboque) não têm tabela FIPE.</>,
+                    ],
+                  },
+                  {
+                    q: "Como funciona o financiamento na Superbid (Habilitar, Voltar, Retirar)?",
+                    a: <>Manager ou admin entra na Superbid com o próprio usuário (mesmo login do Webdesk) e o Screening grava o produto no Webdesk em nome da pessoa (Edge Function <Code>screening-financing</Code>).</>,
+                    bullets: [
+                      <>Aprovados → Habilitar: palavra de financiamento da rota na descrição e "Aceita financiamento" = Sim. O lote vai para Habilitados.</>,
+                      <>Habilitados → Voltar (para Aprovados) ou Retirar (com motivo): tira a palavra da descrição e grava "Aceita financiamento" = Não.</>,
+                      <>Ambiente na janela: Produção (os lotes do Screening são de produção) ou Staging (teste).</>,
+                      <>Sessão da Superbid: só nesta aba do navegador, renovada enquanto o Screening está aberto. Vencida, a próxima ação abre o login de novo e volta para a mesma janela. "Sair" do Screening sai da Superbid (e do Webdesk) também.</>,
+                      <>Nenhum secret: o login usa o cliente público da Superbid (<Code>platform-client</Code>, PKCE); o token nunca é gravado no banco.</>,
+                    ],
                   },
                   {
                     q: "Como o motor funciona?",
