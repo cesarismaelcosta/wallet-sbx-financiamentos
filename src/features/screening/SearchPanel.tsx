@@ -57,7 +57,8 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
   const [open, setOpen] = useState(false);
   const [runs, setRuns] = useState<ScreeningRun[]>([]);
   const [loading, setLoading] = useState(true);
-  const [starting, setStarting] = useState(false);
+  // Botão clicado (gira só o ícone dele enquanto a busca começa)
+  const [starting, setStarting] = useState<"incremental" | "full" | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -71,6 +72,8 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
 
   const last = runs[0] ?? null;
   const running = isRunning(last);
+  // Modo que gira: o clicado (ao iniciar) ou o da busca em andamento
+  const spinning: "incremental" | "full" | null = starting ?? (running ? last?.mode ?? null : null);
 
   useEffect(() => {
     void load();
@@ -85,7 +88,7 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
   const hasNewData = !!last && last.status === "success" && !!last.finished_at && new Date(last.finished_at).getTime() > loadedAt;
 
   const start = async (mode: "incremental" | "full") => {
-    setStarting(true);
+    setStarting(mode);
     try {
       await startManualScreeningRun(null, mode);
       toast.success(mode === "full" ? "Busca completa iniciada." : "Busca incremental iniciada.");
@@ -93,7 +96,7 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
       toast.error(err instanceof ScreeningError ? err.message : "Não foi possível iniciar a busca.");
     } finally {
       await load();
-      setStarting(false);
+      setStarting(null);
     }
   };
 
@@ -169,21 +172,21 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
                   <Button
                     variant="outline"
                     title="Relê todos os lotes (preço, agente, prazo). Cerca de 1 minuto."
-                    disabled={starting || running}
+                    disabled={!!starting || running}
                     onClick={() => void start("full")}
                     className="h-10 flex-1 gap-2 rounded-none border-border text-xs font-bold text-foreground hover:border-primary hover:bg-primary hover:text-primary-foreground"
                   >
-                    <ListRestart className="h-4 w-4" /> Busca completa
+                    {spinning === "full" ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListRestart className="h-4 w-4" />} Busca completa
                   </Button>
                 )}
                 {canRun && (
                   <Button
                     title="Lotes novos, habilitados e encerrados. Alguns segundos."
-                    disabled={starting || running}
+                    disabled={!!starting || running}
                     onClick={() => void start("incremental")}
                     className="cta-gradient h-10 flex-1 gap-2 rounded-none border-0 text-xs font-bold text-white"
                   >
-                    <RefreshCw className={`h-4 w-4 ${starting ? "animate-spin" : ""}`} /> Busca incremental
+                    <RefreshCw className={`h-4 w-4 ${spinning === "incremental" ? "animate-spin" : ""}`} /> Busca incremental
                   </Button>
                 )}
               </div>
