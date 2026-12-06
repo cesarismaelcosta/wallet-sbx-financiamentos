@@ -581,6 +581,7 @@ function ScreeningOffersPage() {
                   ) : undefined}
                   photoBadgeRight={<SellerEnabledTag offer={offer} />}
                   lotSuffix={[offer.manufacture_year, offer.model_year].filter(Boolean).join("/")}
+                  locationExtra={offer.capital_distance_km !== null ? capitalDistanceLabel(offer.capital_distance_km) : undefined}
                   afterTitle={
                     <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
                       {/* FIPE logo abaixo do título; agente na linha de baixo (o ano fica ao lado do lote) */}
@@ -732,7 +733,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
         </div>
         {/* Ano na linha de baixo (não corta com subcategoria longa) */}
         <div className="truncate">
-          {[["preselected", "enabled", "enabled_error"].includes(offer.status) ? "" : mileageLabel(offer.mileage_km), offer.capital_distance_km !== null ? capitalDistanceLabel(offer.capital_distance_km) : "", offer.visits !== null ? `${offer.visits.toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ") || "\u00a0"}
+          {[["preselected", "enabled", "enabled_error"].includes(offer.status) ? "" : mileageLabel(offer.mileage_km), offer.visits !== null ? `${offer.visits.toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ") || "\u00a0"}
         </div>
       </div>
 

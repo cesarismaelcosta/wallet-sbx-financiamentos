@@ -128,6 +128,8 @@ interface CardOfferVProps {
   photoBadgeRight?: React.ReactNode;
   /** Screening: texto ao lado de "Lote N · Oferta N" (o ano do lote). */
   lotSuffix?: string;
+  /** Screening: linha logo abaixo da localização (distância até a capital). */
+  locationExtra?: string;
   /** Screening: linhas logo abaixo do título (FIPE e agente). */
   afterTitle?: React.ReactNode;
   /** Screening: linha logo abaixo da localização (o evento, como no card horizontal). */
@@ -241,7 +243,7 @@ export function ModalityTag({ category, formattedDate }: { category: OfferCatego
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: CardOfferV
 // =========================================================================
-function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, photoBadgeRight, footer, lotSuffix, afterTitle, afterLocation, onOpen }: CardOfferVProps) {
+function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, photoBadgeRight, footer, lotSuffix, locationExtra, afterTitle, afterLocation, onOpen }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};
   const sellerData = item.seller || {};
@@ -485,20 +487,21 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
               {offerDesc}
             </h3>
             {/* Lote e oferta logo abaixo do título (texto, como no card horizontal) */}
-            {/* Um bloco só (o space-y do pai não separa lote e FIPE) */}
-            <div>
+            {/* Um bloco só, colado no título: lote, localização, distância, FIPE e agente */}
+            <div className="-mt-2">
               <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
                 Lote {offerData.lot_number || 1} · Oferta {offerData.offer_id}{lotSuffix ? ` · ${lotSuffix}` : ""}
               </div>
-              {afterTitle}
-            </div>
-
-            {/* Screening: localização, vendedor (linha própria) e evento */}
-            <div className="space-y-1 mt-2">
-              <div className="flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+              <div className="mt-1 flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
                 <MapPin size={12} strokeWidth={1.5} className="shrink-0" />
                 <span className="truncate">{locationDisplay}</span>
               </div>
+              {locationExtra && <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">{locationExtra}</div>}
+              {afterTitle}
+            </div>
+
+            {/* Screening: vendedor (linha própria) e evento; a localização fica logo abaixo do lote */}
+            <div className="space-y-1 mt-2">
               <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">Vendedor: <span className="uppercase">{sellerName || "—"}</span></div>
               {afterLocation}
             </div>
