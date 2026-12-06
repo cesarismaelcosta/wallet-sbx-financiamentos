@@ -6,7 +6,7 @@
  * (todas alinhadas), em 3 partes:
  * 1. Foto (340 px, sem distorcer: object-cover) com setas entre as fotos e os selos (termo, Vencido,
  *    Evento privado);
- * 2. Lote: modalidade e encerramento, link da Superbid, nº do lote, título (2 linhas), cidade/UF,
+ * 2. Lote: modalidade e encerramento, link da Superbid, nº do lote e da oferta, título (2 linhas), cidade/UF,
  *    vendedor e, embaixo, o valor (lance atual, valor de venda…);
  * 3. Pré-seleção: agente, busca · subcategoria · ano, distância da capital e visitas; avisos
  *    (motivo de Fora dos filtros, avaliação, alertas: até 2, depois "+N"), FIPE (veículos);
@@ -368,7 +368,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
             <ExternalLink size={16} />
           </a>
         </div>
-        <div className="mt-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Lote {data.lot_number || data.offer_id}</div>
+        <div className="mt-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Lote {data.lot_number || 1} · Oferta {data.offer_id}</div>
         {/* shrink-0: na coluna flex o título com line-clamp encolhia e cortava a 3ª linha pela metade; assim fica em 2 linhas com "..." */}
         <div onClick={onOpen} className="line-clamp-2 shrink-0 cursor-pointer text-xs font-medium uppercase leading-snug text-neutral-900 hover:underline dark:text-neutral-100" title={data.offer_description}>
           {data.offer_description || "Produto sem descrição"}
