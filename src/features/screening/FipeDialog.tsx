@@ -1,0 +1,159 @@
+/**
+ * @fileoverview Screening — janela da FIPE do lote (escolher versão, consultar de novo, código manual)
+ * @path src/features/screening/FipeDialog.tsx
+ *
+ * Aberta pelos links "FIPE: escolher versão (N)" e "FIPE não encontrada" da linha/card (manager e
+ * admin), Edge Function fipe-lookup:
+ * - versões: lista as gravadas na consulta (modelo, ano, código, valor, % do lote) → "choose";
+ * - Consultar de novo: nova busca pelo título e ano do lote → "lookup";
+ * - Código Fipe manual: valor pelo código informado e o ano do lote → "code".
+ * Pré-selecionado abaixo do % mínimo da FIPE vai para Fora dos filtros (aviso no toast).
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Claude
+ */
+
+import { useEffect, useState } from "react";
+import { Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  chooseOfferFipe, formatMoney, lookupOfferFipeByCode, lookupOffersFipe, ScreeningError,
+  type FipeCandidate, type ScreeningOffer,
+} from "@/features/screening/screening-api";
+
+const FIPE_RE = /^\d{6}-\d$/;
+const BELOW = "Lote abaixo do mínimo da FIPE: foi para Fora dos filtros.";
+
+const keepError = (err: unknown, fallback: string) =>
+  toast.error(err instanceof ScreeningError ? err.message : fallback, { duration: Infinity, closeButton: true });
+
+export function FipeDialog({ offer, onClose, onChosen }: {
+  offer: ScreeningOffer | null;
+  onClose: () => void;
+  /** FIPE gravada (a lista recarrega). */
+  onChosen: () => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<FipeCandidate[]>([]);
+  const [code, setCode] = useState("");
+
+  useEffect(() => {
+    setCandidates(offer?.fipe?.status === "options" ? offer.fipe.candidates : []);
+    setCode("");
+  }, [offer]);
+
+  const done = (message: string, below: boolean) => {
+    toast.success(below ? `${message} ${BELOW}` : message);
+    onChosen();
+  };
+
+  const choose = async (fipeCode: string) => {
+    if (!offer) return;
+    setBusy(fipeCode);
+    try {
+      const r = await chooseOfferFipe(offer.id, fipeCode);
+      done(`FIPE ${fipeCode} gravada.`, r.below_fipe);
+    } catch (err) {
+      keepError(err, "Não foi possível gravar a FIPE.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const consultAgain = async () => {
+    if (!offer) return;
+    setBusy("lookup");
+    try {
+      const [r] = await lookupOffersFipe([offer.id]);
+      if (!r) toast.error("Lote fora da consulta da FIPE (só Pré-selecionados e Aprovados abertos).", { duration: Infinity, closeButton: true });
+      else if (r.reason === "source_unavailable") toast.error("FIPE indisponível agora. Tente mais tarde.", { duration: Infinity, closeButton: true });
+      else if (r.status === "found") done(`FIPE ${r.candidates[0].fipe_code} encontrada e gravada.`, r.below_fipe);
+      else if (r.status === "options") {
+        setCandidates(r.candidates);
+        toast.info("Mais de uma versão na FIPE: escolha a do lote.");
+      } else toast.error("Não encontrada de novo. Informe o Código Fipe, se tiver.", { duration: Infinity, closeButton: true });
+    } catch (err) {
+      keepError(err, "Não foi possível consultar a FIPE.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const byCode = async () => {
+    if (!offer || !FIPE_RE.test(code.trim())) return;
+    setBusy("code");
+    try {
+      const r = await lookupOfferFipeByCode(offer.id, code.trim());
+      done(`FIPE ${r.candidate.fipe_code} · ${r.candidate.model} · ${r.candidate.price ?? ""} gravada.`, r.below_fipe);
+    } catch (err) {
+      keepError(err, "Não foi possível consultar o código.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Dialog open={!!offer} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-2xl sm:rounded-none">
+        <DialogHeader>
+          <DialogTitle className="text-base text-foreground">{candidates.length ? "Escolher a versão FIPE" : "FIPE não encontrada"}</DialogTitle>
+          <DialogDescription className="text-xs">
+            {String(offer?.offer_data?.offer?.offer_description ?? "")} · {offer?.model_year ?? "ano não informado"} · lote {formatMoney(offer?.offer_value)}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 text-xs">
+          {candidates.length > 0 && (
+            <div className="space-y-1">
+              {candidates.map((c) => {
+                const price = c.price ? Number(c.price.replace(/[^0-9,]/g, "").replace(",", ".")) : NaN;
+                const pct = offer?.offer_value && price > 0 ? Math.round((offer.offer_value / price) * 100) : null;
+                return (
+                  <button
+                    key={c.fipe_code + c.model}
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => void choose(c.fipe_code)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-3 border border-border px-3 py-2 text-left transition-colors hover:bg-muted disabled:cursor-wait"
+                  >
+                    <span className="min-w-0 truncate whitespace-nowrap text-foreground" title={c.model}>{c.model}{c.model_year ? ` · ${c.model_year}` : ""}</span>
+                    <span className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-foreground">
+                      {busy === c.fipe_code && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      {c.fipe_code} · {c.price ?? "—"}{pct !== null ? ` · ${pct}%` : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Consulta manual: de novo pelo título, ou pelo Código Fipe */}
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+            <Button variant="outline" className="h-9 rounded-none text-xs" disabled={!!busy} onClick={() => void consultAgain()}>
+              <RefreshCw className={`mr-2 h-4 w-4 ${busy === "lookup" ? "animate-spin" : ""}`} /> Consultar de novo
+            </Button>
+            <span className="text-muted-foreground">ou Código Fipe</span>
+            <Input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void byCode(); }}
+              placeholder="000000-0"
+              maxLength={8}
+              className="h-9 w-32 rounded-none font-mono text-xs"
+            />
+            <Button variant="outline" className="h-9 rounded-none text-xs" disabled={!!busy || !FIPE_RE.test(code.trim())} onClick={() => void byCode()}>
+              {busy === "code" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Buscar código
+            </Button>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" className="rounded-none text-xs" onClick={onClose}>Cancelar</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -13,6 +13,10 @@
  * POST { action: "choose", screening_offer_id, fipe_code }
  *   Lote com mais de uma versão (options): grava a escolhida entre as já gravadas.
  *   -> 200 { ok, status, below_fipe } · 409 fipe_not_in_candidates
+ * POST { action: "code", screening_offer_id, fipe_code }
+ *   Consulta manual ("FIPE não encontrada"): valor pelo código informado e o ano do lote (tabela da
+ *   busca e, se não achar, a outra) e grava como encontrada.
+ *   -> 200 { ok, status, below_fipe, candidate } · 404 fipe_code_not_found · 503 fipe_unavailable
  *
  * Quem chama: mesma regra da `screening-run` — sessão Google do Supabase Auth (isGoogleSession;
  * em homologação, SAML) e perfil manager ou admin no Screening (grava no lote).
@@ -40,7 +44,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { sql } from "../_shared/db.ts";
 import { logError } from "../_shared/logger.ts";
-import { resolveFipe, type FipeTarget } from "../_shared/fipe.ts";
+import { lookupFipeByCode, resolveFipe, type FipeTarget } from "../_shared/fipe.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
@@ -91,6 +95,29 @@ serve(withSecurity("fipe-lookup", async (req: Request) => {
       const r = (row?.r ?? {}) as { ok?: boolean; error?: string; status?: string; below_fipe?: boolean };
       if (r.ok !== true) return { status: r.error === "not_found" ? 404 : 409, data: { error: r.error || "save_failed" } };
       return { status: 200, data: { ok: true, status: r.status, below_fipe: r.below_fipe === true } };
+    }
+
+    // ----------------------------------------------------------------- code
+    if (body.action === "code") {
+      const id = String(body.screening_offer_id ?? "");
+      const code = typeof body.fipe_code === "string" ? body.fipe_code.trim() : "";
+      if (!UUID_RE.test(id) || !/^\d{6}-\d$/.test(code)) return { status: 400, data: { error: "invalid_payload" } };
+      const [row] = await sql`select public.get_screening_fipe_targets(${`{${id}}`}::uuid[], 1) as r`;
+      const t = ((row?.r as { offers?: FipeTarget[] })?.offers ?? [])[0];
+      if (!t) return { status: 404, data: { error: "not_found" } };
+      if (!t.model_year) return { status: 422, data: { error: "year_missing" } };
+      let c;
+      try {
+        c = await lookupFipeByCode(t.vehicle_type, code, t.model_year);
+      } catch {
+        return { status: 503, data: { error: "fipe_unavailable" } };
+      }
+      if (!c) return { status: 404, data: { error: "fipe_code_not_found" } };
+      const [saved] = await sql`
+        select public.save_screening_offer_fipe(${id}::uuid, ${{ status: "found", candidates: [c] } as never}::jsonb, ${who.email}) as r`;
+      const r = (saved?.r ?? {}) as { ok?: boolean; error?: string; status?: string; below_fipe?: boolean };
+      if (r.ok !== true) return { status: 409, data: { error: r.error || "save_failed" } };
+      return { status: 200, data: { ok: true, status: r.status, below_fipe: r.below_fipe === true, candidate: c } };
     }
 
     // --------------------------------------------------------------- lookup

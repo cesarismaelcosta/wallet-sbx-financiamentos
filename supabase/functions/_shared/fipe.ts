@@ -9,8 +9,10 @@
  *   2. Site oficial da FIPE (`veiculos.fipe.org.br`, chamadas internas da página de consulta), se a
  *      primeira falhar ou estourar o limite. Pode mudar sem aviso; por isso é só reserva.
  * Como acha: marca pelo título (lista de apelidos), modelo pelas palavras logo depois da marca
- * (sem pontuação; "2730CE" também tenta "2730"), mais palavras do título como desempate (4X2, GS,
- * LTZ…), e o ano do modelo. Resultado:
+ * (sem pontuação; "2730CE" também tenta "2730"; sem a 1ª palavra no nome da FIPE, tenta pelo número
+ * do modelo: "DELIVERY 11.180" → "11-180"), mais palavras do título como desempate (4X2, GS,
+ * LTZ…), e o ano do modelo. Não achou na tabela da busca: tenta a outra (caminhões ↔ carros).
+ * Consulta manual pelo código: `lookupFipeByCode`. Resultado:
  *   found     = um candidato com o ano → código certo;
  *   options   = 2 a 5 candidatos → a pessoa escolhe;
  *   not_found = sem marca/modelo/ano na FIPE (ex.: semirreboque, que a FIPE não cobre).
@@ -196,6 +198,12 @@ async function lookupWith(src: Source, type: FipeVehicleType, title: string, yea
   // 1ª palavra obrigatória; "2730CE" → tenta "2730" se não achar inteira
   let cands = models.filter((m) => flat(m.name).includes(t1));
   if (!cands.length && /^\d+[A-Z]+$/.test(t1)) cands = models.filter((m) => flat(m.name).includes(t1.replace(/[A-Z]+$/, "")));
+  // Nome do modelo sem a 1ª palavra (ex.: "DELIVERY 11.180" na Superbid, "11-180 …" na FIPE):
+  // tenta pelo número do modelo (3+ dígitos; "11180" bate com "11-180")
+  if (!cands.length) {
+    const nums = parsed.tokens.slice(1, 4).filter((w) => /^\d{3,}/.test(w) && !/^\d+X\d+$/.test(w)).map((w) => w.replace(/[A-Z]+$/, ""));
+    if (nums.length) cands = models.filter((m) => nums.some((n) => flat(m.name).includes(n)));
+  }
   if (!cands.length) return { ...base, brand: brand.name, search, status: "not_found", reason: "model_not_in_fipe" };
   // Desempate: quantas palavras do título aparecem no nome do modelo
   // "2730CE" também vale como "2730" (letras grudadas no número)
@@ -217,6 +225,64 @@ async function lookupWith(src: Source, type: FipeVehicleType, title: string, yea
   if (!out.length) return { ...base, brand: brand.name, search, status: "not_found", reason: "year_not_in_fipe" };
   return { ...base, brand: brand.name, search, candidates: out, status: out.length === 1 ? "found" : "options", reason: null };
 }
+
+/** Tabela FIPE pelo Código Fipe e ano (consulta manual: a pessoa informa o código). */
+async function byCodeWith(src: "parallelum" | "fipe", type: FipeVehicleType, code: string, year: number): Promise<FipeCandidate | null> {
+  if (src === "parallelum") {
+    const ys = (await getJson(`${PARALLELUM}/${type}/${code}/years`)) as { code: string }[];
+    const y = Array.isArray(ys) ? ys.find((v) => String(v.code).startsWith(String(year))) : undefined;
+    if (!y) return null;
+    const d = (await getJson(`${PARALLELUM}/${type}/${code}/years/${y.code}`)) as Record<string, unknown>;
+    return {
+      brand: String(d.brand ?? ""), model: String(d.model ?? ""), model_year: Number(d.modelYear ?? 0),
+      fipe_code: String(d.codeFipe ?? code), price: d.price ? String(d.price) : null,
+      reference_month: d.referenceMonth ? String(d.referenceMonth).trim() : null,
+    };
+  }
+  const ref = await fipeTable();
+  for (const comb of ["3", "1", "2"]) {
+    const d = (await fipePost("ConsultarValorComTodosParametros", {
+      codigoTabelaReferencia: ref, codigoTipoVeiculo: FIPE_TYPE[type], codigoMarca: "", codigoModelo: "",
+      anoModelo: String(year), codigoTipoCombustivel: comb, tipoVeiculo: FIPE_TYPE_NAME[type], modeloCodigoExterno: code, tipoConsulta: "codigo",
+    }, false)) as Record<string, unknown>;
+    if (d && d.CodigoFipe) {
+      return {
+        brand: String(d.Marca ?? ""), model: String(d.Modelo ?? ""), model_year: Number(d.AnoModelo ?? year),
+        fipe_code: String(d.CodigoFipe), price: d.Valor ? String(d.Valor) : null,
+        reference_month: d.MesReferencia ? String(d.MesReferencia).trim() : null,
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Valor FIPE pelo código informado e o ano do lote, na tabela do tipo e, se não achar, na outra
+ * (caminhões ↔ carros). null = código/ano não existe; lança se as duas fontes estiverem fora do ar.
+ */
+export async function lookupFipeByCode(type: FipeVehicleType, code: string, year: number): Promise<FipeCandidate | null> {
+  let reached = false;
+  for (const src of ["parallelum", "fipe"] as const) {
+    try {
+      for (const t of [type, otherType(type)]) {
+        const c = await byCodeWith(src, t, code, year).catch((err) => {
+          // 404/400 da fonte = código não existe nesta tabela; outro erro sobe
+          if (/HTTP 40[04]/.test((err as Error).message)) return null;
+          throw err;
+        });
+        if (c) return c;
+      }
+      reached = true;
+      break;
+    } catch (err) {
+      debugLog(`[fipe] ${src} indisponível (código): ${(err as Error).message}`);
+    }
+  }
+  if (!reached) throw new Error("source_unavailable");
+  return null;
+}
+
+const otherType = (t: FipeVehicleType): FipeVehicleType => (t === "cars" ? "trucks" : "cars");
 
 /**
  * Busca o Código Fipe do lote. Tenta o parallelum; se der erro de rede/limite, o site da FIPE.
@@ -254,7 +320,12 @@ export async function resolveFipe(t: FipeTarget): Promise<FipeLookup> {
   if (!t.model_year || !t.title.trim()) {
     return { status: "not_found", reason: "year_missing", source: null, brand: null, search: null, candidates: [] };
   }
-  const r = await lookupFipe(t.vehicle_type, t.title, t.model_year);
+  let r = await lookupFipe(t.vehicle_type, t.title, t.model_year);
+  // Não achou na tabela da busca: tenta a outra (ex.: Kia Bongo, utilitário, na busca Caminhões)
+  if (r.status === "not_found" && r.reason !== "source_unavailable" && r.reason !== "brand_not_identified") {
+    const other = await lookupFipe(otherType(t.vehicle_type), t.title, t.model_year);
+    if (other.status !== "not_found") r = other;
+  }
   const given = t.fipe_code && /^\d{6}-\d$/.test(t.fipe_code) ? t.fipe_code : null;
   const match = given ? r.candidates.find((c) => c.fipe_code === given) : undefined;
   if (match) return { ...r, status: "found", reason: null, candidates: [match] };

@@ -246,6 +246,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   superbid_unavailable: "A Superbid não respondeu. Tente de novo.",
   lookup_failed: "Não foi possível consultar a FIPE.",
   fipe_not_in_candidates: "Versão FIPE não encontrada. Consulte de novo.",
+  fipe_code_not_found: "Código Fipe não encontrado para o ano do lote.",
+  fipe_unavailable: "FIPE indisponível agora. Tente mais tarde.",
+  year_missing: "Lote sem ano do modelo.",
   forbidden: "Você não tem permissão para esta ação.",
   invalid_status: "Situação inválida.",
   invalid_order: "Ordem inválida.",
@@ -448,6 +451,14 @@ export async function lookupOffersFipe(screeningOfferIds: string[]): Promise<Fip
   const { data, error } = await supabase.functions.invoke("fipe-lookup", { body: { action: "lookup", screening_offer_ids: screeningOfferIds } });
   if (error) throw await edgeError(error, "lookup_failed");
   return ((data as { results?: FipeResult[] })?.results ?? []);
+}
+
+/** Consulta manual: valor FIPE pelo código informado e o ano do lote; grava como encontrada. */
+export async function lookupOfferFipeByCode(screeningOfferId: string, fipeCode: string): Promise<{ below_fipe: boolean; candidate: FipeCandidate }> {
+  const { data, error } = await supabase.functions.invoke("fipe-lookup", { body: { action: "code", screening_offer_id: screeningOfferId, fipe_code: fipeCode } });
+  if (error) throw await edgeError(error, "lookup_failed");
+  const d = data as { below_fipe?: boolean; candidate: FipeCandidate };
+  return { below_fipe: d.below_fipe === true, candidate: d.candidate };
 }
 
 /** Grava a versão FIPE escolhida (lote com mais de uma versão). */

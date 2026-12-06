@@ -22,7 +22,7 @@
  *   últimos gravam "Aceita financiamento" = Não e tiram a palavra da descrição no Webdesk.
  *   Na volta do login da Superbid, a tela abre a aba do lote e reabre a janela.
  * - FIPE (carros e caminhões; só no nosso banco): linha própria com código, valor e % do lote
- *   (`FipeLine`); "escolher versão (N)" abre `FipeChooseDialog`. "Consultar FIPE" nas abas
+ *   (`FipeLine`); "escolher versão (N)" e "FIPE não encontrada" abrem `FipeDialog`. "Consultar FIPE" nas abas
  *   Pré-selecionados e Aprovados consulta os lotes da página ainda sem FIPE, de 5 em 5 (o contador
  *   desce e o ícone gira; Edge Function fipe-lookup; a consulta gratuita aceita 500 por dia).
  * - Prazo Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
@@ -43,7 +43,7 @@
 import { createLazyFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, Landmark, List, Loader2, Lock, RefreshCw, Undo2, X } from "lucide-react";
-import { FipeChooseDialog } from "@/features/screening/FipeChooseDialog";
+import { FipeDialog } from "@/features/screening/FipeDialog";
 import { clearFinancingPending, FinancingDialog, takeFinancingPending, type FinancingRequest } from "@/features/screening/FinancingDialog";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -130,7 +130,7 @@ function ScreeningOffersPage() {
   const [pendingFinancing] = useState(takeFinancingPending);
   const pendingHandled = useRef(false);
   const [fipeBusy, setFipeBusy] = useState(false);
-  // FIPE com mais de uma versão: escolha (link na linha/card)
+  // FIPE com mais de uma versão ou não encontrada: janela da FIPE (link na linha/card)
   const [fipeChoosing, setFipeChoosing] = useState<ScreeningOffer | null>(null);
   const filterEvent = (id: number, name: string | null) => setEventFilter({ id, name });
   const [managerFilter, setManagerFilter] = useState<{ id: number; name: string } | null>(null);
@@ -564,7 +564,7 @@ function ScreeningOffersPage() {
         onFipeChanged={() => void load()}
       />
 
-      <FipeChooseDialog
+      <FipeDialog
         offer={fipeChoosing}
         onClose={() => setFipeChoosing(null)}
         onChosen={() => { setFipeChoosing(null); void load(); }}
@@ -638,7 +638,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
       <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
         <div className="truncate">Agente: {offer.manager_name || "—"}{offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}</div>
         {/* FIPE (carros e caminhões): código, valor e % do lote; linha vazia nas outras buscas (cards alinhados) */}
-        <div className="h-4">{isFipeSearch(offer) && <FipeLine offer={offer} onChoose={canReview ? onChooseFipe : undefined} />}</div>
+        <div className="h-4">{isFipeSearch(offer) && <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />}</div>
         <div className="truncate">
           {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
           {offer.status !== "preselected" && offer.mileage_km ? ` · ${mileageLabel(offer.mileage_km)}` : ""}

@@ -213,9 +213,10 @@ export const isFipeSearch = (offer: ScreeningOffer) => /carro|caminh/i.test(offe
 
 /**
  * Linha da FIPE (carros e caminhões): código, valor e % do lote (vermelho abaixo do mínimo da
- * busca); "escolher versão (N)" abre a escolha (onChoose; sem ele, só texto); "Sem FIPE"; "FIPE pendente".
+ * busca); "escolher versão (N)" e "FIPE não encontrada" abrem a janela da FIPE (onOpen: escolha,
+ * nova consulta ou código manual; sem onOpen, só texto); "FIPE pendente".
  */
-export function FipeLine({ offer, onChoose }: { offer: ScreeningOffer; onChoose?: () => void }) {
+export function FipeLine({ offer, onOpen }: { offer: ScreeningOffer; onOpen?: () => void }) {
   if (!isFipeSearch(offer)) return null;
   const f = offer.fipe;
   if (f?.status === "found") {
@@ -227,13 +228,13 @@ export function FipeLine({ offer, onChoose }: { offer: ScreeningOffer; onChoose?
       </div>
     );
   }
-  if (f?.status === "options") {
-    const text = `FIPE: escolher versão (${f.candidates.length})`;
-    return onChoose
-      ? <button type="button" onClick={onChoose} className="block max-w-full cursor-pointer truncate text-left underline underline-offset-2 hover:text-foreground">{text}</button>
-      : <div className="truncate">{text}</div>;
+  if (f?.status === "options" || f?.status === "not_found") {
+    const text = f.status === "options" ? `FIPE: escolher versão (${f.candidates.length})` : "FIPE não encontrada";
+    const title = f.status === "not_found" ? "Marca, modelo ou ano não encontrado na tabela FIPE. Clique para consultar de novo ou informar o código." : undefined;
+    return onOpen
+      ? <button type="button" onClick={onOpen} title={title} className="block max-w-full cursor-pointer truncate text-left underline underline-offset-2 hover:text-foreground">{text}</button>
+      : <div className="truncate" title={title}>{text}</div>;
   }
-  if (f?.status === "not_found") return <div className="truncate" title="Marca, modelo ou ano não encontrado na tabela FIPE">Sem FIPE</div>;
   return <div className="truncate">FIPE pendente</div>;
 }
 
@@ -256,7 +257,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   onReopen: () => void;
   /** Financiamento na Superbid (FinancingDialog): Aprovado → Habilitar; Habilitado → Voltar / Retirar. */
   onFinancing?: (action: FinancingAction) => void;
-  /** FIPE com mais de uma versão: abre a escolha (FipeChooseDialog; manager/admin). */
+  /** FIPE com mais de uma versão ou não encontrada: abre a janela da FIPE (FipeDialog; manager/admin). */
   onChooseFipe?: () => void;
 }) {
   const data: CardOfferData = (offer.offer_data?.offer || {}) as CardOfferData;
@@ -350,7 +351,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
         <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
           <div className="truncate">Agente: {offer.manager_name || "—"}</div>
           {/* FIPE (carros e caminhões): código, valor e % do lote; versão no title */}
-          <FipeLine offer={offer} onChoose={canReview ? onChooseFipe : undefined} />
+          <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />
           <div className="truncate">
             {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
             {offer.status !== "preselected" && offer.mileage_km ? ` · ${mileageLabel(offer.mileage_km)}` : ""}
