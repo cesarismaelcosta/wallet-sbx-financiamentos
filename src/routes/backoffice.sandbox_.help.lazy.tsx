@@ -1098,7 +1098,7 @@ function SandboxHelpPage() {
                     bullets: [
                       <>Motor: no fim da busca, consulta os pré-selecionados e aprovados ainda sem FIPE (até 60 por execução), pelo título e ano (<Code>_shared/fipe.ts</Code>).</>,
                       <>Fonte: <Code>fipe.parallelum.com.br</Code>, gratuita, 500 consultas por dia sem token (sem secret); reserva: site oficial da FIPE.</>,
-                      <>Botão "Consultar FIPE" (abas Pré-selecionados e Aprovados): lotes da página ainda sem FIPE, pela Edge Function <Code>fipe-lookup</Code>. Só nessas abas, para não passar das 500 por dia.</>,
+                      <>Botão "Consultar FIPE" (só na aba Pré-selecionados: aprovado já tem FIPE): lotes da página ainda sem FIPE, pela Edge Function <Code>fipe-lookup</Code>, para não passar das 500 por dia.</>,
                       <>Mais de uma versão: link "FIPE: escolher versão (N)" na linha do lote. "FIPE não encontrada": link para consultar de novo ou informar o Código Fipe (valor pelo código e o ano do lote). Implementos (ex.: semirreboque) não têm tabela FIPE.</>,
                       <>A busca tenta a tabela da busca e, se não achar, a outra (caminhões ↔ carros; ex.: Kia Bongo na busca Caminhões). Modelo sem a 1ª palavra no nome da FIPE é procurado pelo número (ex.: "Delivery 11.180" → "11-180"). Tração do título ou da descrição (4x2, 4x4…) tira as versões com outra tração; palavras da descrição desempatam (migração 20261206130000).</>,
                       <>"Tabela FIPE" da busca (Configuração: Nenhuma, Carros ou Caminhões; <Code>screening_searches.fipe_vehicle_type</Code>, migração 20261206140000). Definida: o motor e o botão consultam a FIPE nessa tabela, e o lote só pode ser aprovado com FIPE encontrada (Aprovar desabilitado; o banco recusa com <Code>fipe_required</Code>). Implementos sem tabela FIPE ficam sem aprovação nessa busca. O "Valor mínimo em % da FIPE" é só o corte.</>,
@@ -1109,10 +1109,10 @@ function SandboxHelpPage() {
                     q: "Como funciona o financiamento na Superbid (Habilitar, Voltar, Retirar)?",
                     a: <>Manager ou admin entra na Superbid com o próprio usuário (mesmo login do Webdesk) e o Screening grava o produto no Webdesk em nome da pessoa (Edge Function <Code>screening-financing</Code>).</>,
                     bullets: [
-                      <>Aprovados → Habilitar: palavra de financiamento da rota na descrição e "Aceita financiamento" = Sim. O lote vai para Habilitados.</>,
+                      <>Aprovados → Habilitar: palavra de financiamento da rota na descrição, Código Fipe e "Aceita financiamento" = Sim. O lote vai para Habilitados. "Habilitar todos (N)" (aba Aprovados): um login para todos os aprovados abertos da página, um por um, com ✓ ou o erro em cada linha.</>,
                       <>Habilitados → Voltar (para Aprovados) ou Retirar (com motivo): tira a palavra da descrição e grava "Aceita financiamento" = Não.</>,
                       <>Ambiente na janela: Produção (os lotes do Screening são de produção) ou Staging (teste).</>,
-                      <>Sessão da Superbid: só nesta aba do navegador, renovada enquanto o Screening está aberto. Vencida, a próxima ação abre o login de novo e volta para a mesma janela. "Sair" do Screening sai da Superbid (e do Webdesk) também.</>,
+                      <>Sessão do Webdesk: só nesta aba do navegador, renovada enquanto o Screening está aberto. Login na página toda; na volta, a janela de financiamento reabre por cima da lista, mostra "Entrando no Webdesk…" e continua a ação se ela já tinha sido pedida. Erro da Superbid aparece dentro da janela. "Sair" do Screening sai do Webdesk também.</>,
                       <>Nenhum secret: o login usa o cliente público da Superbid (<Code>platform-client</Code>, PKCE); o token nunca é gravado no banco.</>,
                     ],
                   },

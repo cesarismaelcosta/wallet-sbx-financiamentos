@@ -46,7 +46,7 @@ Edge Functions principais:
 | `public-gateway` | Páginas sem login (home, ofertas, `/sbxpay`): botões da home, lotes, visita anônima e login com o destino assinado. `authMode: 'public'`, limite por IP. |
 | `screening-daily` | Busca diária do Screening, chamada pelo pg_cron com assinatura HMAC (`SCREENING_DAILY_SECRET`). |
 | `screening-run` | Busca manual do Screening (botão "Buscar na Superbid"; manager e admin). |
-| `fipe-lookup` | "Consultar FIPE" do Screening (abas Pré-selecionados e Aprovados; manager e admin). Grava a FIPE só no nosso banco. |
+| `fipe-lookup` | "Consultar FIPE" do Screening (aba Pré-selecionados e janela da FIPE; manager e admin). Grava a FIPE no nosso banco. |
 | `screening-financing` | Login da pessoa na Superbid (Keycloak, PKCE) e financiamento no produto do Webdesk: Habilitar, Voltar para aprovado e Retirar (manager e admin). |
 
 ## 4. Configuração: tudo em `orchestrator_configs`
@@ -359,7 +359,8 @@ Todo arquivo começa com um cabeçalho:
   pessoa (cliente público `platform-client`, realm `sbws`), nunca gravado; sessão só no sessionStorage,
   renovada enquanto o Screening está aberto e encerrada no "Sair". Habilitar = palavra da rota na
   descrição + "Aceita financiamento" = Sim + Código Fipe (o encontrado no Screening); Voltar/Retirar =
-  tira a palavra + "Não". Login do Webdesk em popup (a tela não recarrega).
+  tira a palavra + "Não". "Habilitar todos" na aba Aprovados. Login do Webdesk na página toda; na
+  volta a janela reabre por cima da lista e continua a ação.
 - E-mail diário: depois da busca agendada concluída sem erros, `_shared/screening-email.ts` lê
   `get_screening_daily_digest` e grava na `notification_outbox` (`SCREENING`) o e-mail dos usuários
   ativos, cada um só com as seções marcadas em `screening_users.email_alerts` (pré-selecionados novos,

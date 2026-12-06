@@ -22,9 +22,12 @@
  *   Aprovado → Habilitar; Habilitado aberto → Voltar (para Aprovados) ou Retirar (motivo). Os dois
  *   últimos gravam "Aceita financiamento" = Não e tiram a palavra da descrição no Webdesk.
  *   Na volta do login da Superbid, a tela abre a aba do lote e reabre a janela.
+ * - Habilitar todos (aba Aprovados): `FinancingBatchDialog`, um login para todos os aprovados abertos
+ *   da página, um por um, com ✓ ou o erro em cada linha. Volta do login: a janela (individual ou em
+ *   lote) reabre na hora, por cima da lista carregando, e continua a ação se já tinha sido pedida.
  * - FIPE (carros e caminhões; só no nosso banco): linha própria com código, valor e % do lote
  *   (`FipeLine`); "escolher versão (N)" e "FIPE não encontrada" abrem `FipeDialog`. "Consultar FIPE" nas abas
- *   Pré-selecionados e Aprovados consulta os lotes da página ainda sem FIPE, de 5 em 5 (o contador
+ *   Pré-selecionados (só nela: aprovado já tem FIPE) consulta os lotes da página ainda sem FIPE, de 5 em 5 (o contador
  *   desce e o ícone gira; Edge Function fipe-lookup; a consulta gratuita aceita 500 por dia). Sem
  *   pendentes, vira "Reconsultar FIPE" (mais de uma versão ou não encontrada).
  * - Prazo Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
@@ -46,7 +49,9 @@ import { createLazyFileRoute, useLocation, useNavigate } from "@tanstack/react-r
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, Landmark, List, Loader2, Lock, RefreshCw, Undo2, X } from "lucide-react";
 import { FipeDialog } from "@/features/screening/FipeDialog";
-import { clearFinancingPending, FinancingDialog, takeFinancingPending, type FinancingRequest } from "@/features/screening/FinancingDialog";
+import { FinancingDialog, type FinancingRequest } from "@/features/screening/FinancingDialog";
+import { FinancingBatchDialog } from "@/features/screening/FinancingBatchDialog";
+import { clearFinancingPending, readFinancingPending } from "@/features/screening/WebdeskSession";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -121,7 +126,10 @@ function ScreeningOffersPage() {
   const currentSearch = searches.find((s) => s.search_key === searchKey) ?? null;
   const searchId = currentSearch?.id ?? ALL_SEARCHES;
   // Volta do login da Superbid: abre na aba do lote que estava com a janela aberta
-  const [status, setStatus] = useState<ScreeningListStatus>(() => (takeFinancingPending()?.status as ScreeningListStatus | undefined) ?? "preselected");
+  const [status, setStatus] = useState<ScreeningListStatus>(() => {
+    const p = readFinancingPending();
+    return p?.kind === "single" ? (p.offer.status as ScreeningListStatus) : p?.kind === "batch" ? "approved" : "preselected";
+  });
   const [expired, setExpired] = useState(false);
   const [order, setOrder] = useState<ScreeningOrder>("value_desc");
   const [terms, setTerms] = useState<string[]>([]);
@@ -129,8 +137,8 @@ function ScreeningOffersPage() {
   const [detailOffer, setDetailOffer] = useState<ScreeningOffer | null>(null);
   // Financiamento na Superbid (Habilitar / Voltar / Retirar); reabre na volta do login da Superbid
   const [financing, setFinancing] = useState<FinancingRequest | null>(null);
-  const [pendingFinancing] = useState(takeFinancingPending);
-  const pendingHandled = useRef(false);
+  // Habilitar em lote (aba Aprovados)
+  const [batch, setBatch] = useState<{ offers: ScreeningOffer[]; resume: boolean } | null>(null);
   const [fipeBusy, setFipeBusy] = useState(false);
   // FIPE com mais de uma versão ou não encontrada: janela da FIPE (link na linha/card)
   const [fipeChoosing, setFipeChoosing] = useState<ScreeningOffer | null>(null);
@@ -189,16 +197,15 @@ function ScreeningOffersPage() {
     void load();
   }, [load]);
 
-  // Volta do login da Superbid: reabre a janela de financiamento do lote (ação e motivo guardados)
+  // Volta do login da Superbid: reabre na hora (por cima da lista carregando) a janela que estava
+  // aberta, com o lote/ação/motivo (ou os lotes do lote em massa) guardados antes de sair
   useEffect(() => {
-    if (!pendingFinancing || loading) return;
-    if (searches.length === 0 || pendingHandled.current) return;
-    pendingHandled.current = true;
+    const p = readFinancingPending();
+    if (!p) return;
     clearFinancingPending();
-    const found = offers.find((o) => o.id === pendingFinancing.id);
-    if (found) setFinancing({ offer: found, action: pendingFinancing.action, reason: pendingFinancing.reason });
-    else toast.error("O lote da Superbid não está nesta página. Abra o lote de novo.");
-  }, [offers, loading, pendingFinancing, searches.length]);
+    if (p.kind === "single") setFinancing({ offer: p.offer, action: p.action, reason: p.reason, resume: p.resume });
+    else setBatch({ offers: p.offers, resume: p.resume });
+  }, []);
 
   /** Lote saiu desta aba (avaliação ou financiamento): tira da lista e acerta as contagens. */
   const moveOffer = (offer: ScreeningOffer, newStatus: ScreeningStatus) => {
@@ -216,7 +223,7 @@ function ScreeningOffersPage() {
   // FIPE: lotes da página (carros e caminhões) ainda sem consulta, nas abas Pré-selecionados e Aprovados.
   // Consulta em grupos de FIPE_LOOKUP_BATCH; cada grupo atualiza as linhas (o contador do botão desce).
   // Sem pendentes: o botão reconsulta os da página com mais de uma versão ou não encontrados.
-  const fipeTab = (status === "preselected" || status === "approved") && !expired;
+  const fipeTab = status === "preselected" && !expired;
   const fipeNew = fipeTab ? offers.filter((o) => isFipeSearch(o) && !o.fipe?.status) : [];
   const fipeRetry = fipeTab ? offers.filter((o) => isFipeSearch(o) && (o.fipe?.status === "options" || o.fipe?.status === "not_found")) : [];
   const fipePending = fipeNew.length ? fipeNew : fipeRetry;
@@ -259,6 +266,8 @@ function ScreeningOffersPage() {
       void load();
     }
   };
+  // Aprovados abertos da página (para "Habilitar todos")
+  const batchOffers = status === "approved" && !expired ? offers.filter((o) => o.status === "approved" && !o.closed_at && !o.is_expired) : [];
   const openFinancing = (offer: ScreeningOffer, action: FinancingAction) => setFinancing({ offer, action });
 
   useEffect(() => {
@@ -373,7 +382,13 @@ function ScreeningOffersPage() {
         </div>
         {/* Celular: os dois botões dividem a linha; tela maior: lado a lado à direita */}
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center [&>button]:w-full sm:[&>button]:w-auto">
-          {canReview && (status === "preselected" || status === "approved") && !expired && (
+          {canReview && status === "approved" && !expired && (
+            <Button variant="outline" onClick={() => setBatch({ offers: batchOffers, resume: false })} disabled={loading || batchOffers.length === 0} title="Habilita o financiamento no Webdesk de todos os aprovados abertos desta página" className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
+              <Landmark className="mr-2 h-4 w-4" />
+              Habilitar todos{batchOffers.length ? ` (${batchOffers.length})` : ""}
+            </Button>
+          )}
+          {canReview && status === "preselected" && !expired && (
             <Button variant="outline" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title={fipeRetrying ? "Consulta de novo os lotes desta página com mais de uma versão ou FIPE não encontrada" : "Consulta a FIPE dos carros e caminhões desta página ainda sem FIPE (a consulta gratuita aceita 500 por dia)"} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
               <RefreshCw className={`mr-2 h-4 w-4 ${fipeBusy ? "animate-spin" : ""}`} />
               {fipeBusy ? "Consultando FIPE…" : fipeRetrying ? "Reconsultar FIPE" : "Consultar FIPE"}{fipeLeft ? ` (${fipeLeft})` : ""}
@@ -455,7 +470,8 @@ function ScreeningOffersPage() {
               status === s ? "border-brand-accent font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            {STATUS_LABELS[s]} <span className="text-muted-foreground">({counts[s] ?? 0})</span>
+            {/* Antes de carregar: só o nome (piscando), sem "(0)" */}
+            {data ? <>{STATUS_LABELS[s]} <span className="text-muted-foreground">({counts[s] ?? 0})</span></> : <span className="animate-pulse">{STATUS_LABELS[s]}</span>}
           </button>
         ))}
       </div>
@@ -571,8 +587,15 @@ function ScreeningOffersPage() {
       <FinancingDialog
         request={financing}
         onClose={() => setFinancing(null)}
-        onDone={(offer, newStatus) => { setFinancing(null); moveOffer(offer, newStatus); }}
+        onDone={(offer, newStatus) => { setFinancing(null); moveOffer(offer, newStatus); void load(); }}
         onFipeChanged={() => void load()}
+      />
+
+      <FinancingBatchDialog
+        offers={batch?.offers ?? null}
+        resume={batch?.resume}
+        onClose={() => setBatch(null)}
+        onFinished={() => void load()}
       />
 
       <FipeDialog
