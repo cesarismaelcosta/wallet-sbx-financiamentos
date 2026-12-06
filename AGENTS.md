@@ -372,7 +372,15 @@ Todo arquivo começa com um cabeçalho:
   descrição + "Aceita financiamento" = Sim + Código Fipe (o encontrado no Screening); Voltar/Retirar =
   tira a palavra + "Não". "Habilitar todos" na aba Aprovados. Login do Webdesk na página toda; na
   volta a janela reabre por cima da lista e continua a ação.
-- E-mail diário: depois da busca agendada concluída sem erros, `_shared/screening-email.ts` lê
+- Financiamento ligado na Superbid = palavra na descrição OU "Aceita financiamento" = Sim (grupo
+  `financiamento` do produto). Lote lido assim vai para `enabled` (completo: palavra + Sim + Código Fipe,
+  este só em busca com Tabela FIPE) ou `enabled_error` ("Habilitado com erro", o que falta em
+  `offer_data.financing.missing`); sem nenhum dos dois, Habilitado vira `disabled`. Habilitados mantêm
+  `exclusion_reasons` (alertas na tela). Habilitado com erro: Corrigir (enable) ou Retirar (reject).
+- Encerrado por ausência: só na busca completa lida inteira e sem erro, lote fora da listagem vira
+  encerrado com `closed_reason` "not_listed" ("Encerrado: saiu do site"); sem consulta pelo id.
+- E-mail diário: depois de toda busca agendada (falha, sem alterações ou com alterações; sem link para o
+  Screening), `_shared/screening-email.ts` lê
   `get_screening_daily_digest` e grava na `notification_outbox` (`SCREENING`) o e-mail dos usuários
   ativos, cada um só com as seções marcadas em `screening_users.email_alerts` (pré-selecionados novos,
   os que já existiam e os novos fora dos filtros por motivo; nenhuma = não recebe), com o link da

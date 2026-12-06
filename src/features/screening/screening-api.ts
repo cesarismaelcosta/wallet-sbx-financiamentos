@@ -49,7 +49,8 @@ import type { CardOfferItem } from "@/features/financial-hub/components/shared/r
 // =========================================================================
 
 export type ScreeningRole = "viewer" | "manager" | "admin";
-export type ScreeningStatus = "preselected" | "approved" | "enabled" | "disabled" | "rejected" | "excluded";
+/** enabled_error = Habilitado com erro: financiamento ligado na Superbid, faltando item (migração 20261206170000). */
+export type ScreeningStatus = "preselected" | "approved" | "enabled" | "enabled_error" | "disabled" | "rejected" | "excluded";
 /** Situação da lista (aba). Aberto ou vencido é um filtro à parte (`expired`). */
 export type ScreeningListStatus = ScreeningStatus;
 
@@ -195,6 +196,7 @@ export const STATUS_LABELS: Record<ScreeningListStatus, string> = {
   preselected: "Pré-selecionados",
   approved: "Aprovados",
   enabled: "Habilitados",
+  enabled_error: "Habilitado com erro",
   disabled: "Desligados",
   rejected: "Retirados",
   excluded: "Fora dos filtros",
@@ -205,6 +207,7 @@ export const STATUS_LABEL_ONE: Record<ScreeningListStatus, string> = {
   preselected: "Pré-selecionado",
   approved: "Aprovado",
   enabled: "Habilitado",
+  enabled_error: "Habilitado com erro",
   disabled: "Desligado",
   rejected: "Retirado",
   excluded: "Fora dos filtros",
@@ -378,7 +381,28 @@ export const HISTORY_LABELS: Record<string, string> = {
   ENABLE: "Habilitado",
   DISABLE: "Desligado",
   HIDE: "Encerrado sem avaliação",
+  CLOSE: "Encerrado",
 };
+
+/** Texto da linha do histórico: encerrado por ter saído da listagem completa = "Encerrado: saiu do site". */
+export function historyLabel(operation: string, details: unknown): string {
+  const reason = (details as { reason?: string } | null)?.reason;
+  if ((operation === "CLOSE" || operation === "HIDE") && reason === "not_listed") return "Encerrado: saiu do site";
+  return HISTORY_LABELS[operation] ?? operation;
+}
+
+/** O que falta no Habilitado com erro (offer_data.financing.missing; tag "Falta:"). */
+export const FINANCING_MISSING_LABELS: Record<string, string> = {
+  keyword: "palavra de financiamento",
+  accepts: "Aceita financiamento = Sim",
+  fipe_code: "Código Fipe",
+};
+
+/** Itens que faltam no financiamento do lote (só Habilitado com erro). */
+export function financingMissing(offer: ScreeningOffer): string[] {
+  const missing = (offer.offer_data as unknown as { financing?: { missing?: unknown } } | null)?.financing?.missing;
+  return Array.isArray(missing) ? missing.map(String) : [];
+}
 
 /** Últimas execuções da busca. */
 export async function fetchScreeningRuns(limit = 5): Promise<ScreeningRun[]> {
@@ -464,8 +488,9 @@ export async function lookupOffersFipe(screeningOfferIds: string[]): Promise<Fip
 }
 
 /** Consulta manual: valor FIPE pelo código informado e o ano do lote; grava como encontrada. */
-export async function lookupOfferFipeByCode(screeningOfferId: string, fipeCode: string): Promise<{ below_fipe: boolean; candidate: FipeCandidate }> {
-  const { data, error } = await supabase.functions.invoke("fipe-lookup", { body: { action: "code", screening_offer_id: screeningOfferId, fipe_code: fipeCode } });
+export async function lookupOfferFipeByCode(screeningOfferId: string, fipeCode: string, save = false): Promise<{ below_fipe: boolean; candidate: FipeCandidate }> {
+  // Sem save: só consulta (a janela mostra a versão); com save: consulta de novo e grava
+  const { data, error } = await supabase.functions.invoke("fipe-lookup", { body: { action: "code", screening_offer_id: screeningOfferId, fipe_code: fipeCode, save } });
   if (error) throw await edgeError(error, "lookup_failed");
   const d = data as { below_fipe?: boolean; candidate: FipeCandidate };
   return { below_fipe: d.below_fipe === true, candidate: d.candidate };

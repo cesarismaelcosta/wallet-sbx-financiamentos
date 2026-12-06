@@ -6,7 +6,9 @@
  * admin), Edge Function fipe-lookup:
  * - versões: lista as gravadas na consulta (modelo, ano, código, valor, % do lote) → "choose";
  * - Consultar de novo: nova busca pelo título e ano do lote → "lookup";
- * - Código Fipe manual: valor pelo código informado e o ano do lote → "code".
+ * - Código Fipe manual: "Buscar código" só consulta ("code" sem save) e põe a versão no topo da
+ *   lista, marcada "pelo código"; clicar nela grava ("code" com save: a Edge Function consulta o
+ *   código de novo e grava o valor da FIPE). Código inválido: erro dentro da janela.
  * Embaixo, a descrição do lote (get_screening_offer_detail, como o painel de detalhe), com tração,
  * norma de emissão (E5/E6/Euro), eixos e cabine em negrito, para ajudar a escolher a versão.
  * Pré-selecionado abaixo do % mínimo da FIPE vai para Fora dos filtros (aviso no toast).
@@ -48,6 +50,8 @@ export function FipeDialog({ offer, onClose, onChosen }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<FipeCandidate[]>([]);
   const [code, setCode] = useState("");
+  // Versão achada pelo código (ainda não gravada): topo da lista, "pelo código"
+  const [byCodeFound, setByCodeFound] = useState<FipeCandidate | null>(null);
   // Erro dentro da janela (o aviso flutuante fica atrás dela); some na próxima ação
   const [error, setError] = useState<string | null>(null);
   const keepError = (err: unknown, fallback: string) => setError(err instanceof ScreeningError ? err.message : fallback);
@@ -56,6 +60,7 @@ export function FipeDialog({ offer, onClose, onChosen }: {
   useEffect(() => {
     setCandidates(offer?.fipe?.status === "options" ? offer.fipe.candidates : []);
     setCode("");
+    setByCodeFound(null);
     setError(null);
     setDescription(null);
     if (!offer) return;
@@ -91,7 +96,7 @@ export function FipeDialog({ offer, onClose, onChosen }: {
     setError(null);
     try {
       const [r] = await lookupOffersFipe([offer.id]);
-      if (!r) setError("Lote fora da consulta da FIPE (só Pré-selecionados e Aprovados abertos).");
+      if (!r) setError("Lote fora da consulta da FIPE (só Pré-selecionados, Aprovados e Habilitados com erro abertos).");
       else if (r.reason === "source_unavailable") setError("FIPE indisponível agora. Tente mais tarde.");
       else if (r.status === "found") done(`FIPE ${r.candidates[0].fipe_code} encontrada e gravada.`, r.below_fipe);
       else if (r.status === "options") {
@@ -105,13 +110,15 @@ export function FipeDialog({ offer, onClose, onChosen }: {
     }
   };
 
+  // Buscar código: só consulta e mostra a versão no topo da lista (não grava)
   const byCode = async () => {
     if (!offer || !FIPE_RE.test(code.trim())) return;
     setBusy("code");
     setError(null);
+    setByCodeFound(null);
     try {
       const r = await lookupOfferFipeByCode(offer.id, code.trim());
-      done(`FIPE ${r.candidate.fipe_code} · ${r.candidate.model} · ${r.candidate.price ?? ""} gravada.`, r.below_fipe);
+      setByCodeFound(r.candidate);
     } catch (err) {
       keepError(err, "Não foi possível consultar o código.");
     } finally {
@@ -119,33 +126,57 @@ export function FipeDialog({ offer, onClose, onChosen }: {
     }
   };
 
+  // Clique na versão "pelo código": a Edge Function consulta o código de novo e grava
+  const saveByCode = async (fipeCode: string) => {
+    if (!offer) return;
+    setBusy(`code:${fipeCode}`);
+    setError(null);
+    try {
+      const r = await lookupOfferFipeByCode(offer.id, fipeCode, true);
+      done(`FIPE ${r.candidate.fipe_code} · ${r.candidate.model} · ${r.candidate.price ?? ""} gravada.`, r.below_fipe);
+    } catch (err) {
+      keepError(err, "Não foi possível gravar a FIPE.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Lista: a versão pelo código primeiro, depois as gravadas na consulta
+  const rows: Array<FipeCandidate & { byCode?: boolean }> = [
+    ...(byCodeFound ? [{ ...byCodeFound, byCode: true }] : []),
+    ...candidates,
+  ];
+
   return (
     <Dialog open={!!offer} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-2xl sm:rounded-none">
         <DialogHeader>
-          <DialogTitle className="text-base text-foreground">{candidates.length ? "Escolher a versão FIPE" : "FIPE não encontrada"}</DialogTitle>
+          <DialogTitle className="text-base text-foreground">{rows.length ? "Escolher a versão FIPE" : "FIPE não encontrada"}</DialogTitle>
           <DialogDescription className="text-xs">
             {String(offer?.offer_data?.offer?.offer_description ?? "")} · {offer?.model_year ?? "ano não informado"} · lote {formatMoney(offer?.offer_value)}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 text-xs">
-          {candidates.length > 0 && (
+          {rows.length > 0 && (
             <div className="space-y-1">
-              {candidates.map((c) => {
+              {rows.map((c) => {
                 const price = c.price ? Number(c.price.replace(/[^0-9,]/g, "").replace(",", ".")) : NaN;
                 const pct = offer?.offer_value && price > 0 ? Math.round((offer.offer_value / price) * 100) : null;
                 return (
                   <button
-                    key={c.fipe_code + c.model}
+                    key={(c.byCode ? "code:" : "") + c.fipe_code + c.model}
                     type="button"
                     disabled={!!busy}
-                    onClick={() => void choose(c.fipe_code)}
+                    onClick={() => void (c.byCode ? saveByCode(c.fipe_code) : choose(c.fipe_code))}
                     className="flex w-full cursor-pointer items-center justify-between gap-3 border border-border px-3 py-2 text-left transition-colors hover:bg-muted disabled:cursor-wait"
                   >
-                    <span className="min-w-0 truncate whitespace-nowrap text-foreground" title={c.model}>{c.model}{c.model_year ? ` · ${c.model_year}` : ""}</span>
+                    <span className="min-w-0 truncate whitespace-nowrap text-foreground" title={c.model}>
+                      {c.byCode && <span className="mr-2 border border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">pelo código</span>}
+                      {c.model}{c.model_year ? ` · ${c.model_year}` : ""}
+                    </span>
                     <span className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-foreground">
-                      {busy === c.fipe_code && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                      {busy === (c.byCode ? `code:${c.fipe_code}` : c.fipe_code) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                       {c.fipe_code} · {c.price ?? "—"}{pct !== null ? ` · ${pct}%` : ""}
                     </span>
                   </button>

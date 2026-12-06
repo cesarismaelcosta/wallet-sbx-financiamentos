@@ -18,6 +18,9 @@
  *                                  (FIPE encontrada no Screening) → Habilitado
  *   back_to_approved (Habilitados) tira a palavra + "Aceita financiamento" = Não → Aprovado
  *   reject           (Habilitados) idem, com motivo obrigatório → Retirado
+ *   Habilitado com erro (item F, migração 20261206170000): Corrigir = enable (completa palavra, Sim e
+ *   Código Fipe → Habilitado; faltando o Código Fipe e sem FIPE encontrada: fipe_required, a tela
+ *   abre a FIPE antes); Retirar = reject (tira palavra, "Aceita financiamento" = Não → Retirado).
  *   Passos: 1. lote no status certo (get_screening_financing_target); 2. ambiente pelo emissor do
  *   token; produto guardado pelo motor (offer_data.offer.product_id; lote antigo: API pública);
  *   categoria do produto pela Tabela FIPE da busca (cars 10000, trucks 10022; sem tabela:
@@ -29,16 +32,17 @@
  *   not_found, invalid_status, reason_required, keyword_not_configured, superbid_login_required,
  *   superbid_session_expired (Webdesk 401), webdesk_error (outra resposta da Superbid/Webdesk: devolve
  *   http_status e detail = texto da resposta, como veio), offer_not_found (API de ofertas sem a oferta),
- *   category_mismatch, search_without_fipe_table, superbid_unavailable (sem resposta).
+ *   category_mismatch, search_without_fipe_table, fipe_required, superbid_unavailable (sem resposta).
  *
  * -------------------------------------------------------------------------
  * [BANCO] migração 20261206120000_screening_financing (SQL completo na migração)
  * -------------------------------------------------------------------------
  * get_screening_financing_target(p_screening_offer_id uuid) -> { ok, offer_id, product_id (20261206150000), fipe_vehicle_type (20261206160000), status, closed_at,
- *   search_key, keyword, title, model_year, fipe{code,value,status} }  (security definer; só db_edge_worker e service_role)
+ *   search_key, keyword, title, model_year, financing (20261206170000), fipe{code,value,status} }  (security definer; só db_edge_worker e service_role)
  * save_screening_financing(p_screening_offer_id uuid, p_actor text, p_payload jsonb) -> { ok, status }
  *   payload.action enable (approved→enabled, ENABLE) | back_to_approved (enabled→approved, DISABLE)
- *   | reject (enabled→rejected, REJECT, payload.reason); histórico em screening_offer_updates
+ *   | reject (enabled→rejected, REJECT, payload.reason); na 20261206170000 enable parte também de
+ *   enabled_error e reject também de enabled_error; histórico em screening_offer_updates
  *   (details: action, product_id, environment).
  * get_screening_user_role(p_email text) — migração 20261205150000 (perfil ativo ou null)
  *
@@ -138,7 +142,8 @@ serve(withSecurity("screening-financing", async (req: Request) => {
 
     // ------------------------------------------- enable / back_to_approved / reject
     const action = String(body.action ?? "");
-    const expected: Record<string, string> = { enable: "approved", back_to_approved: "enabled", reject: "enabled" };
+    // Situação de onde cada ação parte. Habilitado com erro (item F): Corrigir = enable; Retirar = reject
+    const expected: Record<string, string[]> = { enable: ["approved", "enabled_error"], back_to_approved: ["enabled"], reject: ["enabled", "enabled_error"] };
     if (!expected[action]) return { status: 400, data: { error: "invalid_payload" } };
     const on = action === "enable";
     const id = String(body.screening_offer_id ?? "");
@@ -151,9 +156,9 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     if (info.exp * 1000 < Date.now()) return { status: 401, data: { error: "superbid_session_expired" } };
 
     const [row] = await sql`select public.get_screening_financing_target(${id}::uuid) as r`;
-    const target = (row?.r ?? {}) as { ok?: boolean; error?: string; offer_id?: number; product_id?: number | null; status?: string; search_key?: string; fipe_vehicle_type?: string | null; keyword?: string; fipe?: { code?: string | null; status?: string | null } };
+    const target = (row?.r ?? {}) as { ok?: boolean; error?: string; offer_id?: number; product_id?: number | null; status?: string; search_key?: string; fipe_vehicle_type?: string | null; keyword?: string; fipe?: { code?: string | null; status?: string | null }; financing?: { missing?: string[] } | null };
     if (target.ok !== true) return { status: 404, data: { error: "not_found" } };
-    if (target.status !== expected[action]) return { status: 409, data: { error: "invalid_status", status: target.status } };
+    if (!expected[action].includes(String(target.status))) return { status: 409, data: { error: "invalid_status", status: target.status } };
     if (on && !CATEGORY_BY_FIPE_TABLE[String(target.fipe_vehicle_type ?? "")]) return { status: 422, data: { error: "search_without_fipe_table" } };
     const keyword = String(target.keyword ?? "").trim();
     if (!keyword) return { status: 422, data: { error: "keyword_not_configured" } };
@@ -172,6 +177,10 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     }
     // Código Fipe do Screening (FIPE encontrada) vai junto ao habilitar
     const fipeCode = target.fipe?.status === "found" && /^\d{6}-\d$/.test(String(target.fipe?.code ?? "")) ? String(target.fipe?.code) : null;
+    // Corrigir sem o Código Fipe na Superbid e sem FIPE encontrada no Screening: a tela abre a FIPE antes
+    if (on && target.status === "enabled_error" && !fipeCode && (target.financing?.missing ?? []).includes("fipe_code")) {
+      return { status: 422, data: { error: "fipe_required" } };
+    }
     const result = await setFinancing(info.env, token, product, keyword, on, fipeCode);
 
     const [saved] = await sql`

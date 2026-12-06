@@ -31,7 +31,7 @@ import {
   capitalDistanceLabel,
   fetchScreeningOfferDetail,
   formatDateTime,
-  HISTORY_LABELS,
+  historyLabel,
   mileageLabel,
   rejectScreeningEvent,
   saveScreeningBlockedSeller,
@@ -266,7 +266,7 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
                 {detail.history.map((h, i) => (
                   <li key={i} className="flex flex-wrap items-start justify-between gap-2 py-2">
                     <span className="text-foreground">
-                      {HISTORY_LABELS[h.operation] ?? h.operation}
+                      {historyLabel(h.operation, h.details)}
                       {h.reason ? <span className="text-muted-foreground"> · {h.reason}</span> : null}
                       {(h.details as { scope?: string })?.scope === "event" ? <span className="text-muted-foreground"> · evento inteiro</span> : null}
                     </span>

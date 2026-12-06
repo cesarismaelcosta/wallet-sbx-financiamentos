@@ -13,10 +13,12 @@
  * POST { action: "choose", screening_offer_id, fipe_code }
  *   Lote com mais de uma versão (options): grava a escolhida entre as já gravadas.
  *   -> 200 { ok, status, below_fipe } · 409 fipe_not_in_candidates
- * POST { action: "code", screening_offer_id, fipe_code }
- *   Consulta manual ("FIPE não encontrada"): valor pelo código informado e o ano do lote (tabela da
- *   busca e, se não achar, a outra) e grava como encontrada.
- *   -> 200 { ok, status, below_fipe, candidate } · 404 fipe_code_not_found · 503 fipe_unavailable
+ * POST { action: "code", screening_offer_id, fipe_code, save? }
+ *   Consulta manual pelo Código Fipe: valor pelo código informado e o ano do lote (tabela da busca
+ *   e, se não achar, a outra). Item C (06/12): sem `save` só consulta e devolve a versão (a janela
+ *   mostra no topo da lista, "pelo código"); com `save: true` (a pessoa clicou na versão) consulta
+ *   o código de novo e grava o valor da FIPE (não o da tela) como encontrada.
+ *   -> 200 { ok, saved, status?, below_fipe?, candidate } · 404 fipe_code_not_found · 503 fipe_unavailable
  *
  * Quem chama: mesma regra da `screening-run` — sessão Google do Supabase Auth (isGoogleSession;
  * em homologação, SAML) e perfil manager ou admin no Screening (grava no lote).
@@ -114,11 +116,12 @@ serve(withSecurity("fipe-lookup", async (req: Request) => {
         return { status: 503, data: { error: "fipe_unavailable" } };
       }
       if (!c) return { status: 404, data: { error: "fipe_code_not_found" } };
+      if (body.save !== true) return { status: 200, data: { ok: true, saved: false, candidate: c } };
       const [saved] = await sql`
         select public.save_screening_offer_fipe(${id}::uuid, ${{ status: "found", candidates: [c] } as never}::jsonb, ${who.email}) as r`;
       const r = (saved?.r ?? {}) as { ok?: boolean; error?: string; status?: string; below_fipe?: boolean };
       if (r.ok !== true) return { status: 409, data: { error: r.error || "save_failed" } };
-      return { status: 200, data: { ok: true, status: r.status, below_fipe: r.below_fipe === true, candidate: c } };
+      return { status: 200, data: { ok: true, saved: true, status: r.status, below_fipe: r.below_fipe === true, candidate: c } };
     }
 
     // --------------------------------------------------------------- lookup

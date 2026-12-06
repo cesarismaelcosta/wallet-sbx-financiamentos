@@ -47,7 +47,7 @@
 
 import { createLazyFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, Landmark, List, Loader2, Lock, RefreshCw, Undo2, X } from "lucide-react";
+import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, Landmark, List, Loader2, Lock, RefreshCw, Undo2, Wrench, X } from "lucide-react";
 import { FipeDialog } from "@/features/screening/FipeDialog";
 import { FinancingDialog, type FinancingRequest } from "@/features/screening/FinancingDialog";
 import { FinancingBatchDialog } from "@/features/screening/FinancingBatchDialog";
@@ -73,6 +73,7 @@ import {
   fetchAllScreeningOffers,
   fetchScreeningConfig,
   fetchScreeningOffers,
+  financingMissing,
   fipeFromResult,
   FIPE_LOOKUP_BATCH,
   formatDateTime,
@@ -98,7 +99,7 @@ export const Route = createLazyFileRoute("/screening/")({
 });
 
 /** Situações da lista (abas). */
-const LIST_STATUSES: ScreeningListStatus[] = ["preselected", "approved", "rejected", "enabled", "disabled", "excluded"];
+const LIST_STATUSES: ScreeningListStatus[] = ["preselected", "approved", "rejected", "enabled", "enabled_error", "disabled", "excluded"];
 const PAGE_SIZE = 50;
 const ALL_SEARCHES = "all";
 const noop = () => {};
@@ -292,7 +293,26 @@ function ScreeningOffersPage() {
   };
   // Aprovados abertos da busca toda (para "Habilitar todos")
   const batchOffers = status === "approved" && !expired ? tabAll.filter((o) => o.status === "approved" && !o.closed_at && !o.is_expired) : [];
-  const openFinancing = (offer: ScreeningOffer, action: FinancingAction) => setFinancing({ offer, action });
+  // Corrigir (Habilitado com erro) faltando o Código Fipe e sem FIPE encontrada: abre a FIPE antes;
+  // gravada a FIPE, a lista recarrega e a janela do Corrigir abre com o lote atualizado
+  const [fixAfterFipe, setFixAfterFipe] = useState<string | null>(null);
+  const openFinancing = (offer: ScreeningOffer, action: FinancingAction) => {
+    if (action === "enable" && offer.status === "enabled_error" && isFipeSearch(offer)
+        && offer.fipe?.status !== "found" && financingMissing(offer).includes("fipe_code")) {
+      setFixAfterFipe(offer.id);
+      setFipeChoosing(offer);
+      return;
+    }
+    setFinancing({ offer, action });
+  };
+  useEffect(() => {
+    if (!fixAfterFipe || fipeChoosing) return;
+    const updated = offers.find((o) => o.id === fixAfterFipe);
+    if (updated?.fipe?.status === "found") {
+      setFixAfterFipe(null);
+      setFinancing({ offer: updated, action: "enable" });
+    }
+  }, [offers, fixAfterFipe, fipeChoosing]);
 
   useEffect(() => {
     fetchScreeningConfig()
@@ -624,7 +644,7 @@ function ScreeningOffersPage() {
 
       <FipeDialog
         offer={fipeChoosing}
-        onClose={() => setFipeChoosing(null)}
+        onClose={() => { setFipeChoosing(null); setFixAfterFipe(null); }}
         onChosen={() => { setFipeChoosing(null); void load(); }}
       />
 
@@ -708,7 +728,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
       <NoteList notes={notes} max={2} onFilter={onFilter} />
 
       {/* Lote vencido: só consulta (sem avaliação) */}
-      {canReview && !offer.is_expired && (["preselected", "approved", "rejected", "excluded"].includes(offer.status) || (offer.status === "enabled" && !offer.closed_at && !!onFinancing)) ? (
+      {canReview && !offer.is_expired && (["preselected", "approved", "rejected", "excluded"].includes(offer.status) || ((offer.status === "enabled" || offer.status === "enabled_error") && !offer.closed_at && !!onFinancing)) ? (
         <div className="flex gap-2">
           {(offer.status === "preselected" || offer.status === "excluded" || offer.status === "rejected") && (
             <span className="flex flex-1" title={fipeBlocksApproval(offer) ? FIPE_REQUIRED_TITLE : undefined}>
@@ -731,6 +751,16 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
             <>
               <Button variant="outline" title="Desligar o financiamento na Superbid e voltar para Aprovados" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={() => onFinancing("back_to_approved")} disabled={busy}>
                 <Undo2 className="mr-1 h-4 w-4" /> Voltar
+              </Button>
+              <Button variant="outline" title="Desligar o financiamento na Superbid e retirar o lote" className={buttonClass} onClick={() => onFinancing("reject")} disabled={busy}>
+                <X className="mr-1 h-4 w-4" /> Retirar
+              </Button>
+            </>
+          )}
+          {offer.status === "enabled_error" && onFinancing && (
+            <>
+              <Button variant="outline" title="Completar no Webdesk a palavra, Aceita financiamento = Sim e o Código Fipe" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={() => onFinancing("enable")} disabled={busy}>
+                <Wrench className="mr-1 h-4 w-4" /> Corrigir
               </Button>
               <Button variant="outline" title="Desligar o financiamento na Superbid e retirar o lote" className={buttonClass} onClick={() => onFinancing("reject")} disabled={busy}>
                 <X className="mr-1 h-4 w-4" /> Retirar

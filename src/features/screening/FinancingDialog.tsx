@@ -6,6 +6,8 @@
  * - enable (aba Aprovados): palavra da rota na descrição e "Aceita financiamento" = Sim → Habilitado;
  * - back_to_approved (aba Habilitados): tira a palavra e "Aceita financiamento" = Não → Aprovado;
  * - reject (aba Habilitados): idem, com motivo obrigatório → Retirado.
+ * - Habilitado com erro (item F): Corrigir = enable (completa palavra, Sim e Código Fipe → Habilitado);
+ *   Retirar = reject (→ Retirado, motivo obrigatório). Sem FIPE encontrada, a tela abre a FIPE antes.
  * FIPE (gravada no Screening; o código vai para o Webdesk ao habilitar): mostra a gravada e o % do valor do lote; sem
  * consulta, "Consultar FIPE"; com mais de uma versão, a pessoa escolhe (Edge Function fipe-lookup).
  * Login do Webdesk (`WebdeskSession.tsx`): na página toda; antes guarda lote, ação e motivo
@@ -55,6 +57,14 @@ const TEXTS: Record<FinancingAction, { title: string; description: string; butto
   },
 };
 
+/** Corrigir (Habilitado com erro): mesma gravação do Habilitar, outros textos. */
+const FIX_TEXTS = {
+  title: "Corrigir financiamento",
+  description: 'Completa no produto do Webdesk o que falta: a palavra de financiamento na descrição, "Aceita financiamento" = Sim e o Código Fipe (FIPE encontrada no Screening). O lote passa a Habilitado.',
+  button: "Corrigir financiamento",
+  done: "Financiamento corrigido na Superbid.",
+};
+
 const FIPE_REASONS: Record<string, string> = {
   brand_not_identified: "marca não identificada no título",
   brand_not_in_fipe: "marca sem tabela FIPE",
@@ -74,7 +84,7 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
 }) {
   const offer = request?.offer ?? null;
   const action = request?.action ?? "enable";
-  const texts = TEXTS[action];
+  const texts = action === "enable" && offer?.status === "enabled_error" ? FIX_TEXTS : TEXTS[action];
   const [fipe, setFipe] = useState<ScreeningFipe | null>(null);
   const [fipeBusy, setFipeBusy] = useState(false);
   const [reason, setReason] = useState("");
@@ -101,7 +111,7 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
     try {
       const [r] = await lookupOffersFipe([offer.id]);
       // Erros dentro da janela (o aviso flutuante fica atrás dela)
-      if (!r) ws.setError("Lote fora da consulta da FIPE (só Pré-selecionados e Aprovados abertos).");
+      if (!r) ws.setError("Lote fora da consulta da FIPE (só Pré-selecionados, Aprovados e Habilitados com erro abertos).");
       else if (r.reason === "source_unavailable") ws.setError("FIPE indisponível agora. Tente mais tarde.");
       else {
         const found = r.status === "found" ? r.candidates[0] : null;

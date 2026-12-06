@@ -1111,6 +1111,8 @@ function SandboxHelpPage() {
                     bullets: [
                       <>Aprovados → Habilitar: palavra de financiamento da rota na descrição, Código Fipe e "Aceita financiamento" = Sim. O lote vai para Habilitados. "Habilitar todos (N)" (aba Aprovados): painel lateral com o andamento (total, habilitados, com erro, faltam e os erros); um login para todos os aprovados abertos da busca, um por um.</>,
                       <>Habilitados → Voltar (para Aprovados) ou Retirar (com motivo): tira a palavra da descrição e grava "Aceita financiamento" = Não.</>,
+                      <>Financiamento ligado na Superbid = palavra na descrição ou "Aceita financiamento" = Sim; qualquer lote lido nessa situação vai sozinho para Habilitados, mesmo se estava em outra aba. Completo (palavra + Sim + Código Fipe; o código só em carros e caminhões) = Habilitado; faltando algum = Habilitado com erro, com a tag "Falta: …". Nenhum dos dois = Desligado. Habilitado mantém os alertas de Fora dos filtros (AV, vendedor, regras).</>,
+                      <>Habilitado com erro → Corrigir (completa no Webdesk palavra, Sim e Código Fipe da FIPE do Screening; sem FIPE encontrada, abre a FIPE antes) ou Retirar (tira a palavra, "Aceita financiamento" = Não, com motivo).</>,
                       <>Ambiente na janela: Produção (os lotes do Screening são de produção) ou Staging (teste).</>,
                       <>Sessão do Webdesk: só nesta aba do navegador, renovada enquanto o Screening está aberto. Login na página toda; na volta, a janela de financiamento reabre por cima da lista, mostra "Entrando no Webdesk…" e continua a ação se ela já tinha sido pedida. Erro da Superbid aparece dentro da janela. "Sair" do Screening sai do Webdesk também.</>,
                       <>Nenhum secret: o login usa o cliente público da Superbid (<Code>platform-client</Code>, PKCE); o token nunca é gravado no banco.</>,
@@ -1122,7 +1124,7 @@ function SandboxHelpPage() {
                     bullets: [
                       <>Lê as páginas de cada busca ativa e grava os lotes (<Code>save_screening_offers</Code>).</>,
                       <>Marca os lotes com a palavra de financiamento, que vem de <Code>orchestrator_configs.offer_query_keyword</Code> (<Code>home_key</Code> = <Code>search_key</Code>).</>,
-                      <>Confere os encerrados e fecha a execução (<Code>finish_screening_run</Code>). Sem avançar por 5 minutos, a execução é tida como parada.</>,
+                      <>Busca completa lida inteira e sem erro: lote que sumiu da listagem vira encerrado ("Encerrado: saiu do site" no histórico). Pela data de fim, encerra sem consultar a Superbid. Depois fecha a execução (<Code>finish_screening_run</Code>). Sem avançar por 5 minutos, a execução é tida como parada.</>,
                       <>O <Code>db_edge_worker</Code> não lê as tabelas <Code>screening_*</Code>: usa só as RPCs do motor.</>,
                     ],
                   },
@@ -1160,7 +1162,7 @@ function SandboxHelpPage() {
                 items={[
                   {
                     q: "Quem recebe e quando?",
-                    a: <>Os usuários ativos do Screening com algum alerta marcado no cadastro (backoffice, Usuários do Screening), depois de cada busca agendada concluída sem erros. Busca manual não envia e-mail.</>,
+                    a: <>Os usuários ativos do Screening com algum alerta marcado no cadastro (backoffice, Usuários do Screening), depois de toda busca agendada (20h): com falha (com o motivo), sem alterações ou com alterações. Busca manual não envia e-mail.</>,
                   },
                   {
                     q: "O que vem no e-mail?",
@@ -1168,6 +1170,7 @@ function SandboxHelpPage() {
                     bullets: [
                       <>Pré-selecionados novos e os que já existiam (até 30 de cada, maior valor primeiro).</>,
                       <>Novos fora dos filtros, com a quantidade por motivo e até 10 lotes.</>,
+                      <>No topo: hora da busca e lotes lidos; total de Habilitados por busca e a lista dos Habilitados com erro, com o que falta.</>,
                       <>Cada lote com foto, título, valor, cidade/UF, ano, km, encerramento e o link da Superbid.</>,
                     ],
                   },

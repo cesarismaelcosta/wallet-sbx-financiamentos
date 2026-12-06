@@ -19,7 +19,7 @@
  */
 
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ExternalLink, Filter, Landmark, Loader2, Lock, MapPin, TriangleAlert, Undo2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, Filter, Landmark, Loader2, Lock, MapPin, TriangleAlert, Undo2, Wrench, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   formatEventDate,
@@ -29,7 +29,7 @@ import {
   type CardEventData,
   type CardOfferData,
 } from "@/features/screening/ScreeningOfferCard";
-import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, fipePercent, formatMoney, mileageLabel, formatDateTime, type FinancingAction, type ScreeningOffer } from "@/features/screening/screening-api";
+import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, FINANCING_MISSING_LABELS, financingMissing, fipePercent, formatMoney, mileageLabel, formatDateTime, type FinancingAction, type ScreeningOffer } from "@/features/screening/screening-api";
 
 /** Tipo do aviso: define cor e ícone. av, seller e term são clicáveis (filtram a tela). */
 export type NoteKind = "av" | "seller" | "term" | "rule" | "review" | "alert";
@@ -175,6 +175,8 @@ export function ScreeningOfferRowSkeleton() {
  *    liberado), "Vendedor: NOME" (vendedor
  *    rejeitado), "Termo: sucata, não liga" (trecho no title), "Idade acima do limite",
  *    "Subcategoria fora da lista";
+ *    Nos Habilitados e Habilitados com erro (item H), os mesmos motivos aparecem como alerta;
+ *    no Habilitado com erro, antes de tudo, "Falta: ..." (palavra, Aceita financiamento, Código Fipe);
  * 2. Avaliação/habilitação (negado por, aprovado por, habilitado em);
  * 3. Alertas que não tiram da lista (termo de alerta, distância, cidade, ano não informado). O termo
  *    que tirou da lista não se repete aqui (já está no motivo e na tag azul da foto).
@@ -182,40 +184,47 @@ export function ScreeningOfferRowSkeleton() {
 export function offerNotes(offer: ScreeningOffer): Note[] {
   const notes: Note[] = [];
   const termAlerts = offer.alerts.filter((a) => a.type === "excluded_term");
-  if (offer.status === "excluded") {
+  if (offer.status === "enabled_error") {
+    const missing = financingMissing(offer);
+    const text = `Falta: ${missing.map((m) => FINANCING_MISSING_LABELS[m] ?? m).join(", ") || "—"}`;
+    notes.push({ text, title: `Financiamento ligado na Superbid, mas incompleto. ${text}`, tone: "alert", kind: "alert" });
+  }
+  // Fora dos filtros: motivo (cinza); Habilitado e com erro: o mesmo motivo como alerta
+  const reasonTone: Note["tone"] = offer.status === "excluded" ? "info" : "alert";
+  if (offer.status === "excluded" || offer.status === "enabled" || offer.status === "enabled_error") {
     for (const reason of offer.exclusion_reasons) {
       if (reason === "manager_not_allowed") {
-        notes.push({ text: `${offer.manager_name || offer.manager_id || "—"}`, title: `Agente de vendas não liberado: ${offer.manager_name || offer.manager_id || "—"}`, tone: "info", kind: "av", filterValue: offer.manager_id ? String(offer.manager_id) : undefined });
+        notes.push({ text: `${offer.manager_name || offer.manager_id || "—"}`, title: `Agente de vendas não liberado: ${offer.manager_name || offer.manager_id || "—"}`, tone: reasonTone, kind: "av", filterValue: offer.manager_id ? String(offer.manager_id) : undefined });
       } else if (reason === "seller_blocked") {
-        notes.push({ text: `${offer.seller_name || offer.seller_id || "—"}`, title: `Vendedor rejeitado: ${offer.seller_name || offer.seller_id || "—"}`, tone: "info", kind: "seller", filterValue: offer.seller_id ?? undefined });
+        notes.push({ text: `${offer.seller_name || offer.seller_id || "—"}`, title: `Vendedor rejeitado: ${offer.seller_name || offer.seller_id || "—"}`, tone: reasonTone, kind: "seller", filterValue: offer.seller_id ?? undefined });
       }
       else if (reason === "term_found") {
         notes.push({
           text: termAlerts.map((t) => t.term).join(", ") || "—",
           title: termAlerts.map((t) => `Termo "${t.term}": ${t.excerpt ?? ""}`).join("\n"),
-          tone: "info",
+          tone: reasonTone,
           kind: "term",
           // todos os termos do lote (filtro múltiplo no alto)
           filterValue: termAlerts.map((t) => t.term).filter(Boolean).join("|") || undefined,
         });
       } else if (reason === "below_min_value") {
         const min = offer.min_offer_value ? `R$ ${Math.round(Number(offer.min_offer_value) / 1000)} mil` : "mínimo";
-        notes.push({ text: `Valor (< ${min})`, title: `Valor abaixo do mínimo da busca (${min})`, tone: "info", kind: "rule" });
+        notes.push({ text: `Valor (< ${min})`, title: `Valor abaixo do mínimo da busca (${min})`, tone: reasonTone, kind: "rule" });
       } else if (reason === "above_max_mileage") {
-        notes.push({ text: `Km (${mileageLabel(offer.mileage_km) || "acima do máximo"})`, title: `Quilometragem acima do máximo da busca: ${mileageLabel(offer.mileage_km) || "—"}`, tone: "info", kind: "rule" });
+        notes.push({ text: `Km (${mileageLabel(offer.mileage_km) || "acima do máximo"})`, title: `Quilometragem acima do máximo da busca: ${mileageLabel(offer.mileage_km) || "—"}`, tone: reasonTone, kind: "rule" });
       } else if (reason === "damaged_items") {
-        notes.push({ text: `Avarias (> ${offer.max_damaged_items ?? "limite"})`, title: `${offer.laudo?.damaged_items ?? "?"} itens avariados no laudo (máximo ${offer.max_damaged_items ?? "—"})`, tone: "info", kind: "rule" });
+        notes.push({ text: `Avarias (> ${offer.max_damaged_items ?? "limite"})`, title: `${offer.laudo?.damaged_items ?? "?"} itens avariados no laudo (máximo ${offer.max_damaged_items ?? "—"})`, tone: reasonTone, kind: "rule" });
       } else if (reason === "below_fipe") {
         const pct = fipePercent(offer);
-        notes.push({ text: `FIPE (${pct ?? "?"}% < ${offer.fipe?.min_percent ?? "mín."}%)`, title: `Valor do lote abaixo de ${offer.fipe?.min_percent ?? "—"}% da FIPE (${offer.fipe?.code ?? "—"}, ${offer.fipe?.model ?? ""})`, tone: "info", kind: "rule" });
+        notes.push({ text: `FIPE (${pct ?? "?"}% < ${offer.fipe?.min_percent ?? "mín."}%)`, title: `Valor do lote abaixo de ${offer.fipe?.min_percent ?? "—"}% da FIPE (${offer.fipe?.code ?? "—"}, ${offer.fipe?.model ?? ""})`, tone: reasonTone, kind: "rule" });
       } else if (reason === "bad_engine") {
-        notes.push({ text: `Motor: ${offer.laudo?.engine ?? "ruim"}`, title: `Laudo do motor: ${offer.laudo?.engine ?? "—"}`, tone: "info", kind: "rule" });
-      } else notes.push({ text: EXCLUSION_LABELS[reason] ?? reason, tone: "info", kind: "rule" });
+        notes.push({ text: `Motor: ${offer.laudo?.engine ?? "ruim"}`, title: `Laudo do motor: ${offer.laudo?.engine ?? "—"}`, tone: reasonTone, kind: "rule" });
+      } else notes.push({ text: EXCLUSION_LABELS[reason] ?? reason, tone: reasonTone, kind: "rule" });
     }
   }
   if (offer.status === "rejected" && offer.review_reason) notes.push({ text: `Retirado por ${offer.reviewed_by}: ${offer.review_reason}`, tone: "info", kind: "review" });
   if (offer.status === "approved" && offer.reviewed_by) notes.push({ text: `Aprovado por ${offer.reviewed_by}`, sub: `em ${formatDateTime(offer.reviewed_at)}`, title: `Aprovado por ${offer.reviewed_by} em ${formatDateTime(offer.reviewed_at)}`, tone: "info", kind: "review" });
-  if (offer.status === "enabled") {
+  if (offer.status === "enabled" || offer.status === "enabled_error") {
     notes.push({ text: `Habilitado em ${formatDateTime(offer.enabled_at)}${offer.closed_at ? ` · encerrado em ${formatDateTime(offer.closed_at)}` : ""}`, tone: "info", kind: "review" });
   }
   offer.alerts
@@ -303,9 +312,9 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   const year = [offer.manufacture_year, offer.model_year].filter(Boolean).join("/");
 
   const notes = offerNotes(offer);
-  // Habilitado: só aberto (sem encerramento) e com a janela de financiamento
+  // Habilitado (e com erro): só aberto (sem encerramento) e com a janela de financiamento
   const showButtons = canReview && !offer.is_expired && (["preselected", "approved", "rejected", "excluded"].includes(offer.status)
-    || (offer.status === "enabled" && !offer.closed_at && !!onFinancing));
+    || ((offer.status === "enabled" || offer.status === "enabled_error") && !offer.closed_at && !!onFinancing));
   const buttonClass = "h-9 flex-1 rounded-none text-xs";
 
   return (
@@ -405,6 +414,16 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
               <>
                 <Button variant="outline" title="Desligar o financiamento na Superbid e voltar para Aprovados" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={() => onFinancing("back_to_approved")} disabled={busy}>
                   <Undo2 className="mr-1 h-4 w-4" /> Voltar
+                </Button>
+                <Button variant="outline" title="Desligar o financiamento na Superbid e retirar o lote" className={buttonClass} onClick={() => onFinancing("reject")} disabled={busy}>
+                  <X className="mr-1 h-4 w-4" /> Retirar
+                </Button>
+              </>
+            )}
+            {offer.status === "enabled_error" && onFinancing && (
+              <>
+                <Button variant="outline" title="Completar no Webdesk a palavra, Aceita financiamento = Sim e o Código Fipe" className={`${buttonClass} hover:border-neutral-900 hover:bg-neutral-900 hover:text-white`} onClick={() => onFinancing("enable")} disabled={busy}>
+                  <Wrench className="mr-1 h-4 w-4" /> Corrigir
                 </Button>
                 <Button variant="outline" title="Desligar o financiamento na Superbid e retirar o lote" className={buttonClass} onClick={() => onFinancing("reject")} disabled={busy}>
                   <X className="mr-1 h-4 w-4" /> Retirar

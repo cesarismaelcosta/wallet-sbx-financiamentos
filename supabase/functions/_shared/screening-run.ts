@@ -8,9 +8,11 @@
  * [MODOS] (`screening_runs.mode`)
  * - incremental (botão "Busca incremental"; não roda no cron): só o que mudou.
  *   Lotes novos (listagem por id decrescente; para na primeira página sem lote novo), lotes com a
- *   palavra de financiamento e encerrados pela data de fim gravada (sem chamar a Superbid).
+ *   palavra de financiamento, Habilitados (e com erro) relidos pelo id e encerrados pela data de
+ *   fim gravada.
  * - full (completa; cron todo dia às 20h e botão "Busca completa", só admin): relê todos os lotes (maior
- *   valor primeiro), atualizando preço, agente e prazo, e confere pelo id os que sumiram.
+ *   valor primeiro), atualizando preço, agente, prazo e financiamento; lote que saiu da listagem
+ *   lida inteira (sem erro) vira encerrado ("Encerrado: saiu do site").
  * Mudança de configuração não precisa de busca: o banco recalcula os lotes gravados
  * (`recalculate_screening_search`, chamada pelas funções de cadastro).
  *
@@ -26,13 +28,20 @@
  * - execução que fica 5 min sem avançar é solta pelo banco (`start_screening_run`).
  *
  * [FLUXO POR BUSCA] (fases em `progress.phase`)
- * 1. keyword: listagem completa com a palavra de financiamento → grava esses lotes como
- *    habilitados; no fim, Habilitado que saiu da lista vira Desligado
- *    (`disable_screening_missing_keyword`).
+ * 1. keyword: listagem completa com a palavra de financiamento (has_financing_keyword).
+ * 1b. recheck (só incremental): Habilitados e Habilitados com erro abertos que não vieram na lista
+ *    da palavra (`get_screening_enabled_offers`) → relidos pelo id (situação atual do financiamento).
  * 2. list: completa = todas as páginas (maior valor primeiro); diária = mais novos primeiro, para
  *    na primeira página sem lote novo (`save_screening_offers` conta "new").
- * 3. closed (só completa): lotes não vistos nesta execução (`get_screening_missing_offers`) →
- *    consulta pelo id; encerrado = grava `is_closed`.
+ * 3. closed (só completa, e só com a listagem lida inteira: até MAX_PAGES páginas, sem parar
+ *    antes): lotes não vistos nesta execução (`get_screening_missing_offers`) → gravados como
+ *    encerrados com closed_reason "not_listed" (sem consulta pelo id).
+ * [FINANCIAMENTO] (itens A/F, migração 20261206170000) cada lote lido manda a palavra
+ * (has_financing_keyword), "Aceita financiamento" (accepts_financing: grupo financiamento,
+ * aceitafinanciamento = Sim) e o Código Fipe da Superbid (superbid_fipe_code: codigofipe). O banco
+ * decide: ligado (palavra ou Sim) e completo → Habilitado; ligado e incompleto → Habilitado com
+ * erro; Habilitado sem os dois → Desligado. A API de ofertas não filtra por aceitafinanciamento
+ * (testado em 06/12: o filtro é ignorado), por isso a incremental relê os habilitados pelo id.
  * 4. expire: data de fim vencida (`close_screening_expired_offers`), sem chamar a Superbid:
  *    Pré-selecionado e Fora dos filtros somem da tela; Habilitado vira "Habilitado encerrado".
  * 5. FIPE (depois da última busca, no tempo que sobrou da etapa; até FIPE_BATCH lotes):
@@ -40,7 +49,8 @@
  *    `save_screening_offer_fipe`. Pré-selecionado com valor abaixo do % mínimo da FIPE da busca
  *    (`min_fipe_percent`) vai para Fora dos filtros (below_fipe). Falha não derruba a execução; o
  *    que ficar pendente sai na próxima ou no botão "Consultar FIPE" (Edge Function fipe-lookup).
- * Depois disso, fecha a execução (`finish_screening_run`).
+ * Depois disso, fecha a execução (`finish_screening_run`). Busca agendada (cron): e-mail diário
+ * sempre, com falha, sem alterações ou com alterações (`queueScreeningDailyEmail`).
  *
  * [API DA SUPERBID] filtro da busca + `statusId:1` (inclui evento privado), `orderBy=price:desc`.
  * A API recusa chamadas em sequência rápida (503): cada página tem até 3 tentativas (espera 2 s
@@ -189,7 +199,7 @@
  * grant execute on function public.get_screening_run_config(uuid) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] save_screening_offers — migração 20261205180000
+ * [BANCO] save_screening_offers — migração 20261205180000 (na 20261206170000 conta enabled_error)
  * -------------------------------------------------------------------------
  * create or replace function public.save_screening_offers(p_run_id uuid, p_search_id uuid, p_offers jsonb)
  * returns jsonb
@@ -239,6 +249,10 @@
  * -------------------------------------------------------------------------
  * [BANCO] save_screening_offer — migração 20261205280000; na 20261206110000 a chamada de
  *   get_screening_exclusion_reasons passa também v_old.fipe_value (troca por texto, conferida)
+ *   Na 20261206170000 (troca por texto, conferida): financiamento (accepts_financing,
+ *   superbid_fipe_code → offer_data.financing {keyword, accepts, fipe_code, missing, read_at}),
+ *   situação enabled_error, motivos guardados nos habilitados e closed_reason no histórico
+ *   (HIDE com reason ou CLOSE). O texto abaixo é o da 20261205280000.
  * -------------------------------------------------------------------------
  * create or replace function public.save_screening_offer(p_run_id uuid, p_search_id uuid, p_offer jsonb)
  * returns jsonb
@@ -613,7 +627,8 @@
  * grant execute on function public.get_screening_missing_offers(uuid, uuid, integer) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] disable_screening_missing_keyword — migração 20261205180000
+ * [BANCO] disable_screening_missing_keyword — migração 20261205180000 (sem uso desde a
+ *   20261206170000: perder a palavra não desliga sozinho; o lote é relido e o banco decide)
  * -------------------------------------------------------------------------
  * create or replace function public.disable_screening_missing_keyword(p_run_id uuid, p_search_id uuid, p_offer_ids bigint[])
  * returns jsonb
@@ -733,6 +748,8 @@
  *   migrações e resumo em supabase/functions/fipe-lookup/index.ts)
  * -------------------------------------------------------------------------
  *
+ * [BANCO] get_screening_enabled_offers(p_run_id, p_search_id, p_skip_ids bigint[]) — migração
+ *   20261206170000: Habilitados e com erro abertos fora de p_skip_ids → { ok, offer_ids[] }.
  * [BANCO] normalize_screening_name — migração 20261205150000
  * -------------------------------------------------------------------------
  * create or replace function public.normalize_screening_name(p_name text)
@@ -773,8 +790,10 @@ const FIPE_BATCH = 60;
 const FETCH_TIMEOUT_MS = 20_000;
 /** Espera antes da 2ª e da 3ª tentativa de uma página (a API devolve 503 em sequência rápida). */
 const RETRY_DELAYS_MS = [2_000, 5_000];
-/** Teto de lotes sumidos da listagem conferidos pelo id em cada busca. */
-const CLOSED_CHECK_LIMIT = 100;
+/** Lotes sumidos da listagem gravados como encerrados por chamada ao banco (teto de save_screening_offers: 200). */
+const CLOSED_BATCH = 200;
+/** Lotes por consulta pelo id (releitura dos habilitados na incremental). */
+const RECHECK_BATCH = 60;
 /** Teto de etapas encadeadas numa execução (proteção contra laço). */
 const MAX_CHAIN = 40;
 /** Tamanho do trecho da descrição guardado no alerta de termo. */
@@ -809,9 +828,12 @@ export type ScreeningCounts = {
   preselected: number;
   excluded: number;
   enabled: number;
+  /** Habilitados com erro (financiamento ligado, faltando item) nesta execução. */
+  enabled_error?: number;
   disabled: number;
   reopened: number;
   hidden: number;
+  /** Lotes encerrados por terem saído da listagem completa. */
   closed_checked: number;
   errors: number;
   /** Lotes que entraram pela primeira vez nesta execução. */
@@ -820,7 +842,7 @@ export type ScreeningCounts = {
   expired?: number;
 };
 
-type Phase = "keyword" | "list" | "closed" | "expire";
+type Phase = "keyword" | "recheck" | "list" | "closed" | "expire";
 export type RunMode = "incremental" | "full";
 
 /** Andamento da execução (`screening_runs.progress`). */
@@ -833,6 +855,10 @@ type RunProgress = {
   page: number;
   pages_total: number | null;
   keyword_ids: string[];
+  /** Listagem da busca atual lida inteira (todas as páginas, até MAX_PAGES): libera a fase closed. */
+  list_complete?: boolean;
+  /** Lotes lidos na listagem da busca atual. */
+  list_found?: number;
   chain: number;
   counts: ScreeningCounts;
 };
@@ -962,20 +988,20 @@ async function fetchOffersPage(filter: string, keyword: string | null, pageNumbe
   return { offers: open, total: Number(data.total ?? data.totalElements ?? offers.length) || 0 };
 }
 
-/** O lote encerrou (ou saiu da API)? Consulta pelo id, sem `searchType` (pega evento privado). */
-async function isOfferClosed(offerId: number): Promise<boolean> {
+/** Lotes abertos entre os ids pedidos (consulta pelo id, sem `searchType`: pega evento privado). */
+async function fetchOffersByIds(offerIds: number[]): Promise<RawOffer[]> {
   const params = new URLSearchParams({
     portalId: "[2,15]",
     locale: "pt_BR",
     timeZoneId: "America/Sao_Paulo",
-    filter: `id:[${offerId}]`,
+    filter: `id:[${offerIds.join(",")}]`,
     pageNumber: "1",
-    pageSize: "1",
+    pageSize: String(offerIds.length),
     requestOrigin: "marketplace",
   });
   const data = await fetchUpstream(params);
-  const offer = data.offers?.[0];
-  return !offer || !isOpenOffer(offer as unknown as UpstreamOfferStatusFields);
+  const offers = Array.isArray(data.offers) ? data.offers : [];
+  return offers.filter((offer) => isOpenOffer(offer as unknown as UpstreamOfferStatusFields));
 }
 
 /** Total de páginas da listagem (até MAX_PAGES). */
@@ -1024,6 +1050,9 @@ function buildSavePayload(raw: RawOffer, hasKeyword: boolean, alertTerms: string
     alerts: findTermAlerts(description, alertTerms),
     data_complete: true,
     has_financing_keyword: hasKeyword,
+    // Grupo "Financiamento" do produto (carros e caminhões): Aceita financiamento e Código Fipe
+    accepts_financing: normalizeText(String(templateValue(groups, "financiamento", "aceitafinanciamento") ?? "").trim()) === "sim",
+    superbid_fipe_code: String(templateValue(groups, "financiamento", "codigofipe") ?? "").trim() || null,
     is_closed: false,
   };
 }
@@ -1069,6 +1098,7 @@ async function saveOffers(runId: string, searchId: string, payloads: Record<stri
   counts.preselected += c.preselected || 0;
   counts.excluded += c.excluded || 0;
   counts.enabled += c.enabled || 0;
+  counts.enabled_error = (counts.enabled_error || 0) + (c.enabled_error || 0);
   counts.disabled += c.disabled || 0;
   counts.reopened += c.reopened || 0;
   counts.hidden += c.hidden || 0;
@@ -1076,11 +1106,12 @@ async function saveOffers(runId: string, searchId: string, payloads: Record<stri
   return c.new || 0;
 }
 
+/** Ids no formato de array do Postgres (`{1,2,3}`). */
+const pgIds = (ids: number[]) => `{${ids.filter((id) => Number.isSafeInteger(id)).join(",")}}`;
+
 /** Chama uma função do banco da busca e confere o `ok`. */
-async function callRun(name: "disable_screening_missing_keyword" | "close_screening_expired_offers", runId: string, searchId: string, offerIds?: number[]): Promise<Record<string, number>> {
-  const [row] = name === "disable_screening_missing_keyword"
-    ? await sql`select public.disable_screening_missing_keyword(${runId}::uuid, ${searchId}::uuid, ${`{${(offerIds ?? []).filter((id) => Number.isSafeInteger(id)).join(",")}}`}::bigint[]) as r`
-    : await sql`select public.close_screening_expired_offers(${runId}::uuid, ${searchId}::uuid) as r`;
+async function callRun(name: "close_screening_expired_offers", runId: string, searchId: string): Promise<Record<string, number>> {
+  const [row] = await sql`select public.close_screening_expired_offers(${runId}::uuid, ${searchId}::uuid) as r`;
   const result = (row?.r ?? {}) as DbResult;
   if (result.ok !== true) throw new Error(`${name.toUpperCase()}_${result.error || "failed"}`);
   return result as unknown as Record<string, number>;
@@ -1112,6 +1143,8 @@ function startSearch(progress: RunProgress, searches: ScreeningSearch[], index: 
   progress.page = 1;
   progress.pages_total = null;
   progress.keyword_ids = [];
+  progress.list_complete = false;
+  progress.list_found = 0;
 }
 
 /** Faz uma unidade de trabalho (uma página, a conferência dos encerrados ou dos vencidos) da busca atual. */
@@ -1120,21 +1153,37 @@ async function runUnit(runId: string, search: ScreeningSearch, progress: RunProg
   const alertTerms = search.alert_terms || [];
 
   if (progress.phase === "keyword") {
-    // Lotes com a palavra de financiamento: gravados como habilitados (novos ou já conhecidos)
+    // Lotes com a palavra de financiamento (o banco decide Habilitado ou Habilitado com erro)
     const { offers, total } = await fetchOffersPage(search.offer_filter, search.financing_keyword, progress.page);
     await saveOffers(runId, search.id, offers.map((raw) => buildSavePayload(raw, true, alertTerms)), counts);
     for (const offer of offers) progress.keyword_ids.push(String(offer.id));
     progress.pages_total = pagesFor(total);
     if (progress.page >= progress.pages_total || offers.length === 0) {
-      // Lista completa: Habilitado que saiu dela vira Desligado
-      const result = await callRun("disable_screening_missing_keyword", runId, search.id, progress.keyword_ids.map(Number));
-      counts.disabled += result.disabled || 0;
-      progress.phase = "list";
+      // Completa: a listagem relê todos (inclusive o Habilitado que perdeu a palavra).
+      // Incremental: relê pelo id os Habilitados que não vieram na lista da palavra.
+      progress.phase = progress.mode === "incremental" ? "recheck" : "list";
       progress.page = 1;
       progress.pages_total = null;
     } else {
       progress.page++;
     }
+    return;
+  }
+
+  if (progress.phase === "recheck") {
+    // Habilitados e com erro abertos fora da lista da palavra: situação atual pelo id
+    const [row] = await sql`
+      select public.get_screening_enabled_offers(${runId}::uuid, ${search.id}::uuid, ${pgIds(progress.keyword_ids.map(Number))}::bigint[]) as r`;
+    const result = (row?.r ?? {}) as DbResult & { offer_ids?: number[] };
+    if (result.ok !== true) throw new Error(`GET_SCREENING_ENABLED_OFFERS_${result.error || "failed"}`);
+    const ids = (result.offer_ids ?? []).map(Number);
+    for (let i = 0; i < ids.length; i += RECHECK_BATCH) {
+      const offers = await fetchOffersByIds(ids.slice(i, i + RECHECK_BATCH));
+      await saveOffers(runId, search.id, offers.map((raw) => buildSavePayload(raw, false, alertTerms)), counts);
+    }
+    progress.phase = "list";
+    progress.page = 1;
+    progress.pages_total = null;
     return;
   }
 
@@ -1146,10 +1195,14 @@ async function runUnit(runId: string, search: ScreeningSearch, progress: RunProg
     const created = await saveOffers(runId, search.id, payloads, counts);
     counts.found += payloads.length;
     counts.new_offers = (counts.new_offers || 0) + created;
+    progress.list_found = (progress.list_found || 0) + payloads.length;
     progress.pages_total = pagesFor(total);
     // Diária: mais novos primeiro; página sem lote novo = o resto já está gravado
     const reachedKnown = incremental && created === 0;
     if (reachedKnown || progress.page >= progress.pages_total || offers.length === 0) {
+      // Lida inteira: chegou à última página e a busca cabe no teto (MAX_PAGES x PAGE_SIZE)
+      progress.list_complete = !incremental && progress.page >= progress.pages_total && total <= MAX_PAGES * PAGE_SIZE
+        && (progress.list_found || 0) > 0;
       progress.phase = incremental ? "expire" : "closed";
     } else {
       progress.page++;
@@ -1158,23 +1211,26 @@ async function runUnit(runId: string, search: ScreeningSearch, progress: RunProg
   }
 
   if (progress.phase === "closed") {
-    // Só na completa: lotes não vistos nesta execução → encerrados?
-    const [row] = await sql`select public.get_screening_missing_offers(${runId}::uuid, ${search.id}::uuid, ${CLOSED_CHECK_LIMIT}) as r`;
-    const missing = ((row?.r ?? {}) as DbResult & { offer_ids?: number[] }).offer_ids ?? [];
-    const closed: Record<string, unknown>[] = [];
-    for (const offerId of missing) {
-      if (Date.now() > deadline) break;
-      try {
-        counts.closed_checked++;
-        if (await isOfferClosed(offerId)) closed.push({ offer_id: offerId, is_closed: true });
-      } catch (err) {
-        counts.errors++;
-        logError("[screening] Falha ao conferir lote encerrado", err, { offerId: String(offerId), searchKey: search.search_key });
-      }
+    // Só na completa, com a listagem lida inteira e sem erro: lote não visto nesta execução saiu
+    // do site (alguém antecipou o encerramento) → encerrado, motivo "not_listed"
+    if (!progress.list_complete || counts.errors > 0) {
+      debugLog(`[screening] ${search.search_key}: listagem incompleta; nenhum lote encerrado por ausência.`);
+      progress.phase = "expire";
+      return;
     }
-    await saveOffers(runId, search.id, closed, counts);
-    progress.phase = "expire";
-    return;
+    while (Date.now() < deadline) {
+      const [row] = await sql`select public.get_screening_missing_offers(${runId}::uuid, ${search.id}::uuid, ${CLOSED_BATCH}) as r`;
+      const result = (row?.r ?? {}) as DbResult & { offer_ids?: number[] };
+      if (result.ok !== true) throw new Error(`GET_SCREENING_MISSING_OFFERS_${result.error || "failed"}`);
+      const missing = result.offer_ids ?? [];
+      if (missing.length === 0) {
+        progress.phase = "expire";
+        return;
+      }
+      await saveOffers(runId, search.id, missing.map((offerId) => ({ offer_id: offerId, is_closed: true, closed_reason: "not_listed" })), counts);
+      counts.closed_checked += missing.length;
+    }
+    return; // tempo da etapa: a próxima continua a fase closed
   }
 
   // expire: data de fim vencida, sem chamar a Superbid
@@ -1207,6 +1263,7 @@ async function runStep(runId: string): Promise<"done" | "continue"> {
 
   if (progress.chain > MAX_CHAIN) {
     await finishRun(runId, "failed", progress.counts, "Execução interrompida: passou do limite de etapas.");
+    if (config.trigger_type === "schedule") await queueScreeningDailyEmail(runId);
     return "done";
   }
 
@@ -1224,12 +1281,14 @@ async function runStep(runId: string): Promise<"done" | "continue"> {
     await checkPendingFipe(deadline);
     await finishRun(runId, c.errors > 0 ? "failed" : "success", c, c.errors > 0 ? `${c.errors} lote(s) com erro ao gravar ou conferir.` : null);
     debugLog(`[screening] Execução ${runId} encerrada.`, c);
-    // Busca agendada concluída: e-mail diário aos usuários do Screening (não lança)
-    if (c.errors === 0 && config.trigger_type === "schedule") await queueScreeningDailyEmail(runId);
+    // Busca agendada: e-mail diário sempre (com falha, sem alterações ou com alterações; não lança)
+    if (config.trigger_type === "schedule") await queueScreeningDailyEmail(runId);
     return "done";
   } catch (err) {
     const where = progress.phase === "expire" || progress.phase === "closed"
       ? `${progress.search_name}, conferência dos encerrados`
+      : progress.phase === "recheck"
+      ? `${progress.search_name}, releitura dos habilitados`
       : `${progress.search_name}, ${progress.phase === "keyword" ? "palavra de financiamento, " : ""}página ${progress.page}`;
     const message = err instanceof UpstreamUnavailableError
       ? `A Superbid não respondeu (${where}). Tente de novo mais tarde.`
@@ -1240,6 +1299,7 @@ async function runStep(runId: string): Promise<"done" | "continue"> {
     } catch (finishErr) {
       logError("[screening] Não foi possível fechar a execução", finishErr, { runId });
     }
+    if (config.trigger_type === "schedule") await queueScreeningDailyEmail(runId);
     return "done";
   }
 }
