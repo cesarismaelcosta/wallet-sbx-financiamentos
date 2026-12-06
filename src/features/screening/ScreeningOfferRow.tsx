@@ -123,13 +123,13 @@ export function ManagerChip({ offer, onFilter }: { offer: ScreeningOffer; onFilt
   const name = offer.manager_name || "—";
   // Agente não liberado (motivo do filtro): a própria linha vira a faixa cinza do motivo (sem repetir abaixo)
   const reason = offer.exclusion_reasons.includes("manager_not_allowed");
-  if (!offer.manager_id || !onFilter) return <div className={`truncate ${reason ? `px-2 py-0.5 ${NOTE_CLASS.av}` : ""}`}>Agente: {name}</div>;
+  if (!offer.manager_id || !onFilter) return <div className={`truncate ${reason ? `-mx-1.5 px-1.5 ${NOTE_CLASS.av}` : ""}`}>Agente: {name}</div>;
   return (
     <button
       type="button"
       title={reason ? `Agente de vendas não liberado: ${name}. Clique para ver todos os lotes dele.` : "Ver todos os lotes deste agente de vendas"}
       onClick={(e) => { e.stopPropagation(); onFilter({ kind: "av", value: String(offer.manager_id), label: name }); }}
-      className={`flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-left transition-colors hover:text-neutral-900 dark:hover:text-neutral-100 ${reason ? `px-2 py-0.5 ${NOTE_CLASS.av}` : ""}`}
+      className={`flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 text-left transition-colors hover:text-neutral-900 dark:hover:text-neutral-100 ${reason ? `-mx-1.5 px-1.5 ${NOTE_CLASS.av}` : ""}`}
     >
       <Filter size={12} className="shrink-0 text-brand-accent" />
       <span className="truncate">Agente: {name}</span>
