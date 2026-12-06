@@ -233,6 +233,23 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
   return notes;
 }
 
+/**
+ * Tag "JÁ HABILITOU · N" (Pré-selecionados e Aprovados): o vendedor já teve N outros lotes Habilitados
+ * (ou Habilitado com erro), inclusive encerrados.
+ */
+export function SellerEnabledTag({ offer }: { offer: ScreeningOffer }) {
+  const n = Number(offer.seller_enabled_count ?? 0);
+  if (!n || (offer.status !== "preselected" && offer.status !== "approved")) return null;
+  return (
+    <span
+      className="shrink-0 rounded-none bg-[#2246A7] px-1.5 py-0.5 font-mono text-[9px] font-light uppercase tracking-[0.12em] text-white"
+      title={`Este vendedor (${offer.seller_name || offer.seller_id || "—"}) já teve ${n} ${n === 1 ? "lote habilitado" : "lotes habilitados"} no Screening (financiamento ligado na Superbid).`}
+    >
+      JÁ HABILITOU · {n}
+    </span>
+  );
+}
+
 /** Busca com FIPE = "Tabela FIPE" definida na configuração da busca (migração 20261206140000). */
 export const isFipeSearch = (offer: ScreeningOffer) => !!offer.fipe?.vehicle_type;
 
@@ -387,7 +404,10 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       {/* Pré-seleção: dados, avisos e avaliação */}
       <div className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-5 dark:border-neutral-800 md:w-[320px] md:border-l md:border-t-0">
         <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-          <div className="truncate">Agente: {offer.manager_name || "—"}</div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate">Agente: {offer.manager_name || "—"}</span>
+            <SellerEnabledTag offer={offer} />
+          </div>
           {/* FIPE (carros e caminhões): código, valor e % do lote; versão no title */}
           <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />
           <div className="truncate">

@@ -117,6 +117,8 @@ export type ScreeningOffer = {
   enabled_at: string | null;
   closed_at: string | null;
   first_seen_at: string;
+  /** Pré-selecionados e Aprovados: outros lotes do vendedor que já ficaram Habilitados (migração 20261206210000). */
+  seller_enabled_count?: number | null;
 };
 
 export type ScreeningOffersPage = {

@@ -58,7 +58,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScreeningOfferCard } from "@/features/screening/ScreeningOfferCard";
-import { EventChip, FipeLine, FIPE_REQUIRED_TITLE, fipeBlocksApproval, isFipeSearch, MileageTag, NoteList, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
+import { EventChip, FipeLine, SellerEnabledTag, FIPE_REQUIRED_TITLE, fipeBlocksApproval, isFipeSearch, MileageTag, NoteList, offerNotes, ScreeningOfferRow, ScreeningOfferRowSkeleton, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
 import { OfferDetailPanel } from "@/features/screening/OfferDetailPanel";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
@@ -716,7 +716,10 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
   return (
     <div className="space-y-3">
       <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-        <div className="truncate">Agente: {offer.manager_name || "—"}{offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}</div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate">Agente: {offer.manager_name || "—"}{offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}</span>
+          <SellerEnabledTag offer={offer} />
+        </div>
         {/* FIPE (carros e caminhões): código, valor e % do lote; linha vazia nas outras buscas (cards alinhados) */}
         <div className="h-4">{isFipeSearch(offer) && <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />}</div>
         <div className="truncate">
