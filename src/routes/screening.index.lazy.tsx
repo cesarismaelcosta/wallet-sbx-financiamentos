@@ -582,10 +582,10 @@ function ScreeningOffersPage() {
                   photoBadgeRight={<SellerEnabledTag offer={offer} />}
                   lotSuffix={[offer.manufacture_year, offer.model_year].filter(Boolean).join("/")}
                   afterTitle={
-                    <div className="mt-1 space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                    <div className="text-[11px] text-neutral-500 dark:text-neutral-400">
                       {/* FIPE logo abaixo do título; agente na linha de baixo (o ano fica ao lado do lote) */}
                       {isFipeSearch(offer) && <FipeLine offer={offer} onOpen={canReview ? () => setFipeChoosing(offer) : undefined} />}
-                      <div className="truncate">Agente: {offer.manager_name || "—"}</div>
+                      <div className="mt-2 truncate">Agente: {offer.manager_name || "—"}</div>
                     </div>
                   }
                   afterLocation={<div className="text-[11px]"><EventChip offer={offer} onFilterEvent={filterEvent} /></div>}

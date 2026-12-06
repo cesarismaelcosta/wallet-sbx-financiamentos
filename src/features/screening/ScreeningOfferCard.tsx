@@ -485,10 +485,13 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
               {offerDesc}
             </h3>
             {/* Lote e oferta logo abaixo do título (texto, como no card horizontal) */}
-            <div className="mt-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-              Lote {offerData.lot_number || 1} · Oferta {offerData.offer_id}{lotSuffix ? ` · ${lotSuffix}` : ""}
+            {/* Um bloco só (o space-y do pai não separa lote e FIPE) */}
+            <div>
+              <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                Lote {offerData.lot_number || 1} · Oferta {offerData.offer_id}{lotSuffix ? ` · ${lotSuffix}` : ""}
+              </div>
+              {afterTitle}
             </div>
-            {afterTitle}
 
             {/* AQUI: Vendedor primeiro (text-xs), Localização depois (text-[11px]) */}
             <div className="space-y-1 mt-2">
