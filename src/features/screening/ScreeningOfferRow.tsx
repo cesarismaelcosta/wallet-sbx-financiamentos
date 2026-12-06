@@ -413,7 +413,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           </a>
         </div>
         <div className="mt-2 shrink-0 truncate text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-          Lote {data.lot_number || 1} · Oferta {data.offer_id}{year ? ` · ${year}` : ""}
+          Lote {data.lot_number || 1} · Oferta {data.offer_id}
           {/* Fora do leilão (Mercado Balcão etc.) a data não aparece na tag de modalidade: encerramento aqui */}
           {category !== "leilao_tradicional" && formattedDate !== "—" ? ` · Encerra ${formattedDate}` : ""}
         </div>
@@ -423,7 +423,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
         </div>
         {/* Categoria entre o título e a localização (sai da coluna da direita) */}
         <div className="mt-0.5 shrink-0 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
-          {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}
+          {offer.search_name}{offer.subcategory_name ? ` · ${offer.subcategory_name}` : ""}{year ? ` · ${year}` : ""}
           {offer.visits !== null ? ` · ${offer.visits.toLocaleString("pt-BR")} visitas` : ""}
         </div>
         <div className="mt-1 flex min-w-0 shrink-0 items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
