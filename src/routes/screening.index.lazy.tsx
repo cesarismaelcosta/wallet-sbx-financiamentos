@@ -23,11 +23,11 @@
  *   últimos gravam "Aceita financiamento" = Não e tiram a palavra da descrição no Webdesk.
  *   Na volta do login da Superbid, a tela abre a aba do lote e reabre a janela.
  * - Habilitar todos (aba Aprovados): `FinancingBatchDialog`, um login para todos os aprovados abertos
- *   da página, um por um, com ✓ ou o erro em cada linha. Volta do login: a janela (individual ou em
+ *   da busca (não só a página), um por um, com ✓ ou o erro em cada linha. Volta do login: a janela (individual ou em
  *   lote) reabre na hora, por cima da lista carregando, e continua a ação se já tinha sido pedida.
  * - FIPE (carros e caminhões; só no nosso banco): linha própria com código, valor e % do lote
  *   (`FipeLine`); "escolher versão (N)" e "FIPE não encontrada" abrem `FipeDialog`. "Consultar FIPE" nas abas
- *   Pré-selecionados (só nela: aprovado já tem FIPE) consulta os lotes da página ainda sem FIPE, de 5 em 5 (o contador
+ *   Pré-selecionados (só nela: aprovado já tem FIPE) consulta todos os lotes da aba ainda sem FIPE, de 5 em 5 (o contador
  *   desce e o ícone gira; Edge Function fipe-lookup; a consulta gratuita aceita 500 por dia). Sem
  *   pendentes, vira "Reconsultar FIPE" (mais de uma versão ou não encontrada).
  * - Prazo Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
@@ -220,12 +220,24 @@ function ScreeningOffersPage() {
     });
   };
 
-  // FIPE: lotes da página (carros e caminhões) ainda sem consulta, nas abas Pré-selecionados e Aprovados.
+  // FIPE: todos os lotes da aba Pré-selecionados (carros e caminhões) ainda sem consulta.
   // Consulta em grupos de FIPE_LOOKUP_BATCH; cada grupo atualiza as linhas (o contador do botão desce).
-  // Sem pendentes: o botão reconsulta os da página com mais de uma versão ou não encontrados.
+  // Sem pendentes: o botão reconsulta todos os da aba com mais de uma versão ou não encontrados.
+  // Todos os lotes abertos da aba (não só a página), para "Consultar FIPE" e "Habilitar todos"
+  const [tabAll, setTabAll] = useState<ScreeningOffer[]>([]);
+  useEffect(() => {
+    setTabAll([]);
+    if (searches.length === 0 || expired || (status !== "preselected" && status !== "approved")) return;
+    let alive = true;
+    fetchAllScreeningOffers(selectedSearch, status, false, order, terms, eventFilter?.id ?? null, managerFilter?.id ?? null, sellerFilter?.id ?? null)
+      .then((all) => { if (alive) setTabAll(all); })
+      .catch((err: Error) => toast.error(err.message));
+    return () => { alive = false; };
+  }, [loadedAt, searches.length, selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter]);
+
   const fipeTab = status === "preselected" && !expired;
-  const fipeNew = fipeTab ? offers.filter((o) => isFipeSearch(o) && !o.fipe?.status) : [];
-  const fipeRetry = fipeTab ? offers.filter((o) => isFipeSearch(o) && (o.fipe?.status === "options" || o.fipe?.status === "not_found")) : [];
+  const fipeNew = fipeTab ? tabAll.filter((o) => isFipeSearch(o) && !o.fipe?.status) : [];
+  const fipeRetry = fipeTab ? tabAll.filter((o) => isFipeSearch(o) && (o.fipe?.status === "options" || o.fipe?.status === "not_found")) : [];
   const fipePending = fipeNew.length ? fipeNew : fipeRetry;
   const fipeRetrying = fipeNew.length === 0 && fipeRetry.length > 0;
   // Na reconsulta, o lote sai do contador quando a resposta chega (mesmo continuando sem FIPE)
@@ -240,10 +252,12 @@ function ScreeningOffersPage() {
       for (let i = 0; i < queue.length; i += FIPE_LOOKUP_BATCH) {
         const results = await lookupOffersFipe(queue.slice(i, i + FIPE_LOOKUP_BATCH).map((o) => o.id));
         const byId = new Map(results.filter((r) => r.reason !== "source_unavailable").map((r) => [r.id, r]));
-        setOffers((prev) => prev.map((o) => {
+        const apply = (list: ScreeningOffer[]) => list.map((o) => {
           const r = byId.get(o.id);
           return r ? { ...o, fipe: fipeFromResult(r, o.fipe?.min_percent ?? null, o.fipe?.vehicle_type ?? null) } : o;
-        }));
+        });
+        setOffers(apply);
+        setTabAll(apply);
         setFipeDone((prev) => new Set([...prev, ...byId.keys()]));
         for (const r of results) {
           if (r.reason === "source_unavailable") unavailable++;
@@ -266,8 +280,8 @@ function ScreeningOffersPage() {
       void load();
     }
   };
-  // Aprovados abertos da página (para "Habilitar todos")
-  const batchOffers = status === "approved" && !expired ? offers.filter((o) => o.status === "approved" && !o.closed_at && !o.is_expired) : [];
+  // Aprovados abertos da busca toda (para "Habilitar todos")
+  const batchOffers = status === "approved" && !expired ? tabAll.filter((o) => o.status === "approved" && !o.closed_at && !o.is_expired) : [];
   const openFinancing = (offer: ScreeningOffer, action: FinancingAction) => setFinancing({ offer, action });
 
   useEffect(() => {
@@ -383,13 +397,13 @@ function ScreeningOffersPage() {
         {/* Celular: os dois botões dividem a linha; tela maior: lado a lado à direita */}
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center [&>button]:w-full sm:[&>button]:w-auto">
           {canReview && status === "approved" && !expired && (
-            <Button variant="outline" onClick={() => setBatch({ offers: batchOffers, resume: false })} disabled={loading || batchOffers.length === 0} title="Habilita o financiamento no Webdesk de todos os aprovados abertos desta página" className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
+            <Button variant="outline" onClick={() => setBatch({ offers: batchOffers, resume: false })} disabled={loading || batchOffers.length === 0} title="Habilita o financiamento no Webdesk de todos os aprovados abertos desta busca" className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
               <Landmark className="mr-2 h-4 w-4" />
               Habilitar todos{batchOffers.length ? ` (${batchOffers.length})` : ""}
             </Button>
           )}
           {canReview && status === "preselected" && !expired && (
-            <Button variant="outline" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title={fipeRetrying ? "Consulta de novo os lotes desta página com mais de uma versão ou FIPE não encontrada" : "Consulta a FIPE dos carros e caminhões desta página ainda sem FIPE (a consulta gratuita aceita 500 por dia)"} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
+            <Button variant="outline" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title={fipeRetrying ? "Consulta de novo todos os pré-selecionados com mais de uma versão ou FIPE não encontrada" : "Consulta a FIPE de todos os pré-selecionados ainda sem FIPE"} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
               <RefreshCw className={`mr-2 h-4 w-4 ${fipeBusy ? "animate-spin" : ""}`} />
               {fipeBusy ? "Consultando FIPE…" : fipeRetrying ? "Reconsultar FIPE" : "Consultar FIPE"}{fipeLeft ? ` (${fipeLeft})` : ""}
             </Button>
