@@ -28,7 +28,7 @@ import {
   chooseOfferFipe, fipePercent, formatMoney, lookupOffersFipe, ScreeningError, setOfferFinancing,
   type FinancingAction, type ScreeningFipe, type ScreeningOffer, type ScreeningStatus,
 } from "@/features/screening/screening-api";
-import { clearSuperbidSession } from "@/features/screening/superbid-login";
+import { forceRefreshSuperbidToken } from "@/features/screening/superbid-login";
 import { clearFinancingPending, DialogError, saveFinancingPending, useWebdeskSession, WebdeskBlock } from "@/features/screening/WebdeskSession";
 
 /** Janela pedida: lote e ação; reason/resume vêm da volta do login. */
@@ -145,14 +145,35 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
       const token = await ws.getToken(() => savePending(true));
       if (!token) return;
       clearFinancingPending();
-      const r = await setOfferFinancing(offer.id, action, token, action === "reject" ? reason.trim() : undefined);
+      const send = (t: string) => setOfferFinancing(offer.id, action, t, action === "reject" ? reason.trim() : undefined);
+      let r;
+      try {
+        r = await send(token);
+      } catch (err) {
+        if (!(err instanceof ScreeningError && err.code === "superbid_session_expired")) throw err;
+        // Webdesk 401: renova o token e tenta uma vez; sem renovar, entra de novo (continua na volta)
+        const fresh = await forceRefreshSuperbidToken();
+        if (!fresh) {
+          ws.setSession(null);
+          ws.login(() => savePending(true));
+          return;
+        }
+        try {
+          r = await send(fresh);
+        } catch (again) {
+          // 401 de novo com token novo: não é sessão vencida; mostra a resposta como veio
+          if (again instanceof ScreeningError && again.code === "superbid_session_expired") {
+            ws.setError(again.raw ?? "Superbid respondeu HTTP 401 (sem texto na resposta)");
+            return;
+          }
+          throw again;
+        }
+      }
       toast.success(texts.done);
       onDone(offer, r.status);
     } catch (err) {
       const e = err as ScreeningError;
-      if (e instanceof ScreeningError && (e.code === "superbid_session_expired" || e.code === "superbid_login_required")) {
-        // Sessão recusada pela Superbid: entra de novo e continua na volta
-        clearSuperbidSession();
+      if (e instanceof ScreeningError && e.code === "superbid_login_required") {
         ws.login(() => savePending(true));
         return;
       }

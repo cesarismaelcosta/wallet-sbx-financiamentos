@@ -19,20 +19,22 @@
  *   back_to_approved (Habilitados) tira a palavra + "Aceita financiamento" = Não → Aprovado
  *   reject           (Habilitados) idem, com motivo obrigatório → Retirado
  *   Passos: 1. lote no status certo (get_screening_financing_target); 2. ambiente pelo emissor do
- *   token; produto guardado pelo motor (offer_data.offer.product_id; lote antigo: API pública); 3. produto no Webdesk (GET), na categoria da busca
- *   (Carros 10000, Caminhões 10022); 4. PUT; 5. grava a mudança e o histórico
+ *   token; produto guardado pelo motor (offer_data.offer.product_id; lote antigo: API pública);
+ *   categoria do produto pela Tabela FIPE da busca (cars 10000, trucks 10022; sem tabela:
+ *   search_without_fipe_table); 3. produto no Webdesk (GET), na categoria da
+ *   Tabela FIPE; 4. PUT; 5. grava a mudança e o histórico
  *   (save_screening_financing). Sem consulta à API de ofertas depois (o Webdesk já respondeu).
  *   -> 200 { ok, status, product_id, environment, keyword_changed }
  * Erros (código; só webdesk_error traz o texto da resposta da Superbid): unauthenticated, google_only, forbidden, invalid_payload,
  *   not_found, invalid_status, reason_required, keyword_not_configured, superbid_login_required,
  *   superbid_session_expired (Webdesk 401), webdesk_error (outra resposta da Superbid/Webdesk: devolve
  *   http_status e detail = texto da resposta, como veio), offer_not_found (API de ofertas sem a oferta),
- *   category_mismatch, superbid_unavailable (sem resposta).
+ *   category_mismatch, search_without_fipe_table, superbid_unavailable (sem resposta).
  *
  * -------------------------------------------------------------------------
  * [BANCO] migração 20261206120000_screening_financing (SQL completo na migração)
  * -------------------------------------------------------------------------
- * get_screening_financing_target(p_screening_offer_id uuid) -> { ok, offer_id, product_id (20261206150000), status, closed_at,
+ * get_screening_financing_target(p_screening_offer_id uuid) -> { ok, offer_id, product_id (20261206150000), fipe_vehicle_type (20261206160000), status, closed_at,
  *   search_key, keyword, title, model_year, fipe{code,value,status} }  (security definer; só db_edge_worker e service_role)
  * save_screening_financing(p_screening_offer_id uuid, p_actor text, p_payload jsonb) -> { ok, status }
  *   payload.action enable (approved→enabled, ENABLE) | back_to_approved (enabled→approved, DISABLE)
@@ -57,8 +59,8 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const ROLES = ["admin", "manager"];
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Categoria do produto na Superbid aceita por busca (grupo "Financiamento" existe nelas). */
-const CATEGORY_BY_SEARCH: Record<string, number[]> = { carros: [10000], caminhoes: [10022] };
+/** Categoria do produto na Superbid aceita pela Tabela FIPE da busca (grupo "Financiamento" existe nelas). */
+const CATEGORY_BY_FIPE_TABLE: Record<string, number[]> = { cars: [10000], trucks: [10022] };
 
 /** Sessão do Supabase Auth feita com Google (mesma regra da screening-run). */
 function isGoogleSession(token: string): boolean {
@@ -149,9 +151,10 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     if (info.exp * 1000 < Date.now()) return { status: 401, data: { error: "superbid_session_expired" } };
 
     const [row] = await sql`select public.get_screening_financing_target(${id}::uuid) as r`;
-    const target = (row?.r ?? {}) as { ok?: boolean; error?: string; offer_id?: number; product_id?: number | null; status?: string; search_key?: string; keyword?: string; fipe?: { code?: string | null; status?: string | null } };
+    const target = (row?.r ?? {}) as { ok?: boolean; error?: string; offer_id?: number; product_id?: number | null; status?: string; search_key?: string; fipe_vehicle_type?: string | null; keyword?: string; fipe?: { code?: string | null; status?: string | null } };
     if (target.ok !== true) return { status: 404, data: { error: "not_found" } };
     if (target.status !== expected[action]) return { status: 409, data: { error: "invalid_status", status: target.status } };
+    if (on && !CATEGORY_BY_FIPE_TABLE[String(target.fipe_vehicle_type ?? "")]) return { status: 422, data: { error: "search_without_fipe_table" } };
     const keyword = String(target.keyword ?? "").trim();
     if (!keyword) return { status: 422, data: { error: "keyword_not_configured" } };
 
@@ -163,8 +166,8 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     }
     const offer = { productId };
     const product = await getProduct(info.env, token, offer.productId);
-    const allowed = CATEGORY_BY_SEARCH[String(target.search_key)] ?? [];
-    if (on && allowed.length && !allowed.includes(Number(product.categoryId))) {
+    const allowed = CATEGORY_BY_FIPE_TABLE[String(target.fipe_vehicle_type ?? "")] ?? [];
+    if (on && !allowed.includes(Number(product.categoryId))) {
       return { status: 422, data: { error: "category_mismatch", category_id: product.categoryId } };
     }
     // Código Fipe do Screening (FIPE encontrada) vai junto ao habilitar

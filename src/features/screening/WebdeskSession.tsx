@@ -9,7 +9,8 @@
  * como no login do cliente) e, no fim separado por uma linha,
  * "WEBDESK e-mail Sair" — ou "Entrar no Webdesk".
  * Pendência do login (FINANCING_PENDING_KEY): o que reabrir na volta — janela individual (lote,
- * ação, motivo) ou em lote (lotes) — e se a ação já tinha sido pedida (resume: continua sozinha).
+ * ação, motivo) ou em lote (só os ids; a tela monta os lotes quando a aba carrega) — e se a ação
+ * já tinha sido pedida (resume: continua sozinha).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -33,7 +34,8 @@ export const FINANCING_PENDING_KEY = "screening.financing.pending";
 /** O que reabrir na volta do login da Superbid. */
 export type FinancingPending =
   | { kind: "single"; offer: ScreeningOffer; action: FinancingAction; reason: string; resume: boolean }
-  | { kind: "batch"; offers: ScreeningOffer[]; resume: boolean };
+  // Em lote: só os ids (a lista com fotos/descrição pode passar do limite do navegador)
+  | { kind: "batch"; ids: string[]; resume: boolean };
 
 export function saveFinancingPending(p: FinancingPending) {
   try { sessionStorage.setItem(FINANCING_PENDING_KEY, JSON.stringify(p)); } catch { /* aba sem storage */ }

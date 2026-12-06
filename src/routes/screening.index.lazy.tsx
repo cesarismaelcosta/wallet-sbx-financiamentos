@@ -139,6 +139,8 @@ function ScreeningOffersPage() {
   const [financing, setFinancing] = useState<FinancingRequest | null>(null);
   // Habilitar em lote (aba Aprovados)
   const [batch, setBatch] = useState<{ offers: ScreeningOffer[]; resume: boolean } | null>(null);
+  // Volta do login do "Habilitar todos": ids guardados; o painel abre quando a aba Aprovados carrega
+  const [pendingBatch, setPendingBatch] = useState<{ ids: string[]; resume: boolean } | null>(null);
   const [fipeBusy, setFipeBusy] = useState(false);
   // FIPE com mais de uma versão ou não encontrada: janela da FIPE (link na linha/card)
   const [fipeChoosing, setFipeChoosing] = useState<ScreeningOffer | null>(null);
@@ -204,7 +206,7 @@ function ScreeningOffersPage() {
     if (!p) return;
     clearFinancingPending();
     if (p.kind === "single") setFinancing({ offer: p.offer, action: p.action, reason: p.reason, resume: p.resume });
-    else setBatch({ offers: p.offers, resume: p.resume });
+    else setPendingBatch({ ids: p.ids ?? [], resume: p.resume });
   }, []);
 
   /** Lote saiu desta aba (avaliação ou financiamento): tira da lista e acerta as contagens. */
@@ -234,6 +236,14 @@ function ScreeningOffersPage() {
       .catch((err: Error) => toast.error(err.message));
     return () => { alive = false; };
   }, [loadedAt, searches.length, selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter]);
+
+  // Volta do login do "Habilitar todos": monta o painel com os lotes guardados (pelos ids)
+  useEffect(() => {
+    if (!pendingBatch || status !== "approved" || tabAll.length === 0) return;
+    const ids = new Set(pendingBatch.ids);
+    setBatch({ offers: tabAll.filter((o) => ids.has(o.id)), resume: pendingBatch.resume });
+    setPendingBatch(null);
+  }, [pendingBatch, status, tabAll]);
 
   const fipeTab = status === "preselected" && !expired;
   const fipeNew = fipeTab ? tabAll.filter((o) => isFipeSearch(o) && !o.fipe?.status) : [];

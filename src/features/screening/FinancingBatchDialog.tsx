@@ -19,7 +19,7 @@ import { AlertCircle, CheckCircle2, Landmark, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ScreeningError, setOfferFinancing, type ScreeningOffer } from "@/features/screening/screening-api";
-import { clearSuperbidSession, validSuperbidToken } from "@/features/screening/superbid-login";
+import { forceRefreshSuperbidToken, validSuperbidToken } from "@/features/screening/superbid-login";
 import { clearFinancingPending, DialogError, saveFinancingPending, useWebdeskSession, WebdeskBlock } from "@/features/screening/WebdeskSession";
 
 type Failure = { offerId: number; message: string };
@@ -56,7 +56,7 @@ export function FinancingBatchDialog({ offers, resume, onClose, onFinished }: {
   const processed = ok + failures.length;
   const left = Math.max(total - processed, 0);
   const percent = total ? Math.round((processed / total) * 100) : 0;
-  const savePending = (again: boolean) => { if (offers) saveFinancingPending({ kind: "batch", offers: pending, resume: again }); };
+  const savePending = (again: boolean) => { if (offers) saveFinancingPending({ kind: "batch", ids: pending.map((o) => o.id), resume: again }); };
 
   const run = async () => {
     if (!pending.length) return;
@@ -73,17 +73,32 @@ export function FinancingBatchDialog({ offers, resume, onClose, onFinished }: {
         // Renova antes de cada lote (o token da Superbid vale ~5 min)
         token = (await validSuperbidToken()) ?? token;
         try {
-          await setOfferFinancing(o.id, "enable", token);
+          try {
+            await setOfferFinancing(o.id, "enable", token);
+          } catch (err) {
+            if (!(err instanceof ScreeningError && err.code === "superbid_session_expired")) throw err;
+            // Webdesk 401: renova e tenta este lote uma vez; sem renovar, para e pede login
+            const fresh = await forceRefreshSuperbidToken();
+            if (!fresh) {
+              ws.setSession(null);
+              ws.setError("Sua sessão do Webdesk expirou. Entre de novo e confirme para continuar os que faltam.");
+              break;
+            }
+            token = fresh;
+            try {
+              await setOfferFinancing(o.id, "enable", token);
+            } catch (again) {
+              // 401 de novo com token novo: erro deste lote (resposta como veio); segue para o próximo
+              if (again instanceof ScreeningError && again.code === "superbid_session_expired") {
+                throw new ScreeningError("webdesk_error", again.raw ?? "Superbid respondeu HTTP 401 (sem texto na resposta)");
+              }
+              throw again;
+            }
+          }
           setDoneIds((prev) => new Set(prev).add(o.id));
         } catch (err) {
           const e = err as ScreeningError;
           setFailures((prev) => [...prev, { offerId: o.offer_id, message: e instanceof ScreeningError ? e.message : "Não foi possível concluir." }]);
-          if (e instanceof ScreeningError && (e.code === "superbid_session_expired" || e.code === "superbid_login_required")) {
-            clearSuperbidSession();
-            ws.setSession(null);
-            ws.setError("Sua sessão do Webdesk expirou. Entre de novo e confirme para continuar os que faltam.");
-            break;
-          }
         }
       }
       setFinished(true);

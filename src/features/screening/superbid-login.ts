@@ -142,6 +142,20 @@ function save(t: { access_token: string; refresh_token: string | null; expires_i
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
 }
 
+/** Renova o token agora (ex.: Webdesk respondeu 401). null = não renovou (sessão apagada; entrar de novo). */
+export async function forceRefreshSuperbidToken(): Promise<string | null> {
+  const s = getSuperbidSession();
+  if (!s?.refresh_token) { clearSuperbidSession(); return null; }
+  try {
+    const t = await superbidToken({ action: "refresh", environment: s.environment, refresh_token: s.refresh_token });
+    save(t);
+    return t.access_token;
+  } catch {
+    clearSuperbidSession();
+    return null;
+  }
+}
+
 /** Token válido por pelo menos `minMs` (renova se preciso); null = precisa entrar de novo. */
 export async function validSuperbidToken(minMs = 30_000): Promise<string | null> {
   const s = getSuperbidSession();
