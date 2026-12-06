@@ -9,6 +9,8 @@
  * - Código Fipe manual: "Buscar código" só consulta ("code" sem save) e põe a versão no topo da
  *   lista, marcada "pelo código"; clicar nela grava ("code" com save: a Edge Function consulta o
  *   código de novo e grava o valor da FIPE). Código inválido: erro dentro da janela.
+ * Habilitados (06/12): abre também com a FIPE gravada ou pendente; mostra a gravada no topo e o campo do
+ *   código já vem com o Código Fipe da Superbid (ou o gravado), para consultar e conferir o valor.
  * Embaixo, a descrição do lote (get_screening_offer_detail, como o painel de detalhe), com tração,
  * norma de emissão (E5/E6/Euro), eixos e cabine em negrito, para ajudar a escolher a versão.
  * Pré-selecionado abaixo do % mínimo da FIPE vai para Fora dos filtros (aviso no toast).
@@ -59,7 +61,9 @@ export function FipeDialog({ offer, onClose, onChosen }: {
 
   useEffect(() => {
     setCandidates(offer?.fipe?.status === "options" ? offer.fipe.candidates : []);
-    setCode("");
+    // Código já conhecido: o da Superbid (vehicle_details.fipe_code, "0055301" ou "005530-1") ou o gravado
+    const sb = String((offer?.offer_data?.offer as { vehicle_details?: { fipe_code?: string } } | undefined)?.vehicle_details?.fipe_code ?? "").replace(/\D/g, "");
+    setCode(sb.length === 7 ? `${sb.slice(0, 6)}-${sb.slice(6)}` : offer?.fipe?.status === "found" ? String(offer.fipe.code ?? "") : "");
     setByCodeFound(null);
     setError(null);
     setDescription(null);
@@ -151,13 +155,23 @@ export function FipeDialog({ offer, onClose, onChosen }: {
     <Dialog open={!!offer} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="rounded-none border-border bg-card shadow-lg sm:max-w-2xl sm:rounded-none">
         <DialogHeader>
-          <DialogTitle className="text-base text-foreground">{rows.length ? "Escolher a versão FIPE" : "FIPE não encontrada"}</DialogTitle>
+          <DialogTitle className="text-base text-foreground">
+            {rows.length ? "Escolher a versão FIPE" : offer?.fipe?.status === "found" ? "FIPE do lote" : offer?.fipe?.status ? "FIPE não encontrada" : "FIPE pendente"}
+          </DialogTitle>
           <DialogDescription className="text-xs">
             {String(offer?.offer_data?.offer?.offer_description ?? "")} · {offer?.model_year ?? "ano não informado"} · lote {formatMoney(offer?.offer_value)}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 text-xs">
+          {/* FIPE gravada (para conferir o valor) */}
+          {offer?.fipe?.status === "found" && (
+            <div className="border border-border bg-muted/40 px-3 py-2 text-foreground">
+              Gravada: <span className="font-mono">{offer.fipe.code}</span> · {offer.fipe.model ?? "—"} · {formatMoney(offer.fipe.value)}
+              {offer.offer_value && offer.fipe.value ? ` · lote a ${Math.round((offer.offer_value / offer.fipe.value) * 100)}%` : ""}
+              {offer.fipe.reference ? ` · tabela ${offer.fipe.reference}` : ""}
+            </div>
+          )}
           {rows.length > 0 && (
             <div className="space-y-1">
               {rows.map((c) => {
@@ -188,7 +202,7 @@ export function FipeDialog({ offer, onClose, onChosen }: {
           {/* Consulta manual: de novo pelo título, ou pelo Código Fipe */}
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
             <Button variant="outline" className="h-9 rounded-none text-xs" disabled={!!busy} onClick={() => void consultAgain()}>
-              <RefreshCw className={`mr-2 h-4 w-4 ${busy === "lookup" ? "animate-spin" : ""}`} /> Consultar de novo
+              <RefreshCw className={`mr-2 h-4 w-4 ${busy === "lookup" ? "animate-spin" : ""}`} /> {offer?.fipe?.status ? "Consultar de novo" : "Consultar"}
             </Button>
             <span className="text-muted-foreground">ou Código Fipe</span>
             <Input

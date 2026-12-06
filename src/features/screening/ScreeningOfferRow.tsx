@@ -244,16 +244,25 @@ export const FIPE_REQUIRED_TITLE = "Sem FIPE não aprova: consulte, escolha a ve
  * Linha da FIPE (carros e caminhões): código, valor e % do lote (vermelho abaixo do mínimo da
  * busca); "escolher versão (N)" e "FIPE não encontrada" abrem a janela da FIPE (onOpen: escolha,
  * nova consulta ou código manual; sem onOpen, só texto); "FIPE pendente".
+ * Habilitados e Habilitado com erro: a linha inteira abre a janela (FIPE gravada ou pendente), para
+ * consultar e conferir o valor.
  */
 export function FipeLine({ offer, onOpen }: { offer: ScreeningOffer; onOpen?: () => void }) {
   if (!isFipeSearch(offer)) return null;
   const f = offer.fipe;
+  const openAll = !!onOpen && (offer.status === "enabled" || offer.status === "enabled_error");
+  const asButton = (text: string, className: string, title?: string) => (
+    <button type="button" onClick={onOpen} title={title} className={`block max-w-full cursor-pointer truncate text-left underline underline-offset-2 hover:text-foreground ${className}`}>{text}</button>
+  );
   if (f?.status === "found") {
     const pct = fipePercent(offer);
     const below = pct !== null && f.min_percent ? pct < Number(f.min_percent) : false;
+    const text = `FIPE ${f.code}${f.value ? ` · ${formatMoney(f.value)}` : ""}${pct !== null ? ` · lote a ${pct}%` : ""}`;
+    const title = `${f.model ?? ""}${f.reference ? ` · tabela ${f.reference}` : ""}${below ? ` · abaixo do mínimo de ${f.min_percent}%` : ""}`;
+    if (openAll) return asButton(text, below ? "text-red-600 dark:text-red-400" : "", title);
     return (
-      <div className={`truncate ${below ? "text-red-600 dark:text-red-400" : ""}`} title={`${f.model ?? ""}${f.reference ? ` · tabela ${f.reference}` : ""}${below ? ` · abaixo do mínimo de ${f.min_percent}%` : ""}`}>
-        FIPE {f.code}{f.value ? ` · ${formatMoney(f.value)}` : ""}{pct !== null ? ` · lote a ${pct}%` : ""}
+      <div className={`truncate ${below ? "text-red-600 dark:text-red-400" : ""}`} title={title}>
+        {text}
       </div>
     );
   }
@@ -264,7 +273,7 @@ export function FipeLine({ offer, onOpen }: { offer: ScreeningOffer; onOpen?: ()
       ? <button type="button" onClick={onOpen} title={title} className="block max-w-full cursor-pointer truncate text-left underline underline-offset-2 hover:text-foreground">{text}</button>
       : <div className="truncate" title={title}>{text}</div>;
   }
-  return <div className="truncate">FIPE pendente</div>;
+  return openAll ? asButton("FIPE pendente", "", "Clique para consultar a FIPE") : <div className="truncate">FIPE pendente</div>;
 }
 
 /**
