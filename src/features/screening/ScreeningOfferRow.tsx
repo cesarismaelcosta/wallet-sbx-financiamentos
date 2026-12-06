@@ -172,7 +172,7 @@ export function SkeletonLines({ lines = 3 }: { lines?: number }) {
 /** Lote em linha carregando (mesmas medidas do ScreeningOfferRow). */
 export function ScreeningOfferRowSkeleton() {
   return (
-    <div className="flex animate-pulse flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs dark:border-neutral-800 dark:bg-neutral-900 md:h-55 md:flex-row">
+    <div className="flex animate-pulse flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs dark:border-neutral-800 dark:bg-neutral-900 md:h-60 md:flex-row">
       <div className="h-52 shrink-0 bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-85" />
       <div className="flex flex-1 flex-col gap-2 p-5">
         <div className="h-6 w-28 bg-neutral-200 dark:bg-neutral-800" />
@@ -368,7 +368,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   const buttonClass = "h-9 flex-1 rounded-none text-xs";
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-55 md:flex-row">
+    <div className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-60 md:flex-row">
       {/* Foto */}
       <div className="group relative h-52 shrink-0 cursor-pointer bg-neutral-100 dark:bg-neutral-800 md:h-full md:w-85" onClick={onOpen}>
         {photo ? (
@@ -433,8 +433,9 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
               {capitalDistanceLabel(offer.capital_distance_km) ? ` · ${capitalDistanceLabel(offer.capital_distance_km)}` : ""}
             </span>
           )}
-          {sellerName && <span className="truncate uppercase">{sellerName}</span>}
         </div>
+        {/* Vendedor numa linha só, entre a localização e o evento */}
+        {sellerName && <div className="mt-1 shrink-0 truncate text-[11px] text-neutral-500 dark:text-neutral-400">Vendedor: <span className="uppercase">{sellerName}</span></div>}
         <div className="mt-1 shrink-0"><EventChip offer={offer} onFilterEvent={onFilterEvent} /></div>
         <div className="mt-auto shrink-0 pt-2">
           <div className="text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">{priceLabel}</div>
