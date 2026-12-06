@@ -42,8 +42,8 @@ import {
   type ScreeningOfferDetail,
 } from "@/features/screening/screening-api";
 
-/** Descrição da Superbid (HTML) como texto com quebras de linha. */
-function descriptionText(html: string | null | undefined): string {
+/** Descrição da Superbid (HTML) como texto com quebras de linha (também na janela da FIPE). */
+export function descriptionText(html: string | null | undefined): string {
   if (!html) return "";
   const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|tr|h\d)>/gi, "\n"), "text/html");
   return (doc.body.textContent || "").replace(/\n{3,}/g, "\n\n").trim();

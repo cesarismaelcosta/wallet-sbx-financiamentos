@@ -7,22 +7,32 @@
  * - versões: lista as gravadas na consulta (modelo, ano, código, valor, % do lote) → "choose";
  * - Consultar de novo: nova busca pelo título e ano do lote → "lookup";
  * - Código Fipe manual: valor pelo código informado e o ano do lote → "code".
+ * Embaixo, a descrição do lote (get_screening_offer_detail, como o painel de detalhe), com tração,
+ * norma de emissão (E5/E6/Euro), eixos e cabine em negrito, para ajudar a escolher a versão.
  * Pré-selecionado abaixo do % mínimo da FIPE vai para Fora dos filtros (aviso no toast).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
-  chooseOfferFipe, formatMoney, lookupOfferFipeByCode, lookupOffersFipe, ScreeningError,
+  chooseOfferFipe, fetchScreeningOfferDetail, formatMoney, lookupOfferFipeByCode, lookupOffersFipe, ScreeningError,
   type FipeCandidate, type ScreeningOffer,
 } from "@/features/screening/screening-api";
+import { descriptionText } from "@/features/screening/OfferDetailPanel";
+
+/** Palavras que ajudam a escolher a versão FIPE (negrito na descrição). */
+const HINT_RE = /(\b[2-8]\s*[x×]\s*[2-8]\b|\bE[56]\b|\bEuro\s*[56V]+\b|\b(?:\d|dois|tr[eê]s|quatro)\s*eixos?\b|\beixos?\b|\bcabine\s+\w+|\btractor\b|\btra[cç][aã]o\b)/gi;
+
+function highlight(text: string): ReactNode[] {
+  return text.split(HINT_RE).map((part, i) => (i % 2 === 1 ? <b key={i} className="font-semibold text-foreground">{part}</b> : part));
+}
 
 const FIPE_RE = /^\d{6}-\d$/;
 const BELOW = "Lote abaixo do mínimo da FIPE: foi para Fora dos filtros.";
@@ -39,10 +49,18 @@ export function FipeDialog({ offer, onClose, onChosen }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<FipeCandidate[]>([]);
   const [code, setCode] = useState("");
+  const [description, setDescription] = useState<string | null>(null);
 
   useEffect(() => {
     setCandidates(offer?.fipe?.status === "options" ? offer.fipe.candidates : []);
     setCode("");
+    setDescription(null);
+    if (!offer) return;
+    let alive = true;
+    fetchScreeningOfferDetail(offer.id)
+      .then((d) => { if (alive) setDescription(descriptionText(d.description) || "Sem descrição."); })
+      .catch(() => { if (alive) setDescription("Não foi possível carregar a descrição."); });
+    return () => { alive = false; };
   }, [offer]);
 
   const done = (message: string, below: boolean) => {
@@ -147,6 +165,14 @@ export function FipeDialog({ offer, onClose, onChosen }: {
             <Button variant="outline" className="h-9 rounded-none text-xs" disabled={!!busy || !FIPE_RE.test(code.trim())} onClick={() => void byCode()}>
               {busy === "code" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Buscar código
             </Button>
+          </div>
+
+          {/* Descrição do lote: ajuda a escolher a versão (tração, E5/E6, eixos, cabine em negrito) */}
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Descrição do lote</div>
+            <div className="max-h-56 overflow-y-auto whitespace-pre-line border border-border bg-muted/40 p-3 leading-relaxed text-muted-foreground">
+              {description === null ? <span className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Carregando…</span> : highlight(description)}
+            </div>
           </div>
         </div>
 

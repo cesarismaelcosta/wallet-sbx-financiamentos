@@ -24,7 +24,8 @@
  * - FIPE (carros e caminhões; só no nosso banco): linha própria com código, valor e % do lote
  *   (`FipeLine`); "escolher versão (N)" e "FIPE não encontrada" abrem `FipeDialog`. "Consultar FIPE" nas abas
  *   Pré-selecionados e Aprovados consulta os lotes da página ainda sem FIPE, de 5 em 5 (o contador
- *   desce e o ícone gira; Edge Function fipe-lookup; a consulta gratuita aceita 500 por dia).
+ *   desce e o ícone gira; Edge Function fipe-lookup; a consulta gratuita aceita 500 por dia). Sem
+ *   pendentes, vira "Reconsultar FIPE" (mais de uma versão ou não encontrada).
  * - Prazo Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
  *   busca, calculado na hora da consulta): "Pré-selecionado vencido", "Habilitado vencido" etc.
  *   Nada some da tela. Lote vencido ganha o selo "Vencido" sobre a foto.
@@ -213,11 +214,18 @@ function ScreeningOffersPage() {
 
   // FIPE: lotes da página (carros e caminhões) ainda sem consulta, nas abas Pré-selecionados e Aprovados.
   // Consulta em grupos de FIPE_LOOKUP_BATCH; cada grupo atualiza as linhas (o contador do botão desce).
-  const fipePending = (status === "preselected" || status === "approved") && !expired
-    ? offers.filter((o) => isFipeSearch(o) && !o.fipe?.status)
-    : [];
+  // Sem pendentes: o botão reconsulta os da página com mais de uma versão ou não encontrados.
+  const fipeTab = (status === "preselected" || status === "approved") && !expired;
+  const fipeNew = fipeTab ? offers.filter((o) => isFipeSearch(o) && !o.fipe?.status) : [];
+  const fipeRetry = fipeTab ? offers.filter((o) => isFipeSearch(o) && (o.fipe?.status === "options" || o.fipe?.status === "not_found")) : [];
+  const fipePending = fipeNew.length ? fipeNew : fipeRetry;
+  const fipeRetrying = fipeNew.length === 0 && fipeRetry.length > 0;
+  // Na reconsulta, o lote sai do contador quando a resposta chega (mesmo continuando sem FIPE)
+  const [fipeDone, setFipeDone] = useState<Set<string>>(new Set());
+  const fipeLeft = fipePending.filter((o) => !fipeDone.has(o.id)).length;
   const consultFipe = async () => {
     setFipeBusy(true);
+    setFipeDone(new Set());
     try {
       let found = 0, below = 0, options = 0, none = 0, unavailable = 0;
       const queue = [...fipePending];
@@ -228,6 +236,7 @@ function ScreeningOffersPage() {
           const r = byId.get(o.id);
           return r ? { ...o, fipe: fipeFromResult(r, o.fipe?.min_percent ?? null) } : o;
         }));
+        setFipeDone((prev) => new Set([...prev, ...byId.keys()]));
         for (const r of results) {
           if (r.reason === "source_unavailable") unavailable++;
           else if (r.status === "found") found++;
@@ -245,6 +254,7 @@ function ScreeningOffersPage() {
       toast.error(err instanceof ScreeningError ? err.message : "Não foi possível consultar a FIPE.", { duration: Infinity, closeButton: true });
     } finally {
       setFipeBusy(false);
+      setFipeDone(new Set());
       void load();
     }
   };
@@ -363,9 +373,9 @@ function ScreeningOffersPage() {
         {/* Celular: os dois botões dividem a linha; tela maior: lado a lado à direita */}
         <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center [&>button]:w-full sm:[&>button]:w-auto">
           {canReview && (status === "preselected" || status === "approved") && !expired && (
-            <Button variant="outline" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title="Consulta a FIPE dos carros e caminhões desta página ainda sem FIPE (a consulta gratuita aceita 500 por dia)" className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
+            <Button variant="outline" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title={fipeRetrying ? "Consulta de novo os lotes desta página com mais de uma versão ou FIPE não encontrada" : "Consulta a FIPE dos carros e caminhões desta página ainda sem FIPE (a consulta gratuita aceita 500 por dia)"} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
               <RefreshCw className={`mr-2 h-4 w-4 ${fipeBusy ? "animate-spin" : ""}`} />
-              {fipeBusy ? "Consultando FIPE…" : "Consultar FIPE"}{fipePending.length ? ` (${fipePending.length})` : ""}
+              {fipeBusy ? "Consultando FIPE…" : fipeRetrying ? "Reconsultar FIPE" : "Consultar FIPE"}{fipeLeft ? ` (${fipeLeft})` : ""}
             </Button>
           )}
           <Button variant="outline" onClick={exportCsv} disabled={exporting || loading || !data?.total} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">

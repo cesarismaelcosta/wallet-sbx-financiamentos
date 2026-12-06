@@ -1100,7 +1100,8 @@ function SandboxHelpPage() {
                       <>Fonte: <Code>fipe.parallelum.com.br</Code>, gratuita, 500 consultas por dia sem token (sem secret); reserva: site oficial da FIPE.</>,
                       <>Botão "Consultar FIPE" (abas Pré-selecionados e Aprovados): lotes da página ainda sem FIPE, pela Edge Function <Code>fipe-lookup</Code>. Só nessas abas, para não passar das 500 por dia.</>,
                       <>Mais de uma versão: link "FIPE: escolher versão (N)" na linha do lote. "FIPE não encontrada": link para consultar de novo ou informar o Código Fipe (valor pelo código e o ano do lote). Implementos (ex.: semirreboque) não têm tabela FIPE.</>,
-                      <>A busca tenta a tabela da busca e, se não achar, a outra (caminhões ↔ carros; ex.: Kia Bongo na busca Caminhões). Modelo sem a 1ª palavra no nome da FIPE é procurado pelo número (ex.: "Delivery 11.180" → "11-180").</>,
+                      <>A busca tenta a tabela da busca e, se não achar, a outra (caminhões ↔ carros; ex.: Kia Bongo na busca Caminhões). Modelo sem a 1ª palavra no nome da FIPE é procurado pelo número (ex.: "Delivery 11.180" → "11-180"). Tração do título ou da descrição (4x2, 4x4…) tira as versões com outra tração; palavras da descrição desempatam (migração 20261206130000).</>,
+                      <>Sem lotes pendentes na página, o botão vira "Reconsultar FIPE" (lotes com mais de uma versão ou não encontrados). A janela da FIPE mostra a descrição do lote, com tração, E5/E6, eixos e cabine em negrito.</>,
                     ],
                   },
                   {

@@ -11,7 +11,8 @@
  * Como acha: marca pelo título (lista de apelidos), modelo pelas palavras logo depois da marca
  * (sem pontuação; "2730CE" também tenta "2730"; sem a 1ª palavra no nome da FIPE, tenta pelo número
  * do modelo: "DELIVERY 11.180" → "11-180"), mais palavras do título como desempate (4X2, GS,
- * LTZ…), e o ano do modelo. Não achou na tabela da busca: tenta a outra (caminhões ↔ carros).
+ * LTZ…), tração (4x2 ≠ 4x4: sai a versão com outra tração), palavras da descrição como desempate
+ * fino, e o ano do modelo. Não achou na tabela da busca: tenta a outra (caminhões ↔ carros).
  * Consulta manual pelo código: `lookupFipeByCode`. Resultado:
  *   found     = um candidato com o ano → código certo;
  *   options   = 2 a 5 candidatos → a pessoa escolhe;
@@ -72,7 +73,14 @@ const BRAND_ALIASES: Record<string, string[]> = {
 // [2] TEXTO
 // =========================================================================
 
-const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
+// "×" (sinal de vezes, usado na FIPE em "4×2") vira "X"
+const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/×/g, "x").toUpperCase();
+
+/** Tração (4X2, 4X4, 6X2, 6X4, 8X2…) do texto, ou null. */
+const traction = (s: string): string | null => {
+  const m = /(^|[^0-9])([2-8])\s*X\s*([2-8])(?![0-9])/.exec(norm(s));
+  return m ? `${m[2]}X${m[3]}` : null;
+};
 const flat = (s: string) => norm(s).replace(/[^A-Z0-9]/g, "");
 
 /** Marca do título e as palavras do modelo logo depois dela. */
@@ -182,7 +190,7 @@ const fipeSite: Source = {
 // [4] BUSCA
 // =========================================================================
 
-async function lookupWith(src: Source, type: FipeVehicleType, title: string, year: number): Promise<FipeLookup> {
+async function lookupWith(src: Source, type: FipeVehicleType, title: string, year: number, description = ""): Promise<FipeLookup> {
   const base = { source: src.name, brand: null, search: null, candidates: [] as FipeCandidate[] };
   const parsed = parseTitle(title);
   if (!parsed) return { ...base, status: "not_found", reason: "brand_not_identified" };
@@ -205,12 +213,23 @@ async function lookupWith(src: Source, type: FipeVehicleType, title: string, yea
     if (nums.length) cands = models.filter((m) => nums.some((n) => flat(m.name).includes(n)));
   }
   if (!cands.length) return { ...base, brand: brand.name, search, status: "not_found", reason: "model_not_in_fipe" };
+  // Tração do título (ou da descrição): sai versão com outra tração; versão sem tração no nome fica
+  const drive = traction(title.split(",")[0]) ?? traction(description);
+  if (drive) {
+    const same = cands.filter((m) => { const t = traction(m.name); return !t || t === drive; });
+    if (same.length) cands = same;
+  }
   // Desempate: quantas palavras do título aparecem no nome do modelo
   // "2730CE" também vale como "2730" (letras grudadas no número)
   const hits = (name: string, w: string) => flat(name).includes(w) || (/^\d+[A-Z]+$/.test(w) && flat(name).includes(w.replace(/[A-Z]+$/, "")));
   const extra = [t1, t2, ...rest].filter((w) => w.length >= 2);
+  // Palavras do nome da versão achadas na descrição (Tractor, 3-Eixos, E6…): desempate fino
+  // (vale menos que uma palavra do título; nunca tira versão)
+  const descWords = new Set(norm(description).split(/[^A-Z0-9]+/).filter((w) => w.length >= 2));
+  const IGNORE = new Set(["DIESEL", "GASOLINA", "FLEX", "2P", "4P"]);
+  const descHits = (name: string) => norm(name).split(/[^A-Z0-9]+/).filter((w) => w.length >= 2 && !IGNORE.has(w) && descWords.has(w)).length;
   const scored = cands
-    .map((m) => ({ m, score: extra.filter((w) => hits(m.name, w)).length }))
+    .map((m) => ({ m, score: extra.filter((w) => hits(m.name, w)).length + Math.min(descHits(m.name), 9) / 10 }))
     .sort((a, b) => b.score - a.score);
   // Número do modelo no título (ex.: 11180): se algum candidato tem, fica só com esses
   const nums = parsed.tokens.slice(0, 4).filter((w) => /^\d{3,}/.test(w) && !/^\d+X\d+$/.test(w)).map((w) => w.replace(/[A-Z]+$/, ""));
@@ -300,11 +319,12 @@ const otherType = (t: FipeVehicleType): FipeVehicleType => (t === "cars" ? "truc
  * @param type cars (carros, pickups, utilitários) ou trucks (caminhões)
  * @param title título do lote (ex.: "CAMINHÃO BASCULANTE MERCEDES-BENZ ATEGO 2730CE, 2023/2024")
  * @param year ano do modelo
+ * @param description descrição do lote em texto (tração e desempate; opcional)
  */
-export async function lookupFipe(type: FipeVehicleType, title: string, year: number): Promise<FipeLookup> {
+export async function lookupFipe(type: FipeVehicleType, title: string, year: number, description = ""): Promise<FipeLookup> {
   for (const src of [parallelum, fipeSite]) {
     try {
-      return await lookupWith(src, type, title, year);
+      return await lookupWith(src, type, title, year, description);
     } catch (err) {
       debugLog(`[fipe] ${src.name} indisponível: ${(err as Error).message}`);
     }
@@ -318,6 +338,8 @@ export type FipeTarget = {
   offer_id: number;
   vehicle_type: FipeVehicleType;
   title: string;
+  /** Descrição em texto (migração 20261206130000); tração e desempate. */
+  description?: string | null;
   model_year: number | null;
   fipe_code: string | null;
 };
@@ -331,10 +353,10 @@ export async function resolveFipe(t: FipeTarget): Promise<FipeLookup> {
   if (!t.model_year || !t.title.trim()) {
     return { status: "not_found", reason: "year_missing", source: null, brand: null, search: null, candidates: [] };
   }
-  let r = await lookupFipe(t.vehicle_type, t.title, t.model_year);
+  let r = await lookupFipe(t.vehicle_type, t.title, t.model_year, t.description ?? "");
   // Não achou na tabela da busca: tenta a outra (ex.: Kia Bongo, utilitário, na busca Caminhões)
   if (r.status === "not_found" && r.reason !== "source_unavailable" && r.reason !== "brand_not_identified") {
-    const other = await lookupFipe(otherType(t.vehicle_type), t.title, t.model_year);
+    const other = await lookupFipe(otherType(t.vehicle_type), t.title, t.model_year, t.description ?? "");
     if (other.status !== "not_found") r = other;
   }
   const given = t.fipe_code && /^\d{6}-\d$/.test(t.fipe_code) ? t.fipe_code : null;

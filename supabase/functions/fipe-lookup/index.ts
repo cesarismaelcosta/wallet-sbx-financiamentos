@@ -27,7 +27,8 @@
  * [BANCO] migração 20261206110000_screening_fipe (SQL completo na migração)
  * -------------------------------------------------------------------------
  * get_screening_fipe_targets(p_ids uuid[], p_limit int) -> { ok, offers[{id, offer_id, vehicle_type,
- *   title, model_year, fipe_code}] }  p_ids vazio = pendentes (sem consulta); só preselected/approved abertos.
+ *   title, description, model_year, fipe_code}] }  p_ids vazio = pendentes (sem consulta); só preselected/approved
+ *   abertos. description (texto sem HTML, até 3000) desde a migração 20261206130000.
  * save_screening_offer_fipe(p_screening_offer_id uuid, p_result jsonb, p_actor text) -> { ok, status, below_fipe }
  *   p_result = resultado da busca { status found|options|not_found, candidates[] } ou { status: 'chosen', fipe_code };
  *   grava fipe_code, fipe_model, fipe_value, fipe_reference, fipe_status, fipe_candidates, fipe_checked_at;

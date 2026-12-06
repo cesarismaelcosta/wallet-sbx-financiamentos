@@ -728,7 +728,8 @@
  * -------------------------------------------------------------------------
  * [BANCO] get_screening_fipe_targets(p_ids uuid[], p_limit int) e
  *   save_screening_offer_fipe(p_screening_offer_id uuid, p_result jsonb, p_actor text) — migração
- *   20261206110000 (SQL na migração e resumo em supabase/functions/fipe-lookup/index.ts)
+ *   20261206110000; get_screening_fipe_targets devolve a descrição desde a 20261206130000 (SQL nas
+ *   migrações e resumo em supabase/functions/fipe-lookup/index.ts)
  * -------------------------------------------------------------------------
  *
  * [BANCO] normalize_screening_name — migração 20261205150000
