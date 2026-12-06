@@ -97,13 +97,14 @@ export function FinancingBatchDialog({ offers, resume, onClose, onFinished }: {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 text-xs">
-          <div className="max-h-72 space-y-1 overflow-y-auto">
+        {/* min-w-0: o conteúdo da grade do Dialog não pode passar da largura da janela */}
+        <div className="min-w-0 space-y-4 text-xs">
+          <div className="max-h-72 min-w-0 space-y-1 overflow-y-auto">
             {(offers ?? []).map((o) => {
               const line = lines[o.id];
               return (
-                <div key={o.id} className="flex items-center justify-between gap-3 border border-border px-3 py-2">
-                  <span className="min-w-0">
+                <div key={o.id} className="flex min-w-0 items-center justify-between gap-3 border border-border px-3 py-2">
+                  <span className="min-w-0 flex-1" title={String(o.offer_data?.offer?.offer_description ?? "")}>
                     <span className="block truncate uppercase text-foreground">{String(o.offer_data?.offer?.offer_description ?? "")}</span>
                     <span className={`block truncate ${line?.status === "error" ? "text-red-700 dark:text-red-300" : "text-muted-foreground"}`}>
                       {line?.status === "error" ? line.message : `Oferta ${o.offer_id} · FIPE ${o.fipe?.code ?? "—"} · ${formatMoney(o.offer_value)}`}
