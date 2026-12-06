@@ -25,6 +25,7 @@ import {
   chooseOfferFipe, fetchScreeningOfferDetail, formatMoney, lookupOfferFipeByCode, lookupOffersFipe, ScreeningError,
   type FipeCandidate, type ScreeningOffer,
 } from "@/features/screening/screening-api";
+import { DialogError } from "@/features/screening/WebdeskSession";
 import { descriptionText } from "@/features/screening/OfferDetailPanel";
 
 /** Palavras que ajudam a escolher a versão FIPE (negrito na descrição). */
@@ -37,8 +38,6 @@ function highlight(text: string): ReactNode[] {
 const FIPE_RE = /^\d{6}-\d$/;
 const BELOW = "Lote abaixo do mínimo da FIPE: foi para Fora dos filtros.";
 
-const keepError = (err: unknown, fallback: string) =>
-  toast.error(err instanceof ScreeningError ? err.message : fallback, { duration: Infinity, closeButton: true });
 
 export function FipeDialog({ offer, onClose, onChosen }: {
   offer: ScreeningOffer | null;
@@ -49,11 +48,15 @@ export function FipeDialog({ offer, onClose, onChosen }: {
   const [busy, setBusy] = useState<string | null>(null);
   const [candidates, setCandidates] = useState<FipeCandidate[]>([]);
   const [code, setCode] = useState("");
+  // Erro dentro da janela (o aviso flutuante fica atrás dela); some na próxima ação
+  const [error, setError] = useState<string | null>(null);
+  const keepError = (err: unknown, fallback: string) => setError(err instanceof ScreeningError ? err.message : fallback);
   const [description, setDescription] = useState<string | null>(null);
 
   useEffect(() => {
     setCandidates(offer?.fipe?.status === "options" ? offer.fipe.candidates : []);
     setCode("");
+    setError(null);
     setDescription(null);
     if (!offer) return;
     let alive = true;
@@ -71,6 +74,7 @@ export function FipeDialog({ offer, onClose, onChosen }: {
   const choose = async (fipeCode: string) => {
     if (!offer) return;
     setBusy(fipeCode);
+    setError(null);
     try {
       const r = await chooseOfferFipe(offer.id, fipeCode);
       done(`FIPE ${fipeCode} gravada.`, r.below_fipe);
@@ -84,15 +88,16 @@ export function FipeDialog({ offer, onClose, onChosen }: {
   const consultAgain = async () => {
     if (!offer) return;
     setBusy("lookup");
+    setError(null);
     try {
       const [r] = await lookupOffersFipe([offer.id]);
-      if (!r) toast.error("Lote fora da consulta da FIPE (só Pré-selecionados e Aprovados abertos).", { duration: Infinity, closeButton: true });
-      else if (r.reason === "source_unavailable") toast.error("FIPE indisponível agora. Tente mais tarde.", { duration: Infinity, closeButton: true });
+      if (!r) setError("Lote fora da consulta da FIPE (só Pré-selecionados e Aprovados abertos).");
+      else if (r.reason === "source_unavailable") setError("FIPE indisponível agora. Tente mais tarde.");
       else if (r.status === "found") done(`FIPE ${r.candidates[0].fipe_code} encontrada e gravada.`, r.below_fipe);
       else if (r.status === "options") {
         setCandidates(r.candidates);
-        toast.info("Mais de uma versão na FIPE: escolha a do lote.");
-      } else toast.error("Não encontrada de novo. Informe o Código Fipe, se tiver.", { duration: Infinity, closeButton: true });
+        setError(null);
+      } else setError("Não encontrada de novo. Informe o Código Fipe, se tiver.");
     } catch (err) {
       keepError(err, "Não foi possível consultar a FIPE.");
     } finally {
@@ -103,6 +108,7 @@ export function FipeDialog({ offer, onClose, onChosen }: {
   const byCode = async () => {
     if (!offer || !FIPE_RE.test(code.trim())) return;
     setBusy("code");
+    setError(null);
     try {
       const r = await lookupOfferFipeByCode(offer.id, code.trim());
       done(`FIPE ${r.candidate.fipe_code} · ${r.candidate.model} · ${r.candidate.price ?? ""} gravada.`, r.below_fipe);
@@ -175,6 +181,8 @@ export function FipeDialog({ offer, onClose, onChosen }: {
             </div>
           </div>
         </div>
+
+        <DialogError message={error} />
 
         <DialogFooter>
           <Button variant="outline" className="rounded-none text-xs" onClick={onClose}>Cancelar</Button>
