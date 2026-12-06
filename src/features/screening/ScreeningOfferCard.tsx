@@ -385,7 +385,7 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
         {/* RENDERIZAÇÃO DA MÍDIA (CARROSSEL)                                */}
         {/* ================================================================ */}
         <div
-          className={`relative h-44 w-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 rounded-none touch-pan-y ${onOpen ? "cursor-pointer" : ""}`}
+          className={`relative aspect-[3/2] w-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 rounded-none touch-pan-y ${onOpen ? "cursor-pointer" : ""}`}
           onClick={onOpen}
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
