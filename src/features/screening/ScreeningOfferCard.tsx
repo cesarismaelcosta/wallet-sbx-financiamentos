@@ -493,13 +493,13 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
               {afterTitle}
             </div>
 
-            {/* AQUI: Vendedor primeiro (text-xs), Localização depois (text-[11px]) */}
+            {/* Screening: localização, vendedor (linha própria) e evento */}
             <div className="space-y-1 mt-2">
-              <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate uppercase">{sellerName ||" "}</div>
               <div className="flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
                 <MapPin size={12} strokeWidth={1.5} className="shrink-0" />
                 <span className="truncate">{locationDisplay}</span>
               </div>
+              <div className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate">Vendedor: <span className="uppercase">{sellerName || "—"}</span></div>
               {afterLocation}
             </div>
           </div>
