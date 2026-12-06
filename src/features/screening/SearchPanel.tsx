@@ -47,7 +47,8 @@ const isRunning = (run: ScreeningRun | null | undefined) =>
 
 /**
  * Botão "Busca na Superbid" e o painel lateral.
- * @param loadedAt Quando a tela carregou a lista pela última vez (ms); busca concluída depois disso = aviso.
+ * @param loadedAt Muda quando a tela (re)carrega a lista. Nesse momento o painel guarda a última busca
+ *   concluída (horário do servidor); uma busca concluída depois dela = aviso (sem usar o relógio do computador).
  * @param onReload Recarrega a lista da tela ("Recarregar lista").
  */
 export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number; onReload: () => void }) {
@@ -97,7 +98,20 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
   }, [open, load]);
 
   // Busca concluída depois do último carregamento da tela
-  const hasNewData = !!last && last.status === "success" && !!last.finished_at && new Date(last.finished_at).getTime() > loadedAt;
+  // Última busca concluída quando a lista foi (re)carregada; undefined = ainda não lida
+  const [seenFinishedAt, setSeenFinishedAt] = useState<string | null | undefined>(undefined);
+  const latestFinished = (list: ScreeningRun[]) =>
+    list.filter((r) => r.status === "success" && r.finished_at).map((r) => r.finished_at as string).sort().pop() ?? null;
+  useEffect(() => {
+    // Lista (re)carregada: relê as buscas e guarda a última concluída como já vista
+    let alive = true;
+    fetchScreeningRuns(5)
+      .then((list) => { if (alive) { setRuns(list); setSeenFinishedAt(latestFinished(list)); } })
+      .catch(() => { /* sem aviso nesta leitura */ });
+    return () => { alive = false; };
+  }, [loadedAt]);
+  const lastFinished = latestFinished(runs);
+  const hasNewData = seenFinishedAt !== undefined && !!lastFinished && (seenFinishedAt === null || new Date(lastFinished).getTime() > new Date(seenFinishedAt).getTime());
 
   const start = async (mode: "incremental" | "full") => {
     setStarting(mode);
