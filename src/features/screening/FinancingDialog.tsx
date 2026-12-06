@@ -275,19 +275,25 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
                   </Label>
                 ))}
               </div>
-              {loggedHere ? (
-                <div className="flex items-center gap-3 text-muted-foreground">
-                  <span>Logado como <span className="text-foreground">{session?.email || "usuário da Superbid"}</span>. A alteração sai no seu nome.</span>
-                  <Button variant="ghost" className="h-7 rounded-none px-2 text-xs" onClick={() => void logout()}>
-                    <LogOut className="mr-1 h-3.5 w-3.5" /> Sair
-                  </Button>
-                </div>
-              ) : (
+              {!loggedHere && (
                 <Button variant="outline" className="rounded-none text-xs" onClick={login}>
                   <LogIn className="mr-2 h-4 w-4" /> Entrar na Superbid ({env === "production" ? "produção" : "staging"})
                 </Button>
               )}
             </div>
+
+            {/* Sessão do Webdesk: no fim, separada por uma linha */}
+            {loggedHere && (
+              <div className="space-y-1 border-t border-border pt-3">
+                <div className={labelClass}>Webdesk</div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="truncate text-foreground" title="A alteração sai no seu nome">{session?.email || "usuário da Superbid"}</span>
+                  <Button variant="ghost" className="h-7 shrink-0 rounded-none px-2 text-xs" onClick={() => void logout()}>
+                    <LogOut className="mr-1 h-3.5 w-3.5" /> Sair
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
