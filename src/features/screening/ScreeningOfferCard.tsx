@@ -126,7 +126,9 @@ interface CardOfferVProps {
   footer?: React.ReactNode;
   /** Screening: selo no canto superior direito da foto ("JÁ HABILITOU · N"). */
   photoBadgeRight?: React.ReactNode;
-  /** Screening: linhas logo abaixo do título (FIPE, ano e agente). */
+  /** Screening: texto ao lado de "Lote N · Oferta N" (o ano do lote). */
+  lotSuffix?: string;
+  /** Screening: linhas logo abaixo do título (FIPE e agente). */
   afterTitle?: React.ReactNode;
   /** Screening: linha logo abaixo da localização (o evento, como no card horizontal). */
   afterLocation?: React.ReactNode;
@@ -239,7 +241,7 @@ export function ModalityTag({ category, formattedDate }: { category: OfferCatego
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: CardOfferV
 // =========================================================================
-function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, photoBadgeRight, footer, afterTitle, afterLocation, onOpen }: CardOfferVProps) {
+function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, photoBadgeRight, footer, lotSuffix, afterTitle, afterLocation, onOpen }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};
   const sellerData = item.seller || {};
@@ -484,7 +486,7 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
             </h3>
             {/* Lote e oferta logo abaixo do título (texto, como no card horizontal) */}
             <div className="mt-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-              Lote {offerData.lot_number || 1} · Oferta {offerData.offer_id}
+              Lote {offerData.lot_number || 1} · Oferta {offerData.offer_id}{lotSuffix ? ` · ${lotSuffix}` : ""}
             </div>
             {afterTitle}
 
