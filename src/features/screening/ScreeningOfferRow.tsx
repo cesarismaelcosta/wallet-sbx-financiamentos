@@ -121,7 +121,10 @@ export function EventChip({ offer, onFilterEvent }: { offer: ScreeningOffer; onF
 /** "Agente: NOME" com funil: clique filtra os lotes desse agente de vendas (como o do evento). */
 export function ManagerChip({ offer, onFilter }: { offer: ScreeningOffer; onFilter?: (f: NoteFilter) => void }) {
   const name = offer.manager_name || "—";
-  if (!offer.manager_id || !onFilter) return <div className="truncate">Agente: {name}</div>;
+  // Fora dos filtros por agente não liberado: o aviso de AV já tem o funil (não repete)
+  if (!offer.manager_id || !onFilter || (offer.status === "excluded" && offer.exclusion_reasons.includes("manager_not_allowed"))) {
+    return <div className="truncate">Agente: {name}</div>;
+  }
   return (
     <button
       type="button"
@@ -430,7 +433,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
       {/* Pré-seleção: dados, avisos e avaliação */}
       <div className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-5 dark:border-neutral-800 md:w-[320px] md:border-l md:border-t-0">
         <div className="space-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-          <ManagerChip offer={offer} onFilter={onFilter} />
+          <div className="truncate">Agente: {offer.manager_name || "—"}</div>
           {/* FIPE (carros e caminhões): código, valor e % do lote; versão no title */}
           <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />
           <div className="truncate">
