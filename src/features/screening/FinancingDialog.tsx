@@ -128,7 +128,7 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
   const logout = async () => {
     await superbidLogout();
     setSession(null);
-    toast.success("Você saiu da Superbid.");
+    toast.success("Você saiu do Webdesk.");
   };
 
   const consultFipe = async () => {
@@ -266,7 +266,7 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
 
             {/* Login na Superbid */}
             <div className="space-y-2">
-              <div className={labelClass}>Superbid</div>
+              <div className={labelClass}>Ambiente do Webdesk</div>
               <div className="flex gap-4">
                 {(["production", "staging"] as const).map((value) => (
                   <Label key={value} className="flex cursor-pointer items-center gap-2 text-xs font-normal">
@@ -277,7 +277,7 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
               </div>
               {!loggedHere && (
                 <Button variant="outline" className="rounded-none text-xs" onClick={login}>
-                  <LogIn className="mr-2 h-4 w-4" /> Entrar na Superbid ({env === "production" ? "produção" : "staging"})
+                  <LogIn className="mr-2 h-4 w-4" /> Entrar no Webdesk ({env === "production" ? "produção" : "staging"})
                 </Button>
               )}
             </div>

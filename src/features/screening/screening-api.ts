@@ -237,9 +237,9 @@ export const ROLE_LABELS: Record<ScreeningRole, string> = { viewer: "Visualizado
 
 const ERROR_MESSAGES: Record<string, string> = {
   // Habilitar financiamento (Edge Functions screening-financing e fipe-lookup)
-  superbid_login_required: "Entre na Superbid para gravar o financiamento.",
-  superbid_login_failed: "Não foi possível entrar na Superbid. Tente de novo.",
-  superbid_session_expired: "Sua sessão da Superbid expirou. Entre de novo.",
+  superbid_login_required: "Entre no Webdesk para gravar o financiamento.",
+  superbid_login_failed: "Não foi possível entrar no Webdesk. Tente de novo.",
+  superbid_session_expired: "Sua sessão do Webdesk expirou. Entre de novo.",
   webdesk_forbidden: "Seu usuário da Superbid não tem acesso ao Webdesk.",
   offer_not_found: "Oferta não encontrada na Superbid (confira o ambiente escolhido).",
   offer_unavailable: "A Superbid não respondeu. Tente de novo.",

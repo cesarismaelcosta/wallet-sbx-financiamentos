@@ -50,7 +50,7 @@ function SuperbidCallbackPage() {
       ) : (
         <>
           <Loader2 className="h-6 w-6 animate-spin" />
-          <p>Entrando na Superbid…</p>
+          <p>Entrando no Webdesk…</p>
         </>
       )}
     </div>
