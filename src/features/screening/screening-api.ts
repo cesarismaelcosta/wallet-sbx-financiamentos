@@ -440,8 +440,8 @@ async function edgeError(error: unknown, fallback: string): Promise<ScreeningErr
 export type FipeCandidate = { brand: string; model: string; model_year: number; fipe_code: string; price: string | null; reference_month: string | null };
 export type FipeResult = { id: string; offer_id: number; status: "found" | "options" | "not_found"; reason: string | null; below_fipe: boolean; candidates: FipeCandidate[] };
 
-/** Lotes por chamada da consulta manual da FIPE (Edge Function fipe-lookup aceita até 25). */
-export const FIPE_LOOKUP_BATCH = 25;
+/** Lotes por chamada da consulta manual da FIPE (a Edge Function aceita até 25; 5 para o contador andar). */
+export const FIPE_LOOKUP_BATCH = 5;
 
 /** Consulta e grava a FIPE dos lotes (Pré-selecionados e Aprovados; Edge Function fipe-lookup). */
 export async function lookupOffersFipe(screeningOfferIds: string[]): Promise<FipeResult[]> {
@@ -476,14 +476,15 @@ export async function setOfferFinancing(screeningOfferId: string, action: Financ
   return data as never;
 }
 
-/** Texto curto da FIPE na linha/card: valor e % do lote, versão a escolher, sem FIPE ou pendente. */
-export function fipeLabel(offer: ScreeningOffer): string {
-  const f = offer.fipe;
-  if (!f?.status) return "FIPE pendente";
-  if (f.status === "options") return "FIPE: escolher versão";
-  if (f.status === "not_found" || !f.value) return "Sem FIPE";
-  const pct = fipePercent(offer);
-  return `FIPE ${formatMoney(f.value)}${pct !== null ? ` (${pct}%)` : ""}`;
+/** FIPE do lote a partir do resultado da consulta (para atualizar a linha sem recarregar). */
+export function fipeFromResult(r: FipeResult, minPercent: number | null): ScreeningFipe {
+  const c = r.status === "found" ? r.candidates[0] : null;
+  const price = c?.price ? Number(c.price.replace(/[^0-9,]/g, "").replace(",", ".")) : NaN;
+  return {
+    code: c?.fipe_code ?? null, model: c?.model ?? null, value: Number.isFinite(price) && price > 0 ? price : null,
+    reference: c?.reference_month ?? null, status: r.status, candidates: r.status === "options" ? r.candidates : [],
+    checked_at: new Date().toISOString(), min_percent: minPercent,
+  };
 }
 
 /** % do valor do lote sobre a FIPE (null sem valor). */
