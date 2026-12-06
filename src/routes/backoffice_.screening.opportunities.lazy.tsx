@@ -1,6 +1,6 @@
 /**
  * @fileoverview Screening — oportunidades perdidas
- * @path src/routes/screening.opportunities.lazy.tsx
+ * @path src/routes/backoffice_.screening.opportunities.lazy.tsx
  *
  * Lotes que a busca achou mas ficaram fora dos filtros diretos (situação "excluded"), no período
  * escolhido, contando também os já encerrados:
@@ -38,7 +38,7 @@ import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
 import { SkeletonLines } from "@/features/screening/ScreeningOfferRow";
 import { ScreeningFilterBar, type ScreeningFilter } from "@/features/screening/ScreeningFilters";
 
-export const Route = createLazyFileRoute("/screening/opportunities")({
+export const Route = createLazyFileRoute("/backoffice_/screening/opportunities")({
   component: LostOpportunitiesPage,
 });
 

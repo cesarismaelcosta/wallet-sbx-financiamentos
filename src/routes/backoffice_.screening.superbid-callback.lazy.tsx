@@ -1,6 +1,6 @@
 /**
  * @fileoverview Screening — volta do login da Superbid
- * @path src/routes/screening.superbid-callback.lazy.tsx
+ * @path src/routes/backoffice_.screening.superbid-callback.lazy.tsx
  *
  * A Superbid (Keycloak) devolve aqui com `code` e `state`. Esta página só guarda a volta
  * (`saveLoginReturn`) e vai na hora para a tela do Screening de onde a pessoa saiu: lá a janela de
@@ -15,7 +15,7 @@ import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { saveLoginReturn } from "@/features/screening/superbid-login";
 
-export const Route = createLazyFileRoute("/screening/superbid-callback")({
+export const Route = createLazyFileRoute("/backoffice_/screening/superbid-callback")({
   component: SuperbidCallbackPage,
 });
 

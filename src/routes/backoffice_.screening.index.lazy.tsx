@@ -1,6 +1,6 @@
 /**
  * @fileoverview Screening — lista de lotes para avaliação
- * @path src/routes/screening.index.lazy.tsx
+ * @path src/routes/backoffice_.screening.index.lazy.tsx
  *
  * Lotes por busca e situação, em lista (`ScreeningOfferRow`, padrão) ou colunas (`ScreeningOfferCard`,
  * cópia do card da vitrine só para o Screening), escolha em "Exibir" salva no navegador; com a contagem de cada situação. Só lotes com a oferta completa.
@@ -94,7 +94,7 @@ import {
   type ScreeningSearch,
 } from "@/features/screening/screening-api";
 
-export const Route = createLazyFileRoute("/screening/")({
+export const Route = createLazyFileRoute("/backoffice_/screening/")({
   component: ScreeningOffersPage,
 });
 
@@ -120,7 +120,7 @@ function ScreeningOffersPage() {
   const canReview = screeningUser?.role === "admin" || screeningUser?.role === "manager";
 
   const [searches, setSearches] = useState<ScreeningSearch[]>([]);
-  // Busca vem do menu lateral (Carros, Caminhões, Imóveis): /screening?busca=<search_key>
+  // Busca vem do menu lateral (Carros, Caminhões, Imóveis): /backoffice/screening?busca=<search_key>
   const location = useLocation();
   const navigate = useNavigate();
   const searchKey = String((location.search as Record<string, unknown>)?.busca ?? "");
@@ -321,7 +321,7 @@ function ScreeningOffersPage() {
       .then((config) => {
         if (!searchKey) {
           const first = config.searches.find((s) => s.is_active) ?? config.searches[0];
-          if (first) navigate({ to: "/screening", search: { busca: first.search_key } as never, replace: true });
+          if (first) navigate({ to: "/backoffice/screening", search: { busca: first.search_key } as never, replace: true });
         }
         return config;
       })

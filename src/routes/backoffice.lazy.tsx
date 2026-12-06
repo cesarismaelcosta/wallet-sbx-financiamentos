@@ -16,7 +16,7 @@
  *    mesmas checagens de login do backoffice; quem não é admin volta para /backoffice.
  *    Seção própria "Sandbox" no menu (Abrir e Ajuda, em nova aba) e exibido sem o menu lateral.
  * 5. Lateral: faixa "BACKOFFICE" abaixo do logo (mesmo padrão da faixa "SCREENING" do módulo
- *    /screening). Avatar: círculo azul (`fill-gradient`) com 2 letras do nome (primeiro e último),
+ *    /backoffice/screening). Avatar: círculo azul (`fill-gradient`) com 2 letras do nome (primeiro e último),
  *    sem foto — mesmo padrão do site e do Screening.
  * ============================================================================
  * 
@@ -287,49 +287,6 @@ function BackofficeLayout() {
           {openGroup === "operacao" && OPERACAO_NAV.map(renderNavItem)}
         </div>
 
-        {isAdmin && (
-          <div>
-            <button
-              type="button"
-              onClick={() => setOpenGroup(openGroup === "seguranca" ? null : "seguranca")}
-              aria-expanded={openGroup === "seguranca"}
-              className="flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground hover:text-sidebar-foreground"
-            >
-              Segurança
-              <ChevronDown className={`h-3 w-3 transition-transform ${openGroup === "seguranca" ? "rotate-180" : ""}`} />
-            </button>
-            {openGroup === "seguranca" && SEGURANCA_NAV.map(renderNavItem)}
-          </div>
-        )}
-
-        {isAdmin && (
-          <div>
-            <button
-              type="button"
-              onClick={() => setOpenGroup(openGroup === "screening" ? null : "screening")}
-              aria-expanded={openGroup === "screening"}
-              className="flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground hover:text-sidebar-foreground"
-            >
-              Screening
-              <ChevronDown className={`h-3 w-3 transition-transform ${openGroup === "screening" ? "rotate-180" : ""}`} />
-            </button>
-            {/* Abrir: o módulo Screening em nova aba (só para quem tem acesso a ele) */}
-            {openGroup === "screening" && hasScreening && (
-              <a
-                href="/screening"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setMobileMenuOpen(false)}
-                className="group flex items-center gap-2.5 rounded-none px-3 py-0.5 text-[13px] transition-colors text-muted-foreground font-normal hover:bg-sidebar-accent hover:text-sidebar-foreground"
-              >
-                <ScanSearch className="h-3.5 w-3.5 text-[#a7b5db]" />
-                Abrir
-              </a>
-            )}
-            {openGroup === "screening" && SCREENING_NAV.map(renderNavItem)}
-          </div>
-        )}
-
         {/* Sandbox (só admin, mesma regra da rota): Abrir e Ajuda em nova aba; a sessão da Superbid
             de teste fica só naquela aba. A Ajuda é também o manual de configuração (aba Segredos). */}
         {isAdmin && (
@@ -367,6 +324,49 @@ function BackofficeLayout() {
                 </a>
               </>
             )}
+          </div>
+        )}
+
+        {isAdmin && (
+          <div>
+            <button
+              type="button"
+              onClick={() => setOpenGroup(openGroup === "screening" ? null : "screening")}
+              aria-expanded={openGroup === "screening"}
+              className="flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground hover:text-sidebar-foreground"
+            >
+              Screening
+              <ChevronDown className={`h-3 w-3 transition-transform ${openGroup === "screening" ? "rotate-180" : ""}`} />
+            </button>
+            {/* Abrir: o módulo Screening em nova aba (só para quem tem acesso a ele) */}
+            {openGroup === "screening" && hasScreening && (
+              <a
+                href="/backoffice/screening"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMobileMenuOpen(false)}
+                className="group flex items-center gap-2.5 rounded-none px-3 py-0.5 text-[13px] transition-colors text-muted-foreground font-normal hover:bg-sidebar-accent hover:text-sidebar-foreground"
+              >
+                <ScanSearch className="h-3.5 w-3.5 text-[#a7b5db]" />
+                Abrir
+              </a>
+            )}
+            {openGroup === "screening" && SCREENING_NAV.map(renderNavItem)}
+          </div>
+        )}
+
+        {isAdmin && (
+          <div>
+            <button
+              type="button"
+              onClick={() => setOpenGroup(openGroup === "seguranca" ? null : "seguranca")}
+              aria-expanded={openGroup === "seguranca"}
+              className="flex w-full cursor-pointer items-center justify-between px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground hover:text-sidebar-foreground"
+            >
+              Segurança
+              <ChevronDown className={`h-3 w-3 transition-transform ${openGroup === "seguranca" ? "rotate-180" : ""}`} />
+            </button>
+            {openGroup === "seguranca" && SEGURANCA_NAV.map(renderNavItem)}
           </div>
         )}
 

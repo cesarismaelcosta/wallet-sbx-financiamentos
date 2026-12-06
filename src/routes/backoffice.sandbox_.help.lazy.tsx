@@ -743,7 +743,7 @@ function SandboxHelpPage() {
                     a: <>Painel: Authentication → URL Configuration. Sem elas, o login volta para o lugar errado ou é recusado:</>,
                     bullets: [
                       <><b>Site URL:</b> o endereço do front do ambiente.</>,
-                      <><b>Redirect URLs:</b> <Code>{"<front>/backoffice/login"}</Code> (login do backoffice, <Code>AuthContext.tsx</Code>) e <Code>{"<front>/screening/login"}</Code> (login do Screening, <Code>ScreeningAuthContext.tsx</Code>).</>,
+                      <><b>Redirect URLs:</b> <Code>{"<front>/backoffice/login"}</Code> (login do backoffice, <Code>AuthContext.tsx</Code>) e <Code>{"<front>/backoffice/screening/login"}</Code> (login do Screening, <Code>ScreeningAuthContext.tsx</Code>).</>,
                       <>O provedor do login (Google ou SAML) é configurado em Authentication → Providers / SSO, com os mesmos endereços de retorno.</>,
                     ],
                   },
@@ -755,8 +755,8 @@ function SandboxHelpPage() {
                       <><b>No Google, endereços do Supabase do ambiente</b> (Service Provider): Entity ID <Code>{"https://<ref>.supabase.co/auth/v1/sso/saml/metadata"}</Code> e ACS <Code>{"https://<ref>.supabase.co/auth/v1/sso/saml/acs"}</Code>. Homologação: <Code>ref = qadgbfhjtgufioxtyamq</Code>.</>,
                       <><b>No Supabase:</b> cadastro SSO criado em 30/11/2026 (id <Code>d656d3b0-23e6-477b-a7cf-017b0fa833fc</Code>), domínio <Code>superbid.net</Code>. Comando (aproximado; o exato não ficou registrado): <Code>{"supabase sso add --project-ref <ref> --type saml --metadata-file <metadata-google.xml> --domains superbid.net --attribute-mapping-file <mapping.json>"}</Code>.</>,
                       <><b>Mapeamento de campos:</b> <Code>email</Code> de <Code>email</Code>, <Code>mail</Code> ou <Code>…/claims/emailaddress</Code>; <Code>first_name</Code> de <Code>first_name</Code>, <Code>givenName</Code> ou <Code>…/claims/givenname</Code>; <Code>last_name</Code> de <Code>last_name</Code>, <Code>surname</Code> ou <Code>…/claims/surname</Code>.</>,
-                      <><b>Redirect URLs</b> (Authentication → URL Configuration): <Code>{"<origem>/backoffice/login"}</Code> e <Code>{"<origem>/screening/login"}</Code>. Conferir no painel: é o que mais quebra o login.</>,
-                      <><b>Front:</b> <Code>AuthContext.tsx</Code> e <Code>ScreeningAuthContext.tsx</Code> chamam <Code>{'signInWithSSO({ domain: "superbid.net" })'}</Code> e voltam para <Code>/backoffice/login</Code> e <Code>/screening/login</Code>; as telas de login falam de SSO (sem o logo do Google). Erro <Code>saml_only</Code> em <Code>screening-api.ts</Code>.</>,
+                      <><b>Redirect URLs</b> (Authentication → URL Configuration): <Code>{"<origem>/backoffice/login"}</Code> e <Code>{"<origem>/backoffice/screening/login"}</Code>. Conferir no painel: é o que mais quebra o login.</>,
+                      <><b>Front:</b> <Code>AuthContext.tsx</Code> e <Code>ScreeningAuthContext.tsx</Code> chamam <Code>{'signInWithSSO({ domain: "superbid.net" })'}</Code> e voltam para <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code>; as telas de login falam de SSO (sem o logo do Google). Erro <Code>saml_only</Code> em <Code>screening-api.ts</Code>.</>,
                       <><b>Edge Functions:</b> <Code>manage-backoffice-users</Code>, <Code>screening-run</Code>, <Code>fipe-lookup</Code> e <Code>screening-financing</Code> usam <Code>isSamlSession</Code> (em dev, <Code>isGoogleSession</Code>).</>,
                       <><b>Banco:</b> exigem <Code>{'amr @> [{"method":"sso/saml"}]'}</Code> as funções <Code>check_user_role</Code>, <Code>current_backoffice_actor</Code>, <Code>get_backoffice_session</Code>, <Code>is_current_user_backoffice</Code>, <Code>is_current_user_backoffice_admin</Code> (SQL <Code>20261130120000_backoffice_login_saml</Code>), <Code>current_screening_actor</Code> e <Code>get_screening_session</Code> (pacote do Screening). Em dev exigem Google (<Code>oauth</Code>).</>,
                     ],
@@ -768,7 +768,7 @@ function SandboxHelpPage() {
                       <>1. Google Admin (Apps → Web e apps para dispositivos móveis → app SAML personalizado): um app SAML <b>por projeto Supabase</b>, porque cada app tem um só Entity ID e ACS. Criar um app novo (ex.: "Wallet SBX — produção") com Entity ID <Code>{"https://<ref-novo>.supabase.co/auth/v1/sso/saml/metadata"}</Code> e ACS <Code>{"https://<ref-novo>.supabase.co/auth/v1/sso/saml/acs"}</Code>, ID do nome = e-mail principal, os mesmos atributos (e-mail, nome, sobrenome) e ligar o acesso ao app para as mesmas unidades/grupos do app de homologação (conferir no Google Admin, em "Acesso do usuário" do app).</>,
                       <>2. Baixar o XML de metadados do provedor nesse app. O provedor é o mesmo (idpid <Code>C027mhdad</Code>), então o XML costuma ser igual ao de homologação; baixar de novo garante o certificado atual.</>,
                       <>3. Supabase do projeto novo: <Code>{"supabase sso add --project-ref <ref-novo> --type saml --metadata-file <xml> --domains superbid.net --attribute-mapping-file <mapping.json>"}</Code> (mesmo mapeamento de homologação). Conferir com <Code>supabase sso list --project-ref {"<ref-novo>"}</Code>.</>,
-                      <>3.1. Redirect URLs (Authentication → URL Configuration): <Code>{"<domínio-novo>/backoffice/login"}</Code> e <Code>{"<domínio-novo>/screening/login"}</Code>; Site URL = domínio do front.</>,
+                      <>3.1. Redirect URLs (Authentication → URL Configuration): <Code>{"<domínio-novo>/backoffice/login"}</Code> e <Code>{"<domínio-novo>/backoffice/screening/login"}</Code>; Site URL = domínio do front.</>,
                       <>4. Banco, backoffice: o SQL do login SAML das cinco funções do backoffice é a migração <Code>20261130123546_…</Code> do repositório de homologação (cópia em <Code>Claude outputs/20261130120000_backoffice_login_saml.sql</Code>); vai no <Code>db push</Code>. Dev não tem essa migração (usa Google).</>,
                       <>4.1. Banco, Screening: em homologação as SQLs do Screening (tabelas <Code>screening_*</Code>, <Code>current_screening_actor</Code>, <Code>get_screening_session</Code> e demais RPCs) foram aplicadas pelo SQL Editor e <b>não estão em <Code>supabase/migrations</Code></b>. Num ambiente novo, aplicar essas SQLs, na versão SAML, <b>antes</b> do <Code>db push</Code> (como no pacote <Code>screening_homol_2026-12-05</Code>); senão a migração dos alertas por e-mail falha, porque precisa de <Code>screening_users</Code> e <Code>current_screening_actor</Code>. Alternativa definitiva: passar essas SQLs para as migrações.</>,
                       <>4.2. Não voltar para Google: depois da versão SAML, não rodar o <Code>db push</Code> de dev nem as SQLs do Screening de dev; as duas trazem a versão Google das funções (backoffice e <Code>current_screening_actor</Code> / <Code>get_screening_session</Code>).</>,
@@ -843,7 +843,7 @@ function SandboxHelpPage() {
                     bullets: [
                       <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção, card "Domínios e rotas cadastrados", item "Login SAML": provedor na CLI, Entity ID e ACS do projeto cadastrados no provedor da empresa, funções do banco na versão SAML), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code>.</>,
                       <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails).</>,
-                      <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/screening/login</Code> (card "Domínios e rotas cadastrados").</>,
+                      <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code> (card "Domínios e rotas cadastrados").</>,
                       <>Authentication → Policies: ligar a proteção contra senhas vazadas.</>,
                     ],
                   },
@@ -1053,7 +1053,7 @@ function SandboxHelpPage() {
             <TabsContent value="screening" className={tabContentClass}>
               <HelpCard
                 title="Acesso e perfis"
-                description="Quem entra no módulo /screening e o que cada perfil pode fazer."
+                description="Quem entra no módulo /backoffice/screening e o que cada perfil pode fazer."
                 items={[
                   {
                     q: "Quem entra no Screening?",

@@ -1,6 +1,6 @@
 /**
  * @fileoverview Login do módulo Screening
- * @path src/routes/screening.login.lazy.tsx
+ * @path src/routes/backoffice_.screening.login.lazy.tsx
  *
  * Mesmo login Google do backoffice (mesmo visual da tela /backoffice/login). Entra quem está ativo
  * em `screening_users` (ver `ScreeningAuthContext`). Sem acesso: mostra o motivo e "Sair desta
@@ -18,7 +18,7 @@ import { WalletLogo } from "@/components/brand/WalletLogo";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import googleLogo from "@/assets/google-logo.svg";
 
-export const Route = createLazyFileRoute("/screening/login")({
+export const Route = createLazyFileRoute("/backoffice_/screening/login")({
   component: ScreeningLogin,
 });
 
@@ -30,7 +30,7 @@ function ScreeningLogin() {
 
   // Com acesso: vai para a lista
   useEffect(() => {
-    if (!loading && screeningUser) navigate({ to: "/screening" });
+    if (!loading && screeningUser) navigate({ to: "/backoffice/screening" });
   }, [loading, screeningUser, navigate]);
 
   const handleGoogle = async () => {

@@ -4,7 +4,7 @@
  *
  * Authorization Code + PKCE no cliente público `platform-client` (realm `sbws`), o mesmo do Webdesk.
  * A senha nunca passa pelo nosso sistema: a página toda vai para o login da Superbid e volta em
- * `/screening/superbid-callback`, que só guarda code/state (`saveLoginReturn`) e volta na hora para
+ * `/backoffice/screening/superbid-callback`, que só guarda code/state (`saveLoginReturn`) e volta na hora para
  * a tela do Screening de onde a pessoa saiu. Lá, a janela de financiamento reabre por cima da lista
  * e faz a troca (`completeLoginReturn` → Edge Function `screening-financing`; o Keycloak não libera
  * CORS para o nosso domínio), mostrando "Entrando no Webdesk…" dentro da janela.
@@ -32,7 +32,13 @@ const SESSION_KEY = "screening.superbid.session";
 
 type Session = { access_token: string; refresh_token: string | null; expires_at: number; environment: SuperbidEnv; email: string | null };
 
-const redirectUri = () => `${window.location.origin}/screening/superbid-callback`;
+const SCREENING_HOME = "/backoffice/screening";
+const redirectUri = () => `${window.location.origin}${SCREENING_HOME}/superbid-callback`;
+
+/** Caminho interno do Screening (segmento exato: `/backoffice/screening-users` não vale). */
+function isScreeningPath(path: string): boolean {
+  return path === SCREENING_HOME || path.startsWith(`${SCREENING_HOME}/`) || path.startsWith(`${SCREENING_HOME}?`);
+}
 
 function b64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -61,7 +67,7 @@ async function authUrl(env: SuperbidEnv, returnTo: string): Promise<string> {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
-  const back = returnTo.startsWith("/screening") && !returnTo.startsWith("//") ? returnTo : "/screening";
+  const back = isScreeningPath(returnTo) ? returnTo : SCREENING_HOME;
   sessionStorage.setItem(PENDING_KEY, JSON.stringify({ verifier, state, env, back }));
   const q = new URLSearchParams({
     client_id: "platform-client", response_type: "code", scope: "openid", redirect_uri: redirectUri(),
@@ -80,11 +86,11 @@ const RETURN_KEY = "screening.superbid.return";
 
 /** Página de volta: guarda code/state (ou o erro) e devolve o caminho do Screening para voltar. */
 export function saveLoginReturn(params: URLSearchParams): string {
-  const back = read<{ back?: string }>(PENDING_KEY)?.back ?? "/screening";
+  const back = read<{ back?: string }>(PENDING_KEY)?.back ?? SCREENING_HOME;
   try {
     sessionStorage.setItem(RETURN_KEY, JSON.stringify({ code: params.get("code"), state: params.get("state"), error: params.get("error") }));
   } catch { /* aba sem storage */ }
-  return back.startsWith("/screening") ? back : "/screening";
+  return isScreeningPath(back) ? back : SCREENING_HOME;
 }
 
 /** Há volta do login esperando a troca pelo token? */

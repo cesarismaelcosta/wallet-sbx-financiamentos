@@ -40,6 +40,8 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isBackoffice = pathname.startsWith("/backoffice");
+  // Screening (/backoffice/screening): "voltar" leva para o próprio Screening, não para o backoffice
+  const isScreening = pathname === "/backoffice/screening" || pathname.startsWith("/backoffice/screening/");
   // `useTheme` tem valor default seguro mesmo fora do `ThemeProvider` (createContext
   // com initialState) -- relevante pro caso raro de erro no próprio RootComponent,
   // antes do Provider montar. Nos demais casos (rota filha), o Provider já está ativo.
@@ -92,7 +94,7 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
         <div className="mt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
           {retryButton}
           <Link
-            to="/backoffice"
+            to={(isScreening ? "/backoffice/screening" : "/backoffice") as never}
             className="flex items-center justify-center gap-2 px-5 py-2 font-normal rounded-none transition-colors text-sm w-full sm:w-auto text-muted-foreground hover:text-foreground underline underline-offset-2"
           >
             Voltar para o painel

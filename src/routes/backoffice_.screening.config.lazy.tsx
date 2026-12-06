@@ -1,6 +1,6 @@
 /**
  * @fileoverview Screening — buscas e filtros (configuração)
- * @path src/routes/screening.config.lazy.tsx
+ * @path src/routes/backoffice_.screening.config.lazy.tsx
  *
  * Por busca (Carros, Caminhões, Imóveis…):
  * - filtros e alertas: filtro da API de ofertas, palavra de financiamento (lote com ela = Habilitado),
@@ -43,7 +43,7 @@ import {
 import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
 import { SkeletonLines } from "@/features/screening/ScreeningOfferRow";
 
-export const Route = createLazyFileRoute("/screening/config")({
+export const Route = createLazyFileRoute("/backoffice_/screening/config")({
   component: ScreeningConfigPage,
 });
 

@@ -20,10 +20,10 @@ import { Route as GateRouteImport } from './routes/gate'
 import { Route as ParcelamentoRouteImport } from './routes/parcelamento'
 import { Route as ProdutosRouteImport } from './routes/produtos'
 import { Route as SbxpayRouteImport } from './routes/sbxpay'
-import { Route as ScreeningRouteImport } from './routes/screening'
 import { Route as SegurosRouteImport } from './routes/seguros'
 import { Route as AccountsSigninRouteImport } from './routes/accounts.signin'
 import { Route as BackofficeSandboxRouteImport } from './routes/backoffice.sandbox'
+import { Route as BackofficeScreeningRouteImport } from './routes/backoffice_.screening'
 import { Route as ProdutosOfertasRouteImport } from './routes/produtos.ofertas'
 
 const BackofficeIndexLazyRouteImport = createFileRoute('/backoffice/')()
@@ -69,18 +69,24 @@ const ParcelamentoCartaoLazyRouteImport = createFileRoute(
   '/parcelamento/cartao',
 )()
 const ProdutosIndexLazyRouteImport = createFileRoute('/produtos/')()
-const ScreeningIndexLazyRouteImport = createFileRoute('/screening/')()
-const ScreeningConfigLazyRouteImport = createFileRoute('/screening/config')()
-const ScreeningLoginLazyRouteImport = createFileRoute('/screening/login')()
-const ScreeningOpportunitiesLazyRouteImport = createFileRoute(
-  '/screening/opportunities',
-)()
-const ScreeningSuperbidCallbackLazyRouteImport = createFileRoute(
-  '/screening/superbid-callback',
-)()
 const SegurosAutoLazyRouteImport = createFileRoute('/seguros/auto')()
 const BackofficeSandboxHelpLazyRouteImport = createFileRoute(
   '/backoffice/sandbox_/help',
+)()
+const BackofficeScreeningIndexLazyRouteImport = createFileRoute(
+  '/backoffice_/screening/',
+)()
+const BackofficeScreeningConfigLazyRouteImport = createFileRoute(
+  '/backoffice_/screening/config',
+)()
+const BackofficeScreeningLoginLazyRouteImport = createFileRoute(
+  '/backoffice_/screening/login',
+)()
+const BackofficeScreeningOpportunitiesLazyRouteImport = createFileRoute(
+  '/backoffice_/screening/opportunities',
+)()
+const BackofficeScreeningSuperbidCallbackLazyRouteImport = createFileRoute(
+  '/backoffice_/screening/superbid-callback',
 )()
 
 const IndexRoute = IndexRouteImport.update({
@@ -130,11 +136,6 @@ const SbxpayRoute = SbxpayRouteImport.update({
   path: '/sbxpay',
   getParentRoute: () => rootRouteImport,
 } as any).lazy(() => import('./routes/sbxpay.lazy').then((d) => d.Route))
-const ScreeningRoute = ScreeningRouteImport.update({
-  id: '/screening',
-  path: '/screening',
-  getParentRoute: () => rootRouteImport,
-} as any).lazy(() => import('./routes/screening.lazy').then((d) => d.Route))
 const SegurosRoute = SegurosRouteImport.update({
   id: '/seguros',
   path: '/seguros',
@@ -240,6 +241,13 @@ const BackofficeUsersLazyRoute = BackofficeUsersLazyRouteImport.update({
 } as any).lazy(() =>
   import('./routes/backoffice.users.lazy').then((d) => d.Route),
 )
+const BackofficeScreeningRoute = BackofficeScreeningRouteImport.update({
+  id: '/backoffice_/screening',
+  path: '/backoffice/screening',
+  getParentRoute: () => rootRouteImport,
+} as any).lazy(() =>
+  import('./routes/backoffice_.screening.lazy').then((d) => d.Route),
+)
 const EmprestimosAutoEquityLazyRoute =
   EmprestimosAutoEquityLazyRouteImport.update({
     id: '/auto-equity',
@@ -301,43 +309,6 @@ const ProdutosOfertasRoute = ProdutosOfertasRouteImport.update({
 } as any).lazy(() =>
   import('./routes/produtos.ofertas.lazy').then((d) => d.Route),
 )
-const ScreeningIndexLazyRoute = ScreeningIndexLazyRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => ScreeningRoute,
-} as any).lazy(() =>
-  import('./routes/screening.index.lazy').then((d) => d.Route),
-)
-const ScreeningConfigLazyRoute = ScreeningConfigLazyRouteImport.update({
-  id: '/config',
-  path: '/config',
-  getParentRoute: () => ScreeningRoute,
-} as any).lazy(() =>
-  import('./routes/screening.config.lazy').then((d) => d.Route),
-)
-const ScreeningLoginLazyRoute = ScreeningLoginLazyRouteImport.update({
-  id: '/login',
-  path: '/login',
-  getParentRoute: () => ScreeningRoute,
-} as any).lazy(() =>
-  import('./routes/screening.login.lazy').then((d) => d.Route),
-)
-const ScreeningOpportunitiesLazyRoute =
-  ScreeningOpportunitiesLazyRouteImport.update({
-    id: '/opportunities',
-    path: '/opportunities',
-    getParentRoute: () => ScreeningRoute,
-  } as any).lazy(() =>
-    import('./routes/screening.opportunities.lazy').then((d) => d.Route),
-  )
-const ScreeningSuperbidCallbackLazyRoute =
-  ScreeningSuperbidCallbackLazyRouteImport.update({
-    id: '/superbid-callback',
-    path: '/superbid-callback',
-    getParentRoute: () => ScreeningRoute,
-  } as any).lazy(() =>
-    import('./routes/screening.superbid-callback.lazy').then((d) => d.Route),
-  )
 const SegurosAutoLazyRoute = SegurosAutoLazyRouteImport.update({
   id: '/auto',
   path: '/auto',
@@ -351,6 +322,50 @@ const BackofficeSandboxHelpLazyRoute =
   } as any).lazy(() =>
     import('./routes/backoffice.sandbox_.help.lazy').then((d) => d.Route),
   )
+const BackofficeScreeningIndexLazyRoute =
+  BackofficeScreeningIndexLazyRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => BackofficeScreeningRoute,
+  } as any).lazy(() =>
+    import('./routes/backoffice_.screening.index.lazy').then((d) => d.Route),
+  )
+const BackofficeScreeningConfigLazyRoute =
+  BackofficeScreeningConfigLazyRouteImport.update({
+    id: '/config',
+    path: '/config',
+    getParentRoute: () => BackofficeScreeningRoute,
+  } as any).lazy(() =>
+    import('./routes/backoffice_.screening.config.lazy').then((d) => d.Route),
+  )
+const BackofficeScreeningLoginLazyRoute =
+  BackofficeScreeningLoginLazyRouteImport.update({
+    id: '/login',
+    path: '/login',
+    getParentRoute: () => BackofficeScreeningRoute,
+  } as any).lazy(() =>
+    import('./routes/backoffice_.screening.login.lazy').then((d) => d.Route),
+  )
+const BackofficeScreeningOpportunitiesLazyRoute =
+  BackofficeScreeningOpportunitiesLazyRouteImport.update({
+    id: '/opportunities',
+    path: '/opportunities',
+    getParentRoute: () => BackofficeScreeningRoute,
+  } as any).lazy(() =>
+    import('./routes/backoffice_.screening.opportunities.lazy').then(
+      (d) => d.Route,
+    ),
+  )
+const BackofficeScreeningSuperbidCallbackLazyRoute =
+  BackofficeScreeningSuperbidCallbackLazyRouteImport.update({
+    id: '/superbid-callback',
+    path: '/superbid-callback',
+    getParentRoute: () => BackofficeScreeningRoute,
+  } as any).lazy(() =>
+    import('./routes/backoffice_.screening.superbid-callback.lazy').then(
+      (d) => d.Route,
+    ),
+  )
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -362,10 +377,10 @@ export interface FileRoutesByFullPath {
   '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/produtos': typeof ProdutosRouteWithChildren
   '/sbxpay': typeof SbxpayRoute
-  '/screening': typeof ScreeningRouteWithChildren
   '/seguros': typeof SegurosRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
   '/backoffice/sandbox': typeof BackofficeSandboxRoute
+  '/backoffice/screening': typeof BackofficeScreeningRouteWithChildren
   '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
@@ -384,15 +399,15 @@ export interface FileRoutesByFullPath {
   '/financiamentos/simulacao': typeof FinanciamentosSimulacaoLazyRoute
   '/financiamentos/veiculos': typeof FinanciamentosVeiculosLazyRoute
   '/parcelamento/cartao': typeof ParcelamentoCartaoLazyRoute
-  '/screening/config': typeof ScreeningConfigLazyRoute
-  '/screening/login': typeof ScreeningLoginLazyRoute
-  '/screening/opportunities': typeof ScreeningOpportunitiesLazyRoute
-  '/screening/superbid-callback': typeof ScreeningSuperbidCallbackLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice/': typeof BackofficeIndexLazyRoute
   '/produtos/': typeof ProdutosIndexLazyRoute
-  '/screening/': typeof ScreeningIndexLazyRoute
   '/backoffice/sandbox/help': typeof BackofficeSandboxHelpLazyRoute
+  '/backoffice/screening/config': typeof BackofficeScreeningConfigLazyRoute
+  '/backoffice/screening/login': typeof BackofficeScreeningLoginLazyRoute
+  '/backoffice/screening/opportunities': typeof BackofficeScreeningOpportunitiesLazyRoute
+  '/backoffice/screening/superbid-callback': typeof BackofficeScreeningSuperbidCallbackLazyRoute
+  '/backoffice/screening/': typeof BackofficeScreeningIndexLazyRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -423,15 +438,15 @@ export interface FileRoutesByTo {
   '/financiamentos/simulacao': typeof FinanciamentosSimulacaoLazyRoute
   '/financiamentos/veiculos': typeof FinanciamentosVeiculosLazyRoute
   '/parcelamento/cartao': typeof ParcelamentoCartaoLazyRoute
-  '/screening/config': typeof ScreeningConfigLazyRoute
-  '/screening/login': typeof ScreeningLoginLazyRoute
-  '/screening/opportunities': typeof ScreeningOpportunitiesLazyRoute
-  '/screening/superbid-callback': typeof ScreeningSuperbidCallbackLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice': typeof BackofficeIndexLazyRoute
   '/produtos': typeof ProdutosIndexLazyRoute
-  '/screening': typeof ScreeningIndexLazyRoute
   '/backoffice/sandbox/help': typeof BackofficeSandboxHelpLazyRoute
+  '/backoffice/screening/config': typeof BackofficeScreeningConfigLazyRoute
+  '/backoffice/screening/login': typeof BackofficeScreeningLoginLazyRoute
+  '/backoffice/screening/opportunities': typeof BackofficeScreeningOpportunitiesLazyRoute
+  '/backoffice/screening/superbid-callback': typeof BackofficeScreeningSuperbidCallbackLazyRoute
+  '/backoffice/screening': typeof BackofficeScreeningIndexLazyRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -444,10 +459,10 @@ export interface FileRoutesById {
   '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/produtos': typeof ProdutosRouteWithChildren
   '/sbxpay': typeof SbxpayRoute
-  '/screening': typeof ScreeningRouteWithChildren
   '/seguros': typeof SegurosRouteWithChildren
   '/accounts/signin': typeof AccountsSigninRoute
   '/backoffice/sandbox': typeof BackofficeSandboxRoute
+  '/backoffice_/screening': typeof BackofficeScreeningRouteWithChildren
   '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
@@ -466,15 +481,15 @@ export interface FileRoutesById {
   '/financiamentos/simulacao': typeof FinanciamentosSimulacaoLazyRoute
   '/financiamentos/veiculos': typeof FinanciamentosVeiculosLazyRoute
   '/parcelamento/cartao': typeof ParcelamentoCartaoLazyRoute
-  '/screening/config': typeof ScreeningConfigLazyRoute
-  '/screening/login': typeof ScreeningLoginLazyRoute
-  '/screening/opportunities': typeof ScreeningOpportunitiesLazyRoute
-  '/screening/superbid-callback': typeof ScreeningSuperbidCallbackLazyRoute
   '/seguros/auto': typeof SegurosAutoLazyRoute
   '/backoffice/': typeof BackofficeIndexLazyRoute
   '/produtos/': typeof ProdutosIndexLazyRoute
-  '/screening/': typeof ScreeningIndexLazyRoute
   '/backoffice/sandbox_/help': typeof BackofficeSandboxHelpLazyRoute
+  '/backoffice_/screening/config': typeof BackofficeScreeningConfigLazyRoute
+  '/backoffice_/screening/login': typeof BackofficeScreeningLoginLazyRoute
+  '/backoffice_/screening/opportunities': typeof BackofficeScreeningOpportunitiesLazyRoute
+  '/backoffice_/screening/superbid-callback': typeof BackofficeScreeningSuperbidCallbackLazyRoute
+  '/backoffice_/screening/': typeof BackofficeScreeningIndexLazyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -488,10 +503,10 @@ export interface FileRouteTypes {
     | '/parcelamento'
     | '/produtos'
     | '/sbxpay'
-    | '/screening'
     | '/seguros'
     | '/accounts/signin'
     | '/backoffice/sandbox'
+    | '/backoffice/screening'
     | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
@@ -510,15 +525,15 @@ export interface FileRouteTypes {
     | '/financiamentos/simulacao'
     | '/financiamentos/veiculos'
     | '/parcelamento/cartao'
-    | '/screening/config'
-    | '/screening/login'
-    | '/screening/opportunities'
-    | '/screening/superbid-callback'
     | '/seguros/auto'
     | '/backoffice/'
     | '/produtos/'
-    | '/screening/'
     | '/backoffice/sandbox/help'
+    | '/backoffice/screening/config'
+    | '/backoffice/screening/login'
+    | '/backoffice/screening/opportunities'
+    | '/backoffice/screening/superbid-callback'
+    | '/backoffice/screening/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -549,15 +564,15 @@ export interface FileRouteTypes {
     | '/financiamentos/simulacao'
     | '/financiamentos/veiculos'
     | '/parcelamento/cartao'
-    | '/screening/config'
-    | '/screening/login'
-    | '/screening/opportunities'
-    | '/screening/superbid-callback'
     | '/seguros/auto'
     | '/backoffice'
     | '/produtos'
-    | '/screening'
     | '/backoffice/sandbox/help'
+    | '/backoffice/screening/config'
+    | '/backoffice/screening/login'
+    | '/backoffice/screening/opportunities'
+    | '/backoffice/screening/superbid-callback'
+    | '/backoffice/screening'
   id:
     | '__root__'
     | '/'
@@ -569,10 +584,10 @@ export interface FileRouteTypes {
     | '/parcelamento'
     | '/produtos'
     | '/sbxpay'
-    | '/screening'
     | '/seguros'
     | '/accounts/signin'
     | '/backoffice/sandbox'
+    | '/backoffice_/screening'
     | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
@@ -591,15 +606,15 @@ export interface FileRouteTypes {
     | '/financiamentos/simulacao'
     | '/financiamentos/veiculos'
     | '/parcelamento/cartao'
-    | '/screening/config'
-    | '/screening/login'
-    | '/screening/opportunities'
-    | '/screening/superbid-callback'
     | '/seguros/auto'
     | '/backoffice/'
     | '/produtos/'
-    | '/screening/'
     | '/backoffice/sandbox_/help'
+    | '/backoffice_/screening/config'
+    | '/backoffice_/screening/login'
+    | '/backoffice_/screening/opportunities'
+    | '/backoffice_/screening/superbid-callback'
+    | '/backoffice_/screening/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -612,9 +627,9 @@ export interface RootRouteChildren {
   ParcelamentoRoute: typeof ParcelamentoRouteWithChildren
   ProdutosRoute: typeof ProdutosRouteWithChildren
   SbxpayRoute: typeof SbxpayRoute
-  ScreeningRoute: typeof ScreeningRouteWithChildren
   SegurosRoute: typeof SegurosRouteWithChildren
   AccountsSigninRoute: typeof AccountsSigninRoute
+  BackofficeScreeningRoute: typeof BackofficeScreeningRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -680,13 +695,6 @@ declare module '@tanstack/react-router' {
       path: '/sbxpay'
       fullPath: '/sbxpay'
       preLoaderRoute: typeof SbxpayRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/screening': {
-      id: '/screening'
-      path: '/screening'
-      fullPath: '/screening'
-      preLoaderRoute: typeof ScreeningRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/seguros': {
@@ -794,6 +802,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BackofficeUsersLazyRouteImport
       parentRoute: typeof BackofficeRoute
     }
+    '/backoffice_/screening': {
+      id: '/backoffice_/screening'
+      path: '/backoffice/screening'
+      fullPath: '/backoffice/screening'
+      preLoaderRoute: typeof BackofficeScreeningRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/emprestimos/auto-equity': {
       id: '/emprestimos/auto-equity'
       path: '/auto-equity'
@@ -850,41 +865,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProdutosOfertasRouteImport
       parentRoute: typeof ProdutosRoute
     }
-    '/screening/': {
-      id: '/screening/'
-      path: '/'
-      fullPath: '/screening/'
-      preLoaderRoute: typeof ScreeningIndexLazyRouteImport
-      parentRoute: typeof ScreeningRoute
-    }
-    '/screening/config': {
-      id: '/screening/config'
-      path: '/config'
-      fullPath: '/screening/config'
-      preLoaderRoute: typeof ScreeningConfigLazyRouteImport
-      parentRoute: typeof ScreeningRoute
-    }
-    '/screening/login': {
-      id: '/screening/login'
-      path: '/login'
-      fullPath: '/screening/login'
-      preLoaderRoute: typeof ScreeningLoginLazyRouteImport
-      parentRoute: typeof ScreeningRoute
-    }
-    '/screening/opportunities': {
-      id: '/screening/opportunities'
-      path: '/opportunities'
-      fullPath: '/screening/opportunities'
-      preLoaderRoute: typeof ScreeningOpportunitiesLazyRouteImport
-      parentRoute: typeof ScreeningRoute
-    }
-    '/screening/superbid-callback': {
-      id: '/screening/superbid-callback'
-      path: '/superbid-callback'
-      fullPath: '/screening/superbid-callback'
-      preLoaderRoute: typeof ScreeningSuperbidCallbackLazyRouteImport
-      parentRoute: typeof ScreeningRoute
-    }
     '/seguros/auto': {
       id: '/seguros/auto'
       path: '/auto'
@@ -898,6 +878,41 @@ declare module '@tanstack/react-router' {
       fullPath: '/backoffice/sandbox/help'
       preLoaderRoute: typeof BackofficeSandboxHelpLazyRouteImport
       parentRoute: typeof BackofficeRoute
+    }
+    '/backoffice_/screening/': {
+      id: '/backoffice_/screening/'
+      path: '/'
+      fullPath: '/backoffice/screening/'
+      preLoaderRoute: typeof BackofficeScreeningIndexLazyRouteImport
+      parentRoute: typeof BackofficeScreeningRoute
+    }
+    '/backoffice_/screening/config': {
+      id: '/backoffice_/screening/config'
+      path: '/config'
+      fullPath: '/backoffice/screening/config'
+      preLoaderRoute: typeof BackofficeScreeningConfigLazyRouteImport
+      parentRoute: typeof BackofficeScreeningRoute
+    }
+    '/backoffice_/screening/login': {
+      id: '/backoffice_/screening/login'
+      path: '/login'
+      fullPath: '/backoffice/screening/login'
+      preLoaderRoute: typeof BackofficeScreeningLoginLazyRouteImport
+      parentRoute: typeof BackofficeScreeningRoute
+    }
+    '/backoffice_/screening/opportunities': {
+      id: '/backoffice_/screening/opportunities'
+      path: '/opportunities'
+      fullPath: '/backoffice/screening/opportunities'
+      preLoaderRoute: typeof BackofficeScreeningOpportunitiesLazyRouteImport
+      parentRoute: typeof BackofficeScreeningRoute
+    }
+    '/backoffice_/screening/superbid-callback': {
+      id: '/backoffice_/screening/superbid-callback'
+      path: '/superbid-callback'
+      fullPath: '/backoffice/screening/superbid-callback'
+      preLoaderRoute: typeof BackofficeScreeningSuperbidCallbackLazyRouteImport
+      parentRoute: typeof BackofficeScreeningRoute
     }
   }
 }
@@ -996,26 +1011,6 @@ const ProdutosRouteWithChildren = ProdutosRoute._addFileChildren(
   ProdutosRouteChildren,
 )
 
-interface ScreeningRouteChildren {
-  ScreeningConfigLazyRoute: typeof ScreeningConfigLazyRoute
-  ScreeningLoginLazyRoute: typeof ScreeningLoginLazyRoute
-  ScreeningOpportunitiesLazyRoute: typeof ScreeningOpportunitiesLazyRoute
-  ScreeningSuperbidCallbackLazyRoute: typeof ScreeningSuperbidCallbackLazyRoute
-  ScreeningIndexLazyRoute: typeof ScreeningIndexLazyRoute
-}
-
-const ScreeningRouteChildren: ScreeningRouteChildren = {
-  ScreeningConfigLazyRoute: ScreeningConfigLazyRoute,
-  ScreeningLoginLazyRoute: ScreeningLoginLazyRoute,
-  ScreeningOpportunitiesLazyRoute: ScreeningOpportunitiesLazyRoute,
-  ScreeningSuperbidCallbackLazyRoute: ScreeningSuperbidCallbackLazyRoute,
-  ScreeningIndexLazyRoute: ScreeningIndexLazyRoute,
-}
-
-const ScreeningRouteWithChildren = ScreeningRoute._addFileChildren(
-  ScreeningRouteChildren,
-)
-
 interface SegurosRouteChildren {
   SegurosAutoLazyRoute: typeof SegurosAutoLazyRoute
 }
@@ -1027,6 +1022,27 @@ const SegurosRouteChildren: SegurosRouteChildren = {
 const SegurosRouteWithChildren =
   SegurosRoute._addFileChildren(SegurosRouteChildren)
 
+interface BackofficeScreeningRouteChildren {
+  BackofficeScreeningConfigLazyRoute: typeof BackofficeScreeningConfigLazyRoute
+  BackofficeScreeningLoginLazyRoute: typeof BackofficeScreeningLoginLazyRoute
+  BackofficeScreeningOpportunitiesLazyRoute: typeof BackofficeScreeningOpportunitiesLazyRoute
+  BackofficeScreeningSuperbidCallbackLazyRoute: typeof BackofficeScreeningSuperbidCallbackLazyRoute
+  BackofficeScreeningIndexLazyRoute: typeof BackofficeScreeningIndexLazyRoute
+}
+
+const BackofficeScreeningRouteChildren: BackofficeScreeningRouteChildren = {
+  BackofficeScreeningConfigLazyRoute: BackofficeScreeningConfigLazyRoute,
+  BackofficeScreeningLoginLazyRoute: BackofficeScreeningLoginLazyRoute,
+  BackofficeScreeningOpportunitiesLazyRoute:
+    BackofficeScreeningOpportunitiesLazyRoute,
+  BackofficeScreeningSuperbidCallbackLazyRoute:
+    BackofficeScreeningSuperbidCallbackLazyRoute,
+  BackofficeScreeningIndexLazyRoute: BackofficeScreeningIndexLazyRoute,
+}
+
+const BackofficeScreeningRouteWithChildren =
+  BackofficeScreeningRoute._addFileChildren(BackofficeScreeningRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BackofficeRoute: BackofficeRouteWithChildren,
@@ -1037,9 +1053,9 @@ const rootRouteChildren: RootRouteChildren = {
   ParcelamentoRoute: ParcelamentoRouteWithChildren,
   ProdutosRoute: ProdutosRouteWithChildren,
   SbxpayRoute: SbxpayRoute,
-  ScreeningRoute: ScreeningRouteWithChildren,
   SegurosRoute: SegurosRouteWithChildren,
   AccountsSigninRoute: AccountsSigninRoute,
+  BackofficeScreeningRoute: BackofficeScreeningRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

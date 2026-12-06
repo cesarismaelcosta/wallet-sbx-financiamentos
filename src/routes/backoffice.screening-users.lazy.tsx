@@ -2,7 +2,7 @@
  * @fileoverview Backoffice — usuários do Screening
  * @path src/routes/backoffice.screening-users.lazy.tsx
  *
- * Quem entra no módulo /screening (mesmo login Google do backoffice; em homol, SAML) e com qual perfil:
+ * Quem entra no módulo /backoffice/screening (mesmo login Google do backoffice; em homol, SAML) e com qual perfil:
  * Visualizador (viewer: só consulta), Gerente (manager: aprova, retira, busca) e Administrador (admin:
  * também altera buscas e filtros). Admin do backoffice lista, cadastra, edita e ativa/inativa, e escolhe
  * os alertas do e-mail diário de cada pessoa (nenhum marcado = não recebe).

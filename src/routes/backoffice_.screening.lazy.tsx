@@ -1,11 +1,11 @@
 /**
  * @fileoverview Layout do módulo Screening (acesso, menu e busca manual)
- * @path src/routes/screening.lazy.tsx
+ * @path src/routes/backoffice_.screening.lazy.tsx
  *
  * Módulo separado do backoffice: pré-seleção de lotes da Superbid com perfil de financiamento.
  *
  * [ACESSO] `ScreeningAuthProvider`: mesmo login Google do backoffice; entra quem está ATIVO em
- * `screening_users` (get_screening_session). Sem acesso: vai para /screening/login.
+ * `screening_users` (get_screening_session). Sem acesso: vai para /backoffice/screening/login.
  *
  * [MENU] Grupos em sanfona: o primeiro abre aberto, os demais fechados; abrir um fecha os outros.
  * O grupo da tela atual abre ao entrar por link direto.
@@ -53,7 +53,7 @@ import {
 // [1] ROTA
 // =========================================================================
 
-/** Provedor do login do Screening só para a árvore /screening. */
+/** Provedor do login do Screening só para a árvore /backoffice/screening. */
 function ScreeningGuard() {
   return (
     <ScreeningAuthProvider>
@@ -62,7 +62,7 @@ function ScreeningGuard() {
   );
 }
 
-export const Route = createLazyFileRoute("/screening")({
+export const Route = createLazyFileRoute("/backoffice_/screening")({
   component: ScreeningGuard,
 });
 
@@ -78,16 +78,16 @@ const NAV_GROUPS: NavGroup[] = [
     key: "avaliacao",
     label: "Avaliação",
     items: [
-      { to: "/screening/opportunities", label: "Oportunidades perdidas", icon: TrendingDown },
+      { to: "/backoffice/screening/opportunities", label: "Oportunidades perdidas", icon: TrendingDown },
     ],
   },
-  { key: "configuracao", label: "Configuração", items: [{ to: "/screening/config", label: "Buscas e filtros", icon: Settings2 }] },
+  { key: "configuracao", label: "Configuração", items: [{ to: "/backoffice/screening/config", label: "Buscas e filtros", icon: Settings2 }] },
 ];
 
 /** Grupo da tela atual (ou o primeiro). */
 function groupOfPath(pathname: string): string {
-  if (pathname === "/screening" || pathname === "/screening/") return "avaliacao";
-  const found = NAV_GROUPS.find((g) => g.items.some((i) => (i.exact ? pathname === i.to : pathname.startsWith(i.to) && i.to !== "/screening")));
+  if (pathname === "/backoffice/screening" || pathname === "/backoffice/screening/") return "avaliacao";
+  const found = NAV_GROUPS.find((g) => g.items.some((i) => (i.exact ? pathname === i.to : pathname.startsWith(i.to) && i.to !== "/backoffice/screening")));
   return found?.key ?? NAV_GROUPS[0].key;
 }
 
@@ -110,7 +110,7 @@ function ScreeningLayout() {
   const { loading, screeningUser, signOut } = useScreeningAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(() => groupOfPath(pathname));
-  const isLoginPath = pathname.startsWith("/screening/login");
+  const isLoginPath = pathname.startsWith("/backoffice/screening/login");
 
   useEffect(() => {
     if (!screeningUser) return;
@@ -125,7 +125,7 @@ function ScreeningLayout() {
     const loadSearches = () =>
       fetchScreeningConfig()
         .then((config) => setSearchItems(config.searches.filter((s) => s.is_active).map((s) => ({
-          to: "/screening", label: s.name, icon: SEARCH_ICONS[s.search_key] ?? ListChecks, exact: true, busca: s.search_key,
+          to: "/backoffice/screening", label: s.name, icon: SEARCH_ICONS[s.search_key] ?? ListChecks, exact: true, busca: s.search_key,
         }))))
         .catch(() => setSearchItems([]));
     void loadSearches();
@@ -141,7 +141,7 @@ function ScreeningLayout() {
   // Sem acesso: tela de login
   useEffect(() => {
     if (isLoginPath || loading) return;
-    if (!screeningUser) navigate({ to: "/screening/login" });
+    if (!screeningUser) navigate({ to: "/backoffice/screening/login" });
   }, [isLoginPath, loading, screeningUser, navigate]);
 
   if (isLoginPath) return <Outlet />;

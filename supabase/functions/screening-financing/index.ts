@@ -9,7 +9,7 @@
  * POST { action: "login", environment, code, verifier, redirect_uri }
  *   -> { access_token, refresh_token, expires_in, environment, email }  troca o código do login da
  *      Superbid pelo token (o Keycloak não libera CORS para o navegador). redirect_uri tem de ser
- *      <origem>/screening/superbid-callback.
+ *      <origem>/backoffice/screening/superbid-callback.
  * POST { action: "refresh", environment, refresh_token } -> idem, renovado.
  * POST { action: "logout", environment, refresh_token } -> { ok }  encerra a sessão na Superbid
  *   (sai do Webdesk também); chamada ao sair do Screening.
@@ -100,7 +100,7 @@ function validRedirect(uri: unknown): uri is string {
   try {
     const u = new URL(String(uri));
     const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
-    return (u.protocol === "https:" || (u.protocol === "http:" && local)) && u.pathname === "/screening/superbid-callback" && !u.search && !u.hash;
+    return (u.protocol === "https:" || (u.protocol === "http:" && local)) && u.pathname === "/backoffice/screening/superbid-callback" && !u.search && !u.hash;
   } catch {
     return false;
   }

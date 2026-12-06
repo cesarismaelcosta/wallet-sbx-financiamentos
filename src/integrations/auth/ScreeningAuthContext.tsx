@@ -141,7 +141,7 @@ export function ScreeningAuthProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = useCallback(async () => {
     await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/screening/login` },
+      options: { redirectTo: `${window.location.origin}/backoffice/screening/login` },
     });
   }, []);
 

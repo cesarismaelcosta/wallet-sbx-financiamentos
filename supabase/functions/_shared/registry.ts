@@ -488,7 +488,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
       enforcement: 'wrapper',
     },
   },
-  // Botão "Atualizar agora" do módulo /screening.
+  // Botão "Atualizar agora" do módulo /backoffice/screening.
   'screening-run': {
     rateLimit: { maxRequests: 5, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 5 req/min por IP -- ver _shared/rate-limit.ts
     methods: ['POST'],

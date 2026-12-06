@@ -1,5 +1,5 @@
 /**
- * @fileoverview Screening — card de lote (cópia do CardOfferV da vitrine, só para o módulo /screening)
+ * @fileoverview Screening — card de lote (cópia do CardOfferV da vitrine, só para o módulo /backoffice/screening)
  * @path src/features/screening/ScreeningOfferCard.tsx
  *
  * Cópia de `CardOfferV.tsx` com `photoBadge` e `footer`. O card da vitrine (usuário) não é alterado.
@@ -46,7 +46,7 @@
  *
  * [SCREENING]: props opcionais `photoBadge` (selo no canto superior esquerdo da foto, ex.: "Evento
  * privado") e `footer` (substitui o botão de simular: alertas e botões Aprovar/Retirar do módulo
- * /screening). Sem elas, o card fica como antes.
+ * /backoffice/screening). Sem elas, o card fica como antes.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
