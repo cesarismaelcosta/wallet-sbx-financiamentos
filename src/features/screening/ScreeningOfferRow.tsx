@@ -208,8 +208,8 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
   return notes;
 }
 
-/** Busca com FIPE = "Valor mínimo em % da FIPE" preenchido na configuração (migração 20261206140000). */
-export const isFipeSearch = (offer: ScreeningOffer) => offer.fipe?.min_percent !== null && offer.fipe?.min_percent !== undefined;
+/** Busca com FIPE = "Tabela FIPE" definida na configuração da busca (migração 20261206140000). */
+export const isFipeSearch = (offer: ScreeningOffer) => !!offer.fipe?.vehicle_type;
 
 /** Busca com FIPE e lote sem FIPE encontrada: não aprova (o banco recusa com fipe_required). */
 export const fipeBlocksApproval = (offer: ScreeningOffer) => isFipeSearch(offer) && offer.fipe?.status !== "found";

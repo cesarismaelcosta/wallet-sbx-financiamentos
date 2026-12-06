@@ -66,6 +66,8 @@ export type ScreeningFipe = {
   candidates: FipeCandidate[];
   checked_at: string | null;
   min_percent: number | null;
+  /** Tabela FIPE da busca (cars/trucks); null = busca sem FIPE (migração 20261206140000). */
+  vehicle_type?: "cars" | "trucks" | null;
 };
 
 /** Lote na lista (get_screening_offers). */
@@ -144,6 +146,8 @@ export type ScreeningSearch = {
   max_mileage_km: number | null;
   /** Valor mínimo (lance/venda), máximo de itens avariados no laudo e se motor ruim sai (20261205280000). */
   min_offer_value: number | null;
+  /** Tabela FIPE da busca (20261206140000): cars/trucks; null = sem FIPE (não consulta nem exige). */
+  fipe_vehicle_type: "cars" | "trucks" | null;
   /** Valor mínimo em % da FIPE (20261206110000): abaixo disso, Fora dos filtros (below_fipe). Vazio = sem corte. */
   min_fipe_percent: number | null;
   max_damaged_items: number | null;
@@ -489,13 +493,13 @@ export async function setOfferFinancing(screeningOfferId: string, action: Financ
 }
 
 /** FIPE do lote a partir do resultado da consulta (para atualizar a linha sem recarregar). */
-export function fipeFromResult(r: FipeResult, minPercent: number | null): ScreeningFipe {
+export function fipeFromResult(r: FipeResult, minPercent: number | null, vehicleType: ScreeningFipe["vehicle_type"] = null): ScreeningFipe {
   const c = r.status === "found" ? r.candidates[0] : null;
   const price = c?.price ? Number(c.price.replace(/[^0-9,]/g, "").replace(",", ".")) : NaN;
   return {
     code: c?.fipe_code ?? null, model: c?.model ?? null, value: Number.isFinite(price) && price > 0 ? price : null,
     reference: c?.reference_month ?? null, status: r.status, candidates: r.status === "options" ? r.candidates : [],
-    checked_at: new Date().toISOString(), min_percent: minPercent,
+    checked_at: new Date().toISOString(), min_percent: minPercent, vehicle_type: vehicleType,
   };
 }
 

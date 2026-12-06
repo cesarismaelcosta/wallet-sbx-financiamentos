@@ -16,8 +16,8 @@
  * - Alertas: termos na descrição (com o trecho), distância até a capital da UF, cidade não
  *   localizada. Só alertam, não excluem.
  * - Avaliação (manager e admin): Pré-selecionado → Aprovar / Retirar (motivo obrigatório);
- *   Aprovado → Retirar; Retirado → Aprovar (direto, sem passar por Pré-selecionado). Busca com FIPE
- *   (% mínimo da FIPE preenchido): sem FIPE encontrada, Aprovar fica desabilitado (fipe_required).
+ *   Aprovado → Retirar; Retirado → Aprovar (direto, sem passar por Pré-selecionado). Busca com
+ *   tabela FIPE: sem FIPE encontrada, Aprovar fica desabilitado (fipe_required).
  * - Financiamento na Superbid (manager e admin; `FinancingDialog`, login da pessoa na Superbid):
  *   Aprovado → Habilitar; Habilitado aberto → Voltar (para Aprovados) ou Retirar (motivo). Os dois
  *   últimos gravam "Aceita financiamento" = Não e tiram a palavra da descrição no Webdesk.
@@ -235,7 +235,7 @@ function ScreeningOffersPage() {
         const byId = new Map(results.filter((r) => r.reason !== "source_unavailable").map((r) => [r.id, r]));
         setOffers((prev) => prev.map((o) => {
           const r = byId.get(o.id);
-          return r ? { ...o, fipe: fipeFromResult(r, o.fipe?.min_percent ?? null) } : o;
+          return r ? { ...o, fipe: fipeFromResult(r, o.fipe?.min_percent ?? null, o.fipe?.vehicle_type ?? null) } : o;
         }));
         setFipeDone((prev) => new Set([...prev, ...byId.keys()]));
         for (const r of results) {

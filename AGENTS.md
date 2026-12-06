@@ -353,7 +353,8 @@ Todo arquivo começa com um cabeçalho:
   FIPE). O motor consulta os pré-selecionados e aprovados novos no fim da busca; o resto, botão
   "Consultar FIPE" (`fipe-lookup`). Fica só em `screening_offers.fipe_*` (não vai para a Superbid).
   Corte: `screening_searches.min_fipe_percent` (valor do lote abaixo desse % da FIPE → `below_fipe`).
-  Preenchido = busca com FIPE: só ela consulta a FIPE e só aprova lote com FIPE encontrada (`fipe_required`).
+  Busca com FIPE = `screening_searches.fipe_vehicle_type` (cars/trucks): só ela consulta a FIPE e só
+  aprova lote com FIPE encontrada (`fipe_required`). O % mínimo é só o corte.
 - Financiamento na Superbid (`screening-financing` + `_shared/superbid-webdesk.ts`): token da própria
   pessoa (cliente público `platform-client`, realm `sbws`), nunca gravado; sessão só no sessionStorage,
   renovada enquanto o Screening está aberto e encerrada no "Sair". Habilitar = palavra da rota na

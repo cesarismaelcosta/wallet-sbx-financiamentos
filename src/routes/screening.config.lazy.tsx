@@ -5,7 +5,7 @@
  * Por busca (Carros, Caminhões, Imóveis…):
  * - filtros e alertas: filtro da API de ofertas, palavra de financiamento (lote com ela = Habilitado),
  *   idade máxima do veículo (anos, pelo ano de fabricação), subcategorias aceitas (vazio = todas), termos de alerta na descrição, distância
- *   máxima da capital da UF (alerta), valor mínimo em % da FIPE (carros e caminhões; 20261206110000) e
+ *   máxima da capital da UF (alerta), tabela FIPE (20261206140000), valor mínimo em % da FIPE (corte) e
  *   se a busca está ativa;
  * - agentes de vendas liberados (código e nome do manager na Superbid; só lotes deles entram);
  * - vendedores bloqueados (código, nome e motivo; lotes deles nunca entram).
@@ -140,7 +140,8 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
   const [minValue, setMinValue] = useState(search.min_offer_value?.toString() ?? "");
   // % mínimo da FIPE: só carros e caminhões (FIPE gravada pelo motor e pelo "Consultar FIPE")
   const [minFipe, setMinFipe] = useState(search.min_fipe_percent?.toString().replace(".", ",") ?? "");
-  const hasFipe = /carro|caminh/i.test(search.search_key);
+  // Tabela FIPE da busca: definida = consulta a FIPE e só aprova com FIPE encontrada
+  const [fipeType, setFipeType] = useState<string>(search.fipe_vehicle_type ?? "");
   const [maxDamaged, setMaxDamaged] = useState(search.max_damaged_items?.toString() ?? "");
   const [badEngine, setBadEngine] = useState(!!search.exclude_bad_engine);
   const [subcategories, setSubcategories] = useState(search.allowed_subcategory_ids.join(", "));
@@ -168,7 +169,8 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         max_age_years: maxAge,
         max_mileage_km: maxKm.replace(/\D/g, ""),
         min_offer_value: minValue.replace(/\./g, "").replace(",", "."),
-        min_fipe_percent: hasFipe ? fipePercent : (search.min_fipe_percent ?? ""),
+        fipe_vehicle_type: fipeType,
+        min_fipe_percent: fipePercent,
         max_damaged_items: maxDamaged,
         exclude_bad_engine: badEngine,
         allowed_subcategory_ids: subcategoryIds,
@@ -238,12 +240,18 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
           <Label className={labelClass}>Valor mínimo em R$ (lance atual ou valor de venda; vazio = sem mínimo)</Label>
           <Input value={minValue} onChange={(e) => setMinValue(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="decimal" maxLength={12} />
         </div>
-        {hasFipe && (
-          <div className="space-y-1.5">
-            <Label className={labelClass}>Valor mínimo em % da FIPE (abaixo disso, Fora dos filtros; preenchido = consulta a FIPE e só aprova com FIPE; vazio = sem FIPE)</Label>
-            <Input value={minFipe} onChange={(e) => setMinFipe(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="decimal" maxLength={6} placeholder="Ex.: 40" />
-          </div>
-        )}
+        <div className="space-y-1.5">
+          <Label className={labelClass}>Tabela FIPE (definida = consulta a FIPE e só aprova com FIPE encontrada)</Label>
+          <select value={fipeType} onChange={(e) => setFipeType(e.target.value)} disabled={!isAdmin} className={`${inputClass} w-full border border-input bg-background px-3`}>
+            <option value="">Nenhuma</option>
+            <option value="cars">Carros</option>
+            <option value="trucks">Caminhões</option>
+          </select>
+        </div>
+        <div className="space-y-1.5">
+          <Label className={labelClass}>Valor mínimo em % da FIPE (abaixo disso, Fora dos filtros; vazio = sem corte)</Label>
+          <Input value={minFipe} onChange={(e) => setMinFipe(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="decimal" maxLength={6} placeholder="Ex.: 40" />
+        </div>
         <div className="space-y-1.5">
           <Label className={labelClass}>Máximo de itens avariados no laudo (vazio = sem limite)</Label>
           <Input value={maxDamaged} onChange={(e) => setMaxDamaged(e.target.value)} disabled={!isAdmin} className={inputClass} inputMode="numeric" maxLength={3} />
