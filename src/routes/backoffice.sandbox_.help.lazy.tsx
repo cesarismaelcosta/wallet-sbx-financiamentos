@@ -692,8 +692,8 @@ function SandboxHelpPage() {
                       <><Code>SCREENING_DAILY_SECRET</Code>: HMAC do cron da busca diária do Screening (<Code>screening-daily</Code>; também usado na continuação da busca em etapas). <b>Espelho no Vault:</b> <Code>screening_daily_secret</Code>.</>,
                       <><Code>WEBHOOK_MASTER_SECRET</Code>: assina a URL de retorno enviada à Fandi (<Code>fandi-service.ts</Code>) e confere a volta (<Code>financial-gateway-webhook</Code>). A assinatura vai no caminho da URL.</>,
                       <><Code>FANDI_API_KEY</Code>: fornecida pela Fandi.</>,
-                      <><Code>FLOWCREDI_API_KEY</Code>: token do Portal Parceiro da FlowCredi (Staging em dev/homol, Produção em produção). Tem validade: renovar antes de vencer.</>,
-                      <><Code>FLOWCREDI_WEBHOOK_SECRET</Code>: confere a assinatura (<Code>X-Flowcredi-Signature</Code>) dos avisos da FlowCredi. Diferente por ambiente.</>,
+                      <><Code>FLOWCREDI_API_KEY</Code>: token do Portal Parceiro da FlowCredi (Staging em dev/homol, Produção em produção). Tem validade: renovar antes de vencer. Como criar: card "Roteiro de um ambiente novo", item 2.1.</>,
+                      <><Code>FLOWCREDI_WEBHOOK_SECRET</Code>: confere a assinatura (<Code>X-Flowcredi-Signature</Code>) dos avisos da FlowCredi. Diferente por ambiente. É o segredo cadastrado no webhook do Portal Parceiro (item 2.1).</>,
                       <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: envio de e-mail pela <Code>notification-gateway</Code> (remetente "Wallet SBX Serviços Financeiros"). A senha de app é segredo.</>,
                     ],
                   },
@@ -815,6 +815,19 @@ function SandboxHelpPage() {
                     bullets: [
                       <>Gerar os aleatórios (<Code>JWT_SECRET</Code>, <Code>NOTIFICATION_GATEWAY_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e os três HMAC) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
                       <>Os de parceiro (Fandi, FlowCredi) e o SMTP vêm de quem administra cada conta.</>,
+                    ],
+                  },
+                  {
+                    q: "2.1. FlowCredi: token e webhook (Portal Parceiro)",
+                    a: <>No Portal Parceiro (<Code>parceiro.flowcredi.com.br</Code>), menu Documentação. Um token e um webhook por ambiente: Staging para dev e homologação, Produção para produção.</>,
+                    bullets: [
+                      <>Token: Documentação → Tokens → Criar novo token, escolhendo o ambiente. Copiar o valor na hora (ele não aparece de novo) e gravar em <Code>FLOWCREDI_API_KEY</Code> (Edge Functions → Secrets). Vale 3 meses: anotar a data de vencimento e trocar antes.</>,
+                      <>Use o seu navegador: na janela de navegador do Claude o botão de copiar não funciona.</>,
+                      <>A lista de tokens fica só no navegador onde o token foi criado (em outro navegador ela aparece vazia). Excluir da lista <b>não revoga</b> o token: ele continua valendo até vencer. Token vazado: pedir a revogação à FlowCredi.</>,
+                      <>Webhook: Documentação → Webhooks → Cadastrar webhook. URL <Code>{"https://<ref>.supabase.co/functions/v1/financial-gateway-webhook/flowcredi"}</Code>, ambiente do token e um segredo novo (mínimo de 16 caracteres). Gravar o mesmo segredo em <Code>FLOWCREDI_WEBHOOK_SECRET</Code>. O portal não mostra o segredo depois.</>,
+                      <>Conferir o nosso lado sem segredo: um POST sem assinatura na URL do webhook deve responder 401 "Assinatura inválida" (503 = falta o secret).</>,
+                      <>Conferir o token: uma simulação de uma rota da FlowCredi, começando por um lote da vitrine, deve voltar com ofertas (gravada como "Com ofertas").</>,
+                      <>O aviso só chega quando a FlowCredi muda o status de um banco num processo nosso (proposta enviada até o fim). Pedir a ela para movimentar um processo de teste.</>,
                     ],
                   },
                   {
