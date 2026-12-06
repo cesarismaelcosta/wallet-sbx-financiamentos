@@ -158,15 +158,19 @@ export async function validSuperbidToken(minMs = 30_000): Promise<string | null>
   }
 }
 
-/** Sai da Superbid: encerra a sessão no Keycloak (sai do Webdesk) e apaga a desta aba. Não lança. */
-export async function superbidLogout(): Promise<void> {
+/**
+ * Sai da Superbid: apaga a sessão desta aba e encerra a do Keycloak (Edge Function, action logout →
+ * POST /logout com o refresh token; sai do Webdesk). Não lança. true = a Superbid confirmou.
+ */
+export async function superbidLogout(): Promise<boolean> {
   const s = getSuperbidSession();
   clearSuperbidSession();
-  if (!s?.refresh_token) return;
+  if (!s?.refresh_token) return false;
   try {
-    await superbidToken({ action: "logout", environment: s.environment, refresh_token: s.refresh_token });
+    const r = (await superbidToken({ action: "logout", environment: s.environment, refresh_token: s.refresh_token })) as unknown as { ok?: boolean };
+    return r?.ok === true;
   } catch {
-    // sessão já vencida na Superbid: nada a fazer
+    return false;
   }
 }
 

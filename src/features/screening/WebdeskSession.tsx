@@ -19,7 +19,7 @@ import { Loader2, LogIn, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { screeningErrorMessage, type FinancingAction, type ScreeningOffer } from "@/features/screening/screening-api";
+import { ScreeningError, screeningErrorMessage, type FinancingAction, type ScreeningOffer } from "@/features/screening/screening-api";
 import {
   completeLoginReturn, ensureSuperbidToken, getSuperbidSession, hasLoginReturn, startSuperbidLogin, superbidLogout,
   type SuperbidEnv,
@@ -80,7 +80,8 @@ export function useWebdeskSession(open: boolean, onLoggedIn?: () => void) {
         setSession(getSuperbidSession());
         loggedInCb.current?.();
       })
-      .catch((err: Error) => setError(screeningErrorMessage(err.message)))
+      // ScreeningError já traz o texto; Error simples traz o código (ex.: superbid_login_failed)
+      .catch((err: Error) => setError(err instanceof ScreeningError ? err.message : screeningErrorMessage(err.message)))
       .finally(() => setLoggingIn(false));
   }, [open]);
 
@@ -99,8 +100,10 @@ export function useWebdeskSession(open: boolean, onLoggedIn?: () => void) {
   // Sai na hora na tela; o encerramento na Superbid segue em segundo plano
   const logout = () => {
     setSession(null);
-    void superbidLogout();
-    toast.success("Você saiu do Webdesk.");
+    void superbidLogout().then((ok) => {
+      if (ok) toast.success("Você saiu do Webdesk.");
+      else toast.error("Saiu nesta tela, mas a Superbid não confirmou o fim da sessão.", { duration: Infinity, closeButton: true });
+    });
   };
   const loggedHere = !!session && session.environment === env;
   return { env, setEnv, session, loggedHere, loggingIn, error, setError, login, getToken, logout, setSession };

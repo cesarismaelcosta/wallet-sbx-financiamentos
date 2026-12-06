@@ -186,8 +186,10 @@ export async function logout(env: SuperbidEnv, refresh: string): Promise<boolean
       body: new URLSearchParams({ client_id: SUPERBID_CLIENT_ID, refresh_token: refresh }).toString(),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    if (!res.ok) console.warn(`[superbid] logout recusado: HTTP ${res.status}`);
     return res.ok;
-  } catch {
+  } catch (err) {
+    console.warn(`[superbid] logout falhou: ${(err as Error).message}`);
     return false;
   }
 }
