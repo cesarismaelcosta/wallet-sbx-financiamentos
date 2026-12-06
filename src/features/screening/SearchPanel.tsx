@@ -19,7 +19,7 @@
  * @author Claude
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Bell, CheckCircle2, Clock, History, ListRestart, Loader2, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -83,6 +83,18 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
     const timer = setInterval(() => void load(), running ? 5000 : 30000);
     return () => clearInterval(timer);
   }, [running, load]);
+
+  // Busca terminou: relê na hora (Última busca e Buscas anteriores), sem esperar a próxima leitura
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running) void load();
+    wasRunning.current = running;
+  }, [running, load]);
+
+  // Painel aberto: relê as buscas na hora
+  useEffect(() => {
+    if (open) void load();
+  }, [open, load]);
 
   // Busca concluída depois do último carregamento da tela
   const hasNewData = !!last && last.status === "success" && !!last.finished_at && new Date(last.finished_at).getTime() > loadedAt;
