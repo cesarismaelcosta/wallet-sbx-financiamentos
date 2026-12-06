@@ -26,7 +26,7 @@
  *   da busca (não só a página), um por um, em painel lateral só com o andamento e os erros. Volta do login: a janela (individual ou em
  *   lote) reabre na hora, por cima da lista carregando, e continua a ação se já tinha sido pedida.
  * - FIPE (carros e caminhões; só no nosso banco): linha própria com código, valor e % do lote
- *   (`FipeLine`); "escolher versão (N)" e "FIPE não encontrada" abrem `FipeDialog`. "Consultar FIPE" nas abas
+ *   (`FipeLine`); "escolher versão (N)" e "FIPE não encontrada" abrem `FipeDialog`. "Consultar FIPE" (Pré-selecionados, Habilitados e Habilitado com erro) nas abas
  *   Pré-selecionados (só nela: aprovado já tem FIPE) consulta todos os lotes da aba ainda sem FIPE, de 5 em 5 (o contador
  *   desce e o ícone gira; Edge Function fipe-lookup; a consulta gratuita aceita 500 por dia). Sem
  *   pendentes, vira "Reconsultar FIPE" (mais de uma versão ou não encontrada).
@@ -230,7 +230,7 @@ function ScreeningOffersPage() {
   const [tabAll, setTabAll] = useState<ScreeningOffer[]>([]);
   useEffect(() => {
     setTabAll([]);
-    if (searches.length === 0 || expired || (status !== "preselected" && status !== "approved")) return;
+    if (searches.length === 0 || expired || !["preselected", "approved", "enabled", "enabled_error"].includes(status)) return;
     let alive = true;
     fetchAllScreeningOffers(selectedSearch, status, false, order, terms, eventFilter?.id ?? null, managerFilter?.id ?? null, sellerFilter?.id ?? null)
       .then((all) => { if (alive) setTabAll(all); })
@@ -246,7 +246,9 @@ function ScreeningOffersPage() {
     setPendingBatch(null);
   }, [pendingBatch, status, tabAll]);
 
-  const fipeTab = status === "preselected" && !expired;
+  // Consultar FIPE: Pré-selecionados, Habilitados e Habilitado com erro (06/12: os habilitados pela
+  // Superbid entravam sem consulta; com Código Fipe na Superbid, a consulta é por ele)
+  const fipeTab = ["preselected", "enabled", "enabled_error"].includes(status) && !expired;
   const fipeNew = fipeTab ? tabAll.filter((o) => isFipeSearch(o) && !o.fipe?.status) : [];
   const fipeRetry = fipeTab ? tabAll.filter((o) => isFipeSearch(o) && (o.fipe?.status === "options" || o.fipe?.status === "not_found")) : [];
   const fipePending = fipeNew.length ? fipeNew : fipeRetry;
@@ -432,8 +434,8 @@ function ScreeningOffersPage() {
               Habilitar todos{batchOffers.length ? ` (${batchOffers.length})` : ""}
             </Button>
           )}
-          {canReview && status === "preselected" && !expired && (
-            <Button variant="outline" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title={fipeRetrying ? "Consulta de novo todos os pré-selecionados com mais de uma versão ou FIPE não encontrada" : "Consulta a FIPE de todos os pré-selecionados ainda sem FIPE"} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
+          {canReview && fipeTab && (
+            <Button variant="outline" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title={fipeRetrying ? "Consulta de novo todos os lotes da aba com mais de uma versão ou FIPE não encontrada" : "Consulta a FIPE de todos os lotes da aba ainda sem FIPE (com Código Fipe na Superbid, por ele)"} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
               <RefreshCw className={`mr-2 h-4 w-4 ${fipeBusy ? "animate-spin" : ""}`} />
               {fipeBusy ? "Consultando FIPE…" : fipeRetrying ? "Reconsultar FIPE" : "Consultar FIPE"}{fipeLeft ? ` (${fipeLeft})` : ""}
             </Button>

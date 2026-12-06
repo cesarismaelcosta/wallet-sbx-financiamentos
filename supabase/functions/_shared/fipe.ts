@@ -43,7 +43,7 @@ export type FipeCandidate = {
 export type FipeLookup = {
   status: "found" | "options" | "not_found";
   reason: string | null;
-  source: "parallelum" | "fipe" | null;
+  source: "parallelum" | "fipe" | "superbid_code" | null;
   brand: string | null;
   search: string | null;
   candidates: FipeCandidate[];
@@ -344,14 +344,30 @@ export type FipeTarget = {
   fipe_code: string | null;
 };
 
+/** Código Fipe como vem da Superbid ("005530-1" ou "0055301") → "005530-1"; inválido = null. */
+export function normalizeFipeCode(code: string | null | undefined): string | null {
+  const digits = String(code ?? "").replace(/\D/g, "");
+  return digits.length === 7 ? `${digits.slice(0, 6)}-${digits.slice(6)}` : null;
+}
+
 /**
- * FIPE de um lote do Screening: busca pelo título e ano; se a Superbid já mandou o Código Fipe e ele
- * está entre as versões achadas, fica só ele. Sem ano no lote = not_found (year_missing).
+ * FIPE de um lote do Screening. Código Fipe preenchido na Superbid (06/12): consulta direto por ele
+ * e o ano do lote; código que não existe na FIPE = volta para a busca pelo título. Sem código: busca
+ * pelo título e ano. Sem ano no lote = not_found (year_missing).
  * `source_unavailable` não deve ser gravado (o lote fica pendente para a próxima tentativa).
  */
 export async function resolveFipe(t: FipeTarget): Promise<FipeLookup> {
   if (!t.model_year || !t.title.trim()) {
     return { status: "not_found", reason: "year_missing", source: null, brand: null, search: null, candidates: [] };
+  }
+  const code = normalizeFipeCode(t.fipe_code);
+  if (code) {
+    try {
+      const c = await lookupFipeByCode(t.vehicle_type, code, t.model_year);
+      if (c) return { status: "found", reason: null, source: "superbid_code", brand: c.brand, search: code, candidates: [c] };
+    } catch {
+      return { status: "not_found", reason: "source_unavailable", source: null, brand: null, search: null, candidates: [] };
+    }
   }
   let r = await lookupFipe(t.vehicle_type, t.title, t.model_year, t.description ?? "");
   // Não achou na tabela da busca: tenta a outra (ex.: Kia Bongo, utilitário, na busca Caminhões)
@@ -359,7 +375,7 @@ export async function resolveFipe(t: FipeTarget): Promise<FipeLookup> {
     const other = await lookupFipe(otherType(t.vehicle_type), t.title, t.model_year, t.description ?? "");
     if (other.status !== "not_found") r = other;
   }
-  const given = t.fipe_code && /^\d{6}-\d$/.test(t.fipe_code) ? t.fipe_code : null;
+  const given = code;
   const match = given ? r.candidates.find((c) => c.fipe_code === given) : undefined;
   if (match) return { ...r, status: "found", reason: null, candidates: [match] };
   return r;

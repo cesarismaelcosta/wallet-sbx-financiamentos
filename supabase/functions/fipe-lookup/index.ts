@@ -2,7 +2,7 @@
  * @fileoverview Edge Function: FIPE-LOOKUP — consulta manual da FIPE dos lotes do Screening
  * @path supabase/functions/fipe-lookup/index.ts
  *
- * Botão "Consultar FIPE" das abas Pré-selecionados e Aprovados (legado e falhas da consulta do
+ * Botão "Consultar FIPE" das abas Pré-selecionados, Habilitados e Habilitado com erro (legado e falhas da consulta do
  * motor). Só essas abas: a consulta gratuita (parallelum) aceita 500 por dia, sem token.
  *
  * POST { action: "lookup", screening_offer_ids: uuid[] (1 a 25) }

@@ -45,7 +45,7 @@
  * 4. expire: data de fim vencida (`close_screening_expired_offers`), sem chamar a Superbid:
  *    Pré-selecionado e Fora dos filtros somem da tela; Habilitado vira "Habilitado encerrado".
  * 5. FIPE (depois da última busca, no tempo que sobrou da etapa; até FIPE_BATCH lotes):
- *    pré-selecionados e aprovados ainda sem consulta → `_shared/fipe.ts` (resolveFipe) →
+ *    pré-selecionados, aprovados e habilitados (20261206200000) ainda sem consulta → `_shared/fipe.ts` (resolveFipe; com Código Fipe da Superbid, por ele) →
  *    `save_screening_offer_fipe`. Pré-selecionado com valor abaixo do % mínimo da FIPE da busca
  *    (`min_fipe_percent`) vai para Fora dos filtros (below_fipe). Falha não derruba a execução; o
  *    que ficar pendente sai na próxima ou no botão "Consultar FIPE" (Edge Function fipe-lookup).
