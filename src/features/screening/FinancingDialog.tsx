@@ -235,7 +235,8 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
           <Button variant="outline" className="rounded-none text-xs" onClick={onClose}>Cancelar</Button>
           <Button
             className="cta-gradient rounded-none border-0 text-xs text-white"
-            disabled={saving || ws.loggingIn || (action === "reject" && !reason.trim())}
+            disabled={saving || ws.loggingIn || !ws.loggedHere || (action === "reject" && !reason.trim())}
+            title={ws.loggedHere ? undefined : "Entre no Webdesk primeiro"}
             onClick={() => void confirm()}
           >
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {texts.button}

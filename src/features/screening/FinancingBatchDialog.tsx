@@ -128,7 +128,7 @@ export function FinancingBatchDialog({ offers, resume, onClose, onFinished }: {
 
         <DialogFooter>
           <Button variant="outline" className="rounded-none text-xs" onClick={close} disabled={running}>{finished ? "Fechar" : "Cancelar"}</Button>
-          <Button className="cta-gradient rounded-none border-0 text-xs text-white" disabled={running || ws.loggingIn || left === 0} onClick={() => void run()}>
+          <Button className="cta-gradient rounded-none border-0 text-xs text-white" disabled={running || ws.loggingIn || !ws.loggedHere || left === 0} title={ws.loggedHere ? undefined : "Entre no Webdesk primeiro"} onClick={() => void run()}>
             {running && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Habilitar {left} lote(s)
           </Button>
         </DialogFooter>
