@@ -15,8 +15,11 @@
  * customer_zip/customer_address só quando o cadastro não tem endereço.
  *
  * --- LIMITES ---
- * Crédito até o valor do veículo menos o saldo devedor (confirmado pela FlowCredi). Elegibilidade
- * em `rules`: max_vehicle_age_years, allowed_licensing_states, min_vehicle_value.
+ * Em `rules` (sem a chave, vale o padrão): crédito até max_loan_percentage % do veículo (padrão 100)
+ * menos o saldo devedor; crédito mínimo min_loan_amount; prazo até max_term_months (padrão 70, nas
+ * parcelas da lista TERMS). Elegibilidade: max_vehicle_age_years, allowed_licensing_states,
+ * min_vehicle_value. FlowCredi (26/11/2026): LTV até 120%, até 60 meses, todas as UFs (licenciamento),
+ * veículo a partir de R$ 10 mil e crédito a partir de R$ 5 mil.
  *
  * --- PROCESSO (Process API, produto CGA) ---
  * Raiz: aceites, refId (= simulation_id), valor_credito, valor_garantia (veículo), prazo_meses, finalidade.
@@ -24,7 +27,7 @@
  * (cep, estado, cidade, logradouro, numero, bairro) do cadastro Superbid; sem cadastro, o
  * CEP e o endereço digitados. dados_garantia: placa, tipo_veiculo "Carro", uf_licenciamento,
  * propriedade_objeto, ano_fabricacao, veiculo_quitado, saldo_devedor e banco_saldo_devedor.
- * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela. Prazo até 70 meses.
+ * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
  */
 
 import { SimulationResponse, SimulationPayload, SimulationFinancials } from "../_shared/types.ts";
@@ -39,7 +42,7 @@ import {
 const PRODUCT_LABEL = "O crédito com garantia de veículo";
 
 const UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
-const TERMS = ["12", "24", "30", "36", "42", "48", "54", "60", "66", "70"]; // CGA: até 70 meses
+const TERMS = ["12", "24", "30", "36", "42", "48", "54", "60", "66", "70"]; // parcelas aceitas pela API (CGA); corte em rules.max_term_months
 const PURPOSES = ["Pagamento de dívidas", "Refinanciamento de dívidas", "Reforma de casa", "Aquisição de Bens", "Outros"];
 const PROFESSIONAL_STATUS = ["Assalariado/Registrado", "Autônomo", "Profissional Liberal", "Empresário", "Funcionário Público", "Aposentado/Pensionista"];
 const PLATE_RE = /^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/;
@@ -73,6 +76,9 @@ function eligibility(rules: FlowRules | null | undefined) {
     minYear: r.max_vehicle_age_years ? new Date().getFullYear() - Number(r.max_vehicle_age_years) : null,
     states: Array.isArray(r.allowed_licensing_states) && r.allowed_licensing_states.length ? r.allowed_licensing_states.map((x) => String(x).toUpperCase()) : null,
     minValue: r.min_vehicle_value ? Number(r.min_vehicle_value) : null,
+    maxPct: r.max_loan_percentage ? Number(r.max_loan_percentage) : 100,
+    minCredit: r.min_loan_amount ? Number(r.min_loan_amount) : 1,
+    maxTerm: r.max_term_months ? Number(r.max_term_months) : 70,
   };
 }
 
@@ -97,14 +103,14 @@ export function buildAutoEquityLead(payload: SimulationPayload, rules: FlowRules
   const quitado = sim.vehicle_paid === true;
   const saldoDevedor = quitado ? 0 : money(sim.outstanding_balance);
   if (!(saldoDevedor >= 0)) throw businessError("Informe o saldo devedor do veículo.");
-  const maxCredito = Math.floor(valorVeiculo - saldoDevedor);
-  if (!(maxCredito > 0)) throw businessError("O saldo devedor não permite crédito com este veículo em garantia.");
+  const maxCredito = Math.floor((valorVeiculo * elig.maxPct) / 100 - saldoDevedor);
+  if (!(maxCredito >= elig.minCredit)) throw businessError("O saldo devedor não permite crédito com este veículo em garantia.");
   const valorEmprestimo = money(sim.requested_value);
-  if (!(valorEmprestimo > 0) || valorEmprestimo > maxCredito) {
-    throw businessError(`O valor do crédito deve ficar entre R$ 1 e R$ ${maxCredito.toLocaleString("pt-BR")}.`);
+  if (!(valorEmprestimo >= elig.minCredit) || valorEmprestimo > maxCredito) {
+    throw businessError(`O valor do crédito deve ficar entre R$ ${elig.minCredit.toLocaleString("pt-BR")} e R$ ${maxCredito.toLocaleString("pt-BR")}.`);
   }
   const parcelas = String(Math.trunc(num(sim.installments)));
-  if (!TERMS.includes(parcelas)) throw businessError("Escolha o número de parcelas.");
+  if (!TERMS.includes(parcelas) || Number(parcelas) > elig.maxTerm) throw businessError("Escolha o número de parcelas.");
   const motivo = String(sim.loan_purpose ?? "");
   if (!PURPOSES.includes(motivo)) throw businessError("Escolha o motivo do crédito.");
 

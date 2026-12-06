@@ -3,8 +3,8 @@
  * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step2Credit.tsx
  *
  * Saldo devedor e banco do financiamento (veículo não quitado, informado no Step 1), valor do
- * crédito (até o valor do veículo menos o saldo devedor),
- * parcelas (até 70 meses) e motivo. Não há simulador de auto na FlowCredi: os dados seguem no
+ * crédito (até rules.max_loan_percentage % do veículo menos o saldo devedor, a partir de
+ * rules.min_loan_amount), parcelas (até rules.max_term_months) e motivo. Não há simulador de auto na FlowCredi: os dados seguem no
  * lead. Ficam em `data.flowInputs`.
  */
 
@@ -18,14 +18,14 @@ import { SliderCustomizado } from "@/features/financial-hub/components/shared/Sl
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
 import { FlowInputs, FlowWizardData } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
-import { TERMS, PURPOSES, OUTSTANDING_BANKS, OTHER_BANK, inputClass, labelClass, selectItemClass, digitsToMoney, maxCreditOf } from "../auto-equity.types";
-
-const MIN_CREDIT = 1000;
+import { PURPOSES, OUTSTANDING_BANKS, OTHER_BANK, inputClass, labelClass, selectItemClass, digitsToMoney, maxCreditOf, creditLimits } from "../auto-equity.types";
 
 export function Step2Credit() {
   const { state, update, back } = useWizard<FlowWizardData>();
   const data = state?.data ?? {};
   const saved: Partial<FlowInputs> = data.flowInputs ?? {};
+  // Limites da rota (rules): % do veículo, crédito mínimo e prazo máximo
+  const { maxPct, minCredit: MIN_CREDIT, terms: TERMS } = creditLimits(data.rules);
   const vehicleValue = saved.vehicle_value ?? 0;
   const paid = saved.vehicle_paid === true;
   const [balanceInput, setBalanceInput] = useState<number>(saved.outstanding_balance ?? 0);
@@ -36,18 +36,19 @@ export function Step2Credit() {
   const [otherBank, setOtherBank] = useState<string>(savedIsListed ? "" : savedBank);
   const bankName = bank === OTHER_BANK ? otherBank.trim().replace(/\s+/g, " ") : bank;
   const balance = paid ? 0 : balanceInput;
-  const maxCredit = maxCreditOf(vehicleValue, balance);
+  const maxCredit = maxCreditOf(vehicleValue, balance, maxPct);
 
   const [creditInput, setCreditInput] = useState<number>(saved.requested_value ?? 0);
   const credit = Math.min(creditInput || maxCredit, maxCredit);
-  const [term, setTerm] = useState<string>(saved.installments ? String(saved.installments) : "");
+  const [term, setTerm] = useState<string>(saved.installments && TERMS.includes(Number(saved.installments)) ? String(saved.installments) : "");
   const [purpose, setPurpose] = useState<string>(saved.loan_purpose ?? "");
 
   const valid =
     vehicleValue > 0 &&
     (paid || bankName.length >= 2) &&
     maxCredit > 0 &&
-    credit >= Math.min(MIN_CREDIT, maxCredit) &&
+    maxCredit >= MIN_CREDIT &&
+    credit >= MIN_CREDIT &&
     !!term &&
     !!purpose;
 
@@ -158,7 +159,7 @@ export function Step2Credit() {
                   />
                 </div>
               )}
-              {maxCredit <= 0 && (
+              {maxCredit < MIN_CREDIT && (
                 <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
                   O saldo devedor não permite crédito com este veículo em garantia.
                 </p>
@@ -202,7 +203,7 @@ export function Step2Credit() {
 
           {/* * Teto do crédito */}
           <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-            * Crédito até {BRL(maxCredit)} (valor do veículo menos o saldo devedor)
+            * Crédito de {BRL(MIN_CREDIT)} até {BRL(maxCredit)} ({maxPct === 100 ? "valor do veículo" : `${maxPct}% do valor do veículo`} menos o saldo devedor)
           </p>
         </div>
 

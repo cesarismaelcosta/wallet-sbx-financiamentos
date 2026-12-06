@@ -446,13 +446,13 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         {num("max_property_value", "Imóvel máximo", "Maior valor de imóvel aceito no financiamento imobiliário. Também limita os lotes mostrados na vitrine.")}
         {num("min_vehicle_value", "Veículo mínimo", "Crédito com carro (car equity): menor valor do carro dado em garantia.")}
         {num("min_financed_amount", "Financiado mínimo", "Financiamento imobiliário: menor valor que o cliente pode financiar. Vazio = R$ 10.000.")}
-        {num("min_loan_amount", "Crédito mínimo", "Crédito com imóvel (home equity): menor valor de crédito que o cliente pode pedir.")}
+        {num("min_loan_amount", "Crédito mínimo", "Home equity e car equity: menor valor de crédito que o cliente pode pedir. Vazio = R$ 1.000 no car equity.")}
         {num("min_monthly_income", "Renda mínima", "Financiamento imobiliário: menor renda mensal aceita na simulação.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Percentuais (%)</p>
       <div className="grid grid-cols-2 gap-2">
         {num("max_financing_percentage", "Máx. financiável do bem", "Financiamento imobiliário: quanto do valor do imóvel pode ser financiado. Vazio = 90%. Os limites por subcategoria têm prioridade.")}
-        {num("max_loan_percentage", "Máx. do crédito sobre o bem", "Home equity: quanto do valor do imóvel pode virar crédito. Vazio = 60%.")}
+        {num("max_loan_percentage", "Máx. do crédito sobre o bem", "Home equity: quanto do valor do imóvel pode virar crédito (vazio = 60%). Car equity: quanto do valor do carro, antes de descontar o saldo devedor (vazio = 100%).")}
       </div>
       <RowsBuilder<{ pct?: number }>
         title="Percentual máximo por tipo de imóvel"
@@ -466,7 +466,7 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Prazos (meses)</p>
       <div className="grid grid-cols-3 gap-2">
         {num("min_term_months", "Mínimo", "Financiamento imobiliário: menor prazo, em meses. Vazio = 36.")}
-        {num("max_term_months", "Máximo", "Maior prazo, em meses (financiamento imobiliário e home equity).")}
+        {num("max_term_months", "Máximo", "Maior prazo, em meses (financiamento imobiliário, home equity e car equity; no car equity vazio = 70).")}
         {num("default_term_months", "Padrão", "Prazo que já vem escolhido na simulação. Vazio = o prazo máximo.")}
         {num("term_step_months", "Passo", "De quantos em quantos meses o prazo muda no seletor. Vazio = 12.")}
         {num("min_loan_term_months", "Mínimo do crédito", "Home equity: menor prazo, em meses.")}

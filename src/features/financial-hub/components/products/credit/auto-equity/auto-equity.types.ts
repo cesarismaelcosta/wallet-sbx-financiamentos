@@ -10,7 +10,17 @@ export const UF_LIST = [
   "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
 ];
 
-export const TERMS = [12, 24, 30, 36, 42, 48, 54, 60, 66, 70]; // CGA: até 70 meses (FlowCredi)
+export const TERMS = [12, 24, 30, 36, 42, 48, 54, 60, 66, 70]; // parcelas aceitas pela API (CGA); corte em rules.max_term_months
+
+/** Limites do crédito, só pelo `rules` (sem a chave, vale o padrão): % do veículo, prazo e crédito mínimo. */
+export function creditLimits(rules: { max_loan_percentage?: number; max_term_months?: number; min_loan_amount?: number } | null | undefined) {
+  const maxTerm = rules?.max_term_months ? Number(rules.max_term_months) : 70;
+  return {
+    maxPct: rules?.max_loan_percentage ? Number(rules.max_loan_percentage) : 100,
+    minCredit: rules?.min_loan_amount ? Number(rules.min_loan_amount) : 1000,
+    terms: TERMS.filter((t) => t <= maxTerm),
+  };
+}
 
 /** Banco do financiamento quando o veículo não está quitado (texto livre na API; lista para facilitar). */
 export const OUTSTANDING_BANKS = ["Banco do Brasil", "Bradesco", "BV", "C6", "Caixa", "Creditas", "Itaú", "Pan", "Safra", "Santander", "Outros"];
@@ -58,6 +68,6 @@ export const selectItemClass =
 export const digitsToMoney = (v: string) => Number(v.replace(/\D/g, "") || "0") / 100;
 export const PLATE_RE = /^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/;
 
-/** Crédito máximo: valor do veículo menos o saldo devedor (o swagger só limita ao valor do veículo). */
-export const maxCreditOf = (vehicleValue: number, balance: number) =>
-  Math.max(0, Math.floor((vehicleValue - balance) / 100) * 100);
+/** Crédito máximo: % do veículo (rules.max_loan_percentage, padrão 100) menos o saldo devedor. */
+export const maxCreditOf = (vehicleValue: number, balance: number, maxPct = 100) =>
+  Math.max(0, Math.floor(((vehicleValue * maxPct) / 100 - balance) / 100) * 100);
