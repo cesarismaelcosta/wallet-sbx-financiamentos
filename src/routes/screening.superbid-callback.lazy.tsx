@@ -4,7 +4,8 @@
  *
  * A Superbid (Keycloak) devolve aqui com `code` e `state`. `finishSuperbidLogin` confere o state,
  * troca o código pelo token (Edge Function screening-financing) e volta para a tela de onde a
- * pessoa saiu, que reabre a janela de financiamento. Trata a volta uma vez só (useRef e, em
+ * pessoa saiu, que reabre a janela de financiamento. Login no popup (`loginWithPopup`): só manda
+ * code/state ao Screening por BroadcastChannel e fecha a janela (a troca é feita lá). Trata a volta uma vez só (useRef e, em
  * `finishSuperbidLogin`, o mesmo code reaproveita a troca em andamento).
  *
  * @author César Ismael Pereira da Costa
@@ -15,7 +16,7 @@ import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { finishSuperbidLogin } from "@/features/screening/superbid-login";
+import { finishSuperbidLogin, isPopupLogin, LOGIN_CHANNEL, type LoginMessage } from "@/features/screening/superbid-login";
 import { ScreeningError, screeningErrorMessage } from "@/features/screening/screening-api";
 
 export const Route = createLazyFileRoute("/screening/superbid-callback")({
@@ -31,6 +32,16 @@ function SuperbidCallbackPage() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    // Popup: só avisa o Screening (que faz a troca pelo token) e fecha esta janela
+    if (isPopupLogin()) {
+      const params = new URLSearchParams(window.location.search);
+      const msg: LoginMessage = { type: "superbid-login", code: params.get("code"), state: params.get("state"), error: params.get("error") };
+      const channel = new BroadcastChannel(LOGIN_CHANNEL);
+      channel.postMessage(msg);
+      channel.close();
+      window.close();
+      return;
+    }
     finishSuperbidLogin(new URLSearchParams(window.location.search))
       .then((back) => {
         window.history.replaceState(null, "", back);

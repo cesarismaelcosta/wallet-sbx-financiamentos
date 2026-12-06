@@ -8,10 +8,10 @@
  * - reject (aba Habilitados): idem, com motivo obrigatório → Retirado.
  * FIPE (só no nosso banco, não vai para a Superbid): mostra a gravada e o % do valor do lote; sem
  * consulta, "Consultar FIPE"; com mais de uma versão, a pessoa escolhe (Edge Function fipe-lookup).
- * Login da Superbid (`superbid-login.ts`) no ambiente escolhido: os lotes do Screening são de
- * produção; staging serve para teste. Sessão vencida ou de outro ambiente → vai para o login de
- * novo; antes, guarda lote, ação, aba e motivo em FINANCING_PENDING_KEY (sessionStorage) para a
- * tela reabrir a janela na volta.
+ * Login do Webdesk (`superbid-login.ts`) no ambiente escolhido, numa janela pequena (popup): esta
+ * janela fica aberta e, na ação sem sessão (ou vencida), o login abre e a ação continua sozinha.
+ * Os lotes do Screening são de produção; staging serve para teste. Popup bloqueado: login na
+ * página inteira; antes, guarda lote, ação, aba e motivo em FINANCING_PENDING_KEY para reabrir.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -28,7 +28,7 @@ import {
   chooseOfferFipe, fipePercent, formatMoney, lookupOffersFipe, ScreeningError, setOfferFinancing,
   type FinancingAction, type ScreeningFipe, type ScreeningOffer, type ScreeningStatus,
 } from "@/features/screening/screening-api";
-import { getSuperbidSession, requireSuperbidToken, startSuperbidLogin, superbidLogout, type SuperbidEnv } from "@/features/screening/superbid-login";
+import { clearSuperbidSession, ensureSuperbidToken, getSuperbidSession, superbidLogout, type SuperbidEnv } from "@/features/screening/superbid-login";
 
 export const FINANCING_PENDING_KEY = "screening.financing.pending";
 const ENV_KEY = "screening.superbid.env";
@@ -121,10 +121,22 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
     try { sessionStorage.setItem(FINANCING_PENDING_KEY, JSON.stringify(pending)); } catch { /* aba sem storage */ }
   };
   const returnTo = () => window.location.pathname + window.location.search;
-  const login = () => {
-    savePending();
-    void startSuperbidLogin(env, returnTo());
+  const [loggingIn, setLoggingIn] = useState(false);
+  /** Token do Webdesk: login no popup se preciso (a janela fica aberta); popup bloqueado = página inteira. */
+  const getToken = async (): Promise<string | null> => {
+    setLoggingIn(true);
+    try {
+      const token = await ensureSuperbidToken(env, returnTo(), savePending);
+      setSession(getSuperbidSession());
+      return token;
+    } catch (err) {
+      toast.error(err instanceof ScreeningError ? err.message : "Não foi possível entrar no Webdesk. Tente de novo.");
+      return null;
+    } finally {
+      setLoggingIn(false);
+    }
   };
+  const login = () => { void getToken(); };
   const logout = async () => {
     await superbidLogout();
     setSession(null);
@@ -177,24 +189,27 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
     }
     setSaving(true);
     try {
-      // Sem sessão ou vencida: vai para o login (a página sai daqui) e reabre na volta
-      savePending();
-      const token = await requireSuperbidToken(env, returnTo());
+      // Sem sessão ou vencida: login no popup e continua (a pessoa não clica de novo)
+      let token = await getToken();
       if (!token) return;
+      const run = (t: string) => setOfferFinancing(offer.id, action, t, action === "reject" ? reason.trim() : undefined);
+      let r;
+      try {
+        r = await run(token);
+      } catch (err) {
+        const e = err as ScreeningError;
+        if (!(e instanceof ScreeningError && (e.code === "superbid_session_expired" || e.code === "superbid_login_required"))) throw err;
+        // Sessão recusada pela Superbid: entra de novo (popup) e tenta uma vez mais
+        clearSuperbidSession();
+        token = await getToken();
+        if (!token) return;
+        r = await run(token);
+      }
       clearFinancingPending();
-      const r = await setOfferFinancing(offer.id, action, token, action === "reject" ? reason.trim() : undefined);
       toast.success(r.verified ? texts.done : `${texts.done} A oferta pública ainda não mostrou a alteração.`);
       onDone(offer, r.status);
     } catch (err) {
       const e = err as ScreeningError;
-      if (e instanceof ScreeningError && (e.code === "superbid_session_expired" || e.code === "superbid_login_required")) {
-        // Sessão recusada pela Superbid: entra de novo e volta para esta janela
-        toast.error(e.message);
-        await superbidLogout();
-        savePending();
-        void startSuperbidLogin(env, returnTo());
-        return;
-      }
       toast.error(e instanceof ScreeningError ? e.message : "Não foi possível concluir. Tente novamente.");
     } finally {
       setSaving(false);
@@ -276,8 +291,8 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
                 ))}
               </div>
               {!loggedHere && (
-                <Button variant="outline" className="rounded-none text-xs" onClick={login}>
-                  <LogIn className="mr-2 h-4 w-4" /> Entrar no Webdesk ({env === "production" ? "produção" : "staging"})
+                <Button variant="outline" className="rounded-none text-xs" onClick={login} disabled={loggingIn}>
+                  {loggingIn ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LogIn className="mr-2 h-4 w-4" />} Entrar no Webdesk ({env === "production" ? "produção" : "staging"})
                 </Button>
               )}
             </div>
@@ -301,7 +316,7 @@ export function FinancingDialog({ request, onClose, onDone, onFipeChanged }: {
           <Button variant="outline" className="rounded-none text-xs" onClick={onClose}>Cancelar</Button>
           <Button
             className="cta-gradient rounded-none border-0 text-xs text-white"
-            disabled={saving || !loggedHere || (action === "reject" && !reason.trim())}
+            disabled={saving || loggingIn || (action === "reject" && !reason.trim())}
             onClick={() => void confirm()}
           >
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} {texts.button}

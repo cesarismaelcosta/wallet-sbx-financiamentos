@@ -8,6 +8,8 @@
  * `screening-financing` (o Keycloak não libera CORS para o nosso domínio).
  * Token: só no sessionStorage desta aba (some ao fechar), renovado pela mesma Edge Function.
  * Ambiente da Superbid: escolhido na janela (os lotes do Screening são de produção; staging, para teste).
+ * Login: numa janela pequena (`loginWithPopup`); a página de volta avisa o Screening por
+ * BroadcastChannel e fecha, sem recarregar a tela. Popup bloqueado: login na própria página.
  * Sessão: fica ativa enquanto o Screening estiver aberto (`startSuperbidKeepAlive`, chamada pelo
  * ScreeningAuthContext, renova antes de vencer); "Sair" do Screening também sai da Superbid
  * (`superbidLogout`, encerra a sessão no Keycloak → sai do Webdesk). Sessão vencida que não renova
@@ -54,18 +56,83 @@ export function clearSuperbidSession() {
   try { sessionStorage.removeItem(SESSION_KEY); } catch { /* aba sem storage */ }
 }
 
-/** Vai para o login da Superbid; volta em `returnTo` (caminho do Screening). */
-export async function startSuperbidLogin(env: SuperbidEnv, returnTo: string) {
+/** Prepara o login (PKCE e state guardados nesta aba) e devolve o endereço do login da Superbid. */
+async function authUrl(env: SuperbidEnv, returnTo: string, popup: boolean): Promise<string> {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
   const back = returnTo.startsWith("/screening") && !returnTo.startsWith("//") ? returnTo : "/screening";
-  sessionStorage.setItem(PENDING_KEY, JSON.stringify({ verifier, state, env, back }));
+  sessionStorage.setItem(PENDING_KEY, JSON.stringify({ verifier, state, env, back, popup }));
   const q = new URLSearchParams({
     client_id: "platform-client", response_type: "code", scope: "openid", redirect_uri: redirectUri(),
     code_challenge: challenge, code_challenge_method: "S256", state,
   });
-  window.location.assign(`${SSO[env]}/auth?${q}`);
+  return `${SSO[env]}/auth?${q}`;
+}
+
+/** Vai para o login da Superbid na própria página; volta em `returnTo` (reserva do popup bloqueado). */
+export async function startSuperbidLogin(env: SuperbidEnv, returnTo: string) {
+  window.location.assign(await authUrl(env, returnTo, false));
+}
+
+/** Canal entre a janelinha do login e o Screening (mesma origem; não depende de window.opener). */
+export const LOGIN_CHANNEL = "screening-superbid-login";
+export type LoginMessage = { type: "superbid-login"; code: string | null; state: string | null; error: string | null };
+
+/** Login aberto no popup? (a página de volta lê o que a aba de origem guardou antes de abrir). */
+export function isPopupLogin(): boolean {
+  return !!read<{ popup?: boolean }>(PENDING_KEY)?.popup;
+}
+
+/**
+ * Login da Superbid numa janela pequena (popup), sem sair do Screening. A página de volta manda
+ * code/state por BroadcastChannel e fecha; aqui a troca pelo token é feita (finishSuperbidLogin).
+ * true = logado; false = a pessoa fechou a janela. Erro "popup_blocked" = navegador bloqueou.
+ */
+export async function loginWithPopup(env: SuperbidEnv, returnTo: string): Promise<boolean> {
+  // Abre já (no clique), senão o navegador bloqueia; o endereço do login vem logo depois
+  const w = window.open("", "superbid-login", "popup,width=520,height=680");
+  if (!w) throw new Error("popup_blocked");
+  w.location.href = await authUrl(env, returnTo, true);
+  return await new Promise<boolean>((resolve, reject) => {
+    const channel = new BroadcastChannel(LOGIN_CHANNEL);
+    let done = false;
+    const finish = (fn: () => void) => {
+      if (done) return;
+      done = true;
+      window.clearInterval(timer);
+      channel.close();
+      fn();
+    };
+    channel.onmessage = (e: MessageEvent<LoginMessage>) => {
+      if (e.data?.type !== "superbid-login") return;
+      if (e.data.error || !e.data.code) return finish(() => reject(new Error("superbid_login_failed")));
+      const params = new URLSearchParams({ code: e.data.code, state: e.data.state ?? "" });
+      finishSuperbidLogin(params).then(() => finish(() => resolve(true)), (err) => finish(() => reject(err)));
+    };
+    // Janela fechada sem login
+    const timer = window.setInterval(() => { if (w.closed) window.setTimeout(() => finish(() => resolve(false)), 1500); }, 500);
+  });
+}
+
+/**
+ * Token válido no ambiente pedido; sem sessão, vencida ou de outro ambiente, abre o login no popup
+ * e continua. null = a pessoa fechou o login. Popup bloqueado: login na própria página (sai daqui).
+ */
+export async function ensureSuperbidToken(env: SuperbidEnv, returnTo: string, beforeRedirect?: () => void): Promise<string | null> {
+  const s = getSuperbidSession();
+  const token = s && s.environment === env ? await validSuperbidToken() : null;
+  if (token) return token;
+  clearSuperbidSession();
+  try {
+    if (!(await loginWithPopup(env, returnTo))) return null;
+  } catch (err) {
+    if ((err as Error).message !== "popup_blocked") throw err;
+    beforeRedirect?.();
+    await startSuperbidLogin(env, returnTo);
+    return null;
+  }
+  return getSuperbidSession()?.access_token ?? null;
 }
 
 // Volta do login em andamento (pelo code): a mesma volta processada de novo (ex.: efeito do React
@@ -82,7 +149,7 @@ export function finishSuperbidLogin(params: URLSearchParams): Promise<string> {
 }
 
 async function exchangeOnce(params: URLSearchParams): Promise<string> {
-  const pending = read<{ verifier: string; state: string; env: SuperbidEnv; back: string }>(PENDING_KEY);
+  const pending = read<{ verifier: string; state: string; env: SuperbidEnv; back: string; popup?: boolean }>(PENDING_KEY);
   sessionStorage.removeItem(PENDING_KEY);
   const code = params.get("code");
   if (!pending || !code || params.get("state") !== pending.state) throw new Error("superbid_login_failed");
