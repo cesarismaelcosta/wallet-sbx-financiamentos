@@ -122,7 +122,7 @@ import { createLazyFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { 
   Loader2, Plus, RefreshCw, ShieldCheck, UserCheck, 
-  UserX, UserCog, Info, Filter, ChevronDown, Settings2, History, KeyRound, Inbox 
+  UserX, UserCog, ToggleLeft, ToggleRight, Info, Filter, ChevronDown, Settings2, History, KeyRound, Inbox 
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -515,12 +515,12 @@ function UsuariosPage() {
 
   async function toggleActive(u: BackofficeUserRow) {
     if (backofficeUser?.email?.toLowerCase() === u.email.toLowerCase()) {
-      toast.error("Você não pode desativar seu próprio usuário.");
+      toast.error("Você não pode inativar seu próprio usuário.");
       return;
     }
     try {
       await callManage({ action: "set_active", id: u.id, is_active: !u.is_active });
-      toast.success(`Usuário ${!u.is_active ? 'ativado' : 'desativado'} com sucesso.`);
+      toast.success(`Usuário ${!u.is_active ? 'ativado' : 'inativado'} com sucesso.`);
       load();
     } catch (caught: unknown) {
       const e = caught as Error;
@@ -1090,7 +1090,7 @@ function UsuariosPage() {
                           <Button variant="ghost" size="sm" onClick={() => openSbxLogin(u)} className="rounded-none hover:bg-accent text-foreground font-medium text-xs h-8">
                             <GradientIcon icon={KeyRound} size={12} className="mr-1" /> Login Superbid
                           </Button>
-                          {/* [AUDITORIA]: botão Histórico sempre visível, colado ao Ativar/Desativar (mesma posição em todas as linhas) */}
+                          {/* [AUDITORIA]: botão Histórico sempre visível, colado ao Ativar/Inativar (mesma posição em todas as linhas) */}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -1101,9 +1101,9 @@ function UsuariosPage() {
                           </Button>
                           <Button variant="ghost" size="sm" onClick={() => toggleActive(u)} disabled={isMe} className="rounded-none hover:bg-accent text-foreground font-medium text-xs h-8">
                             {u.is_active ? (
-                              <><UserX className="mr-1 h-3 w-3 text-destructive" /> Desativar</>
+                              <><ToggleLeft className="mr-1 h-4 w-4 text-destructive" /> Inativar</>
                             ) : (
-                              <><UserCheck className="mr-1 h-3 w-3 text-success" /> Ativar</>
+                              <><ToggleRight className="mr-1 h-4 w-4 text-success" /> Ativar</>
                             )}
                           </Button>
                         </div>
@@ -1134,7 +1134,7 @@ function UsuariosPage() {
 /**
  * @component UserHistoryPanel
  * @description Painel lateral aberto pelo botão "Histórico" da linha do usuário (só admin;
- * o botão fica sempre visível, entre Permissões e Ativar/Desativar).
+ * o botão fica sempre visível, entre Permissões e Ativar/Inativar).
  * Mesmo padrão do painel da Auditoria: Sheet lateral (tela cheia no celular),
  * tokens bg-card/text-foreground/border-border (modo claro e escuro).
  *

@@ -83,20 +83,12 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Loader2, Plus, RefreshCw, BellOff, BellRing, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, ToggleLeft, ToggleRight, Trash2, UserCheck, UserRound, UserX } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { FormSheet, FormSheetSection } from "@/components/backoffice/FormSheet";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -123,6 +115,7 @@ function AlertsPage() {
   const [isSaving, setIsSaving] = useState(false);
   
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [registerError, setRegisterError] = useState<string | null>(null);
   const [registerData, setRegisterData] = useState({ 
     name: "", 
     email: "" 
@@ -144,23 +137,31 @@ function AlertsPage() {
     setLoading(false);
   }
 
+  function openRegister() {
+    setRegisterData({ name: "", email: "" });
+    setRegisterError(null);
+    setRegisterOpen(true);
+  }
+
+  /** Cadastra. Os erros ficam no painel (acima do rodapé) e o painel não fecha. */
   async function handleRegister() {
-    if (!registerData.name || !registerData.email) {
-      toast.error("Preencha o nome e o e-mail.");
+    if (!registerData.name.trim() || !registerData.email.trim()) {
+      setRegisterError("Preencha o nome e o e-mail.");
       return;
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(registerData.email)) {
-      toast.error("Insira um e-mail válido.");
+    if (!emailRegex.test(registerData.email.trim())) {
+      setRegisterError("Insira um e-mail válido.");
       return;
     }
 
+    setRegisterError(null);
     setIsSaving(true);
     try {
       // ✨ [ZERO-TRUST]: Criação via RPC
       const { error } = await supabase.rpc('create_backoffice_alert', {
-        p_name: registerData.name,
+        p_name: registerData.name.trim(),
         p_email: registerData.email.toLowerCase().trim()
       });
 
@@ -173,9 +174,9 @@ function AlertsPage() {
     } catch (caught: unknown) {
       const e = caught as Error & { code?: string }; // erro do Postgres traz code (23505 = duplicado)
       if (e.message === 'email_in_use' || e.message?.includes('duplicate key') || e.code === '23505') {
-        toast.error("Este e-mail já está cadastrado.");
+        setRegisterError("Este e-mail já está cadastrado.");
       } else {
-        toast.error("Erro ao cadastrar destinatário.");
+        setRegisterError("Erro ao cadastrar destinatário.");
       }
     } finally {
       setIsSaving(false);
@@ -192,7 +193,7 @@ function AlertsPage() {
 
       if (error) throw error;
       
-      toast.success(`Alerta ${!r.is_active ? 'ativado' : 'desativado'} para ${r.name}.`);
+      toast.success(`Destinatário ${!r.is_active ? 'ativado' : 'inativado'}: ${r.name}.`);
       load();
     } catch (caught: unknown) {
       const e = caught as Error; // erros do Supabase/edge trazem message 
@@ -234,52 +235,9 @@ function AlertsPage() {
 
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <Dialog open={registerOpen} onOpenChange={setRegisterOpen}>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm" className="rounded-none border-border text-foreground shadow-xs text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">
-                  <Plus className="mr-2 h-4 w-4" /> Cadastrar E-mail
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:rounded-none bg-card border-border">
-                <DialogHeader>
-                  <DialogTitle className="text-foreground text-base">Novo Destinatário de Alerta</DialogTitle>
-                  <DialogDescription className="text-muted-foreground text-xs">Cadastre um membro da equipe técnica para receber logs de falhas.</DialogDescription>
-                </DialogHeader>
-
-                <div className="space-y-4 py-4 text-xs">
-                  <div className="space-y-2">
-                    <Label className="text-foreground text-xs">Nome ou Setor (ex: Squad DevOps)</Label>
-                    <Input
-                      value={registerData.name}
-                      placeholder="Ex: João da Silva"
-                      onChange={(e) => setRegisterData({ ...registerData, name: e.target.value })}
-                      className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
-                    />
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <Label className="text-foreground text-xs">E-mail Completo</Label>
-                    <Input
-                      type="email"
-                      placeholder="devops@suaempresa.com"
-                      value={registerData.email}
-                      onChange={(e) => setRegisterData({ ...registerData, email: e.target.value })}
-                      className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
-                    />
-                  </div>
-                </div>
-
-                <DialogFooter>
-                  <Button variant="outline" className="rounded-none border-border text-foreground text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary" onClick={() => setRegisterOpen(false)}>
-                    Cancelar
-                  </Button>
-                  <Button onClick={handleRegister} disabled={isSaving} className="cta-gradient border-0 rounded-none text-white font-medium text-xs">
-                    {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
-                    Cadastrar
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+            <Button variant="outline" size="sm" onClick={openRegister} className="rounded-none border-border text-foreground shadow-xs text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">
+              <Plus className="mr-2 h-4 w-4" /> Cadastrar E-mail
+            </Button>
           )}
 
           <Button size="sm" onClick={load} disabled={loading} className="cta-gradient border-0 rounded-none text-white text-xs">
@@ -328,8 +286,8 @@ function AlertsPage() {
                           r.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"
                         }`}
                       >
-                        {r.is_active ? <BellRing className="h-3 w-3" /> : <BellOff className="h-3 w-3" />}
-                        {r.is_active ? "Ativo" : "Pausado"}
+                        {r.is_active ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}
+                        {r.is_active ? "Ativo" : "Inativo"}
                       </span>
                     </td>
                     
@@ -337,7 +295,7 @@ function AlertsPage() {
                       {isAdmin && (
                         <div className="flex justify-end gap-1">
                           <Button variant="ghost" size="sm" onClick={() => toggleActive(r)} className="h-8 px-2 text-xs rounded-none hover:bg-accent text-foreground font-medium">
-                            {r.is_active ? "Pausar" : "Ativar"}
+                            {r.is_active ? <><ToggleLeft className="mr-1 h-4 w-4 text-destructive" /> Inativar</> : <><ToggleRight className="mr-1 h-4 w-4 text-success" /> Ativar</>}
                           </Button>
                           <Button variant="ghost" size="icon" onClick={() => handleDelete(r.id)} className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10 rounded-none">
                             <Trash2 className="h-4 w-4" />
@@ -352,6 +310,42 @@ function AlertsPage() {
           </table>
         </div>
       </div>
+      {/* Cadastro: painel lateral do backoffice (FormSheet) */}
+      <FormSheet
+        open={registerOpen}
+        onClose={() => setRegisterOpen(false)}
+        section="Configuração"
+        title="Novo destinatário"
+        description="Membro da equipe técnica que recebe os avisos de falha do sistema."
+        error={registerError}
+        saving={isSaving}
+        submitLabel="Cadastrar"
+        onSubmit={() => void handleRegister()}
+      >
+        <FormSheetSection title="Destinatário" icon={<UserRound className="h-3.5 w-3.5" />}>
+          <div className="space-y-1">
+            <Label className="text-foreground text-xs">Nome ou setor *</Label>
+            <Input
+              value={registerData.name}
+              placeholder="Ex.: Squad DevOps"
+              maxLength={120}
+              onChange={(e) => setRegisterData({ ...registerData, name: e.target.value })}
+              className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-foreground text-xs">E-mail *</Label>
+            <Input
+              type="email"
+              placeholder="devops@suaempresa.com"
+              maxLength={200}
+              value={registerData.email}
+              onChange={(e) => setRegisterData({ ...registerData, email: e.target.value })}
+              className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
+            />
+          </div>
+        </FormSheetSection>
+      </FormSheet>
     </div>
   );
 }
