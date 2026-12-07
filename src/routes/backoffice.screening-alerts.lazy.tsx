@@ -7,7 +7,8 @@
  * ativa/inativa (sem exclusão). Cada destinatário escolhe dias, buscas e alertas (AlertSettingsEditor).
  * Regras de envio (screening-daily): só nos dias marcados (o aviso de falha sai todo dia); "novos"
  * desde o último envio da pessoa; mesmo e-mail aqui e em Usuários = um e-mail só, com os alertas somados.
- * Mesmo padrão visual da tela Usuários (cabeçalho, tabela em cartão, diálogo de cadastro).
+ * Mesmo padrão visual da tela Usuários (cabeçalho, tabela em cartão). Cadastro e edição no painel lateral
+ * do backoffice (FormSheet, padrão dos painéis do Screening).
  *
  * Banco (migração 20261207100000; só admin do backoffice, is_current_user_backoffice_admin):
  *   get_screening_recipients()               -> { ok, recipients[], searches[] }
@@ -21,14 +22,14 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight, UserCheck, UserX } from "lucide-react";
+import { Mail, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight, UserCheck, UserRound, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormSheet, FormSheetSection } from "@/components/backoffice/FormSheet";
 import { AlertSettingsEditor, sendSettingsError } from "@/features/screening/AlertSettingsEditor";
 import {
   alertsSummary,
@@ -111,7 +112,7 @@ function ScreeningAlertsPage() {
     setDraft(d);
   };
 
-  /** Cadastra ou edita. No diálogo, o erro fica no topo e o diálogo não fecha. */
+  /** Cadastra ou edita. No painel, o erro fica acima do rodapé e o painel não fecha. */
   const save = async (d: Draft, fromDialog: boolean) => {
     const invalid = sendSettingsError(d);
     if (invalid) {
@@ -211,53 +212,49 @@ function ScreeningAlertsPage() {
       </div>
 
       {/* Cadastro / edição */}
-      <Dialog open={!!draft} onOpenChange={(o) => { if (!o) setDraft(null); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-none border-border bg-card shadow-lg sm:max-w-xl sm:rounded-none">
-          <DialogHeader>
-            <DialogTitle className="text-base text-foreground">{draft?.id ? "Editar destinatário" : "Novo destinatário"}</DialogTitle>
-          </DialogHeader>
-          {dialogError && <div role="alert" className="rounded-none border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{dialogError}</div>}
-          {draft && (
-            <div className="space-y-5 pt-1 text-xs">
-              <section className="space-y-3">
-                <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Dados</h2>
-                <div className="space-y-1">
-                  <Label className="text-xs text-foreground">Nome *</Label>
-                  <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={120} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-foreground">E-mail *</Label>
-                  <Input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} type="email" maxLength={200} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-foreground">Observação</Label>
-                  <Textarea value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} maxLength={500} rows={2} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
-                </div>
-                <Label className="flex cursor-pointer items-center gap-2 text-xs font-normal text-foreground">
-                  <Switch checked={draft.is_active} onCheckedChange={(c) => setDraft({ ...draft, is_active: c })} />
-                  Ativo
-                </Label>
-              </section>
-              <section className="space-y-3">
-                <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Envio</h2>
-                <AlertSettingsEditor
-                  value={draft}
-                  searches={searches}
-                  disabled={saving}
-                  lastSentAt={draft.id ? draft.last_digest_sent_at ?? null : undefined}
-                  onChange={(next) => setDraft({ ...draft, ...next })}
-                />
-              </section>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" className="rounded-none border-border text-xs" disabled={saving} onClick={() => setDraft(null)}>Cancelar</Button>
-            <Button className="cta-gradient rounded-none border-0 text-xs font-medium text-white" disabled={saving || !draft} onClick={() => draft && void save(draft, true)}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Salvar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <FormSheet
+        open={!!draft}
+        onClose={() => setDraft(null)}
+        section="Screening"
+        title={draft?.id ? "Editar destinatário" : "Novo destinatário"}
+        description="Recebe o e-mail diário do Screening sem ter acesso ao módulo."
+        error={dialogError}
+        saving={saving}
+        submitDisabled={!draft}
+        onSubmit={() => draft && void save(draft, true)}
+      >
+        {draft && (
+          <>
+            <FormSheetSection title="Dados" icon={<UserRound className="h-3.5 w-3.5" />}>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground">Nome *</Label>
+                <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={120} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground">E-mail *</Label>
+                <Input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} type="email" maxLength={200} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground">Observação</Label>
+                <Textarea value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} maxLength={500} rows={2} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+              </div>
+              <Label className="flex cursor-pointer items-center gap-2 text-xs font-normal text-foreground">
+                <Switch checked={draft.is_active} onCheckedChange={(c) => setDraft({ ...draft, is_active: c })} />
+                Ativo
+              </Label>
+            </FormSheetSection>
+            <FormSheetSection title="Envio" icon={<Mail className="h-3.5 w-3.5" />}>
+              <AlertSettingsEditor
+                value={draft}
+                searches={searches}
+                disabled={saving}
+                lastSentAt={draft.id ? draft.last_digest_sent_at ?? null : undefined}
+                onChange={(next) => setDraft({ ...draft, ...next })}
+              />
+            </FormSheetSection>
+          </>
+        )}
+      </FormSheet>
     </div>
   );
 }

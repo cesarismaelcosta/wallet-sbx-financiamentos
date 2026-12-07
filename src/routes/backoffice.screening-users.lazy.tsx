@@ -7,7 +7,7 @@
  * também altera buscas e filtros). Admin do backoffice lista, cadastra, edita e ativa/inativa, e configura
  * o e-mail diário de cada pessoa: "Recebe o e-mail diário" (email_enabled; desligado mantém a
  * configuração) e dias, buscas e alertas no AlertSettingsEditor (o mesmo da tela Alertas).
- * Mesmo padrão visual da tela Domínios (cabeçalho, tabela em cartão, diálogo de cadastro).
+ * Mesmo padrão visual da tela Domínios (cabeçalho, tabela em cartão, painel lateral de cadastro (FormSheet)).
  *
  * Banco (migrações 20261205160000 e 20261207100000; só admin do backoffice, is_current_user_backoffice_admin):
  *   get_screening_users()            -> { ok, users[], searches[] }
@@ -21,13 +21,13 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight, UserCheck, UserX } from "lucide-react";
+import { Mail, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight, UserCheck, UserRound, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormSheet, FormSheetSection } from "@/components/backoffice/FormSheet";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertSettingsEditor, sendSettingsError } from "@/features/screening/AlertSettingsEditor";
 import {
@@ -107,7 +107,7 @@ function ScreeningUsersPage() {
     setDraft(d);
   };
 
-  /** Cadastra ou edita (payload com id = edição). No diálogo, o erro fica no topo e o diálogo não fecha. */
+  /** Cadastra ou edita (payload com id = edição). No painel, o erro fica acima do rodapé e o painel não fecha. */
   const save = async (d: Draft, fromDialog: boolean) => {
     const invalid = sendSettingsError(d);
     if (invalid) {
@@ -206,60 +206,57 @@ function ScreeningUsersPage() {
       </div>
 
       {/* Cadastro / edição */}
-      <Dialog open={!!draft} onOpenChange={(o) => { if (!o) setDraft(null); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto rounded-none border-border bg-card shadow-lg sm:max-w-xl sm:rounded-none">
-          <DialogHeader>
-            <DialogTitle className="text-base text-foreground">{draft?.id ? "Editar usuário do Screening" : "Adicionar usuário do Screening"}</DialogTitle>
-          </DialogHeader>
-          {dialogError && <div role="alert" className="rounded-none border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">{dialogError}</div>}
-          {draft && (
-            <div className="space-y-5 pt-1 text-xs">
-              <section className="space-y-3">
-                <div className="space-y-1">
-                  <Label className="text-xs text-foreground">E-mail *</Label>
-                  <Input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} type="email" className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-foreground">Nome</Label>
-                  <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={200} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs text-foreground">Perfil</Label>
-                  <Select value={draft.role} onValueChange={(v) => setDraft({ ...draft, role: v as ScreeningRole })}>
-                    <SelectTrigger className="h-10 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
-                    <SelectContent className="rounded-none">
-                      <SelectItem value="viewer" className="text-xs">Visualizador — só consulta</SelectItem>
-                      <SelectItem value="manager" className="text-xs">Gerente — aprova, retira e busca na Superbid</SelectItem>
-                      <SelectItem value="admin" className="text-xs">Administrador — também altera buscas e filtros</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </section>
-              <section className="space-y-3">
-                <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">E-mail diário</h2>
-                <Label className="flex cursor-pointer items-center gap-2 text-xs font-normal text-foreground">
-                  <Switch checked={draft.email_enabled} onCheckedChange={(c) => setDraft({ ...draft, email_enabled: c })} />
-                  Recebe o e-mail diário
-                </Label>
-                {!draft.email_enabled && <p className="text-[11px] text-muted-foreground">Desligado: não recebe nada. A configuração abaixo fica guardada.</p>}
-                <AlertSettingsEditor
-                  value={draft}
-                  searches={searches}
-                  disabled={saving}
-                  lastSentAt={draft.id ? draft.last_digest_sent_at ?? null : undefined}
-                  onChange={(next) => setDraft({ ...draft, ...next })}
-                />
-              </section>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" className="rounded-none border-border text-xs" disabled={saving} onClick={() => setDraft(null)}>Cancelar</Button>
-            <Button className="cta-gradient rounded-none border-0 text-xs font-medium text-white" disabled={saving || !draft} onClick={() => draft && void save(draft, true)}>
-              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Salvar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <FormSheet
+        open={!!draft}
+        onClose={() => setDraft(null)}
+        section="Screening"
+        title={draft?.id ? "Editar usuário" : "Adicionar usuário"}
+        description="Acesso ao módulo Screening e configuração do e-mail diário."
+        error={dialogError}
+        saving={saving}
+        submitDisabled={!draft}
+        onSubmit={() => draft && void save(draft, true)}
+      >
+        {draft && (
+          <>
+            <FormSheetSection title="Acesso" icon={<UserRound className="h-3.5 w-3.5" />}>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground">E-mail *</Label>
+                <Input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} type="email" className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground">Nome</Label>
+                <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={200} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground">Perfil</Label>
+                <Select value={draft.role} onValueChange={(v) => setDraft({ ...draft, role: v as ScreeningRole })}>
+                  <SelectTrigger className="h-10 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
+                  <SelectContent className="rounded-none">
+                    <SelectItem value="viewer" className="text-xs">Visualizador — só consulta</SelectItem>
+                    <SelectItem value="manager" className="text-xs">Gerente — aprova, retira e busca na Superbid</SelectItem>
+                    <SelectItem value="admin" className="text-xs">Administrador — também altera buscas e filtros</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </FormSheetSection>
+            <FormSheetSection title="E-mail diário" icon={<Mail className="h-3.5 w-3.5" />}>
+              <Label className="flex cursor-pointer items-center gap-2 text-xs font-normal text-foreground">
+                <Switch checked={draft.email_enabled} onCheckedChange={(c) => setDraft({ ...draft, email_enabled: c })} />
+                Recebe o e-mail diário
+              </Label>
+              {!draft.email_enabled && <p className="text-[11px] text-muted-foreground">Desligado: não recebe nada. A configuração abaixo fica guardada.</p>}
+              <AlertSettingsEditor
+                value={draft}
+                searches={searches}
+                disabled={saving}
+                lastSentAt={draft.id ? draft.last_digest_sent_at ?? null : undefined}
+                onChange={(next) => setDraft({ ...draft, ...next })}
+              />
+            </FormSheetSection>
+          </>
+        )}
+      </FormSheet>
     </div>
   );
 }

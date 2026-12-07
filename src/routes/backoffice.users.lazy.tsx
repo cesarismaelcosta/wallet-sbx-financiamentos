@@ -122,7 +122,7 @@ import { createLazyFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { 
   Loader2, Plus, RefreshCw, ShieldCheck, UserCheck, 
-  UserX, Info, Filter, ChevronDown, Settings2, History, KeyRound, Inbox 
+  UserX, UserCog, Info, Filter, ChevronDown, Settings2, History, KeyRound, Inbox 
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -130,13 +130,7 @@ import { Button } from "@/components/ui/button";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { FormSheet, FormSheetSection } from "@/components/backoffice/FormSheet";
 import {
   Sheet,
   SheetContent,
@@ -231,7 +225,6 @@ export function useIsMobile() {
 
 function UsuariosPage() {
   const { backofficeUser } = useAuth();
-  const isMobile = useIsMobile();
   
   const [users, setUsers] = useState<BackofficeUserRow[]>([]);
   const [domains, setDomains] = useState<string[]>([]);
@@ -551,8 +544,8 @@ function UsuariosPage() {
   useEffect(() => { load(); }, []);
 
   const renderRegisterContent = () => (
-    <>
-      <div className="space-y-4 py-4">
+    <FormSheetSection title={approvingRequest ? "Acesso pedido" : "Dados e acessos"} icon={<UserCog className="h-3.5 w-3.5" />}>
+      <div className="space-y-4">
         <div className="space-y-2">
           <Label className="text-foreground text-xs">Nome</Label>
           <Input
@@ -748,19 +741,12 @@ function UsuariosPage() {
         )}
       </div>
 
-      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 mt-6">
-        <Button variant="outline" onClick={() => closeRegister(false)} className="w-full sm:w-auto h-10 rounded-none border-border text-foreground text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">Cancelar</Button>
-        <Button onClick={handleRegister} disabled={isSaving} className="cta-gradient border-0 w-full sm:w-auto text-white h-10 rounded-none font-medium text-xs">
-          {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : approvingRequest ? <UserCheck className="mr-2 h-4 w-4" /> : <Plus className="mr-2 h-4 w-4" />}
-          {approvingRequest ? "Liberar acesso" : "Cadastrar"}
-        </Button>
-      </div>
-    </>
+    </FormSheetSection>
   );
 
   const renderEditContent = () => (
-    <>
-      <div className="space-y-4 py-4 text-xs">
+    <FormSheetSection title="Permissões" icon={<Filter className="h-3.5 w-3.5" />}>
+      <div className="space-y-4 text-xs">
         {/* EDIÇÃO PARCEIROS */}
         <div className="space-y-2 flex flex-col">
           <Label className="text-foreground text-xs">Parceiros Permitidos</Label>
@@ -884,19 +870,12 @@ function UsuariosPage() {
         </div>
       </div>
 
-      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 mt-4">
-        <Button variant="outline" onClick={() => setEditOpen(false)} className="w-full sm:w-auto h-10 rounded-none border-border text-foreground text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">Cancelar</Button>
-        <Button onClick={handleUpdatePermissions} disabled={isUpdating} className="cta-gradient border-0 w-full sm:w-auto text-white font-medium h-10 rounded-none text-xs">
-          {isUpdating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Salvar Permissões
-        </Button>
-      </div>
-    </>
+    </FormSheetSection>
   );
 
   const renderSbxContent = () => (
-    <>
-      <div className="space-y-2 py-4">
+    <FormSheetSection title="Login Superbid" icon={<KeyRound className="h-3.5 w-3.5" />}>
+      <div className="space-y-2">
         <Label className="text-foreground text-xs">Login Superbid</Label>
         <Input
           value={sbxValue}
@@ -905,14 +884,7 @@ function UsuariosPage() {
           className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-xs"
         />
       </div>
-      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 mt-2">
-        <Button variant="outline" onClick={() => setSbxUser(null)} className="w-full sm:w-auto h-10 rounded-none border-border text-foreground text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">Cancelar</Button>
-        <Button onClick={handleSaveSbxLogin} disabled={isSavingSbx} className="cta-gradient border-0 w-full sm:w-auto text-white font-medium h-10 rounded-none text-xs">
-          {isSavingSbx && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Salvar
-        </Button>
-      </div>
-    </>
+    </FormSheetSection>
   );
 
   return (
@@ -935,79 +907,44 @@ function UsuariosPage() {
         </div>
       </div>
 
-      {isMobile ? (
-        <Sheet open={registerOpen} onOpenChange={closeRegister}>
-          <SheetContent side="bottom" className="rounded-none max-h-[85vh] overflow-y-auto p-6 bg-card border-t border-border">
-            <SheetHeader className="text-left mb-4">
-              <SheetTitle className="text-foreground text-base">{approvingRequest ? "Liberar acesso" : "Cadastrar novo usuário"}</SheetTitle>
-              <SheetDescription className="text-muted-foreground text-xs">{approvingRequest ? "Produtos marcados no pedido e os parceiros deles já vêm preenchidos. Escolha o cargo e confira." : "Preencha os dados abaixo para criar o acesso."}</SheetDescription>
-            </SheetHeader>
-            {renderRegisterContent()}
-          </SheetContent>
-        </Sheet>
-      ) : (
-        <Dialog open={registerOpen} onOpenChange={closeRegister}>
-          <DialogContent className="max-w-xl rounded-none sm:rounded-none bg-card border-border">
-            <DialogHeader>
-              <DialogTitle className="text-foreground text-base">{approvingRequest ? "Liberar acesso" : "Cadastrar novo usuário"}</DialogTitle>
-              <DialogDescription className="text-muted-foreground text-xs">{approvingRequest ? "Produtos marcados no pedido e os parceiros deles já vêm preenchidos. Escolha o cargo e confira." : "Preencha os dados abaixo para criar o acesso."}</DialogDescription>
-            </DialogHeader>
-            {renderRegisterContent()}
-          </DialogContent>
-        </Dialog>
-      )}
+      {/* Cadastros: painel lateral do backoffice (FormSheet), no computador e no celular */}
+      <FormSheet
+        open={registerOpen}
+        onClose={() => closeRegister(false)}
+        section="Segurança"
+        title={approvingRequest ? "Liberar acesso" : "Cadastrar usuário"}
+        description={approvingRequest ? "Produtos marcados no pedido e os parceiros deles já vêm preenchidos. Escolha o cargo e confira." : "Preencha os dados abaixo para criar o acesso."}
+        saving={isSaving}
+        submitLabel={approvingRequest ? "Liberar acesso" : "Cadastrar"}
+        onSubmit={() => void handleRegister()}
+      >
+        {renderRegisterContent()}
+      </FormSheet>
 
-      {isMobile ? (
-        <Sheet open={editOpen} onOpenChange={setEditOpen}>
-          <SheetContent side="bottom" className="rounded-none max-h-[85vh] overflow-y-auto p-6 bg-card border-t border-border">
-            <SheetHeader className="text-left mb-4">
-              <SheetTitle className="text-foreground text-base">Editar Permissões</SheetTitle>
-              <SheetDescription className="text-muted-foreground text-xs">
-                Ajuste os acessos de parceiros e produtos para <strong className="font-medium text-foreground">{editingUser?.name}</strong>.
-              </SheetDescription>
-            </SheetHeader>
-            {renderEditContent()}
-          </SheetContent>
-        </Sheet>
-      ) : (
-        <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogContent className="max-w-md rounded-none sm:rounded-none bg-card border-border">
-            <DialogHeader>
-              <DialogTitle className="text-foreground text-base">Editar Permissões</DialogTitle>
-              <DialogDescription className="text-muted-foreground text-xs">
-                Ajuste os acessos de parceiros e produtos para <strong className="font-medium text-foreground">{editingUser?.name}</strong>.
-              </DialogDescription>
-            </DialogHeader>
-            {renderEditContent()}
-          </DialogContent>
-        </Dialog>
-      )}
+      <FormSheet
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        section="Segurança"
+        title="Editar permissões"
+        description={<>Acessos de parceiros e produtos de <strong className="font-medium text-foreground">{editingUser?.name}</strong>.</>}
+        saving={isUpdating}
+        submitLabel="Salvar permissões"
+        onSubmit={() => void handleUpdatePermissions()}
+      >
+        {renderEditContent()}
+      </FormSheet>
 
-      {isMobile ? (
-        <Sheet open={!!sbxUser} onOpenChange={(open) => !open && setSbxUser(null)}>
-          <SheetContent side="bottom" className="rounded-none max-h-[85vh] overflow-y-auto p-6 bg-card border-t border-border">
-            <SheetHeader className="text-left mb-4">
-              <SheetTitle className="text-foreground text-base">Login Superbid</SheetTitle>
-              <SheetDescription className="text-muted-foreground text-xs">
-                Login da Superbid de <strong className="font-medium text-foreground">{sbxUser?.name}</strong>. Deixe vazio para remover.
-              </SheetDescription>
-            </SheetHeader>
-            {renderSbxContent()}
-          </SheetContent>
-        </Sheet>
-      ) : (
-        <Dialog open={!!sbxUser} onOpenChange={(open) => !open && setSbxUser(null)}>
-          <DialogContent className="max-w-md rounded-none sm:rounded-none bg-card border-border">
-            <DialogHeader>
-              <DialogTitle className="text-foreground text-base">Login Superbid</DialogTitle>
-              <DialogDescription className="text-muted-foreground text-xs">
-                Login da Superbid de <strong className="font-medium text-foreground">{sbxUser?.name}</strong>. Deixe vazio para remover.
-              </DialogDescription>
-            </DialogHeader>
-            {renderSbxContent()}
-          </DialogContent>
-        </Dialog>
-      )}
+      <FormSheet
+        open={!!sbxUser}
+        onClose={() => setSbxUser(null)}
+        section="Segurança"
+        title="Login Superbid"
+        description={<>Login da Superbid de <strong className="font-medium text-foreground">{sbxUser?.name}</strong>. Deixe vazio para remover.</>}
+        saving={isSavingSbx}
+        onSubmit={() => void handleSaveSbxLogin()}
+      >
+        {renderSbxContent()}
+      </FormSheet>
 
       {isAdmin && requests.length > 0 && (
         <div className="rounded-none border border-border bg-card shadow-xs">
@@ -1079,32 +1016,26 @@ function UsuariosPage() {
         </div>
       )}
 
-      <Dialog open={!!rejectingRequest} onOpenChange={(open) => !open && setRejectingRequest(null)}>
-        <DialogContent className="max-w-md rounded-none sm:rounded-none bg-card border-border">
-          <DialogHeader>
-            <DialogTitle className="text-foreground text-base">Recusar pedido</DialogTitle>
-            <DialogDescription className="text-muted-foreground text-xs">
-              Pedido de <strong className="font-medium text-foreground">{rejectingRequest?.name || rejectingRequest?.email}</strong>. O motivo vai no e-mail para a pessoa.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 py-2">
-            <Label className="text-foreground text-xs">Motivo</Label>
-            <Textarea
-              value={rejectReason}
-              maxLength={500}
-              onChange={(e) => setRejectReason(e.target.value)}
-              className="rounded-none border-border text-xs"
-            />
-          </div>
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 mt-2">
-            <Button variant="outline" onClick={() => setRejectingRequest(null)} className="w-full sm:w-auto h-10 rounded-none border-border text-foreground text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">Cancelar</Button>
-            <Button onClick={handleReject} disabled={isRejecting} className="cta-gradient border-0 w-full sm:w-auto text-white font-medium h-10 rounded-none text-xs">
-              {isRejecting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Recusar
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <FormSheet
+        open={!!rejectingRequest}
+        onClose={() => setRejectingRequest(null)}
+        section="Segurança"
+        title="Recusar pedido"
+        description={<>Pedido de <strong className="font-medium text-foreground">{rejectingRequest?.name || rejectingRequest?.email}</strong>. O motivo vai no e-mail para a pessoa.</>}
+        saving={isRejecting}
+        submitLabel="Recusar"
+        onSubmit={() => void handleReject()}
+      >
+        <FormSheetSection title="Motivo" icon={<UserX className="h-3.5 w-3.5" />}>
+          <Textarea
+            value={rejectReason}
+            maxLength={500}
+            onChange={(e) => setRejectReason(e.target.value)}
+            aria-label="Motivo"
+            className="rounded-none border-border text-xs"
+          />
+        </FormSheetSection>
+      </FormSheet>
 
       <div className="overflow-hidden rounded-none border border-border bg-card shadow-xs">
         <div className="overflow-x-auto w-full pb-2">
@@ -1287,8 +1218,8 @@ function UserHistoryPanel({
           <>
             <div className="p-6 border-b border-border bg-card shrink-0">
               <SheetHeader className="space-y-1 text-left">
-                <span className="text-[11px] font-bold text-foreground uppercase tracking-wider">Histórico do usuário</span>
-                <SheetTitle className="text-lg sm:text-xl font-bold text-foreground break-words text-left">{user.name}</SheetTitle>
+                <span className="text-[11px] font-bold text-foreground uppercase tracking-wider">Segurança · Histórico do usuário</span>
+                <SheetTitle className="page-header-title break-words text-left text-[1.875rem] font-medium text-transparent">{user.name}</SheetTitle>
                 <SheetDescription className="text-xs text-muted-foreground break-all">{user.email}</SheetDescription>
               </SheetHeader>
             </div>

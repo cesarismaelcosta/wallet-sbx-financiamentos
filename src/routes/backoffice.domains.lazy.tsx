@@ -70,11 +70,11 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Loader2, Plus, RefreshCw, UserCheck, UserX, ToggleLeft, ToggleRight } from "lucide-react";
+import { Globe, Loader2, Plus, RefreshCw, UserCheck, UserX, ToggleLeft, ToggleRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { FormSheet, FormSheetSection } from "@/components/backoffice/FormSheet";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/integrations/auth/AuthContext";
@@ -92,6 +92,8 @@ function DominiosPage() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [newDomain, setNewDomain] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -107,17 +109,29 @@ function DominiosPage() {
     setLoading(false);
   }
 
+  function openAdd() {
+    setNewDomain("");
+    setAddError(null);
+    setDialogOpen(true);
+  }
+
   async function handleAdd() {
-    if (!newDomain) return;
-    
+    if (!newDomain.trim()) {
+      setAddError("Informe o domínio.");
+      return;
+    }
+    setAdding(true);
+    setAddError(null);
+
     // ✨ [ZERO-TRUST]: Criação via RPC
     const { error } = await supabase.rpc('create_backoffice_domain', {
       p_domain: newDomain.toLowerCase().trim()
     });
+    setAdding(false);
 
     if (error) {
-      // Só mensagem amigável (nunca o texto do banco)
-      toast.error(error.message === "domain_in_use" ? "Este domínio já está cadastrado." : "Erro ao adicionar domínio.");
+      // Só mensagem amigável (nunca o texto do banco); fica no painel, que não fecha
+      setAddError(error.message === "domain_in_use" ? "Este domínio já está cadastrado." : "Erro ao adicionar domínio.");
     } else {
       toast.success("Domínio adicionado!");
       setNewDomain("");
@@ -152,32 +166,9 @@ function DominiosPage() {
         </div>
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm" className="rounded-none border-border text-foreground shadow-xs text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">
-                  <Plus className="mr-2 h-4 w-4" /> Adicionar domínio
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-md rounded-none sm:rounded-none bg-card border-border shadow-lg">
-                <DialogHeader>
-                  <DialogTitle className="text-foreground text-base">Adicionar novo domínio</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-2 pt-2 text-xs">
-                  <Label className="text-foreground text-xs">Domínio</Label>
-                  <Input 
-                    placeholder="exemplo.com" 
-                    value={newDomain} 
-                    onChange={e => setNewDomain(e.target.value)} 
-                    className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
-                  />
-                </div>
-                <DialogFooter>
-                  <Button className="cta-gradient border-0 rounded-none text-white font-medium text-xs" onClick={handleAdd}>
-                    Confirmar
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+            <Button variant="outline" size="sm" onClick={openAdd} className="rounded-none border-border text-foreground shadow-xs text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">
+              <Plus className="mr-2 h-4 w-4" /> Adicionar domínio
+            </Button>
           )}
           <Button size="sm" className="cta-gradient border-0 rounded-none text-white text-xs" onClick={load} disabled={loading}>
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar
@@ -232,6 +223,32 @@ function DominiosPage() {
           </tbody>
         </table>
       </div>
+      {/* Cadastro: painel lateral do backoffice (FormSheet) */}
+      <FormSheet
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        section="Configuração"
+        title="Adicionar domínio"
+        description="Domínio de e-mail que pode pedir acesso ao backoffice."
+        error={addError}
+        saving={adding}
+        submitLabel="Adicionar"
+        onSubmit={() => void handleAdd()}
+      >
+        <FormSheetSection title="Domínio" icon={<Globe className="h-3.5 w-3.5" />}>
+          <div className="space-y-1">
+            <Label className="text-foreground text-xs">Domínio *</Label>
+            <Input
+              placeholder="exemplo.com"
+              value={newDomain}
+              maxLength={253}
+              onChange={e => setNewDomain(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter" && !adding) void handleAdd(); }}
+              className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
+            />
+          </div>
+        </FormSheetSection>
+      </FormSheet>
     </div>
   );
 }
