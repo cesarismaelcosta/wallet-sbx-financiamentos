@@ -204,7 +204,8 @@ export type ScreeningAlertKey =
   | "enabled_new" | "enabled_error" | "enabled_all"
   | "run_failed" | "run_no_changes";
 export type ScreeningAlertFormat = "total" | "cards";
-export type ScreeningAlertLimit = 5 | 10 | 20 | 30;
+/** "all" = todos os lotes (só em Habilitados novos). */
+export type ScreeningAlertLimit = 5 | 10 | 20 | 30 | "all";
 /** Alerta ligado: lote = { format, limit? } ("cards" exige limit); aviso = {}. Chave ausente = desligado. */
 export type ScreeningAlertSetting = { format?: ScreeningAlertFormat; limit?: ScreeningAlertLimit };
 export type ScreeningEmailAlerts = Partial<Record<ScreeningAlertKey, ScreeningAlertSetting>>;
@@ -316,6 +317,8 @@ export const ALERT_KEYS = Object.keys(ALERT_LABELS) as ScreeningAlertKey[];
 /** Avisos: sem formato (só liga/desliga). */
 export const ALERT_NOTICE_KEYS: ScreeningAlertKey[] = ["run_failed", "run_no_changes"];
 export const ALERT_LIMITS = [5, 10, 20, 30] as const;
+/** Alertas que aceitam "Todos" (limit "all"). */
+export const ALERT_ALL_KEYS: ScreeningAlertKey[] = ["enabled_new"];
 export const WEEKDAY_LABELS: Record<ScreeningWeekday, string> = { 1: "Seg", 2: "Ter", 3: "Qua", 4: "Qui", 5: "Sex", 6: "Sáb", 7: "Dom" };
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as ScreeningWeekday[];
 
@@ -344,7 +347,7 @@ export function alertsSummary(alerts: ScreeningEmailAlerts): { short: string; de
   const detail = on.map((k) => {
     const a = alerts[k] as ScreeningAlertSetting;
     if (ALERT_NOTICE_KEYS.includes(k)) return ALERT_LABELS[k];
-    return `${ALERT_LABELS[k]}: ${a.format === "cards" ? `com fotos (${a.limit})` : "só o total"}`;
+    return `${ALERT_LABELS[k]}: ${a.format === "cards" ? `com fotos (${a.limit === "all" ? "todos" : a.limit})` : "só o total"}`;
   }).join("\n");
   return { short: on.length ? `${on.length} de ${ALERT_KEYS.length}` : "Nenhum", detail: detail || "Nenhum alerta ligado" };
 }

@@ -1192,7 +1192,7 @@ function SandboxHelpPage() {
                     bullets: [
                       <><b>Dias de envio</b> (<Code>send_days</Code>, 1 = seg … 7 = dom, horário de Brasília). Padrão: todos os dias para usuário, seg a sex para destinatário.</>,
                       <><b>Buscas</b> (<Code>search_ids</Code>, vazio = todas). Sem FK (é array): o save valida; busca apagada ou inativa é ignorada.</>,
-                      <><b>8 alertas</b> (<Code>email_alerts</Code>, jsonb validado por <Code>screening_valid_email_alerts</Code>): Pré-selecionados novos, Pré-selecionados que já existiam, Novos fora dos filtros, Habilitados novos, Habilitados com erro e Total de habilitados, cada um "Só o total" ou "Com fotos" (5, 10, 20 ou 30 cards); e os avisos Busca com falha e Busca sem alterações.</>,
+                      <><b>8 alertas</b> (<Code>email_alerts</Code>, jsonb validado por <Code>screening_valid_email_alerts</Code>): Pré-selecionados novos, Pré-selecionados que já existiam, Novos fora dos filtros, Habilitados novos, Habilitados com erro e Total de habilitados, cada um "Só o total" ou "Com fotos" (5, 10, 20 ou 30 cards; Habilitados novos também "Todos"); e os avisos Busca com falha e Busca sem alterações.</>,
                     ],
                   },
                   {
