@@ -284,7 +284,7 @@ async function ensureAdmin(authHeader: string | null) {
   
   const { data: { user }, error: authError } = await userClient.auth.getUser(token);
   
-  if (authError || !user) {
+  if (authError || !user?.email) {
     debugLog("DEBUG [ensureAdmin]: Erro Auth ->", authError);
     return { ok: false as const, error: "unauthenticated" };
   }
