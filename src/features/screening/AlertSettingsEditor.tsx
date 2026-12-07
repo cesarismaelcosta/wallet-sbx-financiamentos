@@ -7,9 +7,8 @@
  * - dias de envio (ISO 1 = seg … 7 = dom; pelo menos 1). O aviso de falha sai todo dia;
  * - buscas ("Todas" = search_ids vazio; desmarcando "Todas", começa com todas marcadas e, se a
  *   última for desmarcada, volta para "Todas");
- * - 8 alertas: 6 de lote com formato ("Só o total" ou "Com fotos" + quantidade 5/10/20/30; Habilitados novos
- *   também "Todos") e 2 avisos
- *   (só liga/desliga). Ao ligar um alerta de lote: "Com fotos", 10.
+ * - 8 alertas: 6 de lote, cada um com um seletor ("Não enviar", "Só a quantidade" ou "Com fotos" 5/10/20/30/todos),
+ *   e 2 avisos (só liga/desliga).
  * Só monta o valor; quem salva é a tela (save_screening_recipient / save_screening_user), e o banco
  * valida de novo (screening_valid_email_alerts, invalid_days, invalid_searches).
  *
@@ -24,7 +23,6 @@ import { Switch } from "@/components/ui/switch";
 import {
   ALERT_KEYS,
   ALERT_LABELS,
-  ALERT_ALL_KEYS,
   ALERT_LIMITS,
   ALERT_NOTICE_KEYS,
   formatDateTime,
@@ -43,6 +41,20 @@ const NOTICE_HELP: Partial<Record<ScreeningAlertKey, string>> = {
   run_failed: "Sai todo dia em que a busca agendada falhar, mesmo fora dos dias marcados.",
   run_no_changes: "Sai no lugar do resumo quando não há nada novo nem pré-selecionado aberto.",
 };
+
+/** Opção do seletor de um alerta de lote: off, total, 5|10|20|30 ou all. */
+function lotChoice(s: ScreeningAlertSetting | undefined): string {
+  if (!s) return "off";
+  if (s.format === "total") return "total";
+  return String(s.limit ?? 10);
+}
+
+/** Valor gravado para a opção escolhida (null = alerta desligado). */
+function choiceSetting(c: string): ScreeningAlertSetting | null {
+  if (c === "off") return null;
+  if (c === "total") return { format: "total" };
+  return { format: "cards", limit: (c === "all" ? "all" : Number(c)) as ScreeningAlertLimit };
+}
 
 /** Problema que impede salvar (o banco também recusa); null = ok. */
 export function sendSettingsError(value: ScreeningSendSettings): string | null {
@@ -130,42 +142,31 @@ export function AlertSettingsEditor({ value, searches, onChange, disabled, lastS
           const notice = ALERT_NOTICE_KEYS.includes(key);
           return (
             <div key={key} className="flex min-h-9 flex-wrap items-center gap-2 border-b border-border py-1 last:border-b-0">
-              <Label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs font-normal text-foreground">
-                <Switch
-                  checked={on}
-                  disabled={disabled}
-                  onCheckedChange={(c) => setAlert(key, c ? (notice ? {} : { format: "cards", limit: 10 }) : null)}
-                />
-                <span className="min-w-0">
-                  <span className="block">{ALERT_LABELS[key]}</span>
-                  {notice && <span className="block text-[11px] text-muted-foreground">{NOTICE_HELP[key]}</span>}
-                </span>
-              </Label>
-              {!notice && (
-                <div className="flex items-center gap-1.5">
+              {notice ? (
+                <Label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs font-normal text-foreground">
+                  <Switch checked={on} disabled={disabled} onCheckedChange={(c) => setAlert(key, c ? {} : null)} />
+                  <span className="min-w-0">
+                    <span className="block">{ALERT_LABELS[key]}</span>
+                    <span className="block text-[11px] text-muted-foreground">{NOTICE_HELP[key]}</span>
+                  </span>
+                </Label>
+              ) : (
+                <>
+                  <span className={`min-w-0 flex-1 text-xs ${on ? "text-foreground" : "text-muted-foreground"}`}>{ALERT_LABELS[key]}</span>
                   <Select
-                    value={setting?.format ?? "cards"}
-                    disabled={disabled || !on}
-                    onValueChange={(f) => setAlert(key, f === "total" ? { format: "total" } : { format: "cards", limit: 10 })}
+                    value={lotChoice(setting)}
+                    disabled={disabled}
+                    onValueChange={(c) => setAlert(key, choiceSetting(c))}
                   >
-                    <SelectTrigger className="h-8 w-28 rounded-none border-border text-[11px]"><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="h-8 w-36 rounded-none border-border text-[11px]" aria-label={`Envio de ${ALERT_LABELS[key]}`}><SelectValue /></SelectTrigger>
                     <SelectContent className="rounded-none">
-                      <SelectItem value="total" className="text-xs">Só o total</SelectItem>
-                      <SelectItem value="cards" className="text-xs">Com fotos</SelectItem>
+                      <SelectItem value="off" className="text-xs">Não enviar</SelectItem>
+                      <SelectItem value="total" className="text-xs">Só a quantidade</SelectItem>
+                      {ALERT_LIMITS.map((l) => <SelectItem key={l} value={String(l)} className="text-xs">Com fotos: {l}</SelectItem>)}
+                      <SelectItem value="all" className="text-xs">Com fotos: todos</SelectItem>
                     </SelectContent>
                   </Select>
-                  <Select
-                    value={String(setting?.format === "cards" ? setting.limit ?? 10 : 10)}
-                    disabled={disabled || !on || setting?.format !== "cards"}
-                    onValueChange={(l) => setAlert(key, { format: "cards", limit: (l === "all" ? "all" : Number(l)) as ScreeningAlertLimit })}
-                  >
-                    <SelectTrigger className="h-8 w-20 rounded-none border-border text-[11px]" aria-label="Quantidade de cards"><SelectValue /></SelectTrigger>
-                    <SelectContent className="rounded-none">
-                      {ALERT_LIMITS.map((l) => <SelectItem key={l} value={String(l)} className="text-xs">{l}</SelectItem>)}
-                      {ALERT_ALL_KEYS.includes(key) && <SelectItem value="all" className="text-xs">Todos</SelectItem>}
-                    </SelectContent>
-                  </Select>
-                </div>
+                </>
               )}
             </div>
           );

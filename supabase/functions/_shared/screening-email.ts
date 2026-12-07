@@ -8,8 +8,8 @@
  * duas listas = um e-mail só (o banco já junta). Cada pessoa escolhe:
  * - dias de envio (`send_days`, ISO, no fuso de Brasília; o banco devolve `send_today`);
  * - buscas (`search_ids`, vazio = todas);
- * - alertas (`email_alerts`): 6 de lote, cada um "só o total" ou "com fotos" (5, 10, 20 ou 30 cards; Habilitados novos
- *   também "todos", limit "all"), e
+ * - alertas (`email_alerts`): 6 de lote, cada um "só o total" ou "com fotos" (5, 10, 20, 30 ou todos,
+ *   limit "all"), e
  *   2 avisos (busca com falha, busca sem alterações).
  * Regras:
  * - falha (status <> success): e-mail de falha para quem tem `run_failed`, todo dia (ignora os dias) e
@@ -37,7 +37,7 @@
  * get_screening_digest_sections(p_run_id, p_since, p_search_ids) -> { ok, searches[{ search_key, name,
  *   new_preselected[], new_preselected_total, open_preselected[], open_preselected_total,
  *   new_excluded{motivo: n}, new_excluded_total, excluded_sample[], enabled_new[], enabled_new_total,
- *   enabled_error[], enabled_error_total, enabled_all[], enabled_all_total }] } (listas até 30 cards; enabled_new até 500)
+ *   enabled_error[], enabled_error_total, enabled_all[], enabled_all_total }] } (listas até 500 cards)
  * mark_screening_digest_sent(p_targets jsonb, p_sent_at timestamptz) -> { ok, users, recipients }
  * notification_outbox: context_type 'SCREENING' permitido (migração 20261205120000); db_edge_worker
  * tem INSERT nela.
