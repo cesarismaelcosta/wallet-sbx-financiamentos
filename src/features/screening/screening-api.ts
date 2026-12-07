@@ -33,6 +33,10 @@
  * save_screening_blocked_seller(p_search_id uuid, p_seller_id text, p_seller_name text, p_reason text, p_is_active bool)
  * get_screening_lost_opportunities(p_search_id uuid, p_days int)
  *                                                          -> { ok, by_reason, by_manager[], by_seller[] }
+ * E-mail diário (migração 20261207100000; só admin do backoffice, is_current_user_backoffice_admin):
+ *   get_screening_recipients()                -> { ok, recipients[], searches[] }
+ *   save_screening_recipient(p_payload jsonb) -> { ok, id }
+ *   (as telas Usuários e Alertas usam os tipos ScreeningEmailAlerts, ScreeningWeekday e o AlertSettingsEditor)
  * Todas: `security definer`, search_path fixo, sessão Google + ativo em screening_users
  * (current_screening_actor); execute só para authenticated.
  *
@@ -190,6 +194,63 @@ export type LostByManager = { search_id: string; manager_id: number | null; mana
 export type LostBySeller = { search_id: string; seller_id: string | null; seller_name: string | null; offers: number; total_value: number | null };
 export type LostOpportunities = { since: string; by_reason: Record<string, number>; by_manager: LostByManager[]; by_seller: LostBySeller[] };
 
+
+// -------------------------------------------------------------------------
+// E-mail diário: alertas, dias e destinatários (migração 20261207100000)
+// -------------------------------------------------------------------------
+
+export type ScreeningAlertKey =
+  | "new_preselected" | "open_preselected" | "new_excluded"
+  | "enabled_new" | "enabled_error" | "enabled_all"
+  | "run_failed" | "run_no_changes";
+export type ScreeningAlertFormat = "total" | "cards";
+export type ScreeningAlertLimit = 5 | 10 | 20 | 30;
+/** Alerta ligado: lote = { format, limit? } ("cards" exige limit); aviso = {}. Chave ausente = desligado. */
+export type ScreeningAlertSetting = { format?: ScreeningAlertFormat; limit?: ScreeningAlertLimit };
+export type ScreeningEmailAlerts = Partial<Record<ScreeningAlertKey, ScreeningAlertSetting>>;
+/** Dia de envio, ISO: 1 = seg … 7 = dom (fuso de Brasília). */
+export type ScreeningWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+/** Busca para o seletor de envio. */
+export type ScreeningSearchOption = { id: string; search_key: string; name: string; is_active: boolean };
+
+/** Campos de envio editados pelo AlertSettingsEditor (iguais em usuário e destinatário). */
+export type ScreeningSendSettings = {
+  email_alerts: ScreeningEmailAlerts;
+  search_ids: string[];
+  send_days: ScreeningWeekday[];
+};
+
+export type ScreeningRecipient = ScreeningSendSettings & {
+  id: string;
+  name: string;
+  email: string;
+  note: string | null;
+  last_digest_sent_at: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  created_by: string | null;
+  updated_by: string | null;
+};
+
+/** Usuário do Screening (tela Usuários): acesso ao módulo + envio do e-mail diário. */
+export type ScreeningUser = ScreeningSendSettings & {
+  id: string;
+  email: string;
+  name: string | null;
+  sbx_login: string | null;
+  role: ScreeningRole;
+  /** Recebe o e-mail diário (independe do acesso; desligado mantém a configuração). */
+  email_enabled: boolean;
+  last_digest_sent_at: string | null;
+  is_active: boolean;
+  granted_by: string | null;
+  granted_at: string | null;
+  updated_at: string;
+  updated_by: string | null;
+};
+
 // =========================================================================
 // [2] TEXTOS
 // =========================================================================
@@ -240,6 +301,54 @@ export const ORDER_LABELS: Record<ScreeningOrder, string> = {
 
 export const ROLE_LABELS: Record<ScreeningRole, string> = { viewer: "Visualizador", manager: "Gerente", admin: "Administrador" };
 
+/** Rótulos dos alertas, na ordem da tela e do e-mail. */
+export const ALERT_LABELS: Record<ScreeningAlertKey, string> = {
+  new_preselected: "Pré-selecionados novos",
+  open_preselected: "Pré-selecionados que já existiam",
+  new_excluded: "Novos fora dos filtros",
+  enabled_new: "Habilitados novos",
+  enabled_error: "Habilitados com erro",
+  enabled_all: "Total de habilitados",
+  run_failed: "Busca com falha",
+  run_no_changes: "Busca sem alterações",
+};
+export const ALERT_KEYS = Object.keys(ALERT_LABELS) as ScreeningAlertKey[];
+/** Avisos: sem formato (só liga/desliga). */
+export const ALERT_NOTICE_KEYS: ScreeningAlertKey[] = ["run_failed", "run_no_changes"];
+export const ALERT_LIMITS = [5, 10, 20, 30] as const;
+export const WEEKDAY_LABELS: Record<ScreeningWeekday, string> = { 1: "Seg", 2: "Ter", 3: "Qua", 4: "Qui", 5: "Sex", 6: "Sáb", 7: "Dom" };
+export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as ScreeningWeekday[];
+
+/** Padrão de cadastro novo (igual ao do banco): os 8 alertas, os de lote com fotos (30). */
+export function defaultEmailAlerts(): ScreeningEmailAlerts {
+  return Object.fromEntries(ALERT_KEYS.map((k) => [k, ALERT_NOTICE_KEYS.includes(k) ? {} : { format: "cards", limit: 30 }])) as ScreeningEmailAlerts;
+}
+
+/** Dias em texto: "Todos os dias", "Seg a sex" ou "Seg · Qua · Sex". */
+export function sendDaysLabel(days: ScreeningWeekday[]): string {
+  const d = [...days].sort();
+  if (d.length === 7) return "Todos os dias";
+  if (d.join() === "1,2,3,4,5") return "Seg a sex";
+  return d.map((x) => WEEKDAY_LABELS[x]).join(" · ");
+}
+
+/** Buscas em texto: "Todas" ou os nomes separados por " · ". */
+export function searchIdsLabel(ids: string[], searches: ScreeningSearchOption[]): string {
+  if (!ids.length) return "Todas";
+  return searches.filter((s) => ids.includes(s.id)).map((s) => s.name).join(" · ") || "—";
+}
+
+/** Alertas em texto curto ("6 de 8") e a lista com o formato de cada um (para o title). */
+export function alertsSummary(alerts: ScreeningEmailAlerts): { short: string; detail: string } {
+  const on = ALERT_KEYS.filter((k) => alerts?.[k]);
+  const detail = on.map((k) => {
+    const a = alerts[k] as ScreeningAlertSetting;
+    if (ALERT_NOTICE_KEYS.includes(k)) return ALERT_LABELS[k];
+    return `${ALERT_LABELS[k]}: ${a.format === "cards" ? `com fotos (${a.limit})` : "só o total"}`;
+  }).join("\n");
+  return { short: on.length ? `${on.length} de ${ALERT_KEYS.length}` : "Nenhum", detail: detail || "Nenhum alerta ligado" };
+}
+
 const ERROR_MESSAGES: Record<string, string> = {
   // Habilitar financiamento (Edge Functions screening-financing e fipe-lookup)
   superbid_login_required: "Entre no Webdesk para gravar o financiamento.",
@@ -272,6 +381,15 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_manager_id: "Informe o código do agente (número).",
   invalid_seller_id: "Informe o código do vendedor.",
   email_in_use: "Este e-mail já está cadastrado.",
+  invalid_email: "Informe um e-mail válido.",
+  invalid_role: "Perfil inválido.",
+  invalid_sbx_login: "Login da Superbid inválido (2 a 100 caracteres, sem espaço).",
+  sbx_login_in_use: "Este login da Superbid já está em outro usuário.",
+  invalid_name: "Informe o nome (até 120 caracteres).",
+  invalid_note: "A observação tem até 500 caracteres.",
+  invalid_alerts: "Alertas inválidos.",
+  invalid_days: "Escolha pelo menos um dia de envio.",
+  invalid_searches: "Escolha pelo menos uma busca (ou Todas).",
   run_in_progress: "Já existe uma busca em andamento. Aguarde terminar.",
   no_active_search: "Nenhuma busca ativa. Ative uma busca na configuração.",
   search_not_active: "A busca escolhida está inativa.",
@@ -539,6 +657,36 @@ export function fipeFromResult(r: FipeResult, minPercent: number | null, vehicle
 export function fipePercent(offer: ScreeningOffer): number | null {
   const v = offer.fipe?.value;
   return v && offer.offer_value ? Math.round((offer.offer_value / v) * 100) : null;
+}
+
+/** RPC ainda fora dos tipos gerados (types.ts não é editado à mão): mesma chamada, sem o tipo do nome. */
+const untypedRpc = (fn: string, args?: Record<string, unknown>) =>
+  (supabase.rpc as unknown as (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>).call(supabase, fn, args);
+
+/** Destinatários do e-mail diário e as buscas (só admin do backoffice). */
+export async function getScreeningRecipients(): Promise<{ recipients: ScreeningRecipient[]; searches: ScreeningSearchOption[] }> {
+  const { data, error } = await untypedRpc("get_screening_recipients");
+  const r = unwrap<{ recipients: ScreeningRecipient[]; searches: ScreeningSearchOption[] }>(data, error);
+  return { recipients: r.recipients ?? [], searches: r.searches ?? [] };
+}
+
+/** Cadastra (sem id) ou edita um destinatário; devolve o id. */
+export async function saveScreeningRecipient(payload: Partial<ScreeningRecipient>): Promise<string> {
+  const { data, error } = await untypedRpc("save_screening_recipient", { p_payload: payload });
+  return unwrap<{ id: string }>(data, error).id;
+}
+
+/** Usuários do Screening e as buscas (só admin do backoffice). */
+export async function getScreeningUsers(): Promise<{ users: ScreeningUser[]; searches: ScreeningSearchOption[] }> {
+  const { data, error } = await untypedRpc("get_screening_users");
+  const r = unwrap<{ users: ScreeningUser[]; searches: ScreeningSearchOption[] }>(data, error);
+  return { users: r.users ?? [], searches: r.searches ?? [] };
+}
+
+/** Cadastra (sem id) ou edita um usuário do Screening; devolve o id. */
+export async function saveScreeningUser(payload: Partial<ScreeningUser>): Promise<string> {
+  const { data, error } = await untypedRpc("save_screening_user", { p_payload: payload });
+  return unwrap<{ id: string }>(data, error).id;
 }
 
 // =========================================================================

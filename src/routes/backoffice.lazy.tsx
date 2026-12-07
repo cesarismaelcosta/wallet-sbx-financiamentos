@@ -43,6 +43,7 @@ import {
   ChevronDown,
   ScanSearch,
   UserCog,
+  MailCheck,
   type LucideIcon,
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
@@ -94,7 +95,11 @@ const SEGURANCA_NAV = [
 ];
 
 /** Screening (pré-seleção de lotes): usuários do módulo, só admin do backoffice. */
-const SCREENING_NAV = [{ to: "/backoffice/screening-users", label: "Usuários", icon: UserCog }];
+// Screening: Abrir (link à parte, nova aba) · Alertas (destinatários do e-mail diário) · Usuários
+const SCREENING_NAV = [
+  { to: "/backoffice/screening-alerts", label: "Alertas", icon: MailCheck },
+  { to: "/backoffice/screening-users", label: "Usuários", icon: UserCog },
+];
 
 const CONFIG_NAV = [
   { to: "/backoffice/alerts", label: "Alertas", icon: TriangleAlert },

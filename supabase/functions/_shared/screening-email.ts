@@ -1,37 +1,43 @@
 /**
- * @fileoverview Screening — e-mail diário com o resultado da busca agendada
+ * @fileoverview Screening — e-mail diário com o resultado da busca agendada, por pessoa
  * @path supabase/functions/_shared/screening-email.ts
  *
- * Ao fim da busca diária (trigger 'schedule'), sempre manda e-mail aos usuários ATIVOS do Screening
- * com algum alerta marcado (item G do plano, 06/12), sem botão nem link para o Screening:
- * - falha: "Screening · busca de DD/MM com falha", com o motivo (error_message da execução);
- * - sem alterações (nenhum lote novo, nenhuma mudança de situação e nenhum pré-selecionado
- *   aguardando avaliação): "Screening · busca de DD/MM: sem alterações";
- * - com alterações: o e-mail abaixo, com a linha "Busca completa às HHhMM · N lotes lidos ·
- *   terminou sem erro" no topo.
- * Nos dois últimos (item H): total de Habilitados por busca ativa e a lista dos Habilitados com
- * erro, com o que falta (palavra, Aceita financiamento, Código Fipe).
- * No e-mail com alterações, cada usuário recebe só as seções marcadas em
- * `screening_users.email_alerts`, por busca:
- *   1. pré-selecionados novos desta busca (new_preselected);
- *   2. pré-selecionados que já existiam e continuam abertos (open_preselected);
- *   3. novos fora dos filtros, com a quantidade por motivo e os principais lotes (new_excluded).
- * Um e-mail por combinação de seções (quem marcou as mesmas recebe o mesmo e-mail).
- * Cada lote com foto, título, valor, cidade/UF, encerramento e o link da Superbid.
- * Mesmo padrão dos demais e-mails (`backoffice-access-email.ts`): HTML com escape de todo texto,
- * logo por cid, grava na `notification_outbox` (context_type SCREENING) e o envio é do
- * `notification-gateway`.
- * Não lança: falha no e-mail não desfaz a busca.
+ * Ao fim da busca diária (trigger 'schedule'), monta o e-mail de cada pessoa que recebe: usuários ativos
+ * do Screening com o e-mail ligado (`screening_users.email_enabled`) e destinatários ativos
+ * (`screening_recipients`, tela Backoffice › Screening › Alertas), com algum alerta. Mesmo e-mail nas
+ * duas listas = um e-mail só (o banco já junta). Cada pessoa escolhe:
+ * - dias de envio (`send_days`, ISO, no fuso de Brasília; o banco devolve `send_today`);
+ * - buscas (`search_ids`, vazio = todas);
+ * - alertas (`email_alerts`): 6 de lote, cada um "só o total" ou "com fotos" (5, 10, 20 ou 30 cards), e
+ *   2 avisos (busca com falha, busca sem alterações).
+ * Regras:
+ * - falha (status <> success): e-mail de falha para quem tem `run_failed`, todo dia (ignora os dias) e
+ *   sem gravar o envio;
+ * - sucesso: só quem tem `send_today`. "Novos" contam desde o último envio da pessoa
+ *   (`last_digest_sent_at`; no 1º, desde o início da execução). Sem nada novo e sem pré-selecionado
+ *   aberto: com `run_no_changes`, o e-mail "sem alterações"; sem ele, nada. Nos dois, não grava o envio;
+ * - com conteúdo: o resumo só com os alertas ligados. Grupo com fotos que não cabe: "Rótulo (10 de 47)";
+ *   senão "Rótulo (N)". Depois de gravar na fila, `mark_screening_digest_sent(alvos, generated_at)`:
+ *   se a gravação falhar, o envio não é marcado e o próximo pega a janela inteira.
+ * Quem tem a mesma configuração (tipo, janela, buscas e alertas) recebe o mesmo e-mail (um envio só).
+ * Card no padrão do card da tela (ScreeningOfferRow), sem botões, com os links "Ver na Superbid" e
+ * "Abrir no Screening" (este só com FRONTEND_URL, a mesma variável do e-mail de acesso; sem ela, só o
+ * link da Superbid).
+ * Mesmo padrão dos demais e-mails (`backoffice-access-email.ts`): HTML com escape de todo texto, logo
+ * por cid, grava na `notification_outbox` (context_type SCREENING) e o envio é do `notification-gateway`.
+ * Não lança: falha no e-mail não desfaz a busca. Logs sem e-mail de ninguém.
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_daily_digest(p_run_id uuid) — migração 20261205370000; na 20261206170000
- * ganha run{status, mode, started_at, finished_at, error_message, found, changes} e, por busca,
- * enabled_total, enabled_error_total e enabled_error[] (card + missing, até 50)
+ * [BANCO] migração 20261207100000_screening_alerts (só db_edge_worker e service_role executam)
  * -------------------------------------------------------------------------
- * Security definer; só db_edge_worker e service_role executam. Devolve { ok, started_at, recipients[{ email, alerts[] }],
- * searches[{ search_key, name, new_preselected[], new_preselected_total, open_preselected[],
- * open_preselected_total, new_excluded{motivo: n}, new_excluded_total, excluded_sample[] }] }
- * (listas limitadas a 30; amostra de fora dos filtros a 10). SQL completo na migração.
+ * get_screening_daily_digest(p_run_id) -> { ok, started_at, generated_at, run{status, mode, started_at,
+ *   finished_at, error_message, found, changes}, recipients[{kind, id, ids[{kind,id}], email, name, alerts,
+ *   search_ids, send_days, send_today, since}] }
+ * get_screening_digest_sections(p_run_id, p_since, p_search_ids) -> { ok, searches[{ search_key, name,
+ *   new_preselected[], new_preselected_total, open_preselected[], open_preselected_total,
+ *   new_excluded{motivo: n}, new_excluded_total, excluded_sample[], enabled_new[], enabled_new_total,
+ *   enabled_error[], enabled_error_total, enabled_all[], enabled_all_total }] } (listas até 30 cards)
+ * mark_screening_digest_sent(p_targets jsonb, p_sent_at timestamptz) -> { ok, users, recipients }
  * notification_outbox: context_type 'SCREENING' permitido (migração 20261205120000); db_edge_worker
  * tem INSERT nela.
  *
@@ -46,24 +52,50 @@ import { debugLog, logError } from "./logger.ts";
 // [1] TIPOS
 // =========================================================================
 
+/** Lote no e-mail (screening_digest_card): os campos do card da tela. */
 type DigestCard = {
   offer_id: number;
+  status: string;
+  lot_number: string | null;
   title: string;
-  offer_value: number | null;
-  city: string | null;
-  state: string | null;
+  is_shopping: boolean | null;
+  offer_type_id: number | null;
+  modality_id: number | null;
+  modality_desc: string | null;
+  event_end_date: string | null;
   end_date: string | null;
-  photo: string | null;
-  manager_name: string | null;
-  seller_name: string | null;
-  mileage_km: number | null;
+  search_name: string | null;
+  subcategory_name: string | null;
   manufacture_year: number | null;
   model_year: number | null;
+  visits: number | null;
+  city: string | null;
+  state: string | null;
+  capital_distance_km: number | null;
+  seller_name: string | null;
+  event_id: number | null;
+  event_description: string | null;
+  offer_value: number | null;
+  price_formatted: string | null;
+  fipe_search: boolean;
+  fipe_status: string | null;
+  fipe_code: string | null;
+  fipe_value: number | null;
+  fipe_percent: number | null;
+  fipe_min_percent: number | null;
+  manager_name: string | null;
+  mileage_km: number | null;
+  photo: string | null;
   exclusion_reasons: string[];
   matched_terms: string[];
-  /** Só nos Habilitados com erro: o que falta (keyword, accepts, fipe_code). */
-  missing?: string[];
+  missing: string[];
 };
+
+type LotAlert = "new_preselected" | "open_preselected" | "new_excluded" | "enabled_new" | "enabled_error" | "enabled_all";
+type NoticeAlert = "run_failed" | "run_no_changes";
+type AlertKey = LotAlert | NoticeAlert;
+type AlertSetting = { format?: "total" | "cards"; limit?: number };
+type Alerts = Partial<Record<AlertKey, AlertSetting>>;
 
 type DigestSearch = {
   search_key: string;
@@ -75,9 +107,12 @@ type DigestSearch = {
   new_excluded: Record<string, number>;
   new_excluded_total: number;
   excluded_sample: DigestCard[];
-  enabled_total?: number;
-  enabled_error_total?: number;
-  enabled_error?: DigestCard[];
+  enabled_new: DigestCard[];
+  enabled_new_total: number;
+  enabled_error: DigestCard[];
+  enabled_error_total: number;
+  enabled_all: DigestCard[];
+  enabled_all_total: number;
 };
 
 type DigestRun = {
@@ -90,11 +125,29 @@ type DigestRun = {
   changes: number;
 };
 
-type Alert = "new_preselected" | "open_preselected" | "new_excluded";
-type Recipient = { email: string; alerts: Alert[] };
-type Digest = { ok: boolean; error?: string; started_at?: string; run?: DigestRun; recipients?: Recipient[]; searches?: DigestSearch[] };
+type Kind = "user" | "recipient";
+type Target = { kind: Kind; id: string };
+type Person = {
+  kind: Kind;
+  ids: Target[];
+  email: string;
+  alerts: Alerts;
+  search_ids: string[];
+  send_today: boolean;
+  since: string;
+};
+type Digest = { ok: boolean; error?: string; started_at?: string; generated_at?: string; run?: DigestRun; recipients?: Person[] };
+type Sections = { ok: boolean; error?: string; searches?: DigestSearch[] };
 
-const ALERT_ORDER: Alert[] = ["new_preselected", "open_preselected", "new_excluded"];
+/** Ordem e rótulos dos alertas de lote (mesmos da tela). */
+const LOT_ALERTS: { key: LotAlert; label: string }[] = [
+  { key: "new_preselected", label: "Pré-selecionados novos" },
+  { key: "open_preselected", label: "Pré-selecionados que já existiam" },
+  { key: "new_excluded", label: "Novos fora dos filtros" },
+  { key: "enabled_new", label: "Habilitados novos" },
+  { key: "enabled_error", label: "Habilitados com erro" },
+  { key: "enabled_all", label: "Total de habilitados" },
+];
 
 const REASONS: Record<string, string> = {
   manager_not_allowed: "Agente de vendas não liberado",
@@ -132,15 +185,55 @@ const money = (v: number | null) =>
   v === null || v === undefined ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 const dateBr = (iso: string | null) => {
-  if (!iso) return "—";
+  if (!iso) return "";
   const d = new Date(iso);
-  return isNaN(d.getTime()) ? "—" : d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return isNaN(d.getTime()) ? "" : d.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 };
 
-/** Link do lote na Superbid (mesmo formato do card). */
+/** Encerramento do evento: a Superbid manda a hora local sem fuso ("2026-12-18 15:00:00"), como a tela mostra. */
+function eventDate(card: DigestCard): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(card.event_end_date || "");
+  return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : dateBr(card.end_date);
+}
+
+/** Modalidade (mesma regra de getOfferCategory em ScreeningOfferCard.tsx). */
+function modality(card: DigestCard): string {
+  if (card.is_shopping === true) {
+    if (Number(card.offer_type_id) === 10) return "Mercado Balcão ou Compre Já";
+    if (Number(card.offer_type_id) === 8) return "Compre já";
+    return "Mercado Balcão";
+  }
+  if (Number(card.modality_id) === 5 || card.modality_desc === "Tomada de preço") return "Tomada de preço";
+  return card.event_end_date ? "Leilão" : "";
+}
+
+/** Rótulo do valor (mesma regra do card). */
+function priceLabel(card: DigestCard, mod: string): string {
+  if (mod === "Leilão") return "Lance atual";
+  if (mod === "Tomada de preço") return "Valor de referência";
+  if (card.is_shopping === true) return "Valor de venda por unidade";
+  return "Valor de venda";
+}
+
+/** Link do lote na Superbid (mesma regra de getSuperbidUrl). */
 function superbidUrl(card: DigestCard): string {
   const slug = (card.title || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return `https://www.superbid.net/oferta/${slug}-${card.offer_id}`;
+  return `https://www.superbid.net/oferta/${slug}-${Number(card.offer_id)}`;
+}
+
+/** Front para o link "Abrir no Screening" (FRONTEND_URL, só https; sem ela, o link não aparece). */
+function frontBase(): string {
+  const raw = (Deno.env.get("FRONTEND_URL") || "").replace(/\/+$/, "");
+  try {
+    return new URL(raw).protocol === "https:" ? raw : "";
+  } catch {
+    return "";
+  }
+}
+
+function screeningUrl(searchKey: string): string {
+  const base = frontBase();
+  return base ? `${base}/backoffice/screening?busca=${encodeURIComponent(searchKey)}` : "";
 }
 
 /** Só fotos https do servidor de imagens da Superbid entram no e-mail (a URL vem do lote). */
@@ -154,35 +247,91 @@ function safePhoto(url: string | null): string | null {
   }
 }
 
-function cardHtml(card: DigestCard, showReasons: boolean): string {
+const km = (v: number | null) => (v ? `${Number(v).toLocaleString("pt-BR")} km` : "");
+const distance = (v: number | null) =>
+  v === null || v === undefined ? "" : Number(v) < 1 ? "Capital" : `${Number(v).toLocaleString("pt-BR")} km da capital`;
+
+/** Linha da FIPE (mesmas regras da FipeLine), só nas buscas com FIPE. */
+function fipeLine(card: DigestCard): string {
+  if (!card.fipe_search) return "";
+  if (card.fipe_status === "found") {
+    const pct = card.fipe_percent;
+    const below = pct !== null && card.fipe_min_percent ? pct < Number(card.fipe_min_percent) : false;
+    const text = `FIPE ${card.fipe_code ?? ""}${card.fipe_value ? ` · ${money(card.fipe_value)}` : ""}${pct !== null ? ` · lote a ${pct}%` : ""}`;
+    return `<div style="color:${below ? "#dc2626" : "#737373"}">${esc(text)}</div>`;
+  }
+  if (card.fipe_status === "options") return `<div>FIPE: escolher versão</div>`;
+  if (card.fipe_status === "not_found") return `<div>FIPE não encontrada</div>`;
+  return `<div>FIPE pendente</div>`;
+}
+
+const line = (html: string, style = "") => (html ? `<div style="margin-top:2px;${style}">${html}</div>` : "");
+
+/** Card do lote, na ordem do card horizontal da tela (ScreeningOfferRow), sem botões. */
+function cardHtml(card: DigestCard, searchKey: string): string {
+  const mod = modality(card);
+  const when = eventDate(card);
   const year = [card.manufacture_year, card.model_year].filter(Boolean).join("/");
   const place = [card.city, card.state].filter(Boolean).join(" - ");
-  const facts = [place, year, card.mileage_km ? `${Number(card.mileage_km).toLocaleString("pt-BR")} km` : "", `Encerra ${dateBr(card.end_date)}`].filter(Boolean).join(" · ");
-  const reasons = showReasons && card.exclusion_reasons?.length
-    ? `<div style="margin-top:4px;font-size:11px;color:#9a3412">${card.exclusion_reasons.map((r) => esc(REASONS[r] || r)).join(" · ")}${card.matched_terms?.length ? ` (${esc(card.matched_terms.join(", "))})` : ""}</div>`
-    : "";
-  const missing = card.missing?.length
-    ? `<div style="margin-top:4px;font-size:12px;color:#b91c1c">Falta: ${card.missing.map((m) => esc(MISSING[m] || m)).join(", ")}</div>`
-    : "";
-  const links = `<a href="${esc(superbidUrl(card))}" style="color:#2246A7;font-size:12px;text-decoration:none">Ver na Superbid</a>`;
   const photoUrl = safePhoto(card.photo);
   const photo = photoUrl
-    ? `<img src="${esc(photoUrl)}" alt="" width="120" height="80" style="display:block;width:120px;height:80px;object-fit:cover;border:0" />`
-    : `<div style="width:120px;height:80px;background:#f5f5f5"></div>`;
-  return `<tr><td style="padding:10px 0;border-bottom:1px solid #f0f0f0;vertical-align:top;width:132px">${photo}</td>` +
-    `<td style="padding:10px 0 10px 12px;border-bottom:1px solid #f0f0f0;vertical-align:top">` +
-    `<div style="font-size:13px;color:#171717;text-transform:uppercase;line-height:1.35">${esc(card.title)}</div>` +
-    `<div style="margin-top:4px;font-size:15px;font-weight:700;color:#171717">${esc(money(card.offer_value))}</div>` +
-    `<div style="margin-top:2px;font-size:12px;color:#737373">${esc(facts)}</div>${missing}${reasons}` +
+    ? `<img src="${esc(photoUrl)}" alt="" width="150" height="100" style="display:block;width:150px;height:100px;object-fit:cover;border:0" />`
+    : `<div style="width:150px;height:100px;background:#f5f5f5"></div>`;
+  const kmTag = card.mileage_km
+    ? `<div style="margin-top:4px;display:inline-block;background:#2246A7;color:#ffffff;font-family:monospace;font-size:9px;letter-spacing:.18em;text-transform:uppercase;padding:3px 6px">${esc(km(card.mileage_km))}</div>`
+    : "";
+  const head = [mod, when ? `Encerra ${when}` : ""].filter(Boolean).join(" · ");
+  const facts = [card.search_name, card.subcategory_name, year, card.visits !== null && card.visits !== undefined ? `${Number(card.visits).toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ");
+  const where = [place, distance(card.capital_distance_km)].filter(Boolean).join(" · ");
+  const event = card.event_id ? `Evento ${Number(card.event_id)}${card.event_description ? ` · ${card.event_description}` : ""}` : "";
+  const price = card.price_formatted || money(card.offer_value);
+  const reasons = (card.exclusion_reasons || []).map((r) => REASONS[r] || r).join(" · ");
+  const terms = card.matched_terms?.length ? `Termos: ${card.matched_terms.join(", ")}` : "";
+  const missing = card.missing?.length ? `Falta: ${card.missing.map((m) => MISSING[m] || m).join(", ")}` : "";
+  const open = screeningUrl(searchKey);
+  const links = `<a href="${esc(superbidUrl(card))}" style="color:#2246A7;font-size:12px;text-decoration:none">Ver na Superbid</a>` +
+    (open ? ` &nbsp;·&nbsp; <a href="${esc(open)}" style="color:#2246A7;font-size:12px;text-decoration:none">Abrir no Screening</a>` : "");
+  return `<tr><td style="padding:12px 0;border-bottom:1px solid #f0f0f0;vertical-align:top;width:162px">${photo}${kmTag}</td>` +
+    `<td style="padding:12px 0 12px 12px;border-bottom:1px solid #f0f0f0;vertical-align:top;font-size:11px;color:#737373;line-height:1.45">` +
+    line(esc(head), "font-weight:600;color:#003B73") +
+    line(esc(`Lote ${card.lot_number || 1} · Oferta ${Number(card.offer_id)}`)) +
+    `<div style="margin-top:2px;font-size:12px;font-weight:500;color:#171717;text-transform:uppercase;line-height:1.35">${esc(card.title || "Produto sem descrição")}</div>` +
+    line(esc(facts)) + line(esc(where)) +
+    line(card.seller_name ? `Vendedor: <span style="text-transform:uppercase">${esc(card.seller_name)}</span>` : "") +
+    line(esc(event)) +
+    `<div style="margin-top:6px;font-size:10px;text-transform:uppercase">${esc(priceLabel(card, mod))}</div>` +
+    `<div style="font-size:16px;font-weight:700;color:#171717">${esc(price)}</div>` +
+    fipeLine(card) +
+    line(card.manager_name ? esc(`Agente: ${card.manager_name}`) : "") +
+    line(esc(reasons), "color:#9a3412") + line(esc(terms), "color:#2246A7") + line(esc(missing), "color:#b91c1c") +
     `<div style="margin-top:6px">${links}</div></td></tr>`;
 }
 
-function group(title: string, total: number, cards: DigestCard[], showReasons = false): string {
-  const more = total > cards.length ? `<p style="margin:6px 0 0;font-size:12px;color:#737373">+ ${total - cards.length} no Screening.</p>` : "";
-  const body = cards.length
-    ? `<table width="100%" border="0" cellspacing="0" cellpadding="0">${cards.map((c) => cardHtml(c, showReasons)).join("")}</table>${more}`
-    : `<p style="margin:0;font-size:13px;color:#737373">Nenhum lote.</p>`;
-  return `<h4 style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">${esc(title)} (${total})</h4>${body}`;
+const h4 = (text: string) =>
+  `<h4 style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">${esc(text)}</h4>`;
+
+/** Um alerta de lote de uma busca, no formato e limite da pessoa. */
+function groupHtml(key: LotAlert, label: string, setting: AlertSetting, s: DigestSearch): string {
+  const rec = s as unknown as Record<string, unknown>;
+  const total = Number(rec[`${key}_total`] || 0);
+  const all = ((key === "new_excluded" ? s.excluded_sample : rec[key]) || []) as DigestCard[];
+  const cards = setting.format === "cards" ? all.slice(0, Number(setting.limit) || 10) : [];
+  // Título: "(10 de 47)" quando os cards não cabem; senão "(N)"
+  const title = cards.length && total > cards.length ? `${label} (${cards.length} de ${total})` : `${label} (${total})`;
+  let body = "";
+  if (key === "new_excluded") {
+    const reasons = Object.entries(s.new_excluded || {}).sort((a, b) => b[1] - a[1])
+      .map(([r, n]) => `<tr><td style="padding:3px 12px 3px 0;font-size:13px;color:#525252">${esc(REASONS[r] || r)}</td><td style="padding:3px 0;font-size:13px;color:#171717;text-align:right">${Number(n)}</td></tr>`).join("");
+    body = reasons ? `<table border="0" cellspacing="0" cellpadding="0">${reasons}</table>` : "";
+  }
+  if (cards.length) {
+    body += `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top:8px">${cards.map((c) => cardHtml(c, s.search_key)).join("")}</table>`;
+    const open = screeningUrl(s.search_key);
+    if (open) body += `<p style="margin:8px 0 0;font-size:12px"><a href="${esc(open)}" style="color:#2246A7;text-decoration:none">Ver no Screening</a></p>`;
+  } else if (setting.format === "cards" && total === 0) {
+    body += `<p style="margin:0;font-size:13px;color:#737373">Nenhum lote.</p>`;
+  }
+  return h4(title) + body;
 }
 
 /** Partes da data/hora em Brasília: DD/MM, DD/MM/AAAA, HH e HHhMM. */
@@ -193,19 +342,13 @@ function brParts(iso: string | null | undefined) {
   return { dm: f({ day: "2-digit", month: "2-digit" }), dmy: f({ day: "2-digit", month: "2-digit", year: "numeric" }), hh, hhmm: `${hh}h${mm}` };
 }
 
-/** Item H: total de Habilitados por busca ativa e a lista dos Habilitados com erro. */
-function financingBlock(searches: DigestSearch[]): string {
-  if (!searches.length) return "";
-  const totals = searches.map((s) => `${esc(s.name)} ${Number(s.enabled_total || 0)}`).join(" · ");
-  const errors = searches.filter((s) => (s.enabled_error_total || 0) > 0)
-    .map((s) => `<h3 style="margin:24px 0 4px;font-size:16px;color:#2246A7">${esc(s.name)}</h3>` +
-      group("Habilitados com erro", s.enabled_error_total || 0, s.enabled_error || [], true)).join("");
-  return `<p style="font-size:14px;line-height:1.6;color:#171717;margin:16px 0 0;"><strong>Habilitados:</strong> ${totals}</p>` +
-    (errors || `<p style="font-size:13px;color:#737373;margin:6px 0 0;">Nenhum Habilitado com erro.</p>`);
-}
+const FOOTER: Record<Kind, string> = {
+  user: "Você recebe porque é usuário ativo do Screening.",
+  recipient: "Você está na lista de destinatários do Screening.",
+};
 
-/** Moldura padrão do e-mail (logo, título, corpo e rodapé). */
-function frame(title: string, body: string): string {
+/** Moldura padrão do e-mail (logo, título, corpo e rodapé por tipo de destinatário). */
+function frame(title: string, body: string, kind: Kind): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;padding:0;background-color:#f5f5f5;font-family:'Inter',Arial,sans-serif;">
 <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#f5f5f5;padding:20px 10px;"><tr><td align="center">
@@ -215,15 +358,14 @@ function frame(title: string, body: string): string {
 <h2 style="margin:0 0 12px;color:#171717;font-size:20px;">${esc(title)}</h2>
 ${body}
 </td></tr>
-<tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do Screening Wallet SBX. Você recebe porque é usuário ativo do Screening.</p></td></tr>
+<tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do Screening Wallet SBX. ${esc(FOOTER[kind])}</p></td></tr>
 </table></td></tr></table></body></html>`;
 }
 
 const para = (text: string) => `<p style="font-size:15px;line-height:1.6;color:#525252;margin:0 0 10px;">${esc(text)}</p>`;
 
 /** Busca que não terminou (status diferente de success). */
-function renderFailure(digest: Digest): { subject: string; html: string } {
-  const run = digest.run!;
+function renderFailure(run: DigestRun, kind: Kind): { subject: string; html: string } {
   const p = brParts(run.started_at);
   const reason = String(run.error_message || "erro sem detalhe").trim().replace(/[.\s]+$/, "");
   return {
@@ -231,113 +373,146 @@ function renderFailure(digest: Digest): { subject: string; html: string } {
     html: frame(`Screening de ${p.dmy}`,
       para(`A busca completa das ${p.hh}h de ${p.dmy} não terminou. Motivo: ${reason}.`) +
       para("Os lotes não foram atualizados nesta execução.") +
-      para("Para rodar de novo: Screening → Buscar na Superbid → Busca completa.")),
+      para("Para rodar de novo: Screening → Buscar na Superbid → Busca completa."), kind),
   };
 }
 
-/** Terminou sem erro e nada mudou. */
-function renderNoChanges(digest: Digest): { subject: string; html: string } {
-  const run = digest.run!;
+/** Terminou sem erro e não há nada novo na janela da pessoa nem pré-selecionado aberto. */
+function renderNoChanges(run: DigestRun, kind: Kind): { subject: string; html: string } {
   const p = brParts(run.started_at);
   const n = Number(run.found || 0);
   return {
     subject: `Screening · busca de ${p.dm}: sem alterações`,
     html: frame(`Screening de ${p.dmy}`,
       para(`A busca completa rodou às ${p.hhmm} de ${p.dmy} e terminou sem erro. ${n} ${n === 1 ? "lote lido" : "lotes lidos"}.`) +
-      para("Nenhum lote novo, nenhuma mudança de situação e nenhum pré-selecionado aguardando avaliação.") +
-      financingBlock(digest.searches || [])),
+      para("Nenhum lote novo desde o último e-mail e nenhum pré-selecionado aguardando avaliação."), kind),
   };
 }
 
-/** Sem alteração: nenhuma mudança na execução e nenhum pré-selecionado aberto (novo ou antigo). */
-function hasNoChanges(digest: Digest): boolean {
-  const searches = digest.searches || [];
-  return Number(digest.run?.changes || 0) === 0
-    && searches.every((s) => !(s.new_preselected_total || 0) && !(s.open_preselected_total || 0) && !(s.new_excluded_total || 0));
+/** Há algo para contar: novo na janela (pré-selecionado, fora dos filtros, habilitado) ou pré-selecionado aberto. */
+function hasNews(searches: DigestSearch[]): boolean {
+  return searches.some((s) => (s.new_preselected_total || 0) + (s.open_preselected_total || 0)
+    + (s.new_excluded_total || 0) + (s.enabled_new_total || 0) > 0);
 }
 
-/** HTML e assunto com só as seções escolhidas (`alerts`). */
-function render(digest: Digest, alerts: Alert[]): { subject: string; html: string } {
-  const has = (a: Alert) => alerts.includes(a);
-  const searches = digest.searches || [];
+/** Resumo com só os alertas de lote ligados, no formato e limite de cada um. */
+function renderDigest(run: DigestRun, startedAt: string, searches: DigestSearch[], alerts: Alerts, kind: Kind): { subject: string; html: string } {
+  const on = LOT_ALERTS.filter((a) => alerts[a.key]);
   const totalNew = searches.reduce((n, s) => n + (s.new_preselected_total || 0), 0);
-  const day = new Date(digest.started_at || Date.now()).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
-  const found = Number(digest.run?.found || 0);
-  const runLine = digest.run
-    ? `<p style="font-size:13px;color:#171717;margin:0 0 8px;"><strong>Busca completa às ${esc(brParts(digest.run.started_at).hhmm)} · ${found} ${found === 1 ? "lote lido" : "lotes lidos"} · terminou sem erro</strong></p>\n`
-    : "";
-  const sections = searches.map((s) => {
-    const reasons = Object.entries(s.new_excluded || {}).sort((a, b) => b[1] - a[1])
-      .map(([r, n]) => `<tr><td style="padding:3px 12px 3px 0;font-size:13px;color:#525252">${esc(REASONS[r] || r)}</td><td style="padding:3px 0;font-size:13px;color:#171717;text-align:right">${n}</td></tr>`).join("");
-    return `<h3 style="margin:30px 0 4px;font-size:18px;color:#2246A7">${esc(s.name)}</h3>` +
-      (has("new_preselected") ? group("Pré-selecionados novos", s.new_preselected_total, s.new_preselected) : "") +
-      (has("open_preselected") ? group("Pré-selecionados que já existiam", s.open_preselected_total, s.open_preselected) : "") +
-      (!has("new_excluded") ? "" : `<h4 style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">Novos fora dos filtros (${s.new_excluded_total})</h4>` +
-      (reasons ? `<table border="0" cellspacing="0" cellpadding="0">${reasons}</table>` : `<p style="margin:0;font-size:13px;color:#737373">Nenhum lote.</p>`) +
-      (s.excluded_sample?.length ? `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top:8px">${s.excluded_sample.map((c) => cardHtml(c, true)).join("")}</table>` : ""));
-  }).join("");
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
-<body style="margin:0;padding:0;background-color:#f5f5f5;font-family:'Inter',Arial,sans-serif;">
-<table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#f5f5f5;padding:20px 10px;"><tr><td align="center">
-<table width="100%" style="width:100%;max-width:640px;background-color:#ffffff;border:1px solid #e5e5e5;">
-<tr><td style="padding:0;border-bottom:1px solid #e5e5e5;"><img src="cid:logo-wallet" alt="Wallet SBX" width="640" height="76" style="display:block;border:0;width:100%;max-width:640px;height:auto;" /></td></tr>
-<tr><td style="padding:32px;">
-<h2 style="margin:0 0 12px;color:#171717;font-size:20px;">Screening de ${esc(day)}</h2>
-${runLine}<p style="font-size:15px;line-height:1.6;color:#525252;margin:0;">Resultado da busca diária na Superbid${has("new_preselected") ? `: ${totalNew} ${totalNew === 1 ? "lote novo pré-selecionado" : "lotes novos pré-selecionados"}` : ""}.</p>
-${financingBlock(searches)}
-${sections}
-</td></tr>
-<tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do Screening Wallet SBX. Você recebe porque é usuário ativo do Screening.</p></td></tr>
-</table></td></tr></table></body></html>`;
-  const subject = has("new_preselected")
+  const day = new Date(startedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  const found = Number(run.found || 0);
+  const runLine = `<p style="font-size:13px;color:#171717;margin:0 0 8px;"><strong>Busca completa às ${esc(brParts(run.started_at).hhmm)} · ${found} ${found === 1 ? "lote lido" : "lotes lidos"} · terminou sem erro</strong></p>`;
+  const intro = para(`Resultado da busca diária na Superbid${alerts.new_preselected ? `: ${totalNew} ${totalNew === 1 ? "lote novo pré-selecionado" : "lotes novos pré-selecionados"} desde o último e-mail` : ""}.`);
+  const sections = searches.map((s) =>
+    `<h3 style="margin:30px 0 4px;font-size:18px;color:#2246A7">${esc(s.name)}</h3>` +
+    on.map((a) => groupHtml(a.key, a.label, alerts[a.key] as AlertSetting, s)).join("")).join("");
+  const subject = alerts.new_preselected
     ? `Screening ${day}: ${totalNew} ${totalNew === 1 ? "novo pré-selecionado" : "novos pré-selecionados"}`
     : `Screening ${day}`;
-  return { subject, html };
+  return { subject, html: frame(`Screening de ${day}`, runLine + intro + sections, kind) };
 }
 
 // =========================================================================
 // [3] FILA
 // =========================================================================
 
-/** Monta e grava o e-mail diário na fila: um envio por combinação de seções. Não lança. */
+/** Grava um e-mail na fila (destinatários separados por ";", como hoje). */
+async function enqueue(runId: string, to: string[], subject: string, html: string, meta: Record<string, unknown>): Promise<void> {
+  await sql`
+    insert into public.notification_outbox
+      (context_type, channel, template_slug, recipient_type, recipient, subject, rendered_content, attachments, raw_payload, status)
+    values
+      ('SCREENING', 'email', 'screening-daily', 'INTERNAL', ${to.join(";")}, ${subject}, ${html},
+       ${[{ content_id: "logo-wallet", storage_path: "logos/wallet-sbx-header-email.png" }] as never}::jsonb,
+       ${{ run_id: runId, recipients: to.length, ...meta } as never}::jsonb, 'pending')`;
+}
+
+/** Alertas em ordem fixa (para comparar configurações iguais). */
+function alertsKey(alerts: Alerts): string {
+  return JSON.stringify(Object.keys(alerts).sort().map((k) => [k, alerts[k as AlertKey]?.format ?? "", alerts[k as AlertKey]?.limit ?? 0]));
+}
+
+/** Monta e grava o e-mail diário de cada pessoa. Não lança. */
 export async function queueScreeningDailyEmail(runId: string): Promise<void> {
   try {
     const [row] = await sql`select public.get_screening_daily_digest(${runId}::uuid) as r`;
     const digest = (row?.r ?? {}) as Digest;
-    if (digest.ok !== true) {
+    if (digest.ok !== true || !digest.run) {
       debugLog("[screening-email] Sem dados do resumo:", digest.error);
       return;
     }
-    // Agrupa quem escolheu as mesmas seções
-    const groups = new Map<string, { alerts: Alert[]; to: Set<string> }>();
-    for (const r of digest.recipients || []) {
-      const email = String(r?.email || "").trim().toLowerCase();
-      const alerts = ALERT_ORDER.filter((a) => (r?.alerts || []).includes(a));
-      if (!email || !alerts.length) continue;
-      const key = alerts.join(",");
-      if (!groups.has(key)) groups.set(key, { alerts, to: new Set() });
-      groups.get(key)!.to.add(email);
-    }
-    if (!groups.size) {
-      debugLog("[screening-email] Nenhum usuário ativo com alerta; e-mail não enviado.");
+    const run = digest.run;
+    const people = (digest.recipients || []).filter((p) => p?.email && p.alerts && typeof p.alerts === "object");
+
+    // 1. Falha: aviso para quem tem run_failed, todo dia, sem gravar o envio
+    if (run.status !== "success") {
+      for (const kind of ["user", "recipient"] as Kind[]) {
+        const to = people.filter((p) => p.kind === kind && p.alerts.run_failed).map((p) => p.email);
+        if (!to.length) continue;
+        const { subject, html } = renderFailure(run, kind);
+        await enqueue(runId, to, subject, html, { type: "run_failed", kind });
+      }
       return;
     }
-    // Falha ou sem alterações: um e-mail só, para todos os que têm algum alerta
-    const single = digest.run && digest.run.status !== "success" ? renderFailure(digest)
-      : digest.run && hasNoChanges(digest) ? renderNoChanges(digest)
-      : null;
-    const sends = single
-      ? [{ alerts: [] as Alert[], to: new Set([...groups.values()].flatMap((g) => [...g.to])), ...single }]
-      : [...groups.values()].map((g) => ({ ...g, ...render(digest, g.alerts) }));
-    for (const { alerts, to, subject, html } of sends) {
-      await sql`
-        insert into public.notification_outbox
-          (context_type, channel, template_slug, recipient_type, recipient, subject, rendered_content, attachments, raw_payload, status)
-        values
-          ('SCREENING', 'email', 'screening-daily', 'INTERNAL', ${[...to].join(";")}, ${subject}, ${html},
-           ${[{ content_id: "logo-wallet", storage_path: "logos/wallet-sbx-header-email.png" }] as never}::jsonb,
-           ${{ run_id: runId, alerts, recipients: to.size } as never}::jsonb, 'pending')`;
+
+    // 2. Sucesso: quem recebe hoje, agrupado por configuração igual (tipo, janela, buscas, alertas)
+    const groups = new Map<string, { kind: Kind; since: string; searchIds: string[]; alerts: Alerts; people: Person[] }>();
+    for (const p of people) {
+      if (!p.send_today) continue;
+      const searchIds = [...(p.search_ids || [])].sort();
+      const key = [p.kind, p.since, searchIds.join(","), alertsKey(p.alerts)].join("|");
+      if (!groups.has(key)) groups.set(key, { kind: p.kind, since: p.since, searchIds, alerts: p.alerts, people: [] });
+      groups.get(key)!.people.push(p);
     }
+    if (!groups.size) {
+      debugLog("[screening-email] Ninguém recebe o resumo hoje.");
+      return;
+    }
+
+    // Seções: uma consulta por janela + buscas (grupos com alertas diferentes reaproveitam)
+    const cache = new Map<string, DigestSearch[] | null>();
+    const sectionsOf = async (since: string, searchIds: string[]) => {
+      // ids vêm do banco (uuid já validado); vão como literal de array
+      const key = `${since}|${searchIds.join(",")}`;
+      if (!cache.has(key)) {
+        const [r] = await sql`select public.get_screening_digest_sections(${runId}::uuid, ${since}::timestamptz, ${`{${searchIds.join(",")}}`}::uuid[]) as r`;
+        const sections = (r?.r ?? {}) as Sections;
+        cache.set(key, sections.ok === true ? sections.searches || [] : null);
+      }
+      return cache.get(key);
+    };
+
+    let sent = 0;
+    for (const g of groups.values()) {
+      const searches = await sectionsOf(g.since, g.searchIds);
+      if (!searches) {
+        debugLog("[screening-email] Seções do resumo indisponíveis para um grupo.");
+        continue;
+      }
+      const to = g.people.map((p) => p.email);
+      const hasLotAlert = LOT_ALERTS.some((a) => g.alerts[a.key]);
+      // Sem nada novo (ou sem alerta de lote): "sem alterações" só para quem tem run_no_changes; não grava o envio
+      if (!hasNews(searches) || !hasLotAlert) {
+        if (!hasNews(searches) && g.alerts.run_no_changes) {
+          const { subject, html } = renderNoChanges(run, g.kind);
+          await enqueue(runId, to, subject, html, { type: "run_no_changes", kind: g.kind });
+        }
+        continue;
+      }
+      const { subject, html } = renderDigest(run, digest.started_at || run.started_at, searches, g.alerts, g.kind);
+      try {
+        await enqueue(runId, to, subject, html, { type: "digest", kind: g.kind, alerts: Object.keys(g.alerts) });
+      } catch (err) {
+        // Sem gravar na fila, não marca o envio: o próximo resumo pega a janela inteira
+        logError("[screening-email] Falha ao gravar o resumo de um grupo", err, { runId, recipients: to.length });
+        continue;
+      }
+      const targets = g.people.flatMap((p) => p.ids || []);
+      const [m] = await sql`select public.mark_screening_digest_sent(${targets as never}::jsonb, ${digest.generated_at ?? null}::timestamptz) as r`;
+      if ((m?.r as { ok?: boolean } | undefined)?.ok !== true) debugLog("[screening-email] Envio não marcado:", (m?.r as { error?: string } | undefined)?.error);
+      sent++;
+    }
+    debugLog(`[screening-email] Resumos gravados: ${sent} de ${groups.size} grupo(s).`);
   } catch (err) {
     logError("[screening-email] Falha ao montar ou gravar o e-mail diário", err, { runId });
   }

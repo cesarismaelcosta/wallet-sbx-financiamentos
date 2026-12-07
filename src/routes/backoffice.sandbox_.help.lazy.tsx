@@ -819,12 +819,16 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "2.1. FlowCredi: token e webhook (Portal Parceiro)",
-                    a: <>No Portal Parceiro (<Code>parceiro.flowcredi.com.br</Code>), menu Documentação. Um token e um webhook por ambiente: Staging para dev e homologação, Produção para produção.</>,
+                    a: <>No Portal Parceiro (<Code>parceiro.flowcredi.com.br</Code>), menu Documentação. Cada projeto Supabase tem o seu token e o seu webhook. <b>Produção é outro projeto Supabase</b> (outro ref, outra URL): nada de dev ou homologação vale lá.</>,
                     bullets: [
                       <>Token: Documentação → Tokens → Criar novo token, escolhendo o ambiente. Copiar o valor na hora (ele não aparece de novo) e gravar em <Code>FLOWCREDI_API_KEY</Code> (Edge Functions → Secrets). Vale 3 meses: anotar a data de vencimento e trocar antes.</>,
                       <>Use o seu navegador: na janela de navegador do Claude o botão de copiar não funciona.</>,
                       <>A lista de tokens fica só no navegador onde o token foi criado (em outro navegador ela aparece vazia). Excluir da lista <b>não revoga</b> o token: ele continua valendo até vencer. Token vazado: pedir a revogação à FlowCredi.</>,
                       <>Webhook: Documentação → Webhooks → Cadastrar webhook. URL <Code>{"https://<ref>.supabase.co/functions/v1/financial-gateway-webhook/flowcredi"}</Code>, ambiente do token e um segredo novo (mínimo de 16 caracteres). Gravar o mesmo segredo em <Code>FLOWCREDI_WEBHOOK_SECRET</Code>. O portal não mostra o segredo depois.</>,
+                      <>Um webhook por projeto, cada um com o seu segredo: dev (<Code>ldzutiojmcawhwdhojlo</Code>) e homologação (<Code>qadgbfhjtgufioxtyamq</Code>) com ambiente <b>Staging</b>, cadastrados em 06/12/2026; produção, quando existir, com o ref do projeto de produção e ambiente <b>Produção</b>.</>,
+                      <>Produção: token novo com ambiente Produção (o de Staging não serve) em <Code>FLOWCREDI_API_KEY</Code> do projeto de produção; webhook novo com a URL do projeto de produção, ambiente Produção e segredo próprio em <Code>FLOWCREDI_WEBHOOK_SECRET</Code> de produção. As rotas da FlowCredi em produção com <Code>integration_details.partner_environment = production</Code>.</>,
+                      <>Todo aviso de Staging vai para todos os webhooks de Staging (dev e homologação). Cada projeto só grava processos que ele mesmo criou (<Code>simulations.external_operation_id</Code>) e ignora os outros.</>,
+                      <>A lista de webhooks fica na FlowCredi (aparece em qualquer navegador), ao contrário da de tokens. Pausar ou trocar URL e segredo: na própria lista.</>,
                       <>Conferir o nosso lado sem segredo: um POST sem assinatura na URL do webhook deve responder 401 "Assinatura inválida" (503 = falta o secret).</>,
                       <>Conferir o token: uma simulação de uma rota da FlowCredi, começando por um lote da vitrine, deve voltar com ofertas (gravada como "Com ofertas").</>,
                       <>O aviso só chega quando a FlowCredi muda o status de um banco num processo nosso (proposta enviada até o fim). Pedir a ela para movimentar um processo de teste.</>,
@@ -1079,7 +1083,7 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Onde cadastro os usuários?",
-                    a: <>No backoffice, menu Screening → Usuários (<Code>/backoffice/screening-users</Code>), só admin do backoffice. RPCs <Code>get_screening_users</Code> e <Code>save_screening_user</Code>. No mesmo cadastro se escolhem os alertas do e-mail diário (<Code>email_alerts</Code>). O item "Abrir" do menu abre o Screening em outra aba para quem tem perfil.</>,
+                    a: <>No backoffice, menu Screening → Usuários (<Code>/backoffice/screening-users</Code>), só admin do backoffice. RPCs <Code>get_screening_users</Code> e <Code>save_screening_user</Code>; o mesmo diálogo configura o e-mail diário da pessoa. Quem só recebe o e-mail fica em Screening → Alertas. O item "Abrir" do menu abre o Screening (<Code>/backoffice/screening</Code>) em outra aba para quem tem perfil.</>,
                   },
                   {
                     q: "Como a tela lê e grava os dados?",
@@ -1171,25 +1175,46 @@ function SandboxHelpPage() {
 
               <HelpCard
                 title="E-mail diário"
-                description="Resumo enviado depois da busca agendada."
+                description="Resumo enviado depois da busca agendada, configurado por pessoa (migração 20261207100000)."
                 items={[
                   {
-                    q: "Quem recebe e quando?",
-                    a: <>Os usuários ativos do Screening com algum alerta marcado no cadastro (backoffice, Usuários do Screening), depois de toda busca agendada (20h): com falha (com o motivo), sem alterações ou com alterações. Busca manual não envia e-mail.</>,
+                    q: "Quem recebe?",
+                    a: <>Duas listas, ambas editadas só por admin do backoffice:</>,
+                    bullets: [
+                      <>Usuários do Screening ativos com <b>Recebe o e-mail diário</b> ligado (<Code>screening_users.email_enabled</Code>). Desligado, não recebe nada e a configuração fica guardada; o acesso ao módulo não muda. Tela Screening → Usuários.</>,
+                      <>Destinatários sem acesso ao módulo (gestores, listas de e-mail): tabela <Code>screening_recipients</Code>, tela Screening → Alertas (<Code>/backoffice/screening-alerts</Code>). Sem exclusão: desativar.</>,
+                      <>Mesmo e-mail nas duas listas: um e-mail só, com os alertas somados (com fotos vence só o total e vale a maior quantidade; buscas e dias somados).</>,
+                    ],
                   },
                   {
-                    q: "O que vem no e-mail?",
-                    a: <>Por busca (Carros, Caminhões…), só as seções que a pessoa marcou:</>,
+                    q: "O que cada pessoa configura?",
+                    a: <>No mesmo editor nas duas telas (<Code>AlertSettingsEditor</Code>):</>,
                     bullets: [
-                      <>Pré-selecionados novos e os que já existiam (até 30 de cada, maior valor primeiro).</>,
-                      <>Novos fora dos filtros, com a quantidade por motivo e até 10 lotes.</>,
-                      <>No topo: hora da busca e lotes lidos; total de Habilitados por busca e a lista dos Habilitados com erro, com o que falta.</>,
-                      <>Cada lote com foto, título, valor, cidade/UF, ano, km, encerramento e o link da Superbid.</>,
+                      <><b>Dias de envio</b> (<Code>send_days</Code>, 1 = seg … 7 = dom, horário de Brasília). Padrão: todos os dias para usuário, seg a sex para destinatário.</>,
+                      <><b>Buscas</b> (<Code>search_ids</Code>, vazio = todas). Sem FK (é array): o save valida; busca apagada ou inativa é ignorada.</>,
+                      <><b>8 alertas</b> (<Code>email_alerts</Code>, jsonb validado por <Code>screening_valid_email_alerts</Code>): Pré-selecionados novos, Pré-selecionados que já existiam, Novos fora dos filtros, Habilitados novos, Habilitados com erro e Total de habilitados, cada um "Só o total" ou "Com fotos" (5, 10, 20 ou 30 cards); e os avisos Busca com falha e Busca sem alterações.</>,
+                    ],
+                  },
+                  {
+                    q: "Quais são as regras de envio?",
+                    a: <>Só a busca agendada (20h) envia; a manual não.</>,
+                    bullets: [
+                      <><b>Novos desde o último envio</b> da pessoa (<Code>last_digest_sent_at</Code>); no primeiro, desde o início da execução.</>,
+                      <><b>Busca com falha</b>: sai todo dia, mesmo fora dos dias marcados, e não conta como envio.</>,
+                      <><b>Sem nada novo e sem pré-selecionado aberto</b>: com o aviso Busca sem alterações ligado, sai esse aviso; sem ele, nada. Não conta como envio.</>,
+                      <>Grupo com fotos que não cabe: a contagem vai no título, ex. <i>Pré-selecionados novos (10 de 47)</i>; quando cabe, <i>Habilitados novos (3)</i>.</>,
+                      <>Card igual ao da tela (modalidade, encerramento, lote, título, busca, ano, visitas, cidade, vendedor, evento, valor, FIPE, agente, motivos e "Falta"), com <b>Ver na Superbid</b>. <b>Abrir no Screening</b> só aparece se o secret <Code>FRONTEND_URL</Code> (https) existir no projeto.</>,
                     ],
                   },
                   {
                     q: "Como é montado e enviado?",
-                    a: <><Code>_shared/screening-email.ts</Code> lê <Code>get_screening_daily_digest(run_id)</Code> (migração <Code>20261205370000</Code>), monta um e-mail por combinação de seções, com o HTML no padrão dos outros e-mails e grava na <Code>notification_outbox</Code> (<Code>SCREENING</Code>). O envio é do <Code>notification-gateway</Code>. Falha no e-mail não falha a busca.</>,
+                    a: <><Code>_shared/screening-email.ts</Code> (chamado pela <Code>screening-daily</Code>/<Code>screening-run</Code> no fim da busca agendada):</>,
+                    bullets: [
+                      <><Code>get_screening_daily_digest(run_id)</Code>: quem recebe, com <Code>send_today</Code> (calculado no banco, no fuso de Brasília) e <Code>since</Code>.</>,
+                      <><Code>get_screening_digest_sections(run_id, since, search_ids)</Code>: as seções de uma janela (até 30 cards por lista; card de <Code>screening_digest_card</Code>).</>,
+                      <>Grava na <Code>notification_outbox</Code> (<Code>SCREENING</Code>) e só depois <Code>mark_screening_digest_sent(alvos, generated_at)</Code>. Se gravar falhar, o envio não é marcado e o próximo pega a janela inteira.</>,
+                      <>As três funções são só do <Code>db_edge_worker</Code>/<Code>service_role</Code>; as telas usam <Code>get/save_screening_users</Code> e <Code>get/save_screening_recipient(s)</Code>. O envio é do <Code>notification-gateway</Code>. Falha no e-mail não falha a busca.</>,
+                    ],
                   },
                 ]}
               />
