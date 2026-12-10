@@ -29,18 +29,19 @@ import {
   type CardEventData,
   type CardOfferData,
 } from "@/features/screening/ScreeningOfferCard";
-import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, FINANCING_MISSING_LABELS, financingMissing, fipePercent, formatMoney, mileageLabel, formatDateTime, type FinancingAction, type ScreeningOffer } from "@/features/screening/screening-api";
+import { alertLabel, capitalDistanceLabel, EXCLUSION_LABELS, FINANCING_MISSING_LABELS, financingMissing, fipePercent, formatMoney, mileageLabel, formatDateTime, offerChannel, type FinancingAction, type ScreeningOffer } from "@/features/screening/screening-api";
 
 /** Tipo do aviso: define cor e ícone. av, seller e term são clicáveis (filtram a tela). */
-export type NoteKind = "av" | "seller" | "term" | "rule" | "review" | "alert";
+export type NoteKind = "av" | "seller" | "channel" | "term" | "rule" | "review" | "alert";
 /** sub = 2ª linha da tag (ex.: data embaixo de "Aprovado por …"); ocupa o lugar de 2 tags. */
 export type Note = { text: string; sub?: string; title?: string; tone: "info" | "alert"; kind: NoteKind; filterValue?: string };
 /** Filtro pedido pelo clique numa tag de motivo. */
-export type NoteFilter = { kind: "av" | "seller" | "term"; value: string; label: string };
+export type NoteFilter = { kind: "av" | "seller" | "channel" | "term"; value: string; label: string };
 
 const NOTE_CLASS: Record<NoteKind, string> = {
   av: "bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200",
   seller: "bg-rose-50 text-rose-900 dark:bg-rose-950/40 dark:text-rose-200",
+  channel: "bg-violet-50 text-violet-900 dark:bg-violet-950/40 dark:text-violet-200",
   term: "bg-blue-50 text-[#2246A7] dark:bg-blue-950/40 dark:text-blue-200",
   rule: "bg-orange-50 text-orange-700 dark:bg-orange-950/30 dark:text-orange-200",
   review: "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
@@ -71,7 +72,7 @@ export function NoteList({ notes, max, onFilter, wrap }: { notes: Note[]; max?: 
   return (
     <ul className={max ? `space-y-1 overflow-hidden ${max === 2 ? "h-13" : ""}` : "space-y-1"}>
       {shown.map((note, i) => {
-        const clickable = !!onFilter && !!note.filterValue && (note.kind === "av" || note.kind === "seller" || note.kind === "term");
+        const clickable = !!onFilter && !!note.filterValue && (note.kind === "av" || note.kind === "seller" || note.kind === "channel" || note.kind === "term");
         return (
           <li
             key={i}
@@ -196,7 +197,7 @@ export function ScreeningOfferRowSkeleton() {
  * 1. Motivos de Fora dos filtros, um por linha (cinza = motivo): "AV: NOME" (agente de vendas não
  *    liberado), "Vendedor: NOME" (vendedor
  *    rejeitado), "Termo: sucata, não liga" (trecho no title), "Idade acima do limite",
- *    "Subcategoria fora da lista";
+ *    "Subcategoria fora da lista", "Canal: GOV" (canal do evento não permitido; "sem canal" se vazio);
  *    Nos Habilitados e Habilitados com erro (item H), os mesmos motivos aparecem como alerta;
  *    no Habilitado com erro, antes de tudo, "Falta: ..." (palavra, Aceita financiamento, Código Fipe);
  * 2. Avaliação/habilitação (negado por, aprovado por, habilitado em);
@@ -241,6 +242,12 @@ export function offerNotes(offer: ScreeningOffer): Note[] {
       } else if (reason === "below_fipe") {
         const pct = fipePercent(offer);
         notes.push({ text: `FIPE (${pct ?? "?"}% < ${offer.fipe?.min_percent ?? "mín."}%)`, title: `Valor do lote abaixo de ${offer.fipe?.min_percent ?? "—"}% da FIPE (${offer.fipe?.code ?? "—"}, ${offer.fipe?.model ?? ""})`, tone: reasonTone, kind: "rule" });
+      } else if (reason === "channel_not_allowed") {
+        // Qual canal retirou o lote (offer_data.channel); vazio = evento sem canal
+        const channel = offerChannel(offer);
+        const name = channel && channel.ids.length ? channel.names.join(", ") || channel.ids.join(", ") : "sem canal";
+        // Clique filtra a tela pelo canal (o primeiro, se o evento tiver mais de um; "none" = sem canal)
+        notes.push({ text: `Canal: ${name}`, title: `Canal do evento não permitido na busca: ${name}`, tone: reasonTone, kind: "channel", filterValue: channel ? (channel.ids[0] !== undefined ? String(channel.ids[0]) : "none") : undefined });
       } else if (reason === "bad_engine") {
         notes.push({ text: `Motor: ${offer.laudo?.engine ?? "ruim"}`, title: `Laudo do motor: ${offer.laudo?.engine ?? "—"}`, tone: reasonTone, kind: "rule" });
       } else notes.push({ text: EXCLUSION_LABELS[reason] ?? reason, tone: reasonTone, kind: "rule" });

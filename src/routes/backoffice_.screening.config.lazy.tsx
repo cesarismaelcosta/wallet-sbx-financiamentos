@@ -145,6 +145,9 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
   const [maxDamaged, setMaxDamaged] = useState(search.max_damaged_items?.toString() ?? "");
   const [badEngine, setBadEngine] = useState(!!search.exclude_bad_engine);
   const [subcategories, setSubcategories] = useState(search.allowed_subcategory_ids.join(", "));
+  // Canal do evento (20261208100000): aceitos (vazio = qualquer) e se evento sem canal passa
+  const [channels, setChannels] = useState((search.allowed_channel_ids ?? []).join(", "));
+  const [noChannel, setNoChannel] = useState(search.allow_no_channel ?? true);
   const [terms, setTerms] = useState(search.alert_terms.join("\n"));
   const [exclusionTerms, setExclusionTerms] = useState((search.exclusion_terms ?? []).join("\n"));
   const [distance, setDistance] = useState(search.max_capital_distance_km?.toString() ?? "");
@@ -154,6 +157,8 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
   const save = async () => {
     const subcategoryIds = splitList(subcategories);
     if (subcategoryIds.some((v) => !/^\d+$/.test(v))) return toast.error("Subcategorias: só códigos numéricos.");
+    const channelIds = splitList(channels);
+    if (channelIds.some((v) => !/^\d{1,3}$/.test(v))) return toast.error("Canais: só códigos numéricos (1 Corporativo, 3 Judicial, 4 PME, 5 GOV).");
     if (maxAge && !/^\d{1,2}$/.test(maxAge)) return toast.error("Idade máxima: número de anos (1 a 99).");
     if (distance && !/^\d+$/.test(distance)) return toast.error("Distância: número inteiro de km.");
     const fipePercent = minFipe.trim().replace(",", ".");
@@ -174,6 +179,8 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         max_damaged_items: maxDamaged,
         exclude_bad_engine: badEngine,
         allowed_subcategory_ids: subcategoryIds,
+        allowed_channel_ids: channelIds,
+        allow_no_channel: noChannel,
         alert_terms: splitList(terms),
         exclusion_terms: splitList(exclusionTerms),
         max_capital_distance_km: distance,
@@ -227,6 +234,14 @@ function SearchForm({ search, isAdmin, onSaved }: { search: ScreeningSearch; isA
         <div className="space-y-1.5">
           <Label className={labelClass}>Subcategorias aceitas (códigos; vazio = todas)</Label>
           <Input value={subcategories} onChange={(e) => setSubcategories(e.target.value)} disabled={!isAdmin} className={inputClass} />
+        </div>
+        <div className="space-y-1.5">
+          <Label className={labelClass}>Canais do evento aceitos (1 Corporativo, 3 Judicial, 4 PME, 5 GOV; vazio = todos)</Label>
+          <Input value={channels} onChange={(e) => setChannels(e.target.value)} disabled={!isAdmin} className={inputClass} placeholder="Ex.: 1, 4" />
+        </div>
+        <div className="flex items-center gap-2 pt-5">
+          <Switch checked={noChannel} onCheckedChange={setNoChannel} disabled={!isAdmin} id="search-no-channel" />
+          <Label htmlFor="search-no-channel" className="text-xs text-foreground">Aceitar evento sem canal (ex.: Auto Arremate)</Label>
         </div>
         <div className="space-y-1.5">
           <Label className={labelClass}>Idade máxima em anos (pelo ano de fabricação; vazio = sem filtro)</Label>

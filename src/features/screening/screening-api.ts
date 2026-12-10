@@ -19,7 +19,7 @@
  * save_screening_offer_review: Aprovar também em lote Fora dos filtros (migração 20261205220000)
  * get_screening_offers p_event_id, get_screening_offer_detail(p_screening_offer_id uuid) e
  *   save_screening_event_review(p_event_id bigint, p_reason text) (migração 20261205250000)
- * get_screening_offers p_manager_id / p_seller_id (migração 20261205260000)
+ * get_screening_offers p_manager_id / p_seller_id (migração 20261205260000); p_channel (20261208100000); p_origin e origin_counts por motivo (20261208110000)
  * get_screening_lost_opportunities p_expired (Abertos/Vencidos, migração 20261205310000)
  * get_screening_config / save_screening_search: `exclusion_terms` (termos que tiram da lista, 20261205220000)
  * get_screening_config / save_screening_search: `max_age_years` (idade máxima pelo ano de fabricação,
@@ -134,8 +134,14 @@ export type ScreeningOffersPage = {
   counts: { open: Partial<Record<ScreeningStatus, number>>; expired: Partial<Record<ScreeningStatus, number>> };
   /** Lotes por termo (mesma busca, situação e prazo), para o filtro "Termo". */
   term_counts: Record<string, number>;
+  /** Lotes retirados por regra de origem (mesma busca, situação e prazo), para o filtro "Origem" (20261208110000). */
+  origin_counts?: Partial<Record<OriginReason, number>> | null;
   offers: ScreeningOffer[];
 };
+
+/** Filtro "Origem": regra que retirou o lote (AV não liberado, canal não aceito, vendedor bloqueado). */
+export type OriginReason = "manager_not_allowed" | "channel_not_allowed" | "seller_blocked";
+export const ORIGIN_LABELS: Record<OriginReason, string> = { manager_not_allowed: "AV", channel_not_allowed: "Canal", seller_blocked: "Vendedor" };
 
 export type ScreeningManager = { id: string; manager_id: number; manager_name: string | null; is_active: boolean; updated_at: string; updated_by: string | null };
 export type ScreeningBlockedSeller = { id: string; seller_id: string; seller_name: string | null; reason: string; is_active: boolean; updated_at: string; updated_by: string | null };
@@ -160,6 +166,10 @@ export type ScreeningSearch = {
   max_damaged_items: number | null;
   exclude_bad_engine: boolean;
   allowed_subcategory_ids: number[];
+  /** Canais do evento aceitos (20261208100000; 1 Corporativo, 3 Judicial, 4 PME, 5 GOV). Vazio = qualquer canal. */
+  allowed_channel_ids: number[];
+  /** Evento sem canal passa (padrão: sim). */
+  allow_no_channel: boolean;
   alert_terms: string[];
   /** Termos no título/descrição que tiram o lote da lista. */
   exclusion_terms: string[];
@@ -288,7 +298,18 @@ export const EXCLUSION_LABELS: Record<string, string> = {
   bad_engine: "Motor ruim (laudo)",
   subcategory_not_allowed: "Subcategoria fora da lista",
   below_fipe: "Abaixo da FIPE",
+  channel_not_allowed: "Canal não permitido",
 };
+
+/** Canal do evento gravado pelo motor (offer_data.channel; 20261208100000). null = lote lido antes do campo. */
+export function offerChannel(offer: ScreeningOffer): { ids: number[]; names: string[] } | null {
+  const channel = (offer.offer_data as unknown as { channel?: { ids?: unknown; names?: unknown } } | null)?.channel;
+  if (!channel || !Array.isArray(channel.ids)) return null;
+  return {
+    ids: channel.ids.map(Number).filter((n) => Number.isFinite(n)),
+    names: Array.isArray(channel.names) ? channel.names.map(String) : [],
+  };
+}
 
 /** Ordem da lista de lotes (como a vitrine da Superbid, sem "Relevância"). */
 export type ScreeningOrder = "value_desc" | "value_asc" | "visits" | "end_date" | "offer_id";
@@ -432,10 +453,12 @@ function unwrap<T>(data: unknown, error: { message?: string } | null): T {
 }
 
 /** Lotes por busca e situação. */
-export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; order: ScreeningOrder; terms?: string[]; eventId?: number | null; managerId?: number | null; sellerId?: string | null; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
+export async function fetchScreeningOffers(params: { searchId: string | null; status: ScreeningListStatus; expired: boolean; order: ScreeningOrder; terms?: string[]; eventId?: number | null; managerId?: number | null; sellerId?: string | null; channel?: string | null; origin?: OriginReason | null; page: number; pageSize: number }): Promise<ScreeningOffersPage> {
   const args = {
     ...(params.managerId ? { p_manager_id: params.managerId } : {}),
     ...(params.sellerId ? { p_seller_id: params.sellerId } : {}),
+    ...(params.channel ? { p_channel: params.channel } : {}),
+    ...(params.origin ? { p_origin: params.origin } : {}),
     ...(params.eventId ? { p_event_id: params.eventId } : {}),
     ...(params.terms && params.terms.length > 0 ? { p_terms: params.terms } : {}),
     p_status: params.status,
@@ -450,10 +473,10 @@ export async function fetchScreeningOffers(params: { searchId: string | null; st
 }
 
 /** Todos os lotes da situação (CSV), de 500 em 500. */
-export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean, order: ScreeningOrder, terms: string[] = [], eventId: number | null = null, managerId: number | null = null, sellerId: string | null = null): Promise<ScreeningOffer[]> {
+export async function fetchAllScreeningOffers(searchId: string | null, status: ScreeningListStatus, expired: boolean, order: ScreeningOrder, terms: string[] = [], eventId: number | null = null, managerId: number | null = null, sellerId: string | null = null, channel: string | null = null, origin: OriginReason | null = null): Promise<ScreeningOffer[]> {
   const all: ScreeningOffer[] = [];
   for (let page = 1; page <= 40; page++) {
-    const result = await fetchScreeningOffers({ searchId, status, expired, order, terms, eventId, managerId, sellerId, page, pageSize: 500 });
+    const result = await fetchScreeningOffers({ searchId, status, expired, order, terms, eventId, managerId, sellerId, channel, origin, page, pageSize: 500 });
     all.push(...result.offers);
     if (all.length >= result.total || result.offers.length < 500) break;
   }

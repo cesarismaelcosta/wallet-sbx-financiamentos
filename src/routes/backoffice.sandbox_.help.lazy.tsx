@@ -1164,6 +1164,7 @@ function SandboxHelpPage() {
                       <>Idade acima do limite; km acima do máximo; valor abaixo do mínimo.</>,
                       <>Subcategoria fora da lista; termo no título ou na descrição.</>,
                       <>Avarias acima do limite; motor ruim no laudo.</>,
+                      <>Canal do evento não permitido (<Code>channel_not_allowed</Code>, tag "Canal: GOV"): a API traz todos os canais e a busca define os aceitos (1 Corporativo, 3 Judicial, 4 PME, 5 GOV; vazio = todos) e se evento sem canal passa (ex.: Auto Arremate). O canal fica em <Code>offer_data.channel</Code>. Na lista, o filtro <b>Origem</b> tem 3 opções: AV (AV não liberado), Canal (canal não aceito) e Vendedor (vendedor bloqueado), com quantos lotes cada regra retirou; o clique no aviso "Canal: …" do card filtra pelo canal.</>,
                     ],
                   },
                   {

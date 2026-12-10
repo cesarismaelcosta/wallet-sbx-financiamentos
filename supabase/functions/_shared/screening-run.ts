@@ -1023,6 +1023,20 @@ function withProductId<T>(card: T, raw: RawOffer): T {
   return card;
 }
 
+/** Canal do evento (auction.subMarketplaces): ids e nomes; listas vazias = evento sem canal. */
+function eventChannel(raw: RawOffer): { ids: number[]; names: string[] } {
+  const list = Array.isArray(raw.auction?.subMarketplaces) ? raw.auction.subMarketplaces : [];
+  const ids: number[] = [];
+  const names: string[] = [];
+  for (const item of list) {
+    const id = toPositiveInt(item?.subMarketplaceId);
+    if (!id || ids.includes(id)) continue;
+    ids.push(id);
+    names.push(String(item?.subMarketplaceDesc ?? "").trim().slice(0, 40) || String(id));
+  }
+  return { ids, names };
+}
+
 function buildSavePayload(raw: RawOffer, hasKeyword: boolean, alertTerms: string[]): Record<string, unknown> {
   const groups = raw.product?.template?.groups || [];
   const description = raw.offerDescription?.offerDescription || raw.product?.shortDesc || "";
@@ -1045,7 +1059,8 @@ function buildSavePayload(raw: RawOffer, hasKeyword: boolean, alertTerms: string
     city: location?.city || null,
     state: stateToUf(location?.state),
     end_date: raw.endDate || null,
-    offer_data: withProductId(buildOfferCard(raw), raw),
+    // Canal do evento em offer_data.channel (o banco retira o lote fora dos canais permitidos da busca)
+    offer_data: { ...withProductId(buildOfferCard(raw), raw), channel: eventChannel(raw) },
     description,
     alerts: findTermAlerts(description, alertTerms),
     data_complete: true,

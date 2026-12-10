@@ -366,6 +366,13 @@ Todo arquivo começa com um cabeçalho:
   Corte: `screening_searches.min_fipe_percent` (valor do lote abaixo desse % da FIPE → `below_fipe`).
   Busca com FIPE = `screening_searches.fipe_vehicle_type` (cars/trucks): só ela consulta a FIPE e só
   aprova lote com FIPE encontrada (`fipe_required`). O % mínimo é só o corte.
+- Canal do evento (migração 20261208100000): o filtro da API não leva mais o canal
+  (`auction.subMarketplaces`); o motor grava `offer_data.channel` {ids, names} e o banco retira com
+  `channel_not_allowed` o lote fora de `screening_searches.allowed_channel_ids` (vazio = todos) ou sem
+  canal quando `allow_no_channel` = false. Lote sem `offer_data.channel` (lido antes) não sai por canal.
+  Lista: filtro "Origem" com 3 opções (AV, Canal, Vendedor = `manager_not_allowed`, `channel_not_allowed`,
+  `seller_blocked`) por `get_screening_offers.p_origin` e `origin_counts` (20261208110000); `p_channel`
+  (código ou `none`) no clique do aviso "Canal: …".
 - Financiamento na Superbid (`screening-financing` + `_shared/superbid-webdesk.ts`): token da própria
   pessoa (cliente público `platform-client`, realm `sbws`), nunca gravado; sessão só no sessionStorage,
   renovada enquanto o Screening está aberto e encerrada no "Sair". Habilitar = palavra da rota na

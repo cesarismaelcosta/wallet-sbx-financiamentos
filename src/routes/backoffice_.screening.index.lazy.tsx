@@ -47,7 +47,7 @@
 
 import { createLazyFileRoute, useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpDown, CalendarClock, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, Landmark, List, Loader2, Lock, RefreshCw, Undo2, Wrench, X } from "lucide-react";
+import { ArrowUpDown, CalendarClock, Network, Tags, Check, ChevronLeft, ChevronRight, Columns3, Download, Landmark, List, Loader2, Lock, RefreshCw, Undo2, Wrench, X } from "lucide-react";
 import { FipeDialog } from "@/features/screening/FipeDialog";
 import { FinancingDialog, type FinancingRequest } from "@/features/screening/FinancingDialog";
 import { FinancingBatchDialog } from "@/features/screening/FinancingBatchDialog";
@@ -92,6 +92,8 @@ import {
   type ScreeningOffersPage,
   type ScreeningOrder,
   type ScreeningSearch,
+  ORIGIN_LABELS,
+  type OriginReason,
 } from "@/features/screening/screening-api";
 
 export const Route = createLazyFileRoute("/backoffice_/screening/")({
@@ -148,10 +150,15 @@ function ScreeningOffersPage() {
   const filterEvent = (id: number, name: string | null) => setEventFilter({ id, name });
   const [managerFilter, setManagerFilter] = useState<{ id: number; name: string } | null>(null);
   const [sellerFilter, setSellerFilter] = useState<{ id: string; name: string } | null>(null);
-  /** Clique na tag de motivo: AV, Vendedor ou Termo. */
+  // Canal do evento: código ("5") ou "none" (evento sem canal)
+  const [channelFilter, setChannelFilter] = useState<{ id: string; name: string } | null>(null);
+  // Origem: regra que retirou o lote (AV, Canal, Vendedor)
+  const [originFilter, setOriginFilter] = useState<OriginReason | null>(null);
+  /** Clique na tag de motivo: AV, Vendedor, Canal ou Termo. */
   const applyNoteFilter = (f: NoteFilter) => {
     if (f.kind === "av") setManagerFilter({ id: Number(f.value), name: f.label });
     else if (f.kind === "seller") setSellerFilter({ id: f.value, name: f.label });
+    else if (f.kind === "channel") setChannelFilter({ id: f.value, name: f.label.replace(/^Canal: /, "") });
     else setTerms(f.value.split("|"));
   };
   const [view, setView] = useState<ViewMode>(readView);
@@ -180,7 +187,7 @@ function ScreeningOffersPage() {
     if (searches.length === 0) return;
     setLoading(true);
     try {
-      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, order, terms, eventId: eventFilter?.id ?? null, managerId: managerFilter?.id ?? null, sellerId: sellerFilter?.id ?? null, page, pageSize: PAGE_SIZE });
+      const result = await fetchScreeningOffers({ searchId: selectedSearch, status, expired, order, terms, eventId: eventFilter?.id ?? null, managerId: managerFilter?.id ?? null, sellerId: sellerFilter?.id ?? null, channel: channelFilter?.id ?? null, origin: originFilter, page, pageSize: PAGE_SIZE });
       setData(result);
       setOffers(result.offers);
       setLoadedAt(Date.now());
@@ -189,12 +196,12 @@ function ScreeningOffersPage() {
     } finally {
       setLoading(false);
     }
-  }, [searches.length, selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter, page]);
+  }, [searches.length, selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter, channelFilter, originFilter, page]);
 
   // Troca de busca, situação, prazo ou ordem volta para a primeira página
   useEffect(() => {
     setPage(1);
-  }, [selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter]);
+  }, [selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter, channelFilter, originFilter]);
 
   useEffect(() => {
     void load();
@@ -232,11 +239,11 @@ function ScreeningOffersPage() {
     setTabAll([]);
     if (searches.length === 0 || expired || !["preselected", "approved", "enabled", "enabled_error"].includes(status)) return;
     let alive = true;
-    fetchAllScreeningOffers(selectedSearch, status, false, order, terms, eventFilter?.id ?? null, managerFilter?.id ?? null, sellerFilter?.id ?? null)
+    fetchAllScreeningOffers(selectedSearch, status, false, order, terms, eventFilter?.id ?? null, managerFilter?.id ?? null, sellerFilter?.id ?? null, channelFilter?.id ?? null, originFilter)
       .then((all) => { if (alive) setTabAll(all); })
       .catch((err: Error) => toast.error(err.message));
     return () => { alive = false; };
-  }, [loadedAt, searches.length, selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter]);
+  }, [loadedAt, searches.length, selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter, channelFilter, originFilter]);
 
   // Volta do login do "Habilitar todos": monta o painel com os lotes guardados (pelos ids)
   useEffect(() => {
@@ -359,7 +366,7 @@ function ScreeningOffersPage() {
   const exportCsv = async () => {
     setExporting(true);
     try {
-      const all = await fetchAllScreeningOffers(selectedSearch, status, expired, order, terms, eventFilter?.id ?? null, managerFilter?.id ?? null, sellerFilter?.id ?? null);
+      const all = await fetchAllScreeningOffers(selectedSearch, status, expired, order, terms, eventFilter?.id ?? null, managerFilter?.id ?? null, sellerFilter?.id ?? null, channelFilter?.id ?? null, originFilter);
       downloadCsv(
         `screening_${STATUS_LABELS[status].toLowerCase().replace(/\s+/g, "-")}${expired ? "_vencidos" : ""}_${todayStamp()}.csv`,
         ["Lote", "Busca", "Situação", "Motivo fora dos filtros", "Descrição", "Valor", "Visitas", "Cidade", "UF", "Distância da capital (km)", "Agente", "Código do agente",
@@ -387,6 +394,9 @@ function ScreeningOffersPage() {
   // Termo: só quando há lote com termo na situação atual (os termos tiram o lote da lista, então em
   // Pré-selecionados normalmente não há nenhum) ou quando um termo já está escolhido
   const showTermFilter = Object.keys(data?.term_counts ?? {}).length > 0 || terms.length > 0;
+  // Origem (AV, Canal, Vendedor): contagens do banco; aparece se houver opção ou filtro ligado
+  const originCounts = data?.origin_counts ?? {};
+  const showOriginFilter = !!originFilter || Object.values(originCounts).some((n) => (n ?? 0) > 0);
   const filters: ScreeningFilter[] = [
     {
       key: "expired",
@@ -408,6 +418,18 @@ function ScreeningOffersPage() {
         ...terms.filter((t) => !(data?.term_counts ?? {})[t]).map((t) => ({ value: t, label: `✓ ${t} (0)` })),
       ],
       onChange: (value: string) => setTerms((prev) => (!value ? [] : prev.includes(value) ? prev.filter((t) => t !== value) : [...prev, value])),
+    }] : []),
+    ...(showOriginFilter ? [{
+      key: "origin",
+      icon: Network,
+      // Origem: lotes retirados por AV não liberado, canal não aceito ou vendedor bloqueado
+      label: "Origem",
+      value: originFilter ?? "",
+      options: [
+        { value: "", label: "Todas as origens" },
+        ...(Object.keys(ORIGIN_LABELS) as OriginReason[]).map((r) => ({ value: r, label: `${ORIGIN_LABELS[r]} (${originCounts[r] ?? 0})` })),
+      ],
+      onChange: (value: string) => setOriginFilter((value || null) as OriginReason | null),
     }] : []),
     {
       key: "order",
@@ -451,7 +473,7 @@ function ScreeningOffersPage() {
 
       <ScreeningFilterBar
         filters={filters}
-        start={eventFilter || managerFilter || sellerFilter || terms.length > 0 ? (
+        start={eventFilter || managerFilter || sellerFilter || channelFilter || terms.length > 0 ? (
           <>
             {/* Filtros ativos vindos dos cards (evento, AV, vendedor), na altura dos dropdowns */}
             {eventFilter && (
@@ -466,6 +488,14 @@ function ScreeningOffersPage() {
               <span className="flex min-w-0 max-w-full items-center gap-2 rounded-none border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs font-medium text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100">
                 <span className="truncate">AV: {managerFilter.name}</span>
                 <button type="button" aria-label="Tirar este filtro" onClick={() => setManagerFilter(null)} className="shrink-0 cursor-pointer text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            )}
+            {channelFilter && (
+              <span className="flex min-w-0 max-w-full items-center gap-2 rounded-none border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-xs font-medium text-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100">
+                <span className="truncate">Canal: {channelFilter.name}</span>
+                <button type="button" aria-label="Tirar este filtro" onClick={() => setChannelFilter(null)} className="shrink-0 cursor-pointer text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100">
                   <X className="h-3.5 w-3.5" />
                 </button>
               </span>
@@ -486,7 +516,7 @@ function ScreeningOffersPage() {
                 </button>
               </span>
             ))}
-            <button type="button" onClick={() => { setEventFilter(null); setManagerFilter(null); setSellerFilter(null); setTerms([]); }} className="cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
+            <button type="button" onClick={() => { setEventFilter(null); setManagerFilter(null); setSellerFilter(null); setChannelFilter(null); setOriginFilter(null); setTerms([]); }} className="cursor-pointer text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">
               Limpar filtros
             </button>
           </>

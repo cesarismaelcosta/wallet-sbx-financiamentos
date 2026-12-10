@@ -57,6 +57,8 @@ export type UpstreamAuction = {
   modalityId?: number | null;
   modalityDesc?: string;
   statusId?: number | null;
+  /** Canal do evento (1 Corporativo, 3 Judicial, 4 PME, 5 GOV...); null/vazio = evento sem canal. */
+  subMarketplaces?: { subMarketplaceId?: number | string | null; subMarketplaceDesc?: string | null }[] | null;
 };
 /** Oferta (lote) como vem da API de ofertas da Superbid: campos usados no mapeamento. */
 export type UpstreamOffer = {
