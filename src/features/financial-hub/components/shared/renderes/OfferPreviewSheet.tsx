@@ -6,7 +6,8 @@
  * continua só com as setas e o arraste. Mesmo formato dos painéis do backoffice (cabeçalho fixo, corpo
  * com rolagem, ação no rodapé fixo), mas só com o que o cliente pode ver: nada de dados internos.
  * 1. Cabeçalho: Lote · Oferta e o título;
- * 2. Galeria (16:10) com setas, arraste e contador;
+ * 2. Galeria 4:3 com a foto inteira (object-contain, fundo escuro, como na Superbid): fotos em pé ou
+ *    deitadas não são cortadas nem ampliadas; setas, arraste e contador;
  * 3. Modalidade e encerramento, link da Superbid, cidade/UF, vendedor e valor;
  * 4. Dados: categoria, evento e encerramento;
  * 5. Descrição completa da Superbid (como texto: o HTML não é executado).
@@ -140,15 +141,15 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
 
         {/* Corpo com rolagem */}
         <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
-          {/* Galeria: setas, arraste e contador */}
+          {/* Galeria: foto inteira sobre fundo escuro (sem cortar nem ampliar); setas, arraste e contador */}
           <div
-            className="relative aspect-[16/10] w-full touch-pan-y overflow-hidden bg-neutral-100 dark:bg-neutral-800"
+            className="relative aspect-[4/3] w-full touch-pan-y overflow-hidden bg-neutral-900"
             onTouchStart={(e) => { touchEndX.current = null; touchStartX.current = e.targetTouches[0].clientX; }}
             onTouchMove={(e) => { touchEndX.current = e.targetTouches[0].clientX; }}
             onTouchEnd={onTouchEnd}
           >
             {photo ? (
-              <img src={photo} alt={offerData.offer_description || ""} className={`h-full w-full object-cover ${isSold ? "grayscale opacity-70" : ""}`} />
+              <img src={photo} alt={offerData.offer_description || ""} className={`h-full w-full object-contain ${isSold ? "grayscale opacity-70" : ""}`} />
             ) : (
               <div className="flex h-full items-center justify-center text-[11px] font-bold uppercase tracking-wider text-neutral-500">Foto indisponível</div>
             )}
