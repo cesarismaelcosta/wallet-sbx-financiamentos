@@ -141,7 +141,7 @@ export function ManagerChip({ offer, onFilter }: { offer: ScreeningOffer; onFilt
 /** Tag azul na foto com a quilometragem (só nos pré-selecionados). */
 export function MileageTag({ offer }: { offer: ScreeningOffer }) {
   // Pré-selecionados, Habilitados e Habilitado com erro
-  if (!["preselected", "enabled", "enabled_error"].includes(offer.status) || !offer.mileage_km) return null;
+  if (!["preselected", "approved", "enabled", "enabled_error"].includes(offer.status) || !offer.mileage_km) return null;
   return (
     <span className="rounded-none bg-[#2246A7] px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">
       {mileageLabel(offer.mileage_km)}
@@ -457,7 +457,7 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
           {/* FIPE (carros e caminhões): código, valor e % do lote; versão no title */}
           <FipeLine offer={offer} onOpen={canReview ? onChooseFipe : undefined} />
           {/* Ano, categoria, visitas e distância ficam na coluna do meio; aqui só o km quando não há a tag na foto */}
-          {!["preselected", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km ? (
+          {!["preselected", "approved", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km ? (
             <div className="truncate">{mileageLabel(offer.mileage_km)}</div>
           ) : null}
         </div>

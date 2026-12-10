@@ -593,7 +593,7 @@ function ScreeningOffersPage() {
                   loading={false}
                   onSimulate={noop}
                   onOpen={() => setDetailOffer(offer)}
-                  photoBadge={offer.is_private_event || offer.is_expired || offer.matched_terms?.length || (["preselected", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km) ? (
+                  photoBadge={offer.is_private_event || offer.is_expired || offer.matched_terms?.length || (["preselected", "approved", "enabled", "enabled_error"].includes(offer.status) && offer.mileage_km) ? (
                     <div className="flex flex-col items-start gap-1">
                       <TermTag terms={offer.matched_terms} />
                       <MileageTag offer={offer} />
@@ -763,7 +763,7 @@ function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, on
         </div>
         {/* Ano na linha de baixo (não corta com subcategoria longa) */}
         <div className="truncate">
-          {[["preselected", "enabled", "enabled_error"].includes(offer.status) ? "" : mileageLabel(offer.mileage_km), offer.visits !== null ? `${offer.visits.toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ") || "\u00a0"}
+          {[["preselected", "approved", "enabled", "enabled_error"].includes(offer.status) ? "" : mileageLabel(offer.mileage_km), offer.visits !== null ? `${offer.visits.toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ") || "\u00a0"}
         </div>
       </div>
 
