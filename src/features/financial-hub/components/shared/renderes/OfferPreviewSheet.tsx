@@ -10,7 +10,7 @@
  * 3. Modalidade e encerramento, link da Superbid, cidade/UF, vendedor e valor;
  * 4. Dados: categoria, evento e encerramento;
  * 5. Descrição completa da Superbid (como texto: o HTML não é executado).
- * Rodapé: "Simular financiamento" (o mesmo `onSimulate` do card; cadeado sem login). Oferta vendida
+ * Rodapé: "Voltar" (seta para a esquerda, fecha o painel) e "Simular financiamento" (o mesmo `onSimulate` do card; cadeado sem login). Oferta vendida
  * ou fora da faixa: sem o botão, como no card.
  * Os dados vêm da própria lista (sbx-offer-query já traz a descrição completa): não faz consulta nova.
  *
@@ -220,7 +220,9 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
             </p>
           )}
           <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose} className="h-11 rounded-none text-[13px]">Fechar</Button>
+            <Button variant="outline" onClick={onClose} className="group h-11 gap-2 rounded-none text-[13px]">
+              <ArrowLeft size={15} strokeWidth={1.5} className="transition-transform group-hover:-translate-x-1" /> Voltar
+            </Button>
             {!isSold && !isOutOfRange && item && (
               <Button
                 onClick={() => onSimulate(item, idx)}
