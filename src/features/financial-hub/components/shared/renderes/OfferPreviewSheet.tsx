@@ -174,7 +174,10 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
           {/* Oferta */}
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3">
-              <ModalityTag category={category} formattedDate={formattedDate} />
+              {/* A tag não define a altura da linha: herda a do card (base), não a do corpo do painel (text-xs) */}
+              <div className="text-base leading-normal">
+                <ModalityTag category={category} formattedDate={formattedDate} />
+              </div>
               <a href={getSuperbidUrl(offerData)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100">
                 Ver na Superbid <ExternalLink size={14} />
               </a>
