@@ -179,7 +179,7 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
           {/* Fotos */}
           <div className="space-y-2">
             {/* Foto inteira sobre fundo escuro (4:3, sem cortar nem ampliar), igual ao painel da vitrine e à Superbid; navega pelas setas */}
-            <div className="group relative aspect-[4/3] w-full overflow-hidden bg-neutral-900">
+            <div className="group relative aspect-[4/3] max-h-[50vh] w-full overflow-hidden bg-neutral-900">
               {photo ? <img src={photo} alt="" className="h-full w-full object-contain" /> : <div className="flex h-full items-center justify-center text-neutral-400">Sem foto</div>}
               <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
                 <TermTag terms={offer.matched_terms} />

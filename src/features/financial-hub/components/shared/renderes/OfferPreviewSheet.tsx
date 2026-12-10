@@ -141,9 +141,9 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
 
         {/* Corpo com rolagem */}
         <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
-          {/* Galeria: foto inteira sobre fundo escuro (sem cortar nem ampliar); setas, arraste e contador */}
+          {/* Galeria: foto inteira sobre fundo escuro (sem cortar nem ampliar); no máximo metade da altura da tela (notebook menor) */}
           <div
-            className="relative aspect-[4/3] w-full touch-pan-y overflow-hidden bg-neutral-900"
+            className="relative aspect-[4/3] max-h-[50vh] w-full touch-pan-y overflow-hidden bg-neutral-900"
             onTouchStart={(e) => { touchEndX.current = null; touchStartX.current = e.targetTouches[0].clientX; }}
             onTouchMove={(e) => { touchEndX.current = e.targetTouches[0].clientX; }}
             onTouchEnd={onTouchEnd}
