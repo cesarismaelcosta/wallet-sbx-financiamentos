@@ -4,7 +4,7 @@
  *
  * Abre pelo clique na foto ou no título do lote (lista e colunas). Mesmo padrão do painel "Busca na
  * Superbid" (cabeçalho com etiqueta e título azul, blocos em cartão, ações no rodapé fixo):
- * 1. Foto no alto (4:3, inteira sobre fundo escuro, como na vitrine e na Superbid), com setas e contador; selos (termo, km);
+ * 1. Foto no alto (16:10, inteira sobre fundo escuro, como na vitrine e na Superbid), com setas e contador; selos (termo, km);
  * 2. Modalidade e encerramento, lote, título, cidade/UF, vendedor, valor e link da Superbid;
  * 3. Dados: agente, busca, subcategoria, ano, km, visitas, distância da capital e o evento (botão que
  *    filtra a tela pelos lotes do evento);
@@ -178,8 +178,8 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
         <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
           {/* Fotos */}
           <div className="space-y-2">
-            {/* Foto inteira sobre fundo escuro (4:3, sem cortar nem ampliar), igual ao painel da vitrine e à Superbid; navega pelas setas */}
-            <div className="group relative aspect-[4/3] max-h-[50vh] w-full overflow-hidden bg-neutral-900">
+            {/* Foto inteira sobre fundo escuro (16:10, até 45% da altura da tela, sem cortar nem ampliar), igual ao painel da vitrine e à Superbid; navega pelas setas */}
+            <div className="group relative aspect-[16/10] max-h-[45vh] w-full overflow-hidden bg-neutral-900">
               {photo ? <img src={photo} alt="" className="h-full w-full object-contain" /> : <div className="flex h-full items-center justify-center text-neutral-400">Sem foto</div>}
               <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
                 <TermTag terms={offer.matched_terms} />
