@@ -384,10 +384,6 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
             />
           )}
 
-          <span className="absolute bottom-2 left-2 bg-neutral-900/80 backdrop-blur-sm text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
-            Lote #{offerData.lot_number || 1} · Oferta {offerData.offer_id}
-          </span>
-
           {isSold && (
             <span className="absolute top-2 right-2 bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
               Vendido
@@ -451,9 +447,15 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
               </a>
             </div>
 
-            <h3 className="font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em]">
-              {offerDesc}
-            </h3>
+            {/* Lote e oferta logo acima da descrição (sem número de lote: só a oferta) */}
+            <div className="space-y-1">
+              <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 truncate">
+                {offerData.lot_number ? `Lote #${offerData.lot_number} · ` : ""}Oferta {offerData.offer_id}
+              </div>
+              <h3 className="font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em]">
+                {offerDesc}
+              </h3>
+            </div>
 
             {/* AQUI: Vendedor primeiro (text-xs), Localização depois (text-[11px]) */}
             <div className="space-y-1 mt-2">
