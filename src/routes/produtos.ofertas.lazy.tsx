@@ -235,7 +235,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   // de preenchimento passivo (5s) nesse índice até o usuário tentar de novo
   // ou o tempo esgotar (onErrorTimeout limpa este estado).
   const [errorIndex, setErrorIndex] = useState<number | null>(null);
-  // Painel lateral com o detalhe da oferta (título ou "Ver detalhes" do card)
+  // Painel lateral com o detalhe da oferta (clique no título do card)
   const [detail, setDetail] = useState<{ item: CardOfferItem; idx: number } | null>(null);
   const openDetail = useCallback((item: CardOfferItem, idx: number) => setDetail({ item, idx }), []);
   const [offersList, setOffersList] = useState<CardOfferItem[]>([]);

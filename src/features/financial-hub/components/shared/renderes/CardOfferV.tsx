@@ -112,7 +112,7 @@ interface CardOfferVProps {
   valueRange?: { min?: number; max?: number };
   /** Sem login: cadeado no lugar da seta do botão de simular. */
   requiresLogin?: boolean;
-  /** Abre o painel lateral com o detalhe da oferta (título e "Ver detalhes"). Sem ela, o card fica como antes. */
+  /** Abre o painel lateral com o detalhe da oferta (clique no título). Sem ela, o card fica como antes. */
   onOpenDetail?: (item: CardOfferItem, idx: number) => void;
 }
 
@@ -451,17 +451,8 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
 
             {/* Lote e oferta logo acima da descrição (sem número de lote: só a oferta) */}
             <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                <span className="truncate">{offerData.lot_number ? `Lote #${offerData.lot_number} · ` : ""}Oferta {offerData.offer_id}</span>
-                {onOpenDetail && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenDetail(item, idx)}
-                    className="shrink-0 cursor-pointer text-neutral-500 underline-offset-2 hover:text-neutral-900 hover:underline dark:text-neutral-400 dark:hover:text-neutral-100"
-                  >
-                    Ver detalhes
-                  </button>
-                )}
+              <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 truncate">
+                {offerData.lot_number ? `Lote #${offerData.lot_number} · ` : ""}Oferta {offerData.offer_id}
               </div>
               {/* Com onOpenDetail, o título abre o painel lateral; a foto continua só com as setas e o arraste */}
               <h3
