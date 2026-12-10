@@ -225,7 +225,7 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
               <Button
                 onClick={() => onSimulate(item, idx)}
                 disabled={loading || disabled}
-                className="group h-11 flex-1 gap-2 rounded-none bg-neutral-900 text-[13px] font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+                className="group h-11 flex-1 gap-2 rounded-none bg-[#2246A7] text-[13px] font-medium text-white hover:bg-[#1a3780] disabled:bg-[#2246A7]/60"
               >
                 {loading ? (
                   <><Loader2 className="h-4 w-4 animate-spin" /> Aguarde...</>
