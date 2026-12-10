@@ -21,7 +21,7 @@
  *   senão "Rótulo (N)". Depois de gravar na fila, `mark_screening_digest_sent(alvos, generated_at)`:
  *   se a gravação falhar, o envio não é marcado e o próximo pega a janela inteira.
  * Quem tem a mesma configuração (tipo, janela, buscas e alertas) recebe o mesmo e-mail (um envio só).
- * Card no padrão do card da tela (ScreeningOfferRow), sem botões, com os links "Ver na Superbid" e
+ * Card vertical (foto em cima; 2 por linha no desktop, 1 no celular, nome em até 3 linhas), sem botões, com os links "Ver na Superbid" e
  * "Abrir no Screening" (este só com FRONTEND_URL, a mesma variável do e-mail de acesso; sem ela, só o
  * link da Superbid).
  * Mesmo padrão dos demais e-mails (`backoffice-access-email.ts`): HTML com escape de todo texto, logo
@@ -268,7 +268,22 @@ function fipeLine(card: DigestCard): string {
 
 const line = (html: string, style = "") => (html ? `<div style="margin-top:2px;${style}">${html}</div>` : "");
 
-/** Card do lote, na ordem do card horizontal da tela (ScreeningOfferRow), sem botões. */
+/** Nome do lote em até 3 linhas do card: tira pontuação do fim e corta na palavra com "..." (o Gmail não aceita line-clamp). */
+const TITLE_MAX = 75;
+const trimTitleEnd = (t: string) => t.trim().replace(/[\s,;:.\-–(]+$/, "");
+function cardTitle(title: string | null): string {
+  const s = trimTitleEnd((title || "Produto sem descrição").replace(/\s+/g, " "));
+  if (s.length <= TITLE_MAX) return s;
+  const cut = s.slice(0, TITLE_MAX + 1);
+  const space = cut.lastIndexOf(" ");
+  return trimTitleEnd(cut.slice(0, space > 40 ? space : TITLE_MAX)) + "...";
+}
+
+/**
+ * Card vertical do lote (foto em cima), sem botões. Bloco inline-block de até 288px: na moldura de 640px
+ * ficam 2 por linha e, em tela estreita, o segundo desce sozinho (funciona mesmo sem o @media do frame).
+ * No Outlook do Windows (mso), uma tabela mantém os pares. Classes do @media: card, ph, tt, pr.
+ */
 function cardHtml(card: DigestCard, searchKey: string): string {
   const mod = modality(card);
   const when = eventDate(card);
@@ -276,13 +291,13 @@ function cardHtml(card: DigestCard, searchKey: string): string {
   const place = [card.city, card.state].filter(Boolean).join(" - ");
   const photoUrl = safePhoto(card.photo);
   const photo = photoUrl
-    ? `<img src="${esc(photoUrl)}" alt="" width="150" height="100" style="display:block;width:150px;height:100px;object-fit:cover;border:0" />`
-    : `<div style="width:150px;height:100px;background:#f5f5f5"></div>`;
+    ? `<img class="ph" src="${esc(photoUrl)}" alt="" width="280" style="display:block;width:100%;max-width:280px;height:auto;border:0" />`
+    : `<div style="height:160px;background:#f5f5f5"></div>`;
   const kmTag = card.mileage_km
-    ? `<div style="margin-top:4px;display:inline-block;background:#2246A7;color:#ffffff;font-family:monospace;font-size:9px;letter-spacing:.18em;text-transform:uppercase;padding:3px 6px">${esc(km(card.mileage_km))}</div>`
+    ? `<div style="margin-bottom:6px"><span style="display:inline-block;background:#2246A7;color:#ffffff;font-family:monospace;font-size:9px;letter-spacing:.18em;text-transform:uppercase;padding:3px 6px">${esc(km(card.mileage_km))}</span></div>`
     : "";
   const head = [mod, when ? `Encerra ${when}` : ""].filter(Boolean).join(" · ");
-  const facts = [card.search_name, card.subcategory_name, year, card.visits !== null && card.visits !== undefined ? `${Number(card.visits).toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ");
+  const facts = [card.subcategory_name, year, card.visits !== null && card.visits !== undefined ? `${Number(card.visits).toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ");
   const where = [place, distance(card.capital_distance_km)].filter(Boolean).join(" · ");
   const event = card.event_id ? `Evento ${Number(card.event_id)}${card.event_description ? ` · ${card.event_description}` : ""}` : "";
   const price = card.price_formatted || money(card.offer_value);
@@ -290,26 +305,46 @@ function cardHtml(card: DigestCard, searchKey: string): string {
   const terms = card.matched_terms?.length ? `Termos: ${card.matched_terms.join(", ")}` : "";
   const missing = card.missing?.length ? `Falta: ${card.missing.map((m) => MISSING[m] || m).join(", ")}` : "";
   const open = screeningUrl(searchKey);
-  const links = `<a href="${esc(superbidUrl(card))}" style="color:#2246A7;font-size:12px;text-decoration:none">Ver na Superbid</a>` +
-    (open ? ` &nbsp;·&nbsp; <a href="${esc(open)}" style="color:#2246A7;font-size:12px;text-decoration:none">Abrir no Screening</a>` : "");
-  return `<tr><td style="padding:12px 0;border-bottom:1px solid #f0f0f0;vertical-align:top;width:162px">${photo}${kmTag}</td>` +
-    `<td style="padding:12px 0 12px 12px;border-bottom:1px solid #f0f0f0;vertical-align:top;font-size:11px;color:#737373;line-height:1.45">` +
+  const links = `<a href="${esc(superbidUrl(card))}" style="color:#2246A7;font-size:12px;font-weight:600;text-decoration:none">Ver na Superbid</a>` +
+    (open ? ` &nbsp;·&nbsp; <a href="${esc(open)}" style="color:#2246A7;font-size:12px;font-weight:600;text-decoration:none">Abrir no Screening</a>` : "");
+  return `<!--[if mso]><td width="288" valign="top"><![endif]-->` +
+    `<div class="card" style="display:inline-block;width:100%;max-width:288px;vertical-align:top;text-align:left">` +
+    `<div style="padding:0 4px 12px">` +
+    `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="border:1px solid #e5e5e5;background:#ffffff">` +
+    `<tr><td style="padding:0">${photo}</td></tr>` +
+    `<tr><td style="padding:10px 12px 12px;font-family:'Inter',Arial,sans-serif;font-size:11px;color:#737373;line-height:1.45">` +
+    kmTag +
     line(esc(head), "font-weight:600;color:#003B73") +
     line(esc(`Lote ${card.lot_number || 1} · Oferta ${Number(card.offer_id)}`)) +
-    `<div style="margin-top:2px;font-size:12px;font-weight:500;color:#171717;text-transform:uppercase;line-height:1.35">${esc(card.title || "Produto sem descrição")}</div>` +
+    `<div class="tt" style="margin-top:4px;font-size:13px;font-weight:600;color:#171717;text-transform:uppercase;line-height:1.35">${esc(cardTitle(card.title))}</div>` +
+    `<div style="margin-top:8px;font-size:10px;text-transform:uppercase">${esc(priceLabel(card, mod))}</div>` +
+    `<div class="pr" style="font-size:16px;font-weight:700;color:#171717">${esc(price)}</div>` +
+    fipeLine(card) +
+    `<div style="margin-top:8px;border-top:1px solid #f0f0f0;padding-top:6px">` +
     line(esc(facts)) + line(esc(where)) +
     line(card.seller_name ? `Vendedor: <span style="text-transform:uppercase">${esc(card.seller_name)}</span>` : "") +
     line(esc(event)) +
-    `<div style="margin-top:6px;font-size:10px;text-transform:uppercase">${esc(priceLabel(card, mod))}</div>` +
-    `<div style="font-size:16px;font-weight:700;color:#171717">${esc(price)}</div>` +
-    fipeLine(card) +
     line(card.manager_name ? esc(`Agente: ${card.manager_name}`) : "") +
     line(esc(reasons), "color:#9a3412") + line(esc(terms), "color:#2246A7") + line(esc(missing), "color:#b91c1c") +
-    `<div style="margin-top:6px">${links}</div></td></tr>`;
+    `</div>` +
+    `<div style="margin-top:8px">${links}</div>` +
+    `</td></tr></table></div></div>` +
+    `<!--[if mso]></td><![endif]-->`;
+}
+
+/** Grade dos cards: 2 por linha no desktop, 1 no celular; no Outlook do Windows, pares em linhas de tabela. */
+function cardsGrid(cards: DigestCard[], searchKey: string): string {
+  let rows = "";
+  for (let i = 0; i < cards.length; i += 2) {
+    rows += `<!--[if mso]><tr><![endif]-->${cards.slice(i, i + 2).map((c) => cardHtml(c, searchKey)).join("")}<!--[if mso]></tr><![endif]-->`;
+  }
+  return `<div style="margin:8px -4px 0;font-size:0;text-align:left">` +
+    `<!--[if mso]><table width="576" cellpadding="0" cellspacing="0" border="0"><![endif]-->${rows}<!--[if mso]></table><![endif]-->` +
+    `</div>`;
 }
 
 const h4 = (text: string) =>
-  `<h4 style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">${esc(text)}</h4>`;
+  `<h4 class="gh" style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">${esc(text)}</h4>`;
 
 /** Um alerta de lote de uma busca, no formato e limite da pessoa. */
 function groupHtml(key: LotAlert, label: string, setting: AlertSetting, s: DigestSearch): string {
@@ -326,7 +361,7 @@ function groupHtml(key: LotAlert, label: string, setting: AlertSetting, s: Diges
     body = reasons ? `<table border="0" cellspacing="0" cellpadding="0">${reasons}</table>` : "";
   }
   if (cards.length) {
-    body += `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top:8px">${cards.map((c) => cardHtml(c, s.search_key)).join("")}</table>`;
+    body += cardsGrid(cards, s.search_key);
     const open = screeningUrl(s.search_key);
     if (open) body += `<p style="margin:8px 0 0;font-size:12px"><a href="${esc(open)}" style="color:#2246A7;text-decoration:none">Ver no Screening</a></p>`;
   } else if (setting.format === "cards" && total === 0) {
@@ -344,19 +379,20 @@ function brParts(iso: string | null | undefined) {
 }
 
 const FOOTER: Record<Kind, string> = {
-  user: "Você recebe porque é usuário ativo do Screening.",
-  recipient: "Você está na lista de destinatários do Screening.",
+  user: "Você recebe porque o e-mail diário está ligado no seu cadastro de usuário do Screening. Para parar de receber, fale com o administrador do backoffice.",
+  recipient: "Você recebe porque está na lista de destinatários do Screening. Para parar de receber, fale com o administrador do backoffice.",
 };
 
 /** Moldura padrão do e-mail (logo, título, corpo e rodapé por tipo de destinatário). */
 function frame(title: string, body: string, kind: Kind): string {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>@media only screen and (max-width:480px){.pad{padding:20px 14px!important}.outer{padding:0!important}.card{max-width:100%!important}.ph{max-width:100%!important}.gh{font-size:10px!important;letter-spacing:.02em!important}.tt{font-size:11px!important;line-height:1.3!important}.pr{font-size:14px!important}.ti{font-size:16px!important}}</style></head>
 <body style="margin:0;padding:0;background-color:#f5f5f5;font-family:'Inter',Arial,sans-serif;">
-<table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#f5f5f5;padding:20px 10px;"><tr><td align="center">
+<table class="outer" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#f5f5f5;padding:20px 10px;"><tr><td align="center">
 <table width="100%" style="width:100%;max-width:640px;background-color:#ffffff;border:1px solid #e5e5e5;">
 <tr><td style="padding:0;border-bottom:1px solid #e5e5e5;"><img src="cid:logo-wallet" alt="Wallet SBX" width="640" height="76" style="display:block;border:0;width:100%;max-width:640px;height:auto;" /></td></tr>
-<tr><td style="padding:32px;">
-<h2 style="margin:0 0 12px;color:#171717;font-size:20px;">${esc(title)}</h2>
+<tr><td class="pad" style="padding:32px;">
+<h2 class="ti" style="margin:0 0 12px;color:#171717;font-size:20px;">${esc(title)}</h2>
 ${body}
 </td></tr>
 <tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do Screening Wallet SBX. ${esc(FOOTER[kind])}</p></td></tr>

@@ -95,8 +95,8 @@
     "vitest": "^4.1.6"
   },
   "overrides": {
-    "seroval": "^1.5.3",
-    "seroval-plugins": "^1.5.3",
+    "seroval": "^1.6.11",
+    "seroval-plugins": "^1.6.11",
     "undici": "^7.28.0",
     "ws": "^8.18.3"
   },
