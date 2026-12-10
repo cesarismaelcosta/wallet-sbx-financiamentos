@@ -66,7 +66,7 @@ import { Button } from "@/components/ui/button";
 // [INTERFACES E HELPERS]
 // =========================================================================
 /** Oferta como vem da busca de ofertas da Superbid (campos usados no card). */
-interface CardOfferData {
+export interface CardOfferData {
   offer_id?: string | number;
   offer_description?: string;
   offer_value?: number;
@@ -83,7 +83,7 @@ interface CardOfferData {
 }
 
 /** Evento (leilão) da oferta. */
-interface CardEventData {
+export interface CardEventData {
   event_end_date?: string;
   modality_id?: number;
   modality_desc?: string;
@@ -112,9 +112,11 @@ interface CardOfferVProps {
   valueRange?: { min?: number; max?: number };
   /** Sem login: cadeado no lugar da seta do botão de simular. */
   requiresLogin?: boolean;
+  /** Abre o painel lateral com o detalhe da oferta (título e "Ver detalhes"). Sem ela, o card fica como antes. */
+  onOpenDetail?: (item: CardOfferItem, idx: number) => void;
 }
 
-const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
+export const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
   if (!offerData?.offer_id) return "#";
   const slug = (offerData.offer_description || "")
     .toLowerCase()
@@ -125,7 +127,7 @@ const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
   return `https://www.superbid.net/oferta/${slug}-${offerData.offer_id}`;
 };
 
-const formatEventDate = (dateString?: string) => {
+export const formatEventDate = (dateString?: string) => {
   if (!dateString) return "—";
   try {
     const date = new Date(dateString);
@@ -148,7 +150,7 @@ const formatEventDate = (dateString?: string) => {
 // `null`/`undefined` em vez de `false`, mostrando uma tag "Tomada de preço"
 // junto com o rótulo de preço errado, por exemplo.
 // =========================================================================
-type OfferCategory =
+export type OfferCategory =
   | "compre_ja_balcao"
   | "compre_ja"
   | "mercado_balcao"
@@ -156,7 +158,7 @@ type OfferCategory =
   | "leilao_tradicional"
   | "sem_categoria";
 
-const getOfferCategory = (offerData: CardOfferData, eventData: CardEventData, formattedDate: string): OfferCategory => {
+export const getOfferCategory = (offerData: CardOfferData, eventData: CardEventData, formattedDate: string): OfferCategory => {
   if (offerData?.is_shopping === true) {
     if (offerData.offer_type_id === 10) return "compre_ja_balcao";
     if (offerData.offer_type_id === 8) return "compre_ja";
@@ -172,7 +174,7 @@ const getOfferCategory = (offerData: CardOfferData, eventData: CardEventData, fo
 // =========================================================================
 // [COMPONENTE SECUNDÁRIO]: ModalityTag
 // =========================================================================
-function ModalityTag({ category, formattedDate }: { category: OfferCategory; formattedDate: string }) {
+export function ModalityTag({ category, formattedDate }: { category: OfferCategory; formattedDate: string }) {
   switch (category) {
     case "compre_ja_balcao":
       return (
@@ -219,7 +221,7 @@ function ModalityTag({ category, formattedDate }: { category: OfferCategory; for
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: CardOfferV
 // =========================================================================
-function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin }: CardOfferVProps) {
+function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, onOpenDetail }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};
   const sellerData = item.seller || {};
@@ -449,10 +451,23 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
 
             {/* Lote e oferta logo acima da descrição (sem número de lote: só a oferta) */}
             <div className="space-y-1">
-              <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 truncate">
-                {offerData.lot_number ? `Lote #${offerData.lot_number} · ` : ""}Oferta {offerData.offer_id}
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                <span className="truncate">{offerData.lot_number ? `Lote #${offerData.lot_number} · ` : ""}Oferta {offerData.offer_id}</span>
+                {onOpenDetail && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenDetail(item, idx)}
+                    className="shrink-0 cursor-pointer text-neutral-500 underline-offset-2 hover:text-neutral-900 hover:underline dark:text-neutral-400 dark:hover:text-neutral-100"
+                  >
+                    Ver detalhes
+                  </button>
+                )}
               </div>
-              <h3 className="font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em]">
+              {/* Com onOpenDetail, o título abre o painel lateral; a foto continua só com as setas e o arraste */}
+              <h3
+                onClick={onOpenDetail ? () => onOpenDetail(item, idx) : undefined}
+                className={`font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em] ${onOpenDetail ? "cursor-pointer hover:underline" : ""}`}
+              >
                 {offerDesc}
               </h3>
             </div>

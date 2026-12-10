@@ -64,6 +64,7 @@ import { clearSession } from "@/services/session";
 import { callOrchestrator, callOrchestratorConfigs, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { CardOfferV } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
+import { OfferPreviewSheet } from "@/features/financial-hub/components/shared/renderes/OfferPreviewSheet";
 import { DesktopDropdown, type FilterOption } from "@/features/financial-hub/components/shared/DesktopDropdown";
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
 import { HOME_ROUTE, buildSigninRedirect } from "@/config/routes";
@@ -234,6 +235,9 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   // de preenchimento passivo (5s) nesse índice até o usuário tentar de novo
   // ou o tempo esgotar (onErrorTimeout limpa este estado).
   const [errorIndex, setErrorIndex] = useState<number | null>(null);
+  // Painel lateral com o detalhe da oferta (título ou "Ver detalhes" do card)
+  const [detail, setDetail] = useState<{ item: CardOfferItem; idx: number } | null>(null);
+  const openDetail = useCallback((item: CardOfferItem, idx: number) => setDetail({ item, idx }), []);
   const [offersList, setOffersList] = useState<CardOfferItem[]>([]);
   const [totalElements, setTotalElements] = useState<number>(0);
   const [fetchError, setFetchError] = useState<"TECHNICAL_INSTABILITY" | null>(null);
@@ -882,10 +886,24 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
                 onSimulate={handleSimulacao}
                 valueRange={valueRange}
                 requiresLogin={!sessionToken}
+                onOpenDetail={openDetail}
               />
             ))}
           </div>
         )}
+
+        <OfferPreviewSheet
+          item={detail?.item ?? null}
+          idx={detail?.idx ?? -1}
+          isCartao={isCartao}
+          loading={detail !== null && simulatingIndex === detail.idx}
+          disabled={simulatingIndex !== null}
+          hasError={detail !== null && errorIndex === detail.idx}
+          onSimulate={handleSimulacao}
+          onClose={() => setDetail(null)}
+          valueRange={valueRange}
+          requiresLogin={!sessionToken}
+        />
 
         {/* PAGINAÇÃO DESKTOP / SCROLL MOBILE */}
         {totalElements > 0 && (
