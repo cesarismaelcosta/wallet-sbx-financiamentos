@@ -18,9 +18,9 @@
  * @author Claude
  */
 
-import { useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink, Filter, Landmark, Loader2, Lock, MapPin, TriangleAlert, Undo2, Wrench, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 import {
   formatEventDate,
   getOfferCategory,
@@ -351,10 +351,10 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   const sellerName = (offer.offer_data?.seller as { trade_name?: string } | undefined)?.trade_name;
 
   // Foto em destaque primeiro (mesma regra do card)
-  const photos = [...(data.photos || [])].sort((a, b) => (a.highlight === b.highlight ? 0 : a.highlight ? -1 : 1));
-  const [photoIndex, setPhotoIndex] = useState(0);
-  const photo = photos.length > 0 ? photos[photoIndex % photos.length]?.link : undefined;
-  const stepPhoto = (step: number) => setPhotoIndex((i) => (i + step + photos.length) % photos.length);
+  const photos = [...(data.photos || [])]
+    .sort((a, b) => (a.highlight === b.highlight ? 0 : a.highlight ? -1 : 1))
+    .map((p) => p.link)
+    .filter((l): l is string => !!l);
 
   const formattedDate = formatEventDate(event.event_end_date);
   const category = getOfferCategory(data, event, formattedDate);
@@ -377,23 +377,17 @@ export function ScreeningOfferRow({ offer, canReview, busy, onApprove, onReject,
   return (
     <div className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:min-h-60 md:flex-row">
       {/* Foto */}
-      <div className="group relative h-52 shrink-0 cursor-pointer bg-neutral-100 dark:bg-neutral-800 md:h-auto md:w-85" onClick={onOpen}>
-        {photo ? (
-          <img src={photo} alt="" loading="lazy" className={`absolute inset-0 h-full w-full object-cover ${offer.is_expired ? "grayscale" : ""}`} />
-        ) : (
-          <div className="flex h-full items-center justify-center text-[11px] text-neutral-400">Sem foto</div>
-        )}
-        {/* Navegação entre as fotos (mesmas setas do card) */}
-        {photos.length > 1 && (
-          <>
-            <button type="button" onClick={(e) => { e.stopPropagation(); stepPhoto(-1); }} aria-label="Foto anterior" className="absolute left-2 top-1/2 z-20 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-1.5 text-white opacity-100 backdrop-blur-sm transition-all hover:bg-neutral-900/60 sm:opacity-0 sm:group-hover:opacity-100">
-              <ArrowLeft size={16} strokeWidth={1.5} />
-            </button>
-            <button type="button" onClick={(e) => { e.stopPropagation(); stepPhoto(1); }} aria-label="Próxima foto" className="absolute right-2 top-1/2 z-20 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-1.5 text-white opacity-100 backdrop-blur-sm transition-all hover:bg-neutral-900/60 sm:opacity-0 sm:group-hover:opacity-100">
-              <ArrowRight size={16} strokeWidth={1.5} />
-            </button>
-          </>
-        )}
+      <div className={`group relative h-52 shrink-0 cursor-pointer md:h-auto md:w-85 ${photos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"}`} onClick={onOpen}>
+        <PhotoCarousel
+          photos={photos}
+          noUpscale
+          imgClassName={`object-cover ${offer.is_expired ? "grayscale" : ""}`}
+          emptyContent={<div className="flex h-full items-center justify-center text-[11px] text-neutral-400">Sem foto</div>}
+          errorContent={<div className="flex h-full items-center justify-center text-[11px] text-neutral-400">Sem foto</div>}
+          prevIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
+          nextIcon={<ArrowRight size={16} strokeWidth={1.5} />}
+          buttonClassName="bg-neutral-900/40 p-1.5 text-white opacity-100 backdrop-blur-sm transition-all hover:bg-neutral-900/60 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
+        />
         {/* JÁ HABILITOU · N no canto superior direito da foto */}
         <div className="absolute right-2 top-2 z-10 flex flex-col items-end"><SellerEnabledTag offer={offer} /></div>
         <div className="absolute left-2 top-2 flex flex-col items-start gap-1">

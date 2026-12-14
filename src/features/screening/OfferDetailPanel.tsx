@@ -24,6 +24,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink, FileText, History, Info, Loader2, MapPin, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { formatEventDate, getOfferCategory, getSuperbidUrl, ModalityTag, type CardEventData, type CardOfferData } from "@/features/screening/ScreeningOfferCard";
 import { FIPE_REQUIRED_TITLE, fipeBlocksApproval, MileageTag, NoteList, offerNotes, SkeletonLines, TermTag, type NoteFilter } from "@/features/screening/ScreeningOfferRow";
@@ -68,7 +69,6 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
 }) {
   const [detail, setDetail] = useState<ScreeningOfferDetail | null>(null);
   const [loading, setLoading] = useState(false);
-  const [photoIndex, setPhotoIndex] = useState(0);
 
   const [eventDialog, setEventDialog] = useState(false);
   const [savingEvent, setSavingEvent] = useState(false);
@@ -76,7 +76,6 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
   const [savingRule, setSavingRule] = useState(false);
 
   useEffect(() => {
-    setPhotoIndex(0);
     setDetail(null);
     setEventDialog(false);
     setSellerDialog(false);
@@ -95,7 +94,6 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
   const event: CardEventData = (offer.offer_data?.event || {}) as CardEventData;
   const sellerName = (offer.offer_data?.seller as { trade_name?: string } | undefined)?.trade_name;
   const photos = [...(data.photos || [])].sort((a, b) => (a.highlight === b.highlight ? 0 : a.highlight ? -1 : 1)).map((p) => p.link).filter(Boolean) as string[];
-  const photo = photos[photoIndex % Math.max(photos.length, 1)];
   const formattedDate = formatEventDate(event.event_end_date);
   const category = getOfferCategory(data, event, formattedDate);
   const price = data.price_formatted || `R$ ${(data.offer_value || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
@@ -105,7 +103,6 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
   const notes = offerNotes(offer);
   const isOpenStatus = ["preselected", "approved", "excluded"].includes(offer.status);
   const canAct = canReview && !offer.is_expired;
-  const step = (n: number) => setPhotoIndex((i) => (i + n + photos.length) % photos.length);
 
   const reasons = offer.status === "excluded" ? offer.exclusion_reasons : [];
 
@@ -178,24 +175,22 @@ export function OfferDetailPanel({ offer, canReview, onClose, onApprove, onRejec
         <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
           {/* Fotos */}
           <div className="space-y-2">
-            {/* Foto inteira sobre fundo escuro (16:10, até 45% da altura da tela, sem cortar nem ampliar), igual ao painel da vitrine e à Superbid; navega pelas setas */}
+            {/* Foto inteira sobre fundo escuro (16:10, até 45% da altura da tela, sem cortar nem ampliar), igual ao painel da vitrine e à Superbid; navega pelas setas, teclado e arrastando */}
             <div className="group relative aspect-[16/10] max-h-[45vh] w-full overflow-hidden bg-neutral-900">
-              {photo ? <img src={photo} alt="" className="h-full w-full object-contain" /> : <div className="flex h-full items-center justify-center text-neutral-400">Sem foto</div>}
+              <PhotoCarousel
+                photos={photos}
+                imgClassName="object-contain"
+                emptyContent={<div className="flex h-full items-center justify-center text-neutral-400">Sem foto</div>}
+                errorContent={<div className="flex h-full items-center justify-center text-neutral-400">Sem foto</div>}
+                prevIcon={<ArrowLeft size={18} strokeWidth={1.5} />}
+                nextIcon={<ArrowRight size={18} strokeWidth={1.5} />}
+                buttonClassName="bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60"
+                showCounter
+              />
               <div className="absolute left-2 top-2 flex flex-col items-start gap-1">
                 <TermTag terms={offer.matched_terms} />
                 <MileageTag offer={offer} />
               </div>
-              {photos.length > 1 && (
-                <>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); step(-1); }} aria-label="Foto anterior" className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60">
-                    <ArrowLeft size={18} strokeWidth={1.5} />
-                  </button>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); step(1); }} aria-label="Próxima foto" className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60">
-                    <ArrowRight size={18} strokeWidth={1.5} />
-                  </button>
-                  <span className="absolute bottom-2 right-2 bg-neutral-900/80 px-2 py-1 font-mono text-[10px] text-white">{(photoIndex % photos.length) + 1} de {photos.length}</span>
-                </>
-              )}
             </div>
           </div>
 

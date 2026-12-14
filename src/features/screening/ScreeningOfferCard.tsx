@@ -7,24 +7,7 @@
  * (`ScreeningOfferRow.tsx`).
  * @version 2.1.0
  *
- * ============================================================================
- * 🤖 GEMINI ARCHITECTURE SPECIFICATION: SWIPE & IMAGE ERROR HANDLING
- * ============================================================================
- *
- * [EVOLUÇÃO v2.1.0 - TOUCH SWIPE E PREVENÇÃO DE FALSOS POSITIVOS]:
- * 1. {Ref-based Swipe}: Substituição de `useState` por `useRef` (touchStartX/EndX)
- *    durante o evento de `onTouchMove`. Isso evita a re-renderização frenética
- *    a 60fps que abortava o I/O da tag <img> e causava falsos `onError`.
- * 2. {Unbreakable Arrows}: Os controles do carrossel (< e >) foram desvinculados
- *    do estado genérico de erro (`!hasError`). Se há >1 foto, as setas
- *    aparecem sempre, garantindo a navegabilidade mesmo se uma URL quebrar.
- * 3. {Error Reset}: O estado `imageError` é resetado para `false` a cada
- *    mudança de slide, permitindo que a próxima imagem tente renderizar limpa.
- * 4. {DOM Keying}: Adição do atributo `key={mainPhoto}` na <img> para forçar
- *    o reconciler do React a destruir e recriar a tag em cada troca de foto,
- *    evitando travamento do browser em imagens corrompidas.
- * 5. {Pan Lock}: Adição da classe Tailwind `touch-pan-y` no container do carrossel
- *    para evitar que a página inteira se mova indesejadamente durante o arrasto.
+ * Galeria de fotos: `@/components/PhotoCarousel` (deslizar, setas, teclado, arrastar).
  *
  * REGRAS DO SEMÁFORO DE MODALIDADE (ModalityTag):
  * - MERCADO BALCÃO / COMPRE JÁ (offerTypeId 8, 9, 10 + isShopping): Fundo rosado.
@@ -69,6 +52,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 
 // =========================================================================
 // [INTERFACES E HELPERS]
@@ -243,6 +227,12 @@ export function ModalityTag({ category, formattedDate }: { category: OfferCatego
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: CardOfferV
 // =========================================================================
+const PHOTO_UNAVAILABLE = (
+  <div className="absolute inset-0 flex items-center justify-center bg-neutral-100 text-xs font-bold uppercase tracking-wider text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+    Foto Indisponível
+  </div>
+);
+
 function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, photoBadgeRight, footer, lotSuffix, locationExtra, afterTitle, afterLocation, onOpen }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};
@@ -251,8 +241,6 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
   // -------------------------------------------------------------------------
   // ESTADO LOCAL: CONTROLE DO CARROSSEL
   // -------------------------------------------------------------------------
-  const [photoIndex, setPhotoIndex] = useState(0);
-  const [imageError, setImageError] = useState(false);
 
   // -------------------------------------------------------------------------
   // ESTADO LOCAL: PREENCHIMENTO PASSIVO DO ESTADO DE ERRO (auto-retorno em 5s)
@@ -283,67 +271,14 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSimulationError]);
 
-  // ✨ [SWIPE CONTROL]: Referências para rastreio touch (Zero Re-render)
-  const touchStartX = useRef<number | null>(null);
-  const touchEndX = useRef<number | null>(null);
-
-  // 🚀 [PERFORMANCE]: antes rodava (sort + map) em TODA renderização do card,
-  // inclusive nas que nada têm a ver com fotos (troca de slide via swipe,
-  // reset de `imageError`). Como `offerData.photos` só muda quando o item em
-  // si muda, memoiza por essa dependência.
+  // Fotos (destaque primeiro). A galeria (deslizar, setas, teclado) fica no `PhotoCarousel`.
   const sortedPhotos = useMemo(() => {
     const rawPhotos = offerData.photos || [];
     return [...rawPhotos]
       .sort((a, b) => (a.highlight === b.highlight ? 0 : a.highlight ? -1 : 1))
-      .map((p) => p.link);
+      .map((p) => p.link)
+      .filter((l): l is string => !!l);
   }, [offerData.photos]);
-
-  const mainPhoto =
-    sortedPhotos.length > 0
-      ? sortedPhotos[photoIndex % sortedPhotos.length]
-      : "https://placehold.co/300x200?text=Sem+Foto";
-  const hasError = imageError || !sortedPhotos.length;
-
-  // ✨ [ACTION]: Avançar e Recuar limpando estado de erro anterior
-  // (guard de `sortedPhotos.length === 0` evita `(prev ± 1) % 0` -> NaN
-  // preso no estado, caso o swipe dispare numa foto sem álbum)
-  const handleNextPhoto = (e?: React.SyntheticEvent) => {
-    if (e) e.stopPropagation();
-    if (sortedPhotos.length === 0) return;
-    setPhotoIndex((prev) => (prev + 1) % sortedPhotos.length);
-    setImageError(false);
-  };
-
-  const handlePrevPhoto = (e?: React.SyntheticEvent) => {
-    if (e) e.stopPropagation();
-    if (sortedPhotos.length === 0) return;
-    setPhotoIndex((prev) => (prev - 1 + sortedPhotos.length) % sortedPhotos.length);
-    setImageError(false);
-  };
-
-  // -------------------------------------------------------------------------
-  // MÓDULO DE INTERATIVIDADE TOUCH (SWIPE)
-  // -------------------------------------------------------------------------
-  const minSwipeDistance = 40;
-
-  const onTouchStart = (e: React.TouchEvent) => {
-    touchEndX.current = null;
-    touchStartX.current = e.targetTouches[0].clientX;
-  };
-
-  const onTouchMove = (e: React.TouchEvent) => {
-    touchEndX.current = e.targetTouches[0].clientX;
-  };
-
-  const onTouchEnd = () => {
-    // `=== null` (não `!valor`) -- um swipe começando/terminando exatamente
-    // no pixel x=0 é uma posição válida, e `!0` seria `true` por engano.
-    if (touchStartX.current === null || touchEndX.current === null) return;
-    const distance = touchStartX.current - touchEndX.current;
-
-    if (distance > minSwipeDistance) handleNextPhoto();
-    else if (distance < -minSwipeDistance) handlePrevPhoto();
-  };
 
   // -------------------------------------------------------------------------
   // PREPARAÇÃO DE DADOS VIZUAIS
@@ -385,29 +320,20 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
         {/* RENDERIZAÇÃO DA MÍDIA (CARROSSEL)                                */}
         {/* ================================================================ */}
         <div
-          className={`relative aspect-[3/2] w-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 rounded-none touch-pan-y ${onOpen ? "cursor-pointer" : ""}`}
+          className={`relative aspect-[3/2] w-full overflow-hidden shrink-0 rounded-none ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"} ${onOpen ? "cursor-pointer" : ""}`}
           onClick={onOpen}
-          onTouchStart={onTouchStart}
-          onTouchMove={onTouchMove}
-          onTouchEnd={onTouchEnd}
         >
-          {hasError ? (
-            <div className="absolute inset-0 bg-neutral-100 dark:bg-neutral-800 flex items-center justify-center text-neutral-500 dark:text-neutral-400 text-xs font-bold uppercase tracking-wider">
-              Foto Indisponível
-            </div>
-          ) : (
-            <img
-              key={mainPhoto}
-              src={mainPhoto}
-              alt={offerDesc}
-              loading="lazy"
-              decoding="async"
-              width="400"
-              height="300"
-              className={`h-full w-full object-cover transition-opacity duration-300 ${isSold ? "grayscale opacity-70" : ""}`}
-              onError={() => setImageError(true)}
-            />
-          )}
+          <PhotoCarousel
+            photos={sortedPhotos}
+            alt={offerDesc}
+            noUpscale
+            imgClassName={`object-cover ${isSold ? "grayscale opacity-70" : ""}`}
+            emptyContent={PHOTO_UNAVAILABLE}
+            errorContent={PHOTO_UNAVAILABLE}
+            prevIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
+            nextIcon={<ArrowRight size={16} strokeWidth={1.5} />}
+            buttonClassName="bg-neutral-900/40 hover:bg-neutral-900/60 backdrop-blur-sm text-white p-1.5 transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
+          />
 
           {photoBadge && <div className="absolute top-2 left-2 z-10">{photoBadge}</div>}
           {photoBadgeRight && <div className="absolute top-2 right-2 z-10 flex flex-col items-end">{photoBadgeRight}</div>}
@@ -429,28 +355,6 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
             <span className="absolute bottom-2 right-2 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 text-[10px] font-normal px-2.5 py-0.5 rounded-none z-10 shadow lowercase">
               com simulação
             </span>
-          )}
-
-          {/* ✨ [UNBREAKABLE ARROWS]: Mostra os botões se houver mais de uma foto, ignorando erros da imagem atual */}
-          {sortedPhotos.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={handlePrevPhoto}
-                aria-label="Foto anterior"
-                className="absolute left-2 top-1/2 -translate-y-1/2 bg-neutral-900/40 hover:bg-neutral-900/60 backdrop-blur-sm text-white p-1.5 rounded-none transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer border-none z-20"
-              >
-                <ArrowLeft size={16} strokeWidth={1.5} />
-              </button>
-              <button
-                type="button"
-                onClick={handleNextPhoto}
-                aria-label="Próxima foto"
-                className="absolute right-2 top-1/2 -translate-y-1/2 bg-neutral-900/40 hover:bg-neutral-900/60 backdrop-blur-sm text-white p-1.5 rounded-none transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 cursor-pointer border-none z-20"
-              >
-                <ArrowRight size={16} strokeWidth={1.5} />
-              </button>
-            </>
           )}
         </div>
 

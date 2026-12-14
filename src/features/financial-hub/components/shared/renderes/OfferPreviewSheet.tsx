@@ -19,7 +19,8 @@
  * @author Claude
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
 import { ArrowLeft, ArrowRight, ExternalLink, FileText, Info, Loader2, Lock, MapPin, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -65,13 +66,6 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
   const eventData: CardEventData = item?.event || {};
   const sellerName = item?.seller?.trade_name;
 
-  const [photoIndex, setPhotoIndex] = useState(0);
-  const touchStartX = useRef<number | null>(null);
-  const touchEndX = useRef<number | null>(null);
-
-  // Outra oferta: volta para a primeira foto
-  useEffect(() => setPhotoIndex(0), [offerData.offer_id]);
-
   const photos = useMemo(
     () =>
       [...(offerData.photos || [])]
@@ -80,14 +74,6 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
         .filter((l): l is string => !!l),
     [offerData.photos],
   );
-  const photo = photos.length ? photos[photoIndex % photos.length] : null;
-  const step = (d: number) => photos.length > 1 && setPhotoIndex((i) => (i + d + photos.length) % photos.length);
-  const onTouchEnd = () => {
-    if (touchStartX.current === null || touchEndX.current === null) return;
-    const distance = touchStartX.current - touchEndX.current;
-    if (distance > 40) step(1);
-    else if (distance < -40) step(-1);
-  };
 
   const formattedDate = formatEventDate(eventData.event_end_date);
   const category = getOfferCategory(offerData, eventData, formattedDate);
@@ -142,32 +128,20 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
         {/* Corpo com rolagem */}
         <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">
           {/* Galeria: foto inteira sobre fundo escuro (sem cortar nem ampliar); 16:10, no máximo 45% da altura da tela (notebook menor) */}
-          <div
-            className="relative aspect-[16/10] max-h-[45vh] w-full touch-pan-y overflow-hidden bg-neutral-900"
-            onTouchStart={(e) => { touchEndX.current = null; touchStartX.current = e.targetTouches[0].clientX; }}
-            onTouchMove={(e) => { touchEndX.current = e.targetTouches[0].clientX; }}
-            onTouchEnd={onTouchEnd}
-          >
-            {photo ? (
-              <img src={photo} alt={offerData.offer_description || ""} className={`h-full w-full object-contain ${isSold ? "grayscale opacity-70" : ""}`} />
-            ) : (
-              <div className="flex h-full items-center justify-center text-[11px] font-bold uppercase tracking-wider text-neutral-500">Foto indisponível</div>
-            )}
+          <div className="relative aspect-[16/10] max-h-[45vh] w-full overflow-hidden bg-neutral-900">
+            <PhotoCarousel
+              photos={photos}
+              alt={offerData.offer_description || ""}
+              imgClassName={`object-contain ${isSold ? "grayscale opacity-70" : ""}`}
+              emptyContent={<div className="flex h-full items-center justify-center text-[11px] font-bold uppercase tracking-wider text-neutral-500">Foto indisponível</div>}
+              errorContent={<div className="flex h-full items-center justify-center text-[11px] font-bold uppercase tracking-wider text-neutral-500">Foto indisponível</div>}
+              prevIcon={<ArrowLeft size={18} strokeWidth={1.5} />}
+              nextIcon={<ArrowRight size={18} strokeWidth={1.5} />}
+              buttonClassName="bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60"
+              showCounter
+            />
             {isSold && (
               <span className="absolute right-2 top-2 rounded-none bg-[#2246A7] px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">Vendido</span>
-            )}
-            {photos.length > 1 && (
-              <>
-                <button type="button" onClick={() => step(-1)} aria-label="Foto anterior" className="absolute left-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60">
-                  <ArrowLeft size={18} strokeWidth={1.5} />
-                </button>
-                <button type="button" onClick={() => step(1)} aria-label="Próxima foto" className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-none border-none bg-neutral-900/40 p-2 text-white backdrop-blur-sm hover:bg-neutral-900/60">
-                  <ArrowRight size={18} strokeWidth={1.5} />
-                </button>
-                <span className="absolute bottom-2 right-2 bg-neutral-900/80 px-2 py-1 font-mono text-[10px] text-white">
-                  {(photoIndex % photos.length) + 1} de {photos.length}
-                </span>
-              </>
             )}
           </div>
 

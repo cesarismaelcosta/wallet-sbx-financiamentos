@@ -196,6 +196,36 @@ import { PanelFAQ } from "@/features/financial-hub/components/shared/renderes/Pa
 import { PanelFooter } from "@/features/financial-hub/components/shared/renderes/PanelFooter";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import type { BFFOfferDetails, ConsentConfig, FaqItem, IntegrationDetails, PageConfigs, ProductRules } from "@/features/financial-hub/components/shared/types";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
+
+/** Cards de fluxo: sem foto ou foto com erro. */
+const SANDBOX_NOPHOTO = (
+  <div className="absolute inset-0 bg-neutral-900 flex items-center justify-center">
+    <div className="w-20 h-20 border border-neutral-700 bg-neutral-800 flex items-center justify-center relative shadow-inner">
+      <svg
+        className="w-9 h-9 text-neutral-500 dark:text-neutral-400"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      >
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
+        />
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"
+        />
+      </svg>
+      <div className="absolute inset-0 flex items-center justify-center rotate-45 pointer-events-none">
+        <div className="w-full h-0.5 bg-neutral-500" />
+      </div>
+    </div>
+  </div>
+);
 
 /**
  * [CONTRATO DE PERFIL DO BFF]
@@ -419,13 +449,10 @@ function SandboxPage() {
   // Token da Superbid cujo perfil já foi pedido: uma chamada só por token
   const profileRequestedForRef = useRef<string | null>(null);
   const [vitrineOffers, setVitrineOffers] = useState<Record<string, BFFOfferDetails>>({});
-  const [cardFotoIndex, setCardFotoIndex] = useState<Record<string, number>>({});
-  const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [selectedOfferPayload, setSelectedOfferPayload] = useState<BFFOfferDetails | null>(null);
   const [selectedEventPayload, setSelectedEventPayload] = useState<Record<string, unknown> | null>(null);
-  const [drawerFotoAtiva, setDrawerFotoAtiva] = useState(0);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerOfferId, setDrawerOfferId] = useState("");
 
@@ -754,7 +781,6 @@ function SandboxPage() {
     setDrawerOfferId(targetOfferId);
     setIsDrawerOpen(true);
     setDrawerLoading(true);
-    setDrawerFotoAtiva(0);
     setSelectedOfferPayload(null);
     setSelectedEventPayload(null);
 
@@ -1623,16 +1649,6 @@ function SandboxPage() {
     }
   };
 
-  const handleNextPhoto = (cardKey: string, totalPhotos: number, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setCardFotoIndex((prev) => ({ ...prev, [cardKey]: ((prev[cardKey] || 0) + 1) % totalPhotos }));
-  };
-
-  const handlePrevPhoto = (cardKey: string, totalPhotos: number, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setCardFotoIndex((prev) => ({ ...prev, [cardKey]: ((prev[cardKey] || 0) - 1 + totalPhotos) % totalPhotos }));
-  };
-
   const formatTokenSnippet = (token: string | null) => {
     if (!token) return "vazio";
     return token.length > 38 ? `${token.substring(0, 38)}...` : token;
@@ -1642,7 +1658,8 @@ function SandboxPage() {
     if (!selectedOfferPayload?.offer?.photos) return [];
     return [...selectedOfferPayload.offer.photos]
       .sort((a, b) => (a.highlight === b.highlight ? 0 : a.highlight ? -1 : 1))
-      .map((p) => p.link);
+      .map((p) => p.link)
+      .filter((l): l is string => !!l);
   }, [selectedOfferPayload]);
 
   const ghostBtn =
@@ -1930,13 +1947,9 @@ function SandboxPage() {
                           if (!a.highlight && b.highlight) return 1;
                           return 0;
                         })
-                        .map((p) => p.link);
+                        .map((p) => p.link)
+                        .filter((l): l is string => !!l);
 
-                      const currentCardIndex = cardFotoIndex["inspection"] || 0;
-                      const activePhotoUrl =
-                        sortedPhotos.length > 0 ? sortedPhotos[currentCardIndex % sortedPhotos.length] : null;
-
-                      const hasPhotoError = imageErrors["inspection"] || !activePhotoUrl;
 
                       const catName =
                         apiOfferData?.offer?.category_name ||
@@ -1953,35 +1966,16 @@ function SandboxPage() {
                       return (
                         <div className="bg-neutral-50 dark:bg-neutral-900 rounded-none border border-neutral-200 dark:border-neutral-800 flex items-center gap-6 overflow-hidden">
                           <div className="relative h-24 w-32 bg-black shrink-0 overflow-hidden">
-                            {hasPhotoError ? (
-                              <div className="absolute inset-0 bg-neutral-900 flex items-center justify-center text-white text-[10px] font-bold">
-                                Sem foto
-                              </div>
-                            ) : (
-                              <img
-                                src={activePhotoUrl!}
-                                alt="Lote"
-                                className="h-full w-full object-cover"
-                                onError={() => setImageErrors((prev) => ({ ...prev, ["inspection"]: true }))}
-                              />
-                            )}
-
-                            {!hasPhotoError && sortedPhotos.length > 1 && (
-                              <>
-                                <button
-                                  onClick={(e) => handlePrevPhoto("inspection", sortedPhotos.length, e)}
-                                  className="absolute left-1 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white p-1 rounded-none cursor-pointer border-none flex items-center justify-center z-10"
-                                >
-                                  <ChevronLeft size={12} />
-                                </button>
-                                <button
-                                  onClick={(e) => handleNextPhoto("inspection", sortedPhotos.length, e)}
-                                  className="absolute right-1 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white p-1 rounded-none cursor-pointer border-none flex items-center justify-center z-10"
-                                >
-                                  <ChevronRight size={12} />
-                                </button>
-                              </>
-                            )}
+                            <PhotoCarousel
+                              photos={sortedPhotos}
+                              alt="Lote"
+                              emptyContent={<div className="absolute inset-0 bg-neutral-900 flex items-center justify-center text-white text-[10px] font-bold">Sem foto</div>}
+                              errorContent={<div className="absolute inset-0 bg-neutral-900 flex items-center justify-center text-white text-[10px] font-bold">Sem foto</div>}
+                              prevIcon={<ChevronLeft size={12} />}
+                              nextIcon={<ChevronRight size={12} />}
+                              buttonClassName="bg-black/60 hover:bg-black/80 text-white p-1"
+                              edge="sm"
+                            />
                           </div>
 
                           <div className="py-2 pr-4 flex flex-col justify-center space-y-1 overflow-hidden flex-1">
@@ -2348,12 +2342,8 @@ function SandboxPage() {
                       if (!a.highlight && b.highlight) return 1;
                       return 0;
                     })
-                    .map((p) => p.link);
-
-                  const fotoAtualIndex = cardFotoIndex[item.key] || 0;
-                  const photoUrl = sortedPhotos.length > 0 ? sortedPhotos[fotoAtualIndex % sortedPhotos.length] : null;
-
-                  const hasError = imageErrors[item.key] || !photoUrl;
+                    .map((p) => p.link)
+                    .filter((l): l is string => !!l);
 
                   const offerDesc = data?.offer?.offer_description || data?.offer_description || item.title;
                   const offerValueNum = data?.offer?.offer_value ?? data?.offer_value;
@@ -2374,64 +2364,23 @@ function SandboxPage() {
                     >
                       <div>
                         <div className="relative h-44 w-full bg-black overflow-hidden">
-                          {hasError ? (
-                            <div className="absolute inset-0 bg-neutral-900 flex items-center justify-center">
-                              <div className="w-20 h-20 border border-neutral-700 bg-neutral-800 flex items-center justify-center relative shadow-inner">
-                                <svg
-                                  className="w-9 h-9 text-neutral-500 dark:text-neutral-400"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                  strokeWidth="1.8"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"
-                                  />
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"
-                                  />
-                                </svg>
-                                <div className="absolute inset-0 flex items-center justify-center rotate-45 pointer-events-none">
-                                  <div className="w-full h-0.5 bg-neutral-500" />
-                                </div>
-                              </div>
-                            </div>
-                          ) : (
-                            <img
-                              src={photoUrl!}
-                              alt={offerDesc}
-                              className="h-full w-full object-cover"
-                              onError={() => setImageErrors((prev) => ({ ...prev, [item.key]: true }))}
-                            />
-                          )}
+                          <PhotoCarousel
+                            photos={sortedPhotos}
+                            alt={offerDesc}
+                            emptyContent={SANDBOX_NOPHOTO}
+                            errorContent={SANDBOX_NOPHOTO}
+                            prevIcon={<ChevronLeft size={16} />}
+                            nextIcon={<ChevronRight size={16} />}
+                            buttonClassName="bg-black/60 hover:bg-black/80 text-white p-1.5 transition-all opacity-0 group-hover:opacity-100 focus-visible:opacity-100 shadow-md"
+                            showCounter
+                            counterSeparator="/"
+                            counterClassName="absolute bottom-2 right-2 bg-black/70 backdrop-blur-sm text-white px-2 py-0.5 rounded-none text-[10px] font-mono z-10"
+                          />
 
                           <span className="absolute bottom-2 left-2 bg-black/75 backdrop-blur-sm text-white text-[10px] font-bold px-2 py-0.5 rounded-none z-10 shadow">
                             Lote #{resolvedOfferId || "—"}
                           </span>
 
-                          {!hasError && sortedPhotos.length > 1 && (
-                            <>
-                              <button
-                                onClick={(e) => handlePrevPhoto(item.key, sortedPhotos.length, e)}
-                                className="absolute left-1.5 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white p-1.5 rounded-none transition-all opacity-0 group-hover:opacity-100 cursor-pointer border-none flex items-center justify-center z-20 shadow-md"
-                              >
-                                <ChevronLeft size={16} />
-                              </button>
-                              <button
-                                onClick={(e) => handleNextPhoto(item.key, sortedPhotos.length, e)}
-                                className="absolute right-1.5 top-1/2 -translate-y-1/2 bg-black/60 hover:bg-black/80 text-white p-1.5 rounded-none transition-all opacity-0 group-hover:opacity-100 cursor-pointer border-none flex items-center justify-center z-20 shadow-md"
-                              >
-                                <ChevronRight size={16} />
-                              </button>
-                              <div className="absolute bottom-2 right-2 bg-black/70 backdrop-blur-sm text-white px-2 py-0.5 rounded-none text-[10px] font-mono z-10">
-                                {(fotoAtualIndex % sortedPhotos.length) + 1} / {sortedPhotos.length}
-                              </div>
-                            </>
-                          )}
                         </div>
 
                         <div className="p-4 space-y-2">
@@ -2765,32 +2714,17 @@ function SandboxPage() {
 
                     {drawerImagens.length > 0 && (
                       <div className="relative w-full aspect-video bg-black rounded-none overflow-hidden mb-4">
-                        <img
-                          src={drawerImagens[drawerFotoAtiva]}
-                          className="w-full h-full object-contain"
+                        <PhotoCarousel
+                          photos={drawerImagens}
                           alt="Ativo"
+                          imgClassName="object-contain"
+                          prevIcon={<ChevronLeft size={16} />}
+                          nextIcon={<ChevronRight size={16} />}
+                          buttonClassName="bg-black/60 text-white p-1.5 text-xs"
+                          showCounter
+                          counterSeparator="/"
+                          counterClassName="absolute bottom-2 right-2 bg-black/70 text-white px-2 py-0.5 rounded-none text-[9px] font-mono"
                         />
-                        {drawerImagens.length > 1 && (
-                          <>
-                            <button
-                              onClick={() =>
-                                setDrawerFotoAtiva((p) => (p - 1 + drawerImagens.length) % drawerImagens.length)
-                              }
-                              className="absolute left-2 top-1/2 -translate-y-1/2 bg-black/60 text-white p-1.5 rounded-none text-xs border-none cursor-pointer"
-                            >
-                              <ChevronLeft size={16} />
-                            </button>
-                            <button
-                              onClick={() => setDrawerFotoAtiva((p) => (p + 1) % drawerImagens.length)}
-                              className="absolute right-2 top-1/2 -translate-y-1/2 bg-black/60 text-white p-1.5 rounded-none text-xs border-none cursor-pointer"
-                            >
-                              <ChevronRight size={16} />
-                            </button>
-                            <div className="absolute bottom-2 right-2 bg-black/70 text-white px-2 py-0.5 rounded-none text-[9px] font-mono">
-                              {drawerFotoAtiva + 1} / {drawerImagens.length}
-                            </div>
-                          </>
-                        )}
                       </div>
                     )}
 
