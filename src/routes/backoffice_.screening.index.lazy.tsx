@@ -5,7 +5,7 @@
  * Lotes por busca e situação, em lista (`ScreeningOfferRow`, padrão) ou colunas (`ScreeningOfferCard`,
  * cópia do card da vitrine só para o Screening), escolha em "Exibir" salva no navegador; com a contagem de cada situação. Só lotes com a oferta completa.
  *
- * Cabeçalho com as ações (Exportar CSV e Busca na Superbid); filtros no padrão da tela de ofertas
+ * Cabeçalho: título à esquerda e ações da aba (link azul) à direita; filtros no padrão da tela de ofertas
  * (`ScreeningFilterBar` = `DesktopDropdown` da vitrine: Busca, Prazo, Ordenar); abas de situação; cards
  * na largura da tela; paginação no rodapé (padrão do backoffice).
  * - Situações: Pré-selecionados, Aprovados, Retirados, Habilitados, Desligados e Fora dos filtros
@@ -62,7 +62,7 @@ import { EventChip, FipeLine, ManagerChip, SellerEnabledTag, FIPE_REQUIRED_TITLE
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
 import { OfferDetailPanel } from "@/features/screening/OfferDetailPanel";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
-import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
+import { useScreeningListSync } from "@/features/screening/list-sync";
 import { ScreeningFilterBar, type ScreeningFilter } from "@/features/screening/ScreeningFilters";
 import {
   alertLabel,
@@ -106,6 +106,8 @@ const PAGE_SIZE = 50;
 const ALL_SEARCHES = "all";
 const noop = () => {};
 const VIEW_KEY = "screening:lotes:view";
+/** Ações da aba no estilo link: ícone e nome no azul do botão Excel do Reports (`text-brand-accent`), sem caixa. */
+const LINK_ACTION = "inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brand-accent underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50";
 type ViewMode = "list" | "grid";
 
 /** Exibição salva no navegador (lista é o padrão). */
@@ -197,11 +199,18 @@ function ScreeningOffersPage() {
       setLoading(false);
     }
   }, [searches.length, selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter, channelFilter, originFilter, page]);
+  // Item "Atualizar ofertas" do menu: aviso de novos dados e "Recarregar lista"
+  useScreeningListSync(loadedAt, useCallback(() => void load(), [load]));
 
   // Troca de busca, situação, prazo ou ordem volta para a primeira página
   useEffect(() => {
     setPage(1);
   }, [selectedSearch, status, expired, order, terms, eventFilter, managerFilter, sellerFilter, channelFilter, originFilter]);
+
+  // Troca de página: volta para o alto da lista (a rolagem é a da área de conteúdo do layout)
+  useEffect(() => {
+    document.querySelector("main")?.scrollTo({ top: 0 });
+  }, [page]);
 
   useEffect(() => {
     void load();
@@ -442,35 +451,54 @@ function ScreeningOffersPage() {
   ];
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="page-header-title">{currentSearch?.name ?? "Lotes"}</h1>
-          <p className="text-sm text-muted-foreground">Lotes encontrados pela busca na Superbid, para avaliação de financiamento.</p>
+    <div className="space-y-4">
+      {/* Título e abas fixos no alto ao rolar (cobrem o recuo da área de conteúdo, com fundo) */}
+      <div className="sticky -top-4 z-20 -mx-4 -mt-4 space-y-3 bg-background px-4 pt-4 sm:-top-6 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pt-6 lg:-top-8 lg:-mx-8 lg:-mt-8 lg:px-8 lg:pt-8">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="page-header-title">{currentSearch?.name ?? "Lotes"}</h1>
+          </div>
+          {/* Ações da aba (ícone e nome em azul): à direita, alinhadas ao título */}
+          <div className="flex min-h-[2.15rem] flex-wrap items-center gap-x-5 gap-y-2">
+            {canReview && status === "approved" && !expired && (
+              <button type="button" onClick={() => setBatch({ offers: batchOffers, resume: false })} disabled={loading || batchOffers.length === 0} title="Habilita o financiamento no Webdesk de todos os aprovados abertos desta busca" className={LINK_ACTION}>
+                <Landmark className="h-4 w-4" />
+                Habilitar todos{batchOffers.length ? ` (${batchOffers.length})` : ""}
+              </button>
+            )}
+            {canReview && fipeTab && (
+              <button type="button" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title={fipeRetrying ? "Consulta de novo todos os lotes da aba com mais de uma versão ou FIPE não encontrada" : "Consulta a FIPE de todos os lotes da aba ainda sem FIPE (com Código Fipe na Superbid, por ele)"} className={LINK_ACTION}>
+                <RefreshCw className={`h-4 w-4 ${fipeBusy ? "animate-spin" : ""}`} />
+                {fipeBusy ? "Consultando FIPE…" : "Consultar FIPE"}{fipeLeft ? ` (${fipeLeft})` : ""}
+              </button>
+            )}
+            <button type="button" onClick={exportCsv} disabled={exporting || loading || !data?.total} className={LINK_ACTION}>
+              {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              Exportar
+            </button>
+          </div>
         </div>
-        {/* Celular: os dois botões dividem a linha; tela maior: lado a lado à direita */}
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center [&>button]:w-full sm:[&>button]:w-auto">
-          {canReview && status === "approved" && !expired && (
-            <Button variant="outline" onClick={() => setBatch({ offers: batchOffers, resume: false })} disabled={loading || batchOffers.length === 0} title="Habilita o financiamento no Webdesk de todos os aprovados abertos desta busca" className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
-              <Landmark className="mr-2 h-4 w-4" />
-              Habilitar todos{batchOffers.length ? ` (${batchOffers.length})` : ""}
-            </Button>
-          )}
-          {canReview && fipeTab && (
-            <Button variant="outline" onClick={() => void consultFipe()} disabled={fipeBusy || loading || fipePending.length === 0} title={fipeRetrying ? "Consulta de novo todos os lotes da aba com mais de uma versão ou FIPE não encontrada" : "Consulta a FIPE de todos os lotes da aba ainda sem FIPE (com Código Fipe na Superbid, por ele)"} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
-              <RefreshCw className={`mr-2 h-4 w-4 ${fipeBusy ? "animate-spin" : ""}`} />
-              {fipeBusy ? "Consultando FIPE…" : fipeRetrying ? "Reconsultar FIPE" : "Consultar FIPE"}{fipeLeft ? ` (${fipeLeft})` : ""}
-            </Button>
-          )}
-          <Button variant="outline" onClick={exportCsv} disabled={exporting || loading || !data?.total} className="rounded-none border-border text-foreground shadow-xs transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground">
-            {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-            {/* Celular: texto curto */}
-            <span className="sm:hidden">CSV</span><span className="hidden sm:inline">Exportar CSV</span>
-          </Button>
-          <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
+
+        {/* Situações */}
+        {/* Abas: uma linha só, com rolagem lateral no celular */}
+        <div className="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {LIST_STATUSES.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStatus(s)}
+              className={`-mb-px cursor-pointer border-b-2 px-3 py-3 text-xs transition-colors ${
+                status === s ? "border-brand-accent font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {/* Antes de carregar: só o nome (piscando), sem "(0)" */}
+              {data ? <>{STATUS_LABELS[s]} <span className="text-muted-foreground">({counts[s] ?? 0})</span></> : <span className="animate-pulse">{STATUS_LABELS[s]}</span>}
+            </button>
+          ))}
         </div>
       </div>
 
+      {/* Filtros: abaixo das abas, com o mesmo espaço em cima e embaixo */}
       <ScreeningFilterBar
         filters={filters}
         start={eventFilter || managerFilter || sellerFilter || channelFilter || terms.length > 0 ? (
@@ -533,24 +561,6 @@ function ScreeningOffersPage() {
           </div>
         }
       />
-
-      {/* Situações */}
-      {/* Abas: uma linha só, com rolagem lateral no celular */}
-      <div className="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {LIST_STATUSES.map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setStatus(s)}
-            className={`-mb-px cursor-pointer border-b-2 px-3 py-3 text-xs transition-colors ${
-              status === s ? "border-brand-accent font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {/* Antes de carregar: só o nome (piscando), sem "(0)" */}
-            {data ? <>{STATUS_LABELS[s]} <span className="text-muted-foreground">({counts[s] ?? 0})</span></> : <span className="animate-pulse">{STATUS_LABELS[s]}</span>}
-          </button>
-        ))}
-      </div>
 
       <div className="space-y-4">
           {loading ? (

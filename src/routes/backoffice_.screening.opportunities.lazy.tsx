@@ -34,7 +34,7 @@ import {
   type LostOpportunities,
   type ScreeningSearch,
 } from "@/features/screening/screening-api";
-import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
+import { useScreeningListSync } from "@/features/screening/list-sync";
 import { SkeletonLines } from "@/features/screening/ScreeningOfferRow";
 import { ScreeningFilterBar, type ScreeningFilter } from "@/features/screening/ScreeningFilters";
 
@@ -71,6 +71,8 @@ function LostOpportunitiesPage() {
       setLoading(false);
     }
   }, [selectedSearch, days, expired]);
+  // Item "Atualizar ofertas" do menu: aviso de novos dados e "Recarregar lista"
+  useScreeningListSync(loadedAt, useCallback(() => void load(), [load]));
 
   useEffect(() => {
     void load();
@@ -129,9 +131,7 @@ function LostOpportunitiesPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-header-title">Oportunidades perdidas</h1>
-          <p className="text-sm text-muted-foreground">Lotes que a busca achou e ficaram fora dos filtros.</p>
         </div>
-        <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
       </div>
 
       {/* Filtros (padrão da tela de ofertas) */}

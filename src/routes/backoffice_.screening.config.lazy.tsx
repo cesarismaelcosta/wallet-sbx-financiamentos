@@ -40,7 +40,7 @@ import {
   type ScreeningConfig,
   type ScreeningSearch,
 } from "@/features/screening/screening-api";
-import { ScreeningSearchButton } from "@/features/screening/SearchPanel";
+import { useScreeningListSync } from "@/features/screening/list-sync";
 import { SkeletonLines } from "@/features/screening/ScreeningOfferRow";
 
 export const Route = createLazyFileRoute("/backoffice_/screening/config")({
@@ -72,6 +72,8 @@ function ScreeningConfigPage() {
       setLoading(false);
     }
   }, []);
+  // Item "Atualizar ofertas" do menu: aviso de novos dados e "Recarregar lista"
+  useScreeningListSync(loadedAt, useCallback(() => void load(), [load]));
 
   useEffect(() => {
     void load();
@@ -84,11 +86,7 @@ function ScreeningConfigPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-header-title">Buscas e filtros</h1>
-          <p className="text-sm text-muted-foreground">
-            {isAdmin ? "Filtros, alertas, agentes liberados e vendedores bloqueados de cada busca." : "Somente leitura: alterações são feitas por um administrador do Screening."}
-          </p>
         </div>
-        <ScreeningSearchButton loadedAt={loadedAt} onReload={() => void load()} />
       </div>
 
       {loading && !config ? (

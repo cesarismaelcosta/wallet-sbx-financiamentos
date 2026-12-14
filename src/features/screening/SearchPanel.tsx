@@ -2,15 +2,15 @@
  * @fileoverview Screening — botão e painel "Busca na Superbid"
  * @path src/features/screening/SearchPanel.tsx
  *
- * Botão azul no cabeçalho das telas do módulo (Lotes, Oportunidades perdidas, Buscas e filtros) que
- * abre o painel lateral no padrão do detalhe de Simulações do backoffice (cabeçalho com etiqueta e
+ * Item "Atualizar ofertas" no menu lateral do Screening (grupo Avaliação), que abre o painel lateral no padrão do detalhe de Simulações do backoffice (cabeçalho com etiqueta e
  * título, blocos em cartão, ações no rodapé fixo) com:
  * - a última busca (quando, diária ou completa, quem disparou, duração, lotes lidos, novos,
  *   pré-selecionados, fora dos filtros, encerrados, ou o motivo da falha) e as anteriores;
  * - o andamento enquanto a busca roda ("Carros · página 3 de 17" e barra);
  * - o aviso "Novos dados desde que você abriu esta tela" quando uma busca terminou depois do último
  *   carregamento da tela, com "Recarregar lista" (a lista não muda sozinha enquanto se avalia). O
- *   botão do cabeçalho ganha um ponto de aviso nesse caso;
+ *   item do menu ganha um ponto de aviso nesse caso. A tela avisa que carregou e ouve o pedido de
+ *   recarregar por eventos da janela (`list-sync.ts`);
  * - as ações "Busca incremental" (diária: lotes novos, habilitados e encerrados; admin e manager)
  *   e "Busca completa" (relê todos os lotes; só admin), pela Edge Function `screening-run`.
  * Consulta as execuções (`get_screening_runs`) a cada 5 s enquanto uma roda e a cada 30 s fora disso.
@@ -20,12 +20,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Bell, CheckCircle2, Clock, History, ListRestart, Loader2, RefreshCw, Search } from "lucide-react";
+import { AlertCircle, Bell, CheckCircle2, Clock, History, ListRestart, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
 import { SkeletonLines } from "@/features/screening/ScreeningOfferRow";
+import { LIST_LOADED_EVENT, LIST_RELOAD_EVENT } from "@/features/screening/list-sync";
 import {
   elapsedLabel,
   fetchScreeningRuns,
@@ -46,16 +47,24 @@ const isRunning = (run: ScreeningRun | null | undefined) =>
   run?.status === "running" && Date.now() - new Date(run.updated_at).getTime() <= STALL_MS;
 
 /**
- * Botão "Busca na Superbid" e o painel lateral.
- * @param loadedAt Muda quando a tela (re)carrega a lista. Nesse momento o painel guarda a última busca
- *   concluída (horário do servidor); uma busca concluída depois dela = aviso (sem usar o relógio do computador).
- * @param onReload Recarrega a lista da tela ("Recarregar lista").
+ * Item "Atualizar ofertas" do menu e o painel lateral. Quando a tela (re)carrega a lista, o painel
+ * guarda a última busca concluída (horário do servidor); uma busca concluída depois dela = aviso (sem
+ * usar o relógio do computador).
+ * @param className Classes do item (mesmo visual dos itens do menu).
+ * @param onOpen Ao abrir o painel (ex.: fechar o menu no celular).
  */
-export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number; onReload: () => void }) {
+export function ScreeningSearchNavItem({ className, onOpen }: { className: string; onOpen?: () => void }) {
   const { screeningUser } = useScreeningAuth();
   const canRun = screeningUser?.role === "admin" || screeningUser?.role === "manager";
   const canRunFull = screeningUser?.role === "admin";
   const [open, setOpen] = useState(false);
+  // Muda quando a tela aberta (re)carrega a lista
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
+  useEffect(() => {
+    const onLoaded = () => setLoadedAt(Date.now());
+    window.addEventListener(LIST_LOADED_EVENT, onLoaded);
+    return () => window.removeEventListener(LIST_LOADED_EVENT, onLoaded);
+  }, []);
   const [runs, setRuns] = useState<ScreeningRun[]>([]);
   const [loading, setLoading] = useState(true);
   // Botão clicado (gira só o ícone dele enquanto a busca começa)
@@ -131,13 +140,11 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
 
   return (
     <>
-      <Button onClick={() => setOpen(true)} className="cta-gradient relative rounded-none border-0 text-white">
-        {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
-        {/* Celular: texto curto */}
-        <span className="sm:hidden">{running ? "Buscando…" : "Buscar"}</span>
-        <span className="hidden sm:inline">{running ? "Buscando na Superbid…" : "Buscar na Superbid"}</span>
-        {hasNewData && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-destructive" aria-label="Novos dados" />}
-      </Button>
+      <button type="button" onClick={() => { onOpen?.(); setOpen(true); }} className={`w-full cursor-pointer text-left ${className}`}>
+        <RefreshCw className={`h-3.5 w-3.5 text-[#a7b5db] ${running ? "animate-spin" : ""}`} />
+        {running ? "Atualizando…" : "Atualizar ofertas"}
+        {hasNewData && <span className="ml-auto h-2 w-2 rounded-full bg-destructive" aria-label="Novos dados" />}
+      </button>
 
       {/* Painel lateral no padrão do detalhe de Simulações do backoffice */}
       <Sheet open={open} onOpenChange={setOpen}>
@@ -155,7 +162,7 @@ export function ScreeningSearchButton({ loadedAt, onReload }: { loadedAt: number
               <div className={cardClass}>
                 <h4 className={cardTitleClass}><Bell className="h-3.5 w-3.5" /> Novos dados</h4>
                 <p className="text-foreground">A busca de {formatDateTime(last?.finished_at)} terminou depois que você abriu esta tela.</p>
-                <Button className="cta-gradient h-10 w-full rounded-none border-0 text-xs font-bold text-white" onClick={() => { onReload(); setOpen(false); }}>
+                <Button className="cta-gradient h-10 w-full rounded-none border-0 text-xs font-bold text-white" onClick={() => { window.dispatchEvent(new Event(LIST_RELOAD_EVENT)); setOpen(false); }}>
                   Recarregar lista
                 </Button>
               </div>

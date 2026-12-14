@@ -10,10 +10,8 @@
  * [MENU] Grupos em sanfona: o primeiro abre aberto, os demais fechados; abrir um fecha os outros.
  * O grupo da tela atual abre ao entrar por link direto.
  *
- * [BUSCA NA SUPERBID] Fica em cada tela (botão no cabeçalho, `features/screening/SearchPanel.tsx`).
- *
- * [ATALHOS] No rodapé, ao lado do tema: ícone para o Backoffice (só para quem tem acesso; o Backoffice
- * tem o atalho de volta para o Screening).
+ * [ATUALIZAR OFERTAS] Primeiro item de Avaliação: abre o painel da busca na Superbid (todas as buscas
+ * ativas), `features/screening/SearchPanel.tsx`.
  *
  * [AVATAR] Círculo azul (`fill-gradient`) com 2 letras do nome (primeiro e último), sem foto.
  *
@@ -27,7 +25,6 @@ import {
   Building2,
   Car,
   ChevronDown,
-  LayoutDashboard,
   ListChecks,
   LogOut,
   Menu,
@@ -42,7 +39,7 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
 import { ScreeningAuthProvider, useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
-import { supabase } from "@/integrations/supabase/client";
+import { ScreeningSearchNavItem } from "@/features/screening/SearchPanel";
 import {
   fetchScreeningConfig,
   nameInitials,
@@ -95,6 +92,10 @@ function groupOfPath(pathname: string): string {
 // [3] LAYOUT
 // =========================================================================
 
+/** Item do menu (link ou o "Atualizar ofertas"). */
+const NAV_ITEM_CLASS = "group flex items-center gap-2.5 rounded-none px-3 py-0.5 text-[13px] transition-colors";
+const NAV_ITEM_IDLE = "text-muted-foreground font-normal hover:bg-sidebar-accent hover:text-sidebar-foreground";
+
 /** Ícone de cada busca no menu. */
 const SEARCH_ICONS: Record<string, LucideIcon> = { carros: Car, caminhoes: Truck, imoveis: Building2 };
 
@@ -104,20 +105,11 @@ function ScreeningLayout() {
   const currentBusca = String((location.search as Record<string, unknown>)?.busca ?? "");
   // Buscas (Carros, Caminhões, Imóveis) viram itens do menu Avaliação
   const [searchItems, setSearchItems] = useState<NavItem[]>([]);
-  // Atalho para o Backoffice no rodapé: só para quem tem acesso (get_backoffice_session sem erro)
-  const [hasBackoffice, setHasBackoffice] = useState(false);
   const navigate = useNavigate();
   const { loading, screeningUser, signOut } = useScreeningAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(() => groupOfPath(pathname));
   const isLoginPath = pathname.startsWith("/backoffice/screening/login");
-
-  useEffect(() => {
-    if (!screeningUser) return;
-    supabase.rpc("get_backoffice_session").then(({ data, error }) => {
-      setHasBackoffice(!error && !!data && !(data as { error?: string }).error);
-    });
-  }, [screeningUser]);
 
   // Menu por busca: carrega e recarrega quando uma busca é salva (ativar/inativar em Buscas e filtros)
   useEffect(() => {
@@ -167,11 +159,7 @@ function ScreeningLayout() {
         to={item.to as never}
         search={(item.busca ? { busca: item.busca } : undefined) as never}
         onClick={() => setMobileMenuOpen(false)}
-        className={`group flex items-center gap-2.5 rounded-none px-3 py-0.5 text-[13px] transition-colors ${
-          active
-            ? "bg-sidebar-accent text-sidebar-foreground font-semibold border-r-2 border-brand-accent"
-            : "text-muted-foreground font-normal hover:bg-sidebar-accent hover:text-sidebar-foreground"
-        }`}
+        className={`${NAV_ITEM_CLASS} ${active ? "bg-sidebar-accent text-sidebar-foreground font-semibold border-r-2 border-brand-accent" : NAV_ITEM_IDLE}`}
       >
         {active ? <GradientIcon icon={Icon} size={14} /> : <Icon className="h-3.5 w-3.5 text-[#a7b5db]" />}
         {item.label}
@@ -208,7 +196,17 @@ function ScreeningLayout() {
 
       <nav className="flex-1 space-y-2 overflow-y-auto p-3">
         {NAV_GROUPS.map((group) =>
-          renderGroup(group, (group.key === "avaliacao" ? [...searchItems, ...group.items] : group.items).map(renderNavItem)),
+          renderGroup(
+            group,
+            group.key === "avaliacao" ? (
+              <>
+                <ScreeningSearchNavItem className={`${NAV_ITEM_CLASS} ${NAV_ITEM_IDLE}`} onOpen={() => setMobileMenuOpen(false)} />
+                {[...searchItems, ...group.items].map(renderNavItem)}
+              </>
+            ) : (
+              group.items.map(renderNavItem)
+            ),
+          ),
         )}
       </nav>
 
@@ -223,15 +221,6 @@ function ScreeningLayout() {
             <div className="truncate text-[11px] text-muted-foreground">{ROLE_LABELS[screeningUser.role]}</div>
           </div>
           <div className="ml-1 flex shrink-0 items-center gap-0.5 border-l border-sidebar-border pl-2">
-            {hasBackoffice && (
-              <Link
-                to={"/backoffice" as never}
-                className="rounded-none p-1.5 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                title="Abrir o Backoffice"
-              >
-                <LayoutDashboard className="h-4 w-4" />
-              </Link>
-            )}
             <ThemeToggle />
             <button
               onClick={() => void signOut()}
@@ -261,7 +250,8 @@ function ScreeningLayout() {
             <GradientIcon icon={Menu} size={20} />
           </Button>
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+        {/* Espaço da barra de rolagem sempre reservado: a largura não muda quando a lista fica vazia */}
+        <main className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-gutter:stable] sm:p-6 lg:p-8">
           <Outlet />
         </main>
       </div>
