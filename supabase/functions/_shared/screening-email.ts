@@ -21,9 +21,8 @@
  *   senão "Rótulo (N)". Depois de gravar na fila, `mark_screening_digest_sent(alvos, generated_at)`:
  *   se a gravação falhar, o envio não é marcado e o próximo pega a janela inteira.
  * Quem tem a mesma configuração (tipo, janela, buscas e alertas) recebe o mesmo e-mail (um envio só).
- * Card vertical (foto em cima; 2 por linha no desktop, 1 no celular, nome em até 3 linhas), sem botões, com os links "Ver na Superbid" e
- * "Abrir no Screening" (este só com FRONTEND_URL, a mesma variável do e-mail de acesso; sem ela, só o
- * link da Superbid).
+ * Card de um lote por linha (foto ao lado no desktop, em cima no celular; nome em até 3 linhas), sem botões,
+ * só com o link "Ver na Superbid". Sem link para o Screening: ele pede login e abria só a lista da busca.
  * Mesmo padrão dos demais e-mails (`backoffice-access-email.ts`): HTML com escape de todo texto, logo
  * por cid, grava na `notification_outbox` (context_type SCREENING) e o envio é do `notification-gateway`.
  * Não lança: falha no e-mail não desfaz a busca. Logs sem e-mail de ninguém.
@@ -223,20 +222,6 @@ function superbidUrl(card: DigestCard): string {
   return `https://www.superbid.net/oferta/${slug}-${Number(card.offer_id)}`;
 }
 
-/** Front para o link "Abrir no Screening" (FRONTEND_URL, só https; sem ela, o link não aparece). */
-function frontBase(): string {
-  const raw = (Deno.env.get("FRONTEND_URL") || "").replace(/\/+$/, "");
-  try {
-    return new URL(raw).protocol === "https:" ? raw : "";
-  } catch {
-    return "";
-  }
-}
-
-function screeningUrl(searchKey: string): string {
-  const base = frontBase();
-  return base ? `${base}/backoffice/screening?busca=${encodeURIComponent(searchKey)}` : "";
-}
 
 /** Só fotos https do servidor de imagens da Superbid entram no e-mail (a URL vem do lote). */
 const PHOTO_HOST = "ms.sbwebservices.net";
@@ -281,67 +266,57 @@ function cardTitle(title: string | null): string {
 }
 
 /**
- * Card vertical do lote (foto em cima), sem botões. Bloco inline-block de até 288px: na moldura de 640px
- * ficam 2 por linha e, em tela estreita, o segundo desce sozinho (funciona mesmo sem o @media do frame).
- * No Outlook do Windows (mso), uma tabela mantém os pares. Classes do @media: card, ph, tt, pr.
+ * Card do lote, um por linha, sem botões: tabela de 2 colunas. Desktop: foto à esquerda (200px, centralizada
+ * numa coluna escura da altura do card, como no site; sem foto: cinza claro). Selo de KM no alto do texto e texto na largura restante. Tela estreita (@media até 660px):
+ * as colunas viram blocos, foto em cima na largura toda e texto embaixo. Sem @media (e no Outlook do
+ * Windows): foto ao lado. Classes do @media: phc, txc, ph, tt, pr.
  */
-function cardHtml(card: DigestCard, searchKey: string): string {
+function cardHtml(card: DigestCard): string {
   const mod = modality(card);
   const when = eventDate(card);
   const year = [card.manufacture_year, card.model_year].filter(Boolean).join("/");
   const place = [card.city, card.state].filter(Boolean).join(" - ");
   const photoUrl = safePhoto(card.photo);
   const photo = photoUrl
-    ? `<img class="ph" src="${esc(photoUrl)}" alt="" width="280" style="display:block;width:100%;max-width:280px;height:auto;border:0" />`
-    : `<div style="height:160px;background:#f5f5f5"></div>`;
+    ? `<img class="ph" src="${esc(photoUrl)}" alt="" width="200" style="display:block;width:100%;max-width:200px;height:auto;border:0" />`
+    : `<div style="height:134px;background:#f5f5f5"></div>`;
   const kmTag = card.mileage_km
     ? `<div style="margin-bottom:6px"><span style="display:inline-block;background:#2246A7;color:#ffffff;font-family:monospace;font-size:9px;letter-spacing:.18em;text-transform:uppercase;padding:3px 6px">${esc(km(card.mileage_km))}</span></div>`
     : "";
   const head = [mod, when ? `Encerra ${when}` : ""].filter(Boolean).join(" · ");
-  const facts = [card.subcategory_name, year, card.visits !== null && card.visits !== undefined ? `${Number(card.visits).toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ");
+  // Lote, oferta, ano e visitas numa linha (a subcategoria já é o título do grupo)
+  const lotLine = [`Lote ${card.lot_number || 1}`, `Oferta ${Number(card.offer_id)}`, year, card.visits !== null && card.visits !== undefined ? `${Number(card.visits).toLocaleString("pt-BR")} visitas` : ""].filter(Boolean).join(" · ");
   const where = [place, distance(card.capital_distance_km)].filter(Boolean).join(" · ");
   const event = card.event_id ? `Evento ${Number(card.event_id)}${card.event_description ? ` · ${card.event_description}` : ""}` : "";
   const price = card.price_formatted || money(card.offer_value);
   const reasons = (card.exclusion_reasons || []).map((r) => REASONS[r] || r).join(" · ");
   const terms = card.matched_terms?.length ? `Termos: ${card.matched_terms.join(", ")}` : "";
   const missing = card.missing?.length ? `Falta: ${card.missing.map((m) => MISSING[m] || m).join(", ")}` : "";
-  const open = screeningUrl(searchKey);
-  const links = `<a href="${esc(superbidUrl(card))}" style="color:#2246A7;font-size:12px;font-weight:600;text-decoration:none">Ver na Superbid</a>` +
-    (open ? ` &nbsp;·&nbsp; <a href="${esc(open)}" style="color:#2246A7;font-size:12px;font-weight:600;text-decoration:none">Abrir no Screening</a>` : "");
-  return `<!--[if mso]><td width="288" valign="top"><![endif]-->` +
-    `<div class="card" style="display:inline-block;width:100%;max-width:288px;vertical-align:top;text-align:left">` +
-    `<div style="padding:0 4px 12px">` +
-    `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="border:1px solid #e5e5e5;background:#ffffff">` +
-    `<tr><td style="padding:0">${photo}</td></tr>` +
-    `<tr><td style="padding:10px 12px 12px;font-family:'Inter',Arial,sans-serif;font-size:11px;color:#737373;line-height:1.45">` +
-    kmTag +
+  const links = `<a href="${esc(superbidUrl(card))}" style="color:#2246A7;font-size:12px;font-weight:600;text-decoration:none">Ver na Superbid</a>`;
+  return `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin:0 0 12px;border:1px solid #e5e5e5;background:#ffffff;border-collapse:separate"><tr>` +
+    `<td class="phc" width="200" align="center" valign="middle" style="width:200px;padding:0;background:${photoUrl ? "#171717" : "#f5f5f5"};vertical-align:middle;text-align:center">${photo}</td>` +
+    `<td class="txc" valign="top" style="padding:10px 12px 12px;vertical-align:top;text-align:left;font-family:'Inter',Arial,sans-serif;font-size:11px;color:#737373;line-height:1.45">` +
     line(esc(head), "font-weight:600;color:#003B73") +
-    line(esc(`Lote ${card.lot_number || 1} · Oferta ${Number(card.offer_id)}`)) +
+    kmTag +
+    line(esc(lotLine)) +
     `<div class="tt" style="margin-top:4px;font-size:13px;font-weight:600;color:#171717;text-transform:uppercase;line-height:1.35">${esc(cardTitle(card.title))}</div>` +
     `<div style="margin-top:8px;font-size:10px;text-transform:uppercase">${esc(priceLabel(card, mod))}</div>` +
     `<div class="pr" style="font-size:16px;font-weight:700;color:#171717">${esc(price)}</div>` +
     fipeLine(card) +
     `<div style="margin-top:8px;border-top:1px solid #f0f0f0;padding-top:6px">` +
-    line(esc(facts)) + line(esc(where)) +
+    line(esc(where)) +
     line(card.seller_name ? `Vendedor: <span style="text-transform:uppercase">${esc(card.seller_name)}</span>` : "") +
     line(esc(event)) +
     line(card.manager_name ? esc(`Agente: ${card.manager_name}`) : "") +
     line(esc(reasons), "color:#9a3412") + line(esc(terms), "color:#2246A7") + line(esc(missing), "color:#b91c1c") +
     `</div>` +
     `<div style="margin-top:8px">${links}</div>` +
-    `</td></tr></table></div></div>` +
-    `<!--[if mso]></td><![endif]-->`;
+    `</td></tr></table>`;
 }
 
-/** Grade dos cards: 2 por linha no desktop, 1 no celular; no Outlook do Windows, pares em linhas de tabela. */
-function cardsGrid(cards: DigestCard[], searchKey: string): string {
-  let rows = "";
-  for (let i = 0; i < cards.length; i += 2) {
-    rows += `<!--[if mso]><tr><![endif]-->${cards.slice(i, i + 2).map((c) => cardHtml(c, searchKey)).join("")}<!--[if mso]></tr><![endif]-->`;
-  }
-  return `<div style="margin:8px -4px 0;font-size:0;text-align:left">` +
-    `<!--[if mso]><table width="576" cellpadding="0" cellspacing="0" border="0"><![endif]-->${rows}<!--[if mso]></table><![endif]-->` +
-    `</div>`;
+/** Lista dos cards: um por linha (foto ao lado no desktop, em cima no celular). */
+function cardsGrid(cards: DigestCard[]): string {
+  return `<div style="margin-top:8px">${cards.map((c) => cardHtml(c)).join("")}</div>`;
 }
 
 const h4 = (text: string) =>
@@ -362,9 +337,7 @@ function groupHtml(key: LotAlert, label: string, setting: AlertSetting, s: Diges
     body = reasons ? `<table border="0" cellspacing="0" cellpadding="0">${reasons}</table>` : "";
   }
   if (cards.length) {
-    body += cardsGrid(cards, s.search_key);
-    const open = screeningUrl(s.search_key);
-    if (open) body += `<p style="margin:8px 0 0;font-size:12px"><a href="${esc(open)}" style="color:#2246A7;text-decoration:none">Ver no Screening</a></p>`;
+    body += cardsGrid(cards);
   } else if (setting.format === "cards" && total === 0) {
     body += `<p style="margin:0;font-size:13px;color:#737373">Nenhum lote.</p>`;
   }
@@ -387,7 +360,7 @@ const FOOTER: Record<Kind, string> = {
 /** Moldura padrão do e-mail (logo, título, corpo e rodapé por tipo de destinatário). */
 function frame(title: string, body: string, kind: Kind): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>@media only screen and (max-width:480px){.pad{padding:20px 14px!important}.outer{padding:0!important}.card{max-width:100%!important}.ph{max-width:100%!important}.gh{font-size:10px!important;letter-spacing:.02em!important}.tt{font-size:11px!important;line-height:1.3!important}.pr{font-size:14px!important}.ti{font-size:16px!important}}</style></head>
+<style>@media only screen and (max-width:660px){.phc,.txc{display:block!important;width:100%!important;box-sizing:border-box}.ph{max-width:100%!important;margin:0 auto}}@media only screen and (max-width:480px){.pad{padding:20px 14px!important}.outer{padding:0!important}.gh{font-size:10px!important;letter-spacing:.02em!important}.tt{font-size:11px!important;line-height:1.3!important}.pr{font-size:14px!important}.ti{font-size:16px!important}}</style></head>
 <body style="margin:0;padding:0;background-color:#f5f5f5;font-family:'Inter',Arial,sans-serif;">
 <table class="outer" width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#f5f5f5;padding:20px 10px;"><tr><td align="center">
 <table width="100%" style="width:100%;max-width:640px;background-color:#ffffff;border:1px solid #e5e5e5;">
