@@ -38,7 +38,7 @@
 import React, { useState, useEffect } from "react";
 import { useSearch, useNavigate, useLocation } from "@tanstack/react-router"; 
 import { ArrowLeft } from "lucide-react";
-import { ROOT_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
+import { HOME_ROUTE, ROOT_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
 import { OrchestratorWrapper } from "@/features/financial-hub/components/shared/OrchestratorWrapper";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext"; 
 import { USE_COOKIE, getTokenForPayload } from "@/services/session";
@@ -162,6 +162,19 @@ function JourneySkeletonBody() {
       </div>
     </section>
   );
+}
+
+/**
+ * "Sair" clicado nesta página: o bloqueio de login (abaixo) não manda para o login; a página vai
+ * para a home pública. Zera sozinho, porque a saída recarrega a página.
+ */
+let leavingAfterLogout = false;
+
+/** Sai da conta e vai para a home pública (sem passar pelo login). */
+function logoutToHome(logout: (opts?: { purgeEnv?: boolean }) => void) {
+  leavingAfterLogout = true;
+  logout({ purgeEnv: true });
+  window.location.replace(HOME_ROUTE);
 }
 
 // =========================================================================
@@ -312,7 +325,7 @@ function FinancialHubOrchestrator({ children }: FinancialHubLayoutProps) {
             showAuth={true} 
             sessionToken={sessionToken}
             userData={userProfile} 
-            onLogout={() => logout({ purgeEnv: true })}
+            onLogout={() => logoutToHome(logout)}
             onNavigate={(path) => navigate({ to: path as any })}
             nightMode={nightMode}
             onToggleNightMode={() => setTheme(nightMode ? "light" : "dark")}
@@ -391,6 +404,8 @@ export function FinancialHubLayout({ children }: FinancialHubLayoutProps) {
 
   useEffect(() => {
     if (!isClientMounted || isLoading || isExchanging) return;
+    // "Sair" nesta página: já está indo para a home, sem login
+    if (leavingAfterLogout) return;
 
     if (!USE_COOKIE && !sessionToken && location.pathname !== SIGNIN_ROUTE) {
       // Login com o destino assinado da página atual: o servidor confere a visita do link
