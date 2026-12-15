@@ -18,7 +18,7 @@ import { useWizard } from "@/features/financial-hub/components/shared/WizardProv
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { DetailSheet } from "./DetailSheet";
 import { BankLogo } from "./BankLogo";
-import { pct, termLabel, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosIPCA, conditionLabel, rateLabel, FlowWizardData, FlowParcela } from "./flowcredi.types";
+import { pct, termLabel, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosIPCA, isBalcao, conditionLabel, rateLabel, FlowWizardData, FlowParcela } from "./flowcredi.types";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 
 export function FlowOffersStep() {
@@ -52,12 +52,12 @@ export function FlowOffersStep() {
       knownSchedules[`${r.details.idProduto}|${r.details.seguradora?.id ?? ""}`] = r.installment_schedule;
     }
   }
-  // Condições visíveis do banco (consultáveis na gaveta), da menor taxa para a maior.
+  // Condições visíveis do banco (consultáveis na gaveta): Padrão (Balcão) primeiro, depois da menor taxa para a maior.
   const optionsOf = (c: FlowCondition) =>
     results
       .filter((r) => r.status_id === STATUS.COM_CONDICOES && r.details?.banco === c.banco && r.details.visivel !== false)
       .map((r) => r.details as FlowCondition)
-      .sort((a, b) => a.taxaJurosAnual - b.taxaJurosAnual || a.primeiraParcela - b.primeiraParcela);
+      .sort((a, b) => Number(isBalcao(b)) - Number(isBalcao(a)) || a.taxaJurosAnual - b.taxaJurosAnual || a.primeiraParcela - b.primeiraParcela);
 
   const handleContinue = () => {
     update({

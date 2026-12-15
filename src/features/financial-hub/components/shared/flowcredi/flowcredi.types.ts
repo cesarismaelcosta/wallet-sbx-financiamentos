@@ -104,7 +104,7 @@ export const isPosIPCA = (c: Pick<FlowCondition, "produto" | "idProduto">) =>
   /p[oó]s|ipca/i.test(`${c.produto ?? ""} ${c.idProduto ?? ""}`);
 
 /** Taxa Balcão (idProduto "Balcao"): taxa base do banco, exibida como "Padrão". */
-const isBalcao = (c: Pick<FlowCondition, "produto" | "idProduto">) => /balc[aã]o/i.test(`${c.idProduto ?? ""} ${c.produto ?? ""}`);
+export const isBalcao = (c: Pick<FlowCondition, "produto" | "idProduto">) => /balc[aã]o/i.test(`${c.idProduto ?? ""} ${c.produto ?? ""}`);
 
 /**
  * Nome da condição para o cliente. Imóveis: produto do banco ("Padrão" no lugar da Taxa Balcão;
