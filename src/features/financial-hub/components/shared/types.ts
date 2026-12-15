@@ -306,6 +306,8 @@ export interface ProductRules {
   min_vehicle_value?: number; // valor mínimo do veículo (R$)
   /** Banco fixo da simulação (ex.: linha SELLER de um vendedor específico). */
   fixed_bank?: string;
+  /** Imóveis: condições exibidas por banco (idProduto da FlowCredi). Banco sem lista → todas. */
+  visible_bank_conditions?: Record<string, string[]>;
 }
 
 // =========================================================================

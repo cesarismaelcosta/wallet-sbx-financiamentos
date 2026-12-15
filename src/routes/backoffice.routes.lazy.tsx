@@ -29,7 +29,8 @@
  *    max_financing_percentage, max_loan_percentage, loan_percentage_by_type,
  *    min/max/default_term_months, term_step_months, min_loan_term_months,
  *    blocked_property_types, allowed_licensing_states, max_vehicle_age_years, fixed_bank,
- *    subcategory_limits, allow_private_events (aceita lote de evento privado; ausente = sim).
+ *    subcategory_limits, allow_private_events (aceita lote de evento privado; ausente = sim),
+ *    visible_bank_conditions (condições exibidas por banco no financiamento imobiliário).
  * Chave nova em rules/integration_details: incluir aqui e em ProductRules/IntegrationDetails.
  *
  * [EXIBIÇÃO NA HOME] (aba Geral > "Exibição na Home"):
@@ -438,6 +439,7 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
     </div>
   );
   const pctByType = Object.fromEntries(Object.entries(rules.loan_percentage_by_type || {}).map(([k, v]) => [k, { pct: v }]));
+  const visibleByBank = Object.fromEntries(Object.entries(rules.visible_bank_conditions || {}).map(([k, v]) => [k, { ids: (v || []).join(", ") }]));
   return (
     <div className="space-y-3">
       <p className={fieldLabel}>Valores (R$)</p>
@@ -495,6 +497,16 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         ]}
         value={rules.subcategory_limits}
         onChange={(v) => set("subcategory_limits", v)}
+      />
+      <RowsBuilder<{ ids?: string }>
+        title="Condições exibidas por banco"
+        help="Financiamento imobiliário: códigos das condições da FlowCredi que aparecem para o cliente, separados por vírgula (ex.: Itaú = Balcao, Uniclass_13). Balcao aparece como Padrão. Banco sem linha ou sem códigos = todas. As demais continuam gravadas, só não aparecem."
+        keyLabel="Banco"
+        addLabel="Adicionar banco"
+        description={{ field: "ids", label: "Códigos das condições (separados por vírgula)" }}
+        columns={[]}
+        value={visibleByBank}
+        onChange={(v) => set("visible_bank_conditions", v ? Object.fromEntries(Object.entries(v).map(([bank, x]) => [bank, Array.from(new Set(String(x.ids ?? "").split(",").map((s) => s.trim()).filter(Boolean)))])) : undefined)}
       />
     </div>
   );

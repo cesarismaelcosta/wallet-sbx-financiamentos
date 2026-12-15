@@ -155,7 +155,7 @@ export async function processFlowcrediMortgage(
 
   // 1) SIMULATE — condições multibanco
   if (action === "SIMULATE") {
-    const { consults, count } = await simulateConditions(req);
+    const { consults, count } = await simulateConditions(req, { visibleConditions: rules?.visible_bank_conditions });
     if (count === 0) {
       return {
         action,

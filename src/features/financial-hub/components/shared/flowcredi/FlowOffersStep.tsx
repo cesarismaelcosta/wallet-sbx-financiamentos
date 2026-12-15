@@ -52,10 +52,10 @@ export function FlowOffersStep() {
       knownSchedules[`${r.details.idProduto}|${r.details.seguradora?.id ?? ""}`] = r.installment_schedule;
     }
   }
-  // Todas as condições do banco (consultáveis na gaveta), da menor taxa para a maior.
+  // Condições visíveis do banco (consultáveis na gaveta), da menor taxa para a maior.
   const optionsOf = (c: FlowCondition) =>
     results
-      .filter((r) => r.status_id === STATUS.COM_CONDICOES && r.details?.banco === c.banco)
+      .filter((r) => r.status_id === STATUS.COM_CONDICOES && r.details?.banco === c.banco && r.details.visivel !== false)
       .map((r) => r.details as FlowCondition)
       .sort((a, b) => a.taxaJurosAnual - b.taxaJurosAnual || a.primeiraParcela - b.primeiraParcela);
 

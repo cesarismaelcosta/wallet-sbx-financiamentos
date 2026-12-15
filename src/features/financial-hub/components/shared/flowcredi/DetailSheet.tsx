@@ -271,8 +271,9 @@ export function DetailSheet({
               <SheetTitle className="text-lg font-bold text-neutral-900 dark:text-neutral-100 tracking-tight">
                 {c ? (isHomeEquity ? conditionLabel(c, "home_equity") : c.banco) : "Detalhes"}
               </SheetTitle>
-              <SheetDescription className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
-                {c ? (isHomeEquity ? rateLabel(c, "home_equity") : c.produto) : ""}
+              {/* Imóveis: o nome da condição já aparece na seleção (fica só para leitor de tela) */}
+              <SheetDescription className={isHomeEquity ? "text-xs text-neutral-500 dark:text-neutral-400 truncate" : "sr-only"}>
+                {c ? (isHomeEquity ? rateLabel(c, "home_equity") : conditionLabel(c, "mortgage")) : ""}
               </SheetDescription>
             </div>
             {c && (
@@ -317,7 +318,7 @@ export function DetailSheet({
                         </>
                       )}
                       <span className="relative block text-xs font-semibold text-neutral-900 dark:text-neutral-100 whitespace-nowrap">
-                        {isHomeEquity ? conditionLabel(o, "home_equity") : o.produto}
+                        {conditionLabel(o, isHomeEquity ? "home_equity" : "mortgage")}
                       </span>
                       <span className="relative block text-[11px] text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
                         {isHomeEquity ? rateLabel(o, "home_equity") : `${pct(o.taxaJurosAnual)} a.a.`} · {BRL(o.primeiraParcela)}

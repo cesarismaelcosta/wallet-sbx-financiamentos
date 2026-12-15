@@ -178,6 +178,11 @@ export interface FlowRules extends JourneyRules {
   max_vehicle_age_years?: number;
   allowed_licensing_states?: string[];
   min_vehicle_value?: number;
+  /**
+   * Imóveis: condições exibidas por banco (idProduto da FlowCredi), ex.: {"Itaú": ["Balcao", "Uniclass_13"]}.
+   * Banco fora da lista → todas. Só muda a tela: todas as condições continuam gravadas.
+   */
+  visible_bank_conditions?: Record<string, string[]>;
 }
 
 /** Condições do banco gravadas em simulation_consults.simulation_details. */
@@ -202,6 +207,8 @@ export interface FlowConditionDetails {
   valorSubsidio: number;
   uf: string;
   regiao: string;
+  /** Exibida ao cliente (rules.visible_bank_conditions). false → só gravada. */
+  visivel: boolean;
 }
 
 /** Linha de consulta da FlowCredi: Consultation + condições do banco e parcelas mês a mês. */
@@ -490,7 +497,7 @@ function applySchedule(consult: FlowConsultation, schedule: FlowParcela[]) {
   }
 }
 
-function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSelected: boolean, message: string | null, inst?: Institution, renda?: number): Consultation {
+function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSelected: boolean, message: string | null, inst?: Institution, renda?: number, visivel = true): Consultation {
   const consult: FlowConsultation = {
     status_id: statusId,
     is_selected: isSelected,
@@ -530,9 +537,25 @@ function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSel
       valorSubsidio: it.valorSubsidio,
       uf: it.uf,
       regiao: it.regiao,
+      visivel,
     },
   };
   return consult;
+}
+
+/**
+ * Condição exibida ao cliente conforme rules.visible_bank_conditions (por banco, pelo idProduto).
+ * Banco sem lista (ou lista vazia) → todas as condições dele.
+ */
+function visibleFilter(rule?: Record<string, string[]>): (it: FlowSimItem) => boolean {
+  const byBank = new Map<string, Set<string>>();
+  for (const [bank, ids] of Object.entries(rule ?? {})) {
+    if (Array.isArray(ids) && ids.length) byBank.set(normBank(bank), new Set(ids.map((id) => String(id).trim())));
+  }
+  return (it) => {
+    const allowed = byBank.get(normBank(it.banco));
+    return !allowed || allowed.has(String(it.idProduto ?? "").trim());
+  };
 }
 
 /** "Taxa Balcão": condição sem exigência de relacionamento com o banco. */
@@ -604,7 +627,7 @@ async function loadSchedules(req: FlowSimRequest, picks: FlowSimItem[]): Promise
  */
 export async function simulateConditions(
   req: FlowSimRequest,
-  opts: { showAll?: boolean } = {},
+  opts: { showAll?: boolean; visibleConditions?: Record<string, string[]> } = {},
 ): Promise<{ consults: Consultation[]; count: number }> {
   const items = (await flowSimulate(req)).sort((a, b) => a.primeiraParcela - b.primeiraParcela);
   if (items.length === 0) {
@@ -622,12 +645,15 @@ export async function simulateConditions(
   }
 
   const institutions = await loadInstitutions(items);
-  const picks = opts.showAll ? items : bestByBank(items);
+  // Todas são gravadas; a tela só mostra as visíveis (o card de cada banco sai delas)
+  const isVisible = visibleFilter(opts.visibleConditions);
+  const visible = items.filter(isVisible);
+  const picks = opts.showAll ? visible : bestByBank(visible);
   const schedules = await loadSchedules(req, picks);
   const pickSet = new Set(picks);
   const consults = items.map((it) => {
     // is_selected = condição exibida ao cliente (a Taxa Balcão de cada banco; sem Balcão → menor taxa)
-    const consult: FlowConsultation = toConsult(it, req.valorImovel, STATUS_OK, pickSet.has(it), null, institutions.get(normBank(it.banco)), req.renda);
+    const consult: FlowConsultation = toConsult(it, req.valorImovel, STATUS_OK, pickSet.has(it), null, institutions.get(normBank(it.banco)), req.renda, isVisible(it));
     const schedule = pickSet.has(it) ? schedules.get(it) : undefined;
     if (schedule) applySchedule(consult, schedule);
     return consult;

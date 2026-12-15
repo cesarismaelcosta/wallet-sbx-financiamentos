@@ -45,6 +45,8 @@ export interface FlowCondition {
   rendaMinima: number;
   uf: string;
   regiao: string;
+  /** false → condição gravada mas não exibida (rules.visible_bank_conditions). Antigas: sem o campo. */
+  visivel?: boolean;
 }
 
 export interface FlowConsult {
@@ -101,9 +103,17 @@ export interface FlowInputs {
 export const isPosIPCA = (c: Pick<FlowCondition, "produto" | "idProduto">) =>
   /p[oó]s|ipca/i.test(`${c.produto ?? ""} ${c.idProduto ?? ""}`);
 
-/** Nome da condição para o cliente. Imóveis: produto do banco. Home equity: "Pré-fixado · Price". */
+/** Taxa Balcão (idProduto "Balcao"): taxa base do banco, exibida como "Padrão". */
+const isBalcao = (c: Pick<FlowCondition, "produto" | "idProduto">) => /balc[aã]o/i.test(`${c.idProduto ?? ""} ${c.produto ?? ""}`);
+
+/**
+ * Nome da condição para o cliente. Imóveis: produto do banco ("Padrão" no lugar da Taxa Balcão;
+ * no banco fica o nome original). Home equity: "Pré-fixado · Price".
+ */
 export const conditionLabel = (c: FlowCondition, product: FlowProduct) =>
-  product === "home_equity" ? `${isPosIPCA(c) ? "Pós-fixado" : "Pré-fixado"} · ${c.tabela === "SAC" ? "SAC" : "Price"}` : c.produto;
+  product === "home_equity"
+    ? `${isPosIPCA(c) ? "Pós-fixado" : "Pré-fixado"} · ${c.tabela === "SAC" ? "SAC" : "Price"}`
+    : isBalcao(c) ? "Padrão" : c.produto;
 
 /** Taxa para o cliente. Imóveis: ao ano. Home equity: ao mês (+ IPCA no pós-fixado). */
 export const rateLabel = (c: FlowCondition, product: FlowProduct) =>
