@@ -129,10 +129,11 @@ declare
   i integer;
 begin
   for i in 1 .. array_length(p_pairs, 1) by 2 loop
-    if strpos(v_def, p_pairs[i]) = 0 then
+    -- Sem o \r: colado no SQL Editor do Windows, o texto do trecho chega com \r\n e não acharia a função (que tem \n)
+    if strpos(v_def, replace(p_pairs[i], E'\r', '')) = 0 then
       raise exception '% : trecho % não encontrado', p_sig, (i + 1) / 2;
     end if;
-    v_def := replace(v_def, p_pairs[i], p_pairs[i + 1]);
+    v_def := replace(v_def, replace(p_pairs[i], E'\r', ''), replace(p_pairs[i + 1], E'\r', ''));
   end loop;
   execute v_def;
 end;
