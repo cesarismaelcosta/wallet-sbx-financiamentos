@@ -26,8 +26,9 @@
  *    do header sem sessão). `signinUrlWithoutExpiredNotice` tira o aviso de sessão expirada da
  *    URL do login quando a tela não tinha sessão (cliente sem login).
  *    `utmFromUrl` lê as UTMs da URL (ex.: banner da Superbid) para gravar na visita;
- *    `visitSearch` monta a URL depois da visita gravada: `visit_id`/`visit_update_id` primeiro
- *    e sem as UTMs (já gravadas na visita).
+ *    `visitSearch` monta a URL depois da visita gravada: `visit_id`/`visit_update_id` primeiro,
+ *    sem as UTMs (já gravadas na visita) e sem `redirect_uri` (só vale no login; se a URL ainda
+ *    for a do login na troca de página, ele ia parar na home e seguir no "Entrar").
  *    A visita anônima vem com a assinatura `visit_sig` (feita no servidor). Ela fica guardada só
  *    na aba (`sessionStorage`, `saveVisitSignature`/`visitSignatureFor`), nunca na URL: um link
  *    copiado ou colado em outra aba não leva a assinatura e abre uma visita nova. Ela vai junto
@@ -373,7 +374,8 @@ export function utmFromUrl(defaults: { utm_source: string; utm_medium: string; u
 /**
  * Parâmetros da URL depois de gravar a visita: `visit_id` e `visit_update_id` primeiro, depois
  * os demais parâmetros da página, sem as UTMs (já gravadas na visita; ficam fora da URL para não
- * serem gravadas de novo nem compartilhadas no link).
+ * serem gravadas de novo nem compartilhadas no link) e sem `redirect_uri` (parâmetro do login de
+ * reserva, `buildSigninRedirect`; numa página do hub não serve para nada e seguia no "Entrar").
  */
 export function visitSearch(visitUrl: string): Record<string, string> {
   const fromVisit = new URL(visitUrl, window.location.origin).searchParams;
@@ -384,10 +386,12 @@ export function visitSearch(visitUrl: string): Record<string, string> {
   if (visitUpdateId) search.visit_update_id = visitUpdateId;
   // A assinatura da visita anônima nunca vai na URL (fica só na aba)
   new URLSearchParams(window.location.search).forEach((value, key) => {
-    if (key.startsWith("utm_") || key === "visit_id" || key === "visit_update_id" || key === "visit_sig") return;
+    if (key.startsWith("utm_") || key === "visit_id" || key === "visit_update_id" || key === "visit_sig" || key === "redirect_uri") return;
     search[key] = value;
   });
   fromVisit.forEach((value, key) => {
+    // O destino devolvido pelo servidor é a página atual: o `redirect_uri` também sai daqui
+    if (key === "redirect_uri") return;
     if (!(key in search)) search[key] = value;
   });
   return search;

@@ -33,8 +33,14 @@
  * o lote (`offer_id`) e o produto (`product_id`) do corpo, e as UTMs do `interaction_context`
  * vão na URL de destino. Depois do login o `sbx-auth` refaz o CONSULT e o orquestrador decide a
  * rota: o cliente vai direto para o que clicou.
+ * [v2.3.0] Clique de navegação: num POST com `action=VISIT` (botões de ofertas e SBX Pay da home,
+ * logo/Início/Voltar, "voltar" do navegador), o destino assinado é o `target_url` do corpo (para
+ * onde a pessoa ia), não o `origin_url` (de onde clicou). Antes, com a sessão vencida, o login
+ * devolvia a pessoa à página do clique (ex.: a home) em vez do destino (ex.: as ofertas). Só vale
+ * para caminho interno (`/...`, nunca `//` nem `\`) e de outra página: com o mesmo caminho da
+ * origem (ex.: a abertura da home), fica a origem, que tem a URL completa (ex.: `?secao=`).
  *
- * @version 2.2.0 (ação pedida no destino assinado)
+ * @version 2.3.0 (destino do clique de navegação no destino assinado)
  */
 
 import { validateRequest, type AuthContext } from "./auth.ts";
@@ -122,7 +128,24 @@ export async function resolveSessionPerimeter(
           }
         }
 
-        const rawOrigin = thin.origin_url || thin.target_url || originPath;
+        // [v2.3.0] Clique de navegação (VISIT): volta para o destino do clique, não para a página
+        // de onde clicou (ver cabeçalho). Caminho interno e de outra página; senão, a origem.
+        const pathOf = (url: unknown) => {
+          try {
+            return new URL(String(url), "https://app.local").pathname;
+          } catch (_e) {
+            return null;
+          }
+        };
+        const visitTarget =
+          String(thin.action || "").toUpperCase() === "VISIT" &&
+          typeof thin.target_url === "string" &&
+          /^\/(?![\/\\])/.test(thin.target_url) &&
+          pathOf(thin.target_url) !== pathOf(thin.origin_url)
+            ? thin.target_url
+            : null;
+
+        const rawOrigin = visitTarget || thin.origin_url || thin.target_url || originPath;
         const [path, query = ""] = String(rawOrigin).split("?");
         const qParams = new URLSearchParams(query);
         if (intentVisitId) qParams.set("visit_id", intentVisitId);

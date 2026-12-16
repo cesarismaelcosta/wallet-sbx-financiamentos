@@ -40,14 +40,16 @@
  *    (centralizada, 64px, mesma altura do topo do desktop): fixa, some ao rolar para baixo e
  *    volta ao rolar para cima. O estado vai para `<html data-mobile-logo="shown|hidden">`, para
  *    barras fixas das páginas acompanharem (ex.: Filtrar/Ordenar nas ofertas).
- * 10. {Clique antes da visita}: logo, Início, Voltar e Entrar esperam a visita da página
- *    (`visit_id` na URL) por até 5s antes de agir, com o bloqueio de cliques na tela. Um toque
- *    logo ao abrir a página (ainda na prévia/skeleton) não cria uma segunda visita, solta.
  *    Embaixo, barra fixa: Início (casa), Voltar (com `backTo`) ou `linksLabel` (com `links`,
  *    abre a lista das seções), Tema (com `onToggleNightMode`) e Entrar ou Conta (iniciais;
  *    abre o menu do avatar). O 2º espaço fica reservado (vazio) com `showNav` ou `backTo`,
  *    para os itens não mudarem de lugar quando os links chegam depois (prévia da home,
  *    skeleton das jornadas). Um estilo global reserva 64px embaixo da página para a barra.
+ * 10. {Clique antes da visita}: logo, Início, Voltar e Entrar esperam a visita da página
+ *    (`visit_id` na URL) por até 5s antes de agir, com o bloqueio de cliques na tela. Um toque
+ *    logo ao abrir a página (ainda na prévia/skeleton) não cria uma segunda visita, solta.
+ *    Com a sessão vencida, o login devolve a pessoa ao destino do clique (`_shared/session-guard.ts`).
+ *    Na falha, o console mostra só o código do erro, nunca o `fallback_url` (leva o destino assinado).
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -329,8 +331,10 @@ export function PanelHeader({
         fallback_url?: string;
         response?: { data?: { fallback_url?: string } };
         data?: { fallback_url?: string };
+        code?: string;
       } | null;
-      console.error("[PanelHeader] Erro na orquestração ao clicar na Logo:", error);
+      // Só o código: o erro traz o `fallback_url` com o destino assinado (`handoff_token`)
+      console.error("[PanelHeader] Erro na orquestração ao clicar na Logo:", error?.code || "sem código");
       
       const fallbackUrl = 
         error?.fallback_url || 

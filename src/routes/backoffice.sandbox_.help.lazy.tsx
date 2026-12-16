@@ -11,7 +11,10 @@
  * - Texto no padrão do app: frases curtas, nomes reais de arquivos, funções e tabelas.
  * - Visual: tons neutros e cantos retos (`rounded-none`), como o resto do backoffice.
  * - Conteúdo revisado em 05/12/2026 (inclui home e ofertas sem login, `public-gateway`,
- *   assinatura da visita anônima, simulação retomada depois do login e o módulo Screening).
+ *   assinatura da visita anônima, simulação retomada depois do login e o módulo Screening). Em 16/12/2026:
+ *   prévia da home enquanto os botões carregam, cabeçalho do celular (logo no alto que some ao rolar e
+ *   barra embaixo), cliques que esperam a visita da página e volta do login para o destino do clique de
+ *   navegação (VISIT) com a sessão vencida.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -199,6 +202,8 @@ function SandboxHelpPage() {
                     a: <>Em <Code>src/features/financial-hub/</Code>:</>,
                     bullets: [
                       <><b>Layout:</b> <Code>PanelHeader.tsx</Code> (cabeçalho: logo que leva à home, "Voltar" opcional, sol/lua, avatar com Início, Backoffice e Sair; sem login, "Entrar" e "ou abrir conta"), <Code>PanelFAQ.tsx</Code>, <Code>PanelFooter.tsx</Code>, <Code>DynamicConsents.tsx</Code>, <Code>ButtonWhatsApp.tsx</Code>.</>,
+                      <><b>Cabeçalho no celular (abaixo de 768px):</b> como no app da Superbid. No alto, só a logo da Wallet, fixa: some ao rolar para baixo e volta ao rolar para cima. O estado vai para <Code>{'<html data-mobile-logo="shown|hidden">'}</Code>, para barras fixas das páginas acompanharem (ex.: Filtrar/Ordenar nas ofertas). Embaixo, barra fixa: Início (casa), Voltar (com <Code>backTo</Code>) ou a lista das seções (com <Code>links</Code>, rótulo <Code>linksLabel</Code>; na home, "Produtos"), Tema e Entrar ou Conta (menu do avatar). O 2º espaço fica reservado para os itens não mudarem de lugar quando os links chegam depois.</>,
+                      <><b>Clique antes da visita:</b> logo, Início, Voltar e Entrar esperam a visita da página (<Code>visit_id</Code> na URL) por até 5s (<Code>waitForPageVisit</Code>), com os cliques bloqueados. Um toque logo ao abrir a página não cria uma segunda visita, solta.</>,
                       <><b>Passos das jornadas:</b> cada produto tem seus passos (ex.: Car Equity, <Code>Step1Vehicle.tsx</Code> a <Code>Step5Confirm.tsx</Code>), montados pelo <Code>WizardEngine.tsx</Code>, que na troca de passo volta ao topo e foca o primeiro campo.</>,
                       <><b>Estado e navegação:</b> hooks <Code>useOrchestrator.ts</Code>, <Code>useNavigation.ts</Code>, <Code>useOrchestratorHistorySync.ts</Code> (botão voltar do navegador) e <Code>useHandoffRedeem.ts</Code>.</>,
                       <><b>Chamadas ao servidor:</b> <Code>core/services/gateway.ts</Code> (orquestrador, configurações e <Code>public-gateway</Code>) e <Code>src/services/offer.ts</Code> (lotes).</>,
@@ -296,6 +301,8 @@ function SandboxHelpPage() {
                       <>Responde 401 com <Code>fallback_url</Code>: a URL do login com o destino assinado (<Code>handoff_token</Code>), que leva a visita, o update, a página de volta e a origem. O token é assinado com <Code>signSigninParameters</Code> (<Code>_shared/s2s.ts</Code>) e vale 15 minutos.</>,
                       <>Sessão vencida (<Code>SESSION_EXPIRED</Code>): a URL leva também <Code>reason=session_expired</Code> e o login mostra "Sua sessão expirou". Sem login (<Code>UNAUTHORIZED</Code>): o login abre sem esse aviso.</>,
                       <>No login, a <Code>sbx-auth</Code> lê o destino assinado e volta exatamente para onde a pessoa estava (detalhes na aba "Páginas sem login").</>,
+                      <><b>Clique de navegação (<Code>VISIT</Code>):</b> botões de ofertas e da conta na home, logo, Início, Voltar e o "voltar" do navegador. A página de volta é o destino do clique (<Code>target_url</Code>), não a página de onde a pessoa clicou: com a sessão vencida, quem clicou em "Financiamento de carros" na home entra de novo e cai nas ofertas de carros. Só vale para caminho interno de outra página; com o mesmo caminho (ex.: a abertura da home), fica a origem, com a URL completa (ex.: <Code>?secao=</Code>).</>,
+                      <><b>Ação pedida (<Code>CONSULT</Code>):</b> "Simular" e botões com cadeado. O destino leva a ação, e a <Code>sbx-auth</Code> a refaz depois do login: a pessoa vai direto para a simulação ou o formulário.</>,
                     ],
                   },
                   {
@@ -389,7 +396,7 @@ function SandboxHelpPage() {
                     a: <>A home <Code>/produtos</Code>, a lista <Code>/produtos/ofertas</Code> e a página <Code>/sbxpay</Code>. As jornadas (formulários de simulação) continuam exigindo login.</>,
                     bullets: [
                       <>O layout <Code>produtos.lazy.tsx</Code> libera só essas duas páginas sem sessão (<Code>isPublicPath</Code>); as outras vão para o login.</>,
-                      <>No cabeçalho sem login: sol/lua, "Entrar" e "ou abrir conta" (cadastro na Superbid, em outra aba).</>,
+                      <>No cabeçalho sem login: sol/lua, "Entrar" e "ou abrir conta" (cadastro na Superbid, em outra aba). No celular, Tema e "Entrar" ficam na barra de baixo.</>,
                       <>Na home: o estado dos botões vem da <Code>public-gateway</Code>; botões que levam direto ao formulário (empréstimos e seguros) mostram cadeado; o botão da conta vira "Consultar ou abrir conta".</>,
                       <>Na lista: cadeado no "Simular".</>,
                     ],
@@ -410,8 +417,18 @@ function SandboxHelpPage() {
                     a: <>Ao abrir uma página pública sem <Code>visit_id</Code> válido, a tela chama <Code>callPublicVisit</Code>:</>,
                     bullets: [
                       <>A função grava <Code>visits</Code> e <Code>visit_updates</Code> com <Code>action_description = 'PUBLIC_VISIT'</Code>, as UTMs da URL (ex.: banner da Superbid), IP (<Code>cf-connecting-ip</Code>) e navegador.</>,
-                      <>A URL fica com <Code>visit_id</Code> e <Code>visit_update_id</Code> no início e sem as UTMs (<Code>visitSearch</Code>), que já estão gravadas na visita.</>,
+                      <>A URL fica com <Code>visit_id</Code> e <Code>visit_update_id</Code> no início e sem as UTMs (<Code>visitSearch</Code>), que já estão gravadas na visita. Também sai o <Code>redirect_uri</Code>, que só vale na URL do login.</>,
                       <>Logo, "Voltar" e botões da home continuam a mesma visita.</>,
+                    ],
+                  },
+                  {
+                    q: "O que aparece enquanto a home carrega (prévia)?",
+                    a: <>Até chegar o estado dos botões, a home mostra uma prévia (<Code>preview</Code> em <Code>produtos.index.lazy.tsx</Code>). O layout <Code>produtos.lazy.tsx</Code> já abre a home direto, sem a tela de carregamento:</>,
+                    bullets: [
+                      <>No HTML do servidor (o que o Google lê) e no 1º desenho do navegador: as seções de <Code>PREVIEW_SECTIONS</Code> (Cartão, Veículos, Imóveis, Empréstimos e Seguros), lista fixa, sem consulta ao banco. Seção oculta no banco sai quando o estado chega.</>,
+                      <>Textos e etiquetas em cinza piscando devagar (desligado com "reduzir movimento" do sistema) e os botões como blocos cinza (<Code>PreviewButton</Code>). O menu do cabeçalho fica sem links.</>,
+                      <>A rolagem vai só até o fim da seção Cartão; abaixo disso aparece "Carregando produtos…". Com <Code>?secao=</Code> na URL não trava.</>,
+                      <>Dura até a resposta chegar, sem limite de tempo. Com erro na busca: página normal, com os botões desabilitados.</>,
                     ],
                   },
                   {

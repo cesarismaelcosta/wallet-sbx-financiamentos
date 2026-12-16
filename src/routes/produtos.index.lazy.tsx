@@ -44,6 +44,11 @@
  *    abrem a lista sem login; o login é pedido no "Simular".
  *    Sem sessão, o login dos botões com cadeado abre sem o aviso de sessão expirada
  *    (`signinUrlWithoutExpiredNotice`).
+ *    Com a sessão vencida, os botões da lista de ofertas e o da conta (VISIT) levam ao login com o
+ *    aviso de sessão expirada e, depois dele, a pessoa vai ao destino do clique (ex.: ofertas de
+ *    carros), não volta para a home: o destino assinado usa o `target_url` do VISIT
+ *    (`_shared/session-guard.ts`). Por isso o `target_url` leva o `?flow=` do produto, como na
+ *    visita sem login.
  * 8. {Seção na URL}: `?secao=<id>` (ids do menu: seguranca, cartao, veiculos, imoveis, emprestimos,
  *    seguros) abre a home rolando até a seção. Vale para link, POST na ponte /gate
  *    (`target_url=/produtos?secao=cartao`) e depois do login (o destino guarda a query). Rola assim
@@ -51,6 +56,11 @@
  *    seção mudou de lugar; a troca de URL da visita não volta ao topo (`resetScroll: false` no
  *    layout). Valor desconhecido é ignorado. Não usa `#`: ele se perde na ponte, no orquestrador e no
  *    servidor.
+ * 9. {Prévia}: até o estado dos botões chegar, a home mostra as seções de `PREVIEW_SECTIONS` com
+ *    textos e etiquetas em cinza piscando e botões como blocos cinza (`PreviewButton`); é também o
+ *    HTML do servidor (o que o Google lê). O menu do cabeçalho fica sem links, e a rolagem para no
+ *    fim da seção Cartão com "Carregando produtos…" (sem trava com `?secao=`). Sem limite de
+ *    tempo: dura até a resposta ou o erro (com erro, página normal e botões desabilitados).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -451,9 +461,10 @@ export function ProdutosHome() {
         return;
       }
 
+      // O `?flow=` vai no destino: com a sessão vencida, é para ele que o login devolve a pessoa
       const visitPayload = {
         action: "VISIT",
-        target_url: config.route,
+        target_url: `${config.route}?flow=${encodeURIComponent(config.flowKey)}`,
         origin_url: currentHref,
         ...(existingVisitId && { visit_id: existingVisitId }),
         ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),
