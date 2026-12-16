@@ -36,6 +36,18 @@
  *    orquestrador exige sessão. O "Entrar" leva ao login com o destino assinado da página atual
  *    (`callPublicSignin`): depois do login o cliente volta para a mesma página e a visita
  *    anônima ganha dono. Se a chamada falhar, vai para o login simples.
+ * 9. {Celular (abaixo de 768px)}: como no app da Superbid. No alto, só a logo da Wallet
+ *    (centralizada, 64px, mesma altura do topo do desktop): fixa, some ao rolar para baixo e
+ *    volta ao rolar para cima. O estado vai para `<html data-mobile-logo="shown|hidden">`, para
+ *    barras fixas das páginas acompanharem (ex.: Filtrar/Ordenar nas ofertas).
+ * 10. {Clique antes da visita}: logo, Início, Voltar e Entrar esperam a visita da página
+ *    (`visit_id` na URL) por até 5s antes de agir, com o bloqueio de cliques na tela. Um toque
+ *    logo ao abrir a página (ainda na prévia/skeleton) não cria uma segunda visita, solta.
+ *    Embaixo, barra fixa: Início (casa), Voltar (com `backTo`) ou `linksLabel` (com `links`,
+ *    abre a lista das seções), Tema (com `onToggleNightMode`) e Entrar ou Conta (iniciais;
+ *    abre o menu do avatar). O 2º espaço fica reservado (vazio) com `showNav` ou `backTo`,
+ *    para os itens não mudarem de lugar quando os links chegam depois (prévia da home,
+ *    skeleton das jornadas). Um estilo global reserva 64px embaixo da página para a barra.
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -43,11 +55,11 @@
  * @version 9.2.0 (Gemini Pro Architecture Enforcement & Neutral Shading)
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { WalletLogo } from "@/components/brand/WalletLogo";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
-import { LogOut, AppWindow, Home, Sun, Moon, ArrowLeft, User } from "lucide-react";
+import { LogOut, AppWindow, Home, Sun, Moon, ArrowLeft, User, LayoutGrid } from "lucide-react";
 import { callOrchestrator, callPublicSignin, callPublicVisit } from "@/features/financial-hub/core/services/gateway";
 import { HOME_ROUTE, SIGNIN_ROUTE, SUPERBID_SIGNUP_URL } from "@/config/routes";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
@@ -103,6 +115,8 @@ interface PanelHeaderProps {
   authPlaceholder?: boolean;
   /** Rota do "Voltar" (opcional). Sem ela, o cabeçalho não mostra "Voltar". */
   backTo?: string;
+  /** Nome do item da barra de baixo (celular) que abre a lista de `links`. Padrão: "Menu". */
+  linksLabel?: string;
 }
 
 // =========================================================================
@@ -120,11 +134,40 @@ export function PanelHeader({
   onToggleNightMode,
   authPlaceholder = false,
   backTo,
+  linksLabel = "Menu",
 }: PanelHeaderProps) {
   
   const navigate = useNavigate();
   const [isNavigating, setIsNavigating] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMobileLinksOpen, setIsMobileLinksOpen] = useState(false);
+
+  // Celular: a logo do alto some ao rolar para baixo e volta ao rolar para cima (como na
+  // Superbid); perto do topo fica sempre visível. Ignora movimentos menores que 6px.
+  const [isMobileLogoHidden, setIsMobileLogoHidden] = useState(false);
+  useEffect(() => {
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y <= 64) {
+        setIsMobileLogoHidden(false);
+        lastY = y;
+        return;
+      }
+      if (Math.abs(y - lastY) < 6) return;
+      setIsMobileLogoHidden(y > lastY);
+      lastY = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+  // Avisa as páginas (CSS) se a logo está visível: `html[data-mobile-logo="hidden"]`
+  useEffect(() => {
+    document.documentElement.dataset.mobileLogo = isMobileLogoHidden ? "hidden" : "shown";
+    return () => {
+      delete document.documentElement.dataset.mobileLogo;
+    };
+  }, [isMobileLogoHidden]);
 
   // 1. Identidade Omni-Aware a partir do Fat-JWT em memória
   const { userProfile } = useFinancialAuth();
@@ -166,10 +209,34 @@ export function PanelHeader({
    * Sem sessão, a visita é gravada pela `public-gateway` (visita anônima).
    */
   /**
+   * Espera a visita da página (`visit_id` na URL) por até `timeoutMs`. Logo ao abrir, a página
+   * ainda está criando a visita; sem esperar, o clique gravaria outra visita, solta.
+   * Passado o prazo, segue sem ela (o clique não fica preso).
+   */
+  const waitForPageVisit = async (timeoutMs = 5000) => {
+    const startedAt = Date.now();
+    while (!new URLSearchParams(window.location.search).get("visit_id") && Date.now() - startedAt < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  };
+
+  /**
    * "Entrar" sem sessão: pede o login com o destino assinado da página atual (com a visita
-   * anônima) e vai para ele. Se a chamada falhar, vai para o login simples.
+   * anônima) e vai para ele. Se a chamada falhar, vai para o login simples. Antes, espera a
+   * visita da página (`waitForPageVisit`), com o bloqueio de cliques na tela.
    */
   const handleSigninClick = async () => {
+    if (isNavigating) return;
+    setIsNavigating(true);
+    try {
+      await waitForPageVisit();
+      await goToSignin();
+    } finally {
+      setIsNavigating(false);
+    }
+  };
+
+  const goToSignin = async () => {
     const currentParams = new URLSearchParams(window.location.search);
     const targetParams = new URLSearchParams(window.location.search);
     // Destino: a página atual sem as UTMs e sem os ids (os ids e a assinatura `visit_sig` vão à
@@ -205,6 +272,8 @@ export function PanelHeader({
     setIsNavigating(true);
 
     try {
+      // Página recém-aberta: espera a visita dela, para não gravar uma segunda visita solta
+      await waitForPageVisit();
       const currentHref = window.location.href;
       const urlParams = new URLSearchParams(window.location.search);
       const existingVisitId = urlParams.get("visit_id");
@@ -285,6 +354,8 @@ export function PanelHeader({
   // Menu do avatar: os mesmos itens no desktop (Popover) e no celular (Sheet).
   const menuItemClass =
     "flex w-full items-center gap-2.5 rounded-none px-3 py-2 text-left text-xs font-medium text-neutral-800 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:text-neutral-950 dark:hover:text-neutral-50 transition-colors cursor-pointer";
+  const barItemClass =
+    "flex flex-1 flex-col items-center justify-center gap-1 bg-transparent border-none p-0 text-[11px] font-medium text-neutral-600 dark:text-neutral-400 cursor-pointer";
   const menuDivider = <div className="h-px bg-neutral-200 dark:bg-neutral-800 my-1 mx-1" />;
 
   /** Itens do menu do avatar. `close` fecha o Sheet do celular antes da ação. */
@@ -334,7 +405,7 @@ export function PanelHeader({
       {/* =====================================================================
           HEADER FIXO INSTITUCIONAL (Altura Estática: 64px / h-16)
          ===================================================================== */}
-      <header className="fixed top-0 left-0 w-full z-50 bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800 shadow-xs h-16 flex items-center transition-colors">
+      <header className="fixed top-0 left-0 w-full z-50 bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800 shadow-xs h-16 hidden md:flex items-center transition-colors">
         <div className="max-w-7xl mx-auto w-full px-6 flex items-center justify-between">
           
           {/* Lado Esquerdo: Logo Oficial Superbid */}
@@ -459,48 +530,6 @@ export function PanelHeader({
                       </Popover>
                     </div>
 
-                    {/* =========================================================
-                        2. MOBILE: Bottom Sheet com Avatar Circular
-                       ========================================================= */}
-                    <div className="block md:hidden">
-                      <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
-                        <SheetTrigger asChild>
-                          <button 
-                            className="flex h-10 w-10 items-center justify-center rounded-full fill-gradient outline-none transition-opacity hover:opacity-90 cursor-pointer"
-                            title={identityString}
-                          >
-                            <span className="text-[13px] font-medium tracking-tight font-mono">
-                              {getInitials(identityString)}
-                            </span>
-                          </button>
-                        </SheetTrigger>
-
-                        <SheetContent side="bottom" className="rounded-none p-6 bg-white dark:bg-neutral-900 border-t border-neutral-200 dark:border-neutral-800 z-50">
-                          <SheetHeader className="text-left pb-4 border-b border-neutral-200 dark:border-neutral-800">
-                            <div className="flex items-center gap-3">
-                              <div className="flex h-10 w-10 items-center justify-center rounded-full fill-gradient font-semibold shrink-0 font-mono">
-                                {getInitials(identityString)}
-                              </div>
-                              <div className="overflow-hidden">
-                                <SheetTitle className="text-sm font-semibold text-[#2246A7] truncate">
-                                  {identityString}
-                                </SheetTitle>
-                                {hubLogin && (
-                                  <p className="text-xs text-neutral-500 dark:text-neutral-400 font-normal truncate">
-                                    {hubLogin}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                          </SheetHeader>
-
-                          <div className="flex flex-col gap-1 pt-4">
-                            {renderMenuItems(() => setIsMobileMenuOpen(false))}
-                          </div>
-                        </SheetContent>
-                      </Sheet>
-                    </div>
-
                   </div>
                 ) : authPlaceholder ? (
                   /* Skeleton do canto direito: toggle real + círculo no lugar do avatar */
@@ -576,6 +605,143 @@ export function PanelHeader({
           </div>
         )}
       </header>
+
+      {/* =====================================================================
+          CELULAR: LOGO NO ALTO (como na Superbid)
+          Fixa nos 64px que as páginas já reservam para o topo do desktop; sobe
+          para fora da tela ao rolar para baixo e volta ao rolar para cima.
+         ===================================================================== */}
+      <div
+        className={`md:hidden fixed top-0 inset-x-0 z-50 h-16 flex items-center justify-center bg-white dark:bg-neutral-950 border-b border-neutral-200 dark:border-neutral-800 transition-[transform,background-color] duration-300 ${
+          isMobileLogoHidden ? "-translate-y-full" : ""
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => handleHeaderNavigation()}
+          disabled={isNavigating || authPlaceholder}
+          className={`flex items-center bg-transparent border-none p-0 [&_img]:h-5 [&_img]:w-auto ${authPlaceholder ? "cursor-default opacity-50" : "cursor-pointer"}`}
+          title={authPlaceholder ? undefined : "Voltar ao Início"}
+        >
+          <WalletLogo size="sm" withTagline centered forceDark={nightMode} />
+        </button>
+      </div>
+
+      {/* =====================================================================
+          CELULAR: BARRA FIXA EMBAIXO
+         ===================================================================== */}
+      <style>{`@media (max-width: 767.98px) { body { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); } }`}</style>
+      <nav
+        aria-label="Navegação"
+        className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-t border-neutral-200 dark:border-neutral-800 pb-[env(safe-area-inset-bottom)] transition-colors"
+      >
+        {authPlaceholder && (
+          <div aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 overflow-hidden">
+            <style>{`@keyframes panel-header-progress { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }`}</style>
+            <div className="h-full w-1/3 bg-neutral-900 dark:bg-white" style={{ animation: "panel-header-progress 1.2s ease-in-out infinite" }} />
+          </div>
+        )}
+        <div className="flex h-16 items-stretch">
+          <button
+            type="button"
+            onClick={() => handleHeaderNavigation()}
+            disabled={isNavigating || authPlaceholder}
+            className={`${barItemClass} ${authPlaceholder ? "opacity-50 cursor-default" : ""}`}
+          >
+            <Home className="h-6 w-6" strokeWidth={1.5} />
+            Início
+          </button>
+
+          {backTo && !authPlaceholder ? (
+            <button type="button" onClick={() => handleHeaderNavigation(backTo, "back")} disabled={isNavigating} className={barItemClass}>
+              <ArrowLeft className="h-6 w-6" strokeWidth={1.5} />
+              Voltar
+            </button>
+          ) : showNav && links.length > 0 && !authPlaceholder ? (
+            <Sheet open={isMobileLinksOpen} onOpenChange={setIsMobileLinksOpen}>
+              <SheetTrigger asChild>
+                <button type="button" className={barItemClass}>
+                  <LayoutGrid className="h-6 w-6" strokeWidth={1.5} />
+                  {linksLabel}
+                </button>
+              </SheetTrigger>
+              <SheetContent side="bottom" className="rounded-none p-6 bg-white dark:bg-neutral-900 border-t border-neutral-200 dark:border-neutral-800 z-50">
+                <SheetHeader className="text-left pb-3 border-b border-neutral-200 dark:border-neutral-800">
+                  <SheetTitle className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{linksLabel}</SheetTitle>
+                </SheetHeader>
+                <div className="flex flex-col gap-1 pt-3">
+                  {links.map((link) => (
+                    <a
+                      key={link.href}
+                      href={`#${link.href}`}
+                      onClick={(e) => {
+                        setIsMobileLinksOpen(false);
+                        handleScroll(e, link.href);
+                      }}
+                      className={menuItemClass}
+                    >
+                      {link.label}
+                    </a>
+                  ))}
+                </div>
+              </SheetContent>
+            </Sheet>
+          ) : showNav || backTo ? (
+            /* Espaço reservado: os itens não mudam de lugar quando os links chegam */
+            <div aria-hidden="true" className="flex-1" />
+          ) : null}
+
+          {onToggleNightMode && (
+            <button
+              type="button"
+              onClick={onToggleNightMode}
+              aria-label={nightMode ? "Desativar modo noturno" : "Ativar modo noturno"}
+              className={barItemClass}
+            >
+              {nightMode ? <Moon className="h-6 w-6" strokeWidth={1.5} /> : <Sun className="h-6 w-6" strokeWidth={1.5} />}
+              Tema
+            </button>
+          )}
+
+          {showAuth &&
+            (sessionToken ? (
+              <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
+                <SheetTrigger asChild>
+                  <button type="button" className={barItemClass} title={identityString}>
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full fill-gradient text-[10px] font-medium font-mono">
+                      {getInitials(identityString)}
+                    </span>
+                    Conta
+                  </button>
+                </SheetTrigger>
+                <SheetContent side="bottom" className="rounded-none p-6 bg-white dark:bg-neutral-900 border-t border-neutral-200 dark:border-neutral-800 z-50">
+                  <SheetHeader className="text-left pb-4 border-b border-neutral-200 dark:border-neutral-800">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full fill-gradient font-semibold shrink-0 font-mono">
+                        {getInitials(identityString)}
+                      </div>
+                      <div className="overflow-hidden">
+                        <SheetTitle className="text-sm font-semibold text-[#2246A7] truncate">{identityString}</SheetTitle>
+                        {hubLogin && <p className="text-xs text-neutral-500 dark:text-neutral-400 font-normal truncate">{hubLogin}</p>}
+                      </div>
+                    </div>
+                  </SheetHeader>
+                  <div className="flex flex-col gap-1 pt-4">{renderMenuItems(() => setIsMobileMenuOpen(false))}</div>
+                </SheetContent>
+              </Sheet>
+            ) : authPlaceholder ? (
+              <div aria-hidden="true" className={barItemClass}>
+                <span className="h-6 w-6 rounded-full bg-blue-100 dark:bg-blue-900/40 animate-pulse" />
+                Conta
+              </div>
+            ) : (
+              <button type="button" onClick={handleSigninClick} className={barItemClass}>
+                <GradientIcon icon={User} size={24} />
+                Entrar
+              </button>
+            ))}
+        </div>
+      </nav>
     </>
   );
 }

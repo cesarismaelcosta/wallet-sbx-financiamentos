@@ -598,9 +598,10 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         onToggleNightMode={() => setTheme(nightMode ? "light" : "dark")}
       />
 
-      {/* 2. BARRA FLUTUANTE MOBILE FIXA */}
+      {/* 2. BARRA FLUTUANTE MOBILE FIXA: logo abaixo da logo do celular (60px); quando a logo some
+          ao rolar para baixo (`html[data-mobile-logo=hidden]`, ver PanelHeader), cola no alto */}
       <div
-        className="md:hidden fixed top-[60px] left-0 w-full h-[48px] bg-white dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-700 shadow-xs z-40 rounded-none transition-colors"
+        className="md:hidden fixed top-[60px] [html[data-mobile-logo=hidden]_&]:top-0 transition-[top,background-color] duration-300 left-0 w-full h-[48px] bg-white dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-700 shadow-xs z-40 rounded-none"
         ref={mobileMenuRef}
       >
         <div className="flex items-center w-full h-full divide-x divide-neutral-200 dark:divide-neutral-700">

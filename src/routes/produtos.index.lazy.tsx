@@ -168,6 +168,14 @@ const SECTION_BUTTONS: Record<string, string[]> = {
   floorplan: ["floorPlan"],
 };
 
+/**
+ * Seções mostradas na prévia da home: no HTML do servidor (o que o Google lê) e enquanto a
+ * configuração dos botões não chega. Lista fixa: o servidor não consulta o banco. Floor Plan fica
+ * de fora. Seção oculta no banco que está nesta lista aparece na prévia e sai quando a configuração
+ * chega (hoje, Seguros em homologação).
+ */
+const PREVIEW_SECTIONS = new Set(["cartao", "veiculos", "imoveis", "emprestimos", "seguros"]);
+
 /** Parâmetro da URL com a seção da home para abrir rolada (ex.: `?secao=cartao`). */
 const SECTION_PARAM = "secao";
 
@@ -183,6 +191,13 @@ const homeLinks: AppJourney[] = [
 
 // ============================================================================
 // 🏠 [COMPONENTE PRINCIPAL: PRODUTOS HOME]
+/** Bloco cinza no lugar de um botão da home durante a prévia (mesmo tamanho do botão). */
+function PreviewButton({ className }: { className: string }) {
+  // Largura fixa no lugar do w-auto do botão (sem texto, o bloco ficaria do tamanho do padding)
+  const base = className.replace("md:w-auto", "md:w-52");
+  return <span aria-hidden="true" className={`${base} h-9 bg-neutral-100 dark:bg-neutral-800 animate-pulse`} />;
+}
+
 // ============================================================================
 export function ProdutosHome() {
   const navigate = useNavigate();
@@ -204,6 +219,15 @@ export function ProdutosHome() {
   // null = carregando; homeProductsError = falha (botões ficam desabilitados).
   const [homeProducts, setHomeProducts] = useState<Record<string, string> | null>(null);
   const [homeProductsError, setHomeProductsError] = useState(false);
+  // Prévia: no servidor e no 1º desenho do navegador (antes de montar, tudo igual nos dois) e
+  // enquanto a configuração dos botões não chega. Textos e imagens em tom claro, botões como
+  // blocos cinza e só as seções de PREVIEW_SECTIONS. Erro na configuração: página normal.
+  const beforeMount = !isMounted;
+  const preview = beforeMount || (homeProducts === null && !homeProductsError);
+  // Antes de montar o tamanho da tela não é conhecido: as duas versões de imagem vão no HTML
+  // (uma escondida por classe e com loading="lazy", que o navegador não baixa enquanto escondida).
+  const showMobileArt = beforeMount || !isDesktop;
+  const showDesktopArt = beforeMount || isDesktop;
   // Chave do botão com falha na última tentativa -- mesma UX de CardOfferV:
   // barra de preenchimento passivo (5s) até o usuário tentar de novo ou o
   // tempo esgotar (limpa sozinho).
@@ -271,6 +295,31 @@ export function ProdutosHome() {
       });
     }
   }, [homeProducts, homeProductsError, searchStr]);
+
+  // Prévia: a rolagem vai só até o fim da seção Cartão; abaixo disso aparece "Carregando produtos…".
+  // Feito por código na rolagem (o HTML segue com todas as seções para o Google). Com `?secao=` não trava.
+  // Dura até a resposta dos botões chegar ou a busca dar erro (sem limite de tempo, como antes da prévia).
+  const [scrollHeld, setScrollHeld] = useState(false);
+  useEffect(() => {
+    if (!preview) return;
+    if (new URLSearchParams(window.location.search).get(SECTION_PARAM)) return;
+    const onScroll = () => {
+      const cartao = document.getElementById("cartao");
+      if (!cartao) return;
+      const max = Math.max(0, cartao.getBoundingClientRect().bottom + window.scrollY - window.innerHeight);
+      if (window.scrollY > max) {
+        window.scrollTo(0, max);
+        setScrollHeld(true);
+      } else if (window.scrollY < max - 120) {
+        setScrollHeld(false);
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      setScrollHeld(false);
+    };
+  }, [preview]);
 
   // Limpeza de estados transacionais e blindagem contra persistência de cache de navegador
   useEffect(() => {
@@ -562,6 +611,7 @@ export function ProdutosHome() {
     label: string,
     configKey: keyof typeof flowsConfig
   ) => {
+    if (preview) return <PreviewButton key={configKey} className={baseButtonClasses} />;
     const config = flowsConfig[configKey];
     const isLocked = loading || isVerifying;
     const isCurrentLoading = loading && activeKey === configKey;
@@ -649,17 +699,19 @@ export function ProdutosHome() {
     );
   };
 
-  // Enquanto carrega (ou se der erro) nenhuma prateleira é escondida.
+  // Prévia: só as seções fixas. Erro na configuração: nenhuma prateleira é escondida.
   const isSectionVisible = (href: string) => {
     const buttons = SECTION_BUTTONS[href];
-    if (!buttons || homeProducts === null || homeProductsError) return true;
+    if (!buttons) return true;
+    if (preview) return PREVIEW_SECTIONS.has(href);
+    if (homeProducts === null || homeProductsError) return true;
     return buttons.some((key) => !!homeProducts[key]);
   };
   const linksAtivos = homeLinks.filter((link) => link.ativo && isSectionVisible(link.href));
   const productLinks = linksAtivos.filter((link) => link.href !== "seguranca");
 
   return (
-    <div className={`bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 antialiased font-sans overflow-x-hidden relative rounded-none transition-colors ${nightMode ? "dark" : ""}`}>
+    <div className={`home-root bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 antialiased font-sans overflow-x-hidden relative rounded-none transition-colors ${nightMode ? "dark" : ""} ${preview ? "home-preview" : ""}`}>
       <style>{`
         .glass { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
         @keyframes float-slow { 0%, 100% { transform: translateY(0px) rotate(0deg) scale(1); } 50% { transform: translateY(-10px) rotate(2deg) scale(1.01); } }
@@ -667,20 +719,42 @@ export function ProdutosHome() {
         .animate-blob-float { animation: float-slow 7s ease-in-out infinite; }
         .animate-blob-float-reverse { animation: float-reverse 8s ease-in-out infinite; }
         .blob-shadow { filter: drop-shadow(0 20px 30px rgba(15, 23, 42, 0.05)); }
+        /* Prévia (servidor e carregamento): textos visíveis em cinza claro e imagens suaves; volta ao normal em 200ms */
+        .home-root section :is(h1, h2, h3, h4, p, span) { transition: color 200ms ease; }
+        .home-root section img { transition: opacity 300ms ease, filter 200ms ease; }
+        .home-preview section :is(h1, h2, h3, h4, p, span) { color: #a3a3a3 !important; }
+        .dark.home-preview section :is(h1, h2, h3, h4, p, span) { color: #525252 !important; }
+        .home-preview section img { filter: grayscale(0.6); opacity: 0.5 !important; }
+        .home-preview section .fill-gradient { background: #e5e5e5 !important; }
+        .dark.home-preview section .fill-gradient { background: #262626 !important; }
+        @keyframes home-preview-pulse { 50% { opacity: 0.55; } }
+        .home-preview section :is(h1, h2, h3, h4, p, .fill-gradient) { animation: home-preview-pulse 1.6s ease-in-out infinite; }
+        @media (prefers-reduced-motion: reduce) { .home-preview section :is(h1, h2, h3, h4, p, .fill-gradient) { animation: none; } }
       `}</style>
 
       {/* Cabeçalho Mestre Consolidado */}
       <PanelHeader
         showNav={true}
         showAuth={true}
-        links={linksAtivos}
+        links={preview ? [] : linksAtivos}
+        linksLabel="Produtos"
         sessionToken={isMounted ? sessionToken : undefined}
-        userData={userData || userProfile}
+        userData={beforeMount ? undefined : userData || userProfile}
         onLogout={() => logout({ purgeEnv: true })}
         onNavigate={(path) => navigate({ to: path as any })}
         nightMode={nightMode}
         onToggleNightMode={() => setNightMode((v) => !v)}
       />
+
+      {preview && scrollHeld && (
+        <div
+          role="status"
+          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-4 py-2 rounded-full bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 shadow-sm text-xs text-neutral-500 dark:text-neutral-400"
+        >
+          <span aria-hidden="true" className="h-3 w-3 rounded-full border-2 border-neutral-300 dark:border-neutral-700 border-t-neutral-500 dark:border-t-neutral-400 animate-spin" />
+          Carregando produtos…
+        </div>
+      )}
 
       {/* Renderização Dinâmica das Seções da Vitrine Institucional */}
       {linksAtivos.map((link) => {
@@ -700,8 +774,8 @@ export function ProdutosHome() {
                           O navegador baixava as duas de qualquer forma. Agora só a versão relevante
                           para `isDesktop` é renderizada — uma única imagem por vez. Mesmo padrão
                           aplicado nas outras 6 seções de produto abaixo. */}
-                      {!isDesktop && (
-                        <div className="w-24 shrink-0 relative flex justify-start">
+                      {showMobileArt && (
+                        <div className={`w-24 shrink-0 relative flex justify-start${beforeMount ? " sm:hidden" : ""}`}>
                           <div className="absolute inset-0 animate-blob-float blob-shadow flex items-center justify-center">
                             <svg
                               viewBox="0 0 200 200"
@@ -720,6 +794,7 @@ export function ProdutosHome() {
                               width={240}
                               height={222}
                               {...revealOnLoad}
+                              loading={beforeMount ? "lazy" : undefined}
                               alt="Segurança SBX Wallet"
                               fetchPriority="high"
                               decoding="async"
@@ -771,6 +846,13 @@ export function ProdutosHome() {
                     </div>
 
                     <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-3 pt-2">
+                      {preview ? (
+                        <>
+                          <PreviewButton className={baseButtonClasses} />
+                          <PreviewButton className={baseButtonClasses} />
+                        </>
+                      ) : (
+                        <>
                       <button
                         disabled={loginLoading || loading}
                         onClick={() => {
@@ -815,11 +897,13 @@ export function ProdutosHome() {
                         </span>
                         <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" strokeWidth={1.25} />
                       </button>
+                        </>
+                      )}
                     </div>
                   </div>
 
-                  {isDesktop && (
-                    <div className="flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0">
+                  {showDesktopArt && (
+                    <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
                       <div className="relative w-full max-w-sm p-2 flex items-center justify-center z-0">
                         <div className="absolute inset-0 animate-blob-float blob-shadow flex items-center justify-center">
                           <svg
@@ -838,6 +922,7 @@ export function ProdutosHome() {
                           width={960}
                           height={888}
                           {...revealOnLoad}
+                              loading={beforeMount ? "lazy" : undefined}
                           alt="Segurança SBX Wallet"
                           fetchPriority="high"
                           decoding="async"
@@ -868,8 +953,8 @@ export function ProdutosHome() {
                 <div className={`flex flex-col ${layoutDirecao} items-center justify-between gap-8 lg:gap-12`}>
                   <div className="w-full lg:w-6/12 space-y-5">
                     <div className="flex flex-row items-center gap-4 -ml-2 sm:block sm:ml-0">
-                      {!isDesktop && (
-                        <div className="w-24 shrink-0 relative flex justify-start">
+                      {showMobileArt && (
+                        <div className={`w-24 shrink-0 relative flex justify-start${beforeMount ? " sm:hidden" : ""}`}>
                           <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                             <svg
                               viewBox="0 0 200 200"
@@ -937,8 +1022,8 @@ export function ProdutosHome() {
                       {renderButton("Ver ofertas parceladas", "cartao")}
                     </div>
                   </div>
-                  {isDesktop && (
-                    <div className="flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0">
+                  {showDesktopArt && (
+                    <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
                       <div className="relative w-full max-w-sm p-2 flex items-center justify-center z-0">
                         <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                           <svg
@@ -982,8 +1067,8 @@ export function ProdutosHome() {
                 <div className={`flex flex-col ${layoutDirecao} items-center justify-between gap-8 lg:gap-12`}>
                   <div className="w-full lg:w-6/12 space-y-5">
                     <div className="flex flex-row items-center gap-4 -ml-2 sm:block sm:ml-0">
-                      {!isDesktop && (
-                        <div className="w-24 shrink-0 relative flex justify-start">
+                      {showMobileArt && (
+                        <div className={`w-24 shrink-0 relative flex justify-start${beforeMount ? " sm:hidden" : ""}`}>
                           <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                             <svg
                               viewBox="0 0 200 200"
@@ -1052,8 +1137,8 @@ export function ProdutosHome() {
                       {renderButton("Ver caminhões financiados", "caminhoes")}
                     </div>
                   </div>
-                  {isDesktop && (
-                    <div className="flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0">
+                  {showDesktopArt && (
+                    <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
                       <div className="relative w-full max-w-sm p-2 flex items-center justify-center z-0">
                         <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                           <svg
@@ -1097,8 +1182,8 @@ export function ProdutosHome() {
                 <div className={`flex flex-col ${layoutDirecao} items-center justify-between gap-8 lg:gap-12`}>
                   <div className="w-full lg:w-6/12 space-y-5">
                     <div className="flex flex-row items-center gap-4 -ml-2 sm:block sm:ml-0">
-                      {!isDesktop && (
-                        <div className="w-24 shrink-0 relative flex justify-start">
+                      {showMobileArt && (
+                        <div className={`w-24 shrink-0 relative flex justify-start${beforeMount ? " sm:hidden" : ""}`}>
                           <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                             <svg
                               viewBox="0 0 200 200"
@@ -1140,8 +1225,8 @@ export function ProdutosHome() {
                     </p>
                     <div className="pt-2">{renderButton("Ver imóveis financiados", "imoveis")}</div>
                   </div>
-                  {isDesktop && (
-                    <div className="flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0">
+                  {showDesktopArt && (
+                    <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
                       <div className="relative w-full max-w-sm p-2 flex items-center justify-center z-0">
                         <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                           <svg
@@ -1185,8 +1270,8 @@ export function ProdutosHome() {
                 <div className={`flex flex-col ${layoutDirecao} items-center justify-between gap-8 lg:gap-12`}>
                   <div className="w-full lg:w-6/12 space-y-5">
                     <div className="flex flex-row items-center gap-4 -ml-2 sm:block sm:ml-0">
-                      {!isDesktop && (
-                        <div className="w-24 shrink-0 relative flex justify-start">
+                      {showMobileArt && (
+                        <div className={`w-24 shrink-0 relative flex justify-start${beforeMount ? " sm:hidden" : ""}`}>
                           <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                             <svg
                               viewBox="0 0 200 200"
@@ -1231,8 +1316,8 @@ export function ProdutosHome() {
                       {renderButton("Crédito com seu imóvel", "equityImovel")}
                     </div>
                   </div>
-                  {isDesktop && (
-                    <div className="flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0">
+                  {showDesktopArt && (
+                    <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
                       <div className="relative w-full max-w-sm p-2 flex items-center justify-center z-0">
                         <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                           <svg
@@ -1276,8 +1361,8 @@ export function ProdutosHome() {
                 <div className={`flex flex-col ${layoutDirecao} items-center justify-between gap-8 lg:gap-12`}>
                   <div className="w-full lg:w-6/12 space-y-5">
                     <div className="flex flex-row items-center gap-4 -ml-2 sm:block sm:ml-0">
-                      {!isDesktop && (
-                        <div className="w-24 shrink-0 relative flex justify-start">
+                      {showMobileArt && (
+                        <div className={`w-24 shrink-0 relative flex justify-start${beforeMount ? " sm:hidden" : ""}`}>
                           <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                             <svg
                               viewBox="0 0 200 200"
@@ -1319,8 +1404,8 @@ export function ProdutosHome() {
                     </p>
                     <div className="pt-2">{renderButton("Ver condições", "floorPlan")}</div>
                   </div>
-                  {isDesktop && (
-                    <div className="flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0">
+                  {showDesktopArt && (
+                    <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
                       <div className="relative w-full max-w-sm p-2 flex items-center justify-center z-0">
                         <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                           <svg
@@ -1364,8 +1449,8 @@ export function ProdutosHome() {
                 <div className={`flex flex-col ${layoutDirecao} items-center justify-between gap-8 lg:gap-12`}>
                   <div className="w-full lg:w-6/12 space-y-5">
                     <div className="flex flex-row items-center gap-4 -ml-2 sm:block sm:ml-0">
-                      {!isDesktop && (
-                        <div className="w-24 shrink-0 relative flex justify-start">
+                      {showMobileArt && (
+                        <div className={`w-24 shrink-0 relative flex justify-start${beforeMount ? " sm:hidden" : ""}`}>
                           <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                             <svg
                               viewBox="0 0 200 200"
@@ -1421,8 +1506,8 @@ export function ProdutosHome() {
                       {renderButton("Seguro de veículos", "seguroAuto")}
                     </div>
                   </div>
-                  {isDesktop && (
-                    <div className="flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0">
+                  {showDesktopArt && (
+                    <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
                       <div className="relative w-full max-w-sm p-2 flex items-center justify-center z-0">
                         <div className={`absolute inset-0 ${animacao} blob-shadow flex items-center justify-center`}>
                           <svg

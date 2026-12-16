@@ -29,7 +29,10 @@
  *    (ex.: banner da Superbid); sem elas, vale o padrão da tela. Depois de gravada, a URL fica
  *    com `visit_id`/`visit_update_id` no início e sem as UTMs (`visitSearch`).
  * 7. {Skeleton por página}: enquanto a sessão carrega, a lista de ofertas mostra o skeleton
- *    da lista (cards) e as demais páginas, o skeleton da home (`LayoutSkeleton`).
+ *    da lista (cards) e as demais páginas, o skeleton da home (`LayoutSkeleton`). A home
+ *    (/produtos) é exceção: o servidor e o 1º desenho do navegador já montam a própria home em
+ *    modo prévia (textos em tom claro, botões como blocos), para o Google ler o conteúdo
+ *    (`produtos.index.lazy.tsx`). Troca de login pelo endereço (`#xt=`) continua no skeleton.
  * 8. {Assinatura da visita anônima}: a visita sem login da URL vale só se esta aba guardou a
  *    assinatura dela (`visitSignatureFor`); link colado ou outra aba gravam uma visita nova.
  *
@@ -146,6 +149,9 @@ export function ProdutosLayOut() {
   }, []);
 
   const { isExchanging, status, reason } = useHandoffRedeem();
+  // Caminho pelo router (igual no servidor e no navegador, sem `window`)
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const isHomePath = (pathname.replace(/\/+$/, "") || "/") === HOME_ROUTE;
 
   useEffect(() => {
     if (status === "error") {
@@ -359,6 +365,19 @@ export function ProdutosLayOut() {
       isMounted = false;
     };
   }, [isLoading, isExchanging, sessionToken, contextProfile, navigate, reason]);
+
+  // Home: antes de montar (servidor e 1º desenho do navegador) e enquanto a sessão carrega, a
+  // própria home em modo prévia. A troca de login (#xt=) só é vista depois de montar (no
+  // servidor não há hash), por isso fica no skeleton só a partir daí.
+  if (isHomePath && (!isClientMounted || (!isExchanging && isLoading && !sessionToken))) {
+    return (
+      <div className="produtos-shell min-h-screen bg-white">
+        <UserDataContext.Provider value={{ userData: null, performLogout, isVerifying: true }}>
+          <Outlet />
+        </UserDataContext.Provider>
+      </div>
+    );
+  }
 
   if (!isClientMounted || isExchanging) {
     return <LayoutSkeleton />;
