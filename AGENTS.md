@@ -241,7 +241,10 @@ Regras:
   funções (`_shared/client-ip.ts`); nunca de `x-client-ip` sem assinatura nem do 1º item do
   `x-forwarded-for` como fonte principal (o cliente pode enviá-los). Vale para Edge Functions e
   funções do banco (regra SBXW-17).
-- **Geolocalização**: só o país, do `cf-ipcountry`; cidade e estado ficam "N/A". O ip-api.com gratuito
+- **Geolocalização**: o `cf-ipcountry` só chega ao BANCO (PostgREST, ex.: `log_access_event`); nas Edge
+  Functions ele NÃO chega (diagnóstico de 2026-12-16), então visitas, simulações e consentimentos gravam
+  país "N/A" desde 2026-11-29. Cidade e estado ficam "N/A". Nunca afirmar que um cabeçalho chega sem testar
+  na própria Edge Function. O ip-api.com gratuito
   está desativado e comentado em `_shared/infrastructure.ts`: não pode ser usado comercialmente (e só
   HTTP, 45 consultas/min). Cidade e estado só com serviço pago contratado; nunca segurar a resposta
   esperando geolocalização.

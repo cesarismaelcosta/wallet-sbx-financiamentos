@@ -15,7 +15,8 @@
  *   prévia da home enquanto os botões carregam, cabeçalho do celular (logo no alto que some ao rolar e
  *   barra embaixo), cliques que esperam a visita da página e volta do login para o destino do clique de
  *   navegação (VISIT) com a sessão vencida; link direto sem visita com login de outra aba pede o
- *   login com volta para a mesma página.
+ *   login com volta para a mesma página; localização "N/A" nas Edge Functions (o `cf-ipcountry` só
+ *   chega ao banco) e job de geolocalização do login marcado como desativado.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -1072,12 +1073,24 @@ function SandboxHelpPage() {
                     ],
                   },
                   {
+                    q: "Por que a localização das visitas e simulações aparece N/A?",
+                    a: <>Desde 29/11/2026 às 18:39, país, estado e cidade das visitas, simulações e consentimentos gravam "N/A":</>,
+                    bullets: [
+                      <>Antes, vinham do ip-api.com gratuito, desligado em 29/11 porque não pode ser usado comercialmente (e era só HTTP).</>,
+                      <>A ideia era o país vir do <Code>cf-ipcountry</Code>, mas esse cabeçalho só chega ao banco. Nas Edge Functions chegam só <Code>cf-connecting-ip</Code>, <Code>cf-ray</Code>, <Code>cf-visitor</Code>, <Code>cf-worker</Code>, <Code>cf-ew-via</Code> e <Code>x-forwarded-*</Code> (diagnóstico de 16/12).</>,
+                      <>O IP continua certo em toda gravação (<Code>cf-connecting-ip</Code>); dá para descobrir o país das linhas antigas a partir dele.</>,
+                      <>O login do backoffice não é afetado: grava pelo banco, onde o país chega.</>,
+                      <>Opções sem custo, ainda não aplicadas: IPinfo Lite (só país, uso comercial permitido, com citação da fonte) ou, na produção nova, a localização da Cloudflare da Superbid lida pelo servidor do React e repassada assinada às funções.</>,
+                    ],
+                  },
+                  {
                     q: "O que é o job resolver-geo-login-history?",
                     a: <>Job do <Code>pg_cron</Code> que roda a cada 5 minutos:</>,
                     bullets: [
                       <>A <Code>log_access_event</Code> grava o acesso na hora; país, estado e cidade a partir do IP são preenchidos depois, em lote, para não atrasar o login.</>,
                       <>O job chama a Edge Function <Code>log-access</Code> com HMAC (segredo no Vault).</>,
-                      <>A função pega até 30 linhas com <Code>city = 'N/A'</Code>, resolve até 5 ao mesmo tempo (<Code>resolveGeoFallback</Code>, <Code>_shared/infrastructure.ts</Code>) e atualiza.</>,
+                      <>Desativado desde 29/11/2026: a consulta de cidade e estado usava o ip-api.com gratuito, que não pode ser usado comercialmente. Hoje a função <Code>log-access</Code> só responde que está desativada, e o job pode ser removido (<Code>select cron.unschedule('resolver-geo-login-history');</Code>).</>,
+                      <>O país do login do backoffice continua certo: a <Code>log_access_event</Code> roda no banco e lá o <Code>cf-ipcountry</Code> chega.</>,
                       <>Para conferir: <Code>select * from cron.job;</Code> e <Code>select * from cron.job_run_details order by start_time desc;</Code>.</>,
                       <>Configuração em <Code>login_geo_resolver_cron_setup.sql</Code>, na raiz do projeto.</>,
                     ],

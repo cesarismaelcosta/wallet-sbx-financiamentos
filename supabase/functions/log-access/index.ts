@@ -28,7 +28,9 @@
  * [O QUE ESTE WORKER FAZ]
  * ============================================================================
  * A RPC `log_access_event` grava `country` a partir do header `cf-ipcountry`
- * (a Cloudflare da própria Supabase entrega de graça em toda requisição),
+ * (a Cloudflare da própria Supabase entrega de graça em toda requisição ao
+ * BANCO; nas Edge Functions esse header não chega — ver
+ * `_shared/infrastructure.ts`, item 4, correção de 2026-12-16),
  * mas NUNCA recebe `cf-ipcity`/`cf-region` (exigiria um plano Cloudflare que
  * não controlamos, já que é a CDN da Supabase, não a nossa). Por isso toda
  * linha nasce com `city = 'N/A'`.

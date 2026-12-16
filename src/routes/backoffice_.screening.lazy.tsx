@@ -15,6 +15,9 @@
  *
  * [AVATAR] Círculo azul (`fill-gradient`) com 2 letras do nome (primeiro e último), sem foto.
  *
+ * [MENU DO CELULAR] A gaveta tem título e descrição escondidos (`sr-only`), lidos só por leitores
+ * de tela; sem eles o Radix avisa no console que a gaveta não tem título.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -35,7 +38,7 @@ import {
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
 import { ScreeningAuthProvider, useScreeningAuth } from "@/integrations/auth/ScreeningAuthContext";
@@ -240,7 +243,12 @@ function ScreeningLayout() {
       <aside className="hidden h-screen w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex">{sidebarContent}</aside>
 
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" className="w-64 rounded-none border-r border-sidebar-border p-0">{sidebarContent}</SheetContent>
+        <SheetContent side="left" className="w-64 rounded-none border-r border-sidebar-border p-0">
+          {/* Só para leitores de tela ([MENU DO CELULAR] no topo) */}
+          <SheetTitle className="sr-only">Menu do Screening</SheetTitle>
+          <SheetDescription className="sr-only">Navegação entre as telas do Screening.</SheetDescription>
+          {sidebarContent}
+        </SheetContent>
       </Sheet>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">

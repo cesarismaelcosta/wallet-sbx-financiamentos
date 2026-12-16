@@ -11,8 +11,17 @@
  * 1. Sanitização: Normaliza headers de requisição vindos de CDNs, Proxies e Supabase Edge.
  * 2. Fingerprinting: Gera a assinatura básica para identificar o contexto da requisição.
  * 3. Resiliência: Implementa fallback de IP-API com tratamento estrito de IPs locais/loopback.
- * 4. Geo só com o país (decisão 2026-11-29): grava o país do `cf-ipcountry` (a Cloudflare do
- *    Supabase entrega de graça em toda requisição); cidade e estado ficam "N/A".
+ * 4. Geo (decisão 2026-11-29): a ideia era gravar o país do `cf-ipcountry`, com cidade e estado "N/A".
+ *    [CORREÇÃO 2026-12-16] Nas Edge Functions o `cf-ipcountry` NÃO chega: diagnóstico no
+ *    orchestrator de homologação mostrou só `cf-connecting-ip`, `cf-ray`, `cf-visitor`, `cf-worker`,
+ *    `cf-ew-via` e `x-forwarded-*` (navegador e chamada interna). A Cloudflare do Supabase calcula a
+ *    localização (aparece nos logs de borda), mas não repassa à função. Resultado: desde 2026-11-29
+ *    18:39 as visitas, simulações e consentimentos gravam país "N/A" (antes vinha do ip-api).
+ *    No BANCO (PostgREST, ex.: RPC `log_access_event` chamada pelo navegador) o `cf-ipcountry` chega
+ *    e o país é gravado certo; o teste de 2026-09-17 citado abaixo foi feito lá, não nas funções.
+ *    Opções sem custo avaliadas (nenhuma aplicada): IPinfo Lite (só país, uso comercial permitido,
+ *    CC BY-SA 4.0, consulta online ou base no banco) ou, na produção nova, a localização da
+ *    Cloudflare da Superbid lida pelo servidor do React e repassada assinada às funções.
  *    A consulta ao ip-api.com ficou COMENTADA (`resolveGeoFallback`, abaixo): o plano gratuito
  *    NÃO PODE SER USADO COMERCIALMENTE (termos do ip-api: só uso não comercial), só funciona por
  *    HTTP (o IP do cliente trafega sem criptografia) e limita 45 consultas/min por IP de saída
@@ -133,6 +142,8 @@ export function captureInfrastructureSync(
    * evitando poluir o banco com a localização do datacenter e mantendo o
    * fallback limpo como "N/A" (ou dados fornecidos diretamente pela CDN, se houver).
    */
+  // ⚠️ [CORREÇÃO 2026-12-16]: o teste abaixo vale para o PostgREST, NÃO para as Edge Functions,
+  // que não recebem `cf-ipcountry` (cabeçalho, item 4). Aqui `geo.country` fica vazio e grava "N/A".
   // 🛡️ [FIX - 2026-09-17]: Confirmado via teste real (chamada direta ao
   // PostgREST inspecionando `request.headers`) que a própria Cloudflare da
   // Supabase já entrega `cf-ipcountry` em TODA requisição, de graça — mas
@@ -235,7 +246,8 @@ export function captureInfrastructureSync(
  */
 export async function captureInfrastructure(req: Request): Promise<OriginDetails> {
   const trustedClientIp = await verifySignedClientIp(req);
-  // [2026-11-29] Sem consulta externa: país do `cf-ipcountry`; cidade e estado "N/A" (cabeçalho, item 4)
+  // [2026-11-29] Sem consulta externa: país, cidade e estado "N/A" nas Edge Functions (o `cf-ipcountry`
+  // não chega aqui; ver cabeçalho, item 4, correção de 2026-12-16)
   const { geoPending: _geoPending, ...fast } = captureInfrastructureSync(req, trustedClientIp);
   return fast as OriginDetails;
 }

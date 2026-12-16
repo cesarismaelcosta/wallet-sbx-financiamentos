@@ -18,6 +18,8 @@
  * 5. Lateral: faixa "BACKOFFICE" abaixo do logo (mesmo padrão da faixa "SCREENING" do módulo
  *    /backoffice/screening). Avatar: círculo azul (`fill-gradient`) com 2 letras do nome (primeiro e último),
  *    sem foto — mesmo padrão do site e do Screening.
+ * 6. Menu do celular (gaveta): título e descrição escondidos (`sr-only`), lidos só por leitores
+ *    de tela; sem eles o Radix avisa no console que a gaveta não tem título.
  * ============================================================================
  * 
  * @author César Ismael Pereira da Costa
@@ -50,7 +52,7 @@ import { WalletLogo } from "@/components/brand/WalletLogo";
 import { Button } from "@/components/ui/button";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { AuthProvider, useAuth } from "@/integrations/auth/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { logLoginHistoryEvent } from "@/lib/login-history";
@@ -428,6 +430,9 @@ function BackofficeLayout() {
       {/* Sidebar Mobile (Gaveta Radix Sheet) */}
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
         <SheetContent side="left" className="p-0 w-64 rounded-none border-r border-sidebar-border">
+          {/* Só para leitores de tela (item 6 do topo) */}
+          <SheetTitle className="sr-only">Menu do backoffice</SheetTitle>
+          <SheetDescription className="sr-only">Navegação entre as telas do backoffice.</SheetDescription>
           {sidebarContent}
         </SheetContent>
       </Sheet>
