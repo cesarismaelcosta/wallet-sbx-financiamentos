@@ -35,6 +35,12 @@
  *    (`produtos.index.lazy.tsx`). Troca de login pelo endereço (`#xt=`) continua no skeleton.
  * 8. {Assinatura da visita anônima}: a visita sem login da URL vale só se esta aba guardou a
  *    assinatura dela (`visitSignatureFor`); link colado ou outra aba gravam uma visita nova.
+ * 9. {Logado sem visita na URL}: link direto (sem `visit_id`) com login de uma aba antiga. O
+ *    orquestrador só cria visita nova com o login (`sbx-auth`) e responde `PROFILE_UNAVAILABLE`.
+ *    A tela pede antes o login com o destino assinado da página atual (`callPublicSignin`, o
+ *    mesmo do "Entrar"), apaga a sessão e vai para o login: depois dele, a pessoa volta para a
+ *    página que abriu. Se a chamada falhar, segue como antes (`fallback_url` do servidor).
+ *    Enquanto vai para o login, a visita anônima da página pública não é gravada.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -47,7 +53,7 @@ import { createLazyFileRoute, Outlet, useNavigate, useRouterState } from "@tanst
 // ✨ NOTA: Importamos apenas o Hook. O Componente Provider agora mora no __root.tsx
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
-import { callOrchestrator, callPublicVisit, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callPublicSignin, callPublicVisit, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { getDefaultSbxEnvironment, USE_COOKIE, getTokenForPayload } from "@/services/session";
 import { HOME_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
 import { useHandoffRedeem } from "@/features/financial-hub/core/hooks/useHandoffRedeem";
@@ -182,7 +188,8 @@ export function ProdutosLayOut() {
       const hasVisit = Boolean(
         searchParams.get("visit_update_id") && visitSignatureFor(searchParams.get("visit_id")),
       );
-      if (!hasVisit && !hasRunPhantomVisit.current) {
+      // Indo para o login (item 9 do topo): não grava visita anônima nem volta para a página
+      if (!hasVisit && !hasRunPhantomVisit.current && !isRedirecting.current) {
         hasRunPhantomVisit.current = true;
         const currentHref = window.location.href;
         callPublicVisit({
@@ -339,6 +346,29 @@ export function ProdutosLayOut() {
         isRedirecting.current = true;
 
         if (isMounted) {
+          // Logado sem visita na URL (item 9 do topo): login com volta para esta página. O
+          // destino assinado é pedido antes de apagar a sessão (a `public-gateway` não usa sessão).
+          const urlParams = new URLSearchParams(window.location.search);
+          const hadVisitInUrl = Boolean(urlParams.get("visit_id") && urlParams.get("visit_update_id"));
+          if (err?.code === "PROFILE_UNAVAILABLE" && !hadVisitInUrl) {
+            try {
+              const signinUrl = new URL(
+                await callPublicSignin({ target_url: window.location.pathname + window.location.search }),
+                window.location.origin,
+              );
+              performLogout();
+              navigate({
+                to: signinUrl.pathname as any,
+                search: Object.fromEntries(signinUrl.searchParams.entries()) as any,
+                replace: true,
+              });
+              return;
+            } catch (signinErr: unknown) {
+              // Sem o destino assinado, segue o caminho de sempre (abaixo). Só o código do erro.
+              console.error("[Layout] Falha ao pedir o login com volta:", (signinErr as CaughtError)?.code || "sem código");
+            }
+          }
+
           performLogout();
 
           // 🛡️ Previne Open Redirect: Apenas rotas assinadas pelo Orquestrador são válidas.

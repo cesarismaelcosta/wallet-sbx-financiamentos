@@ -14,7 +14,8 @@
  *   assinatura da visita anônima, simulação retomada depois do login e o módulo Screening). Em 16/12/2026:
  *   prévia da home enquanto os botões carregam, cabeçalho do celular (logo no alto que some ao rolar e
  *   barra embaixo), cliques que esperam a visita da página e volta do login para o destino do clique de
- *   navegação (VISIT) com a sessão vencida.
+ *   navegação (VISIT) com a sessão vencida; link direto sem visita com login de outra aba pede o
+ *   login com volta para a mesma página.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -301,8 +302,9 @@ function SandboxHelpPage() {
                       <>Responde 401 com <Code>fallback_url</Code>: a URL do login com o destino assinado (<Code>handoff_token</Code>), que leva a visita, o update, a página de volta e a origem. O token é assinado com <Code>signSigninParameters</Code> (<Code>_shared/s2s.ts</Code>) e vale 15 minutos.</>,
                       <>Sessão vencida (<Code>SESSION_EXPIRED</Code>): a URL leva também <Code>reason=session_expired</Code> e o login mostra "Sua sessão expirou". Sem login (<Code>UNAUTHORIZED</Code>): o login abre sem esse aviso.</>,
                       <>No login, a <Code>sbx-auth</Code> lê o destino assinado e volta exatamente para onde a pessoa estava (detalhes na aba "Páginas sem login").</>,
-                      <><b>Clique de navegação (<Code>VISIT</Code>):</b> botões de ofertas e da conta na home, logo, Início, Voltar e o "voltar" do navegador. A página de volta é o destino do clique (<Code>target_url</Code>), não a página de onde a pessoa clicou: com a sessão vencida, quem clicou em "Financiamento de carros" na home entra de novo e cai nas ofertas de carros. Só vale para caminho interno de outra página; com o mesmo caminho (ex.: a abertura da home), fica a origem, com a URL completa (ex.: <Code>?secao=</Code>).</>,
+                      <><b>Clique de navegação (<Code>VISIT</Code>):</b> botões de ofertas e da conta na home, logo, Início, Voltar e o "voltar" do navegador. A página de volta é o destino do clique (<Code>target_url</Code>), não a página de onde a pessoa clicou: com a sessão vencida, quem clicou em "Ver carros financiados" na home entra de novo e cai nas ofertas de carros. Só vale para caminho interno de outra página; com o mesmo caminho (ex.: a abertura da home), fica a origem, com a URL completa (ex.: <Code>?secao=</Code>).</>,
                       <><b>Ação pedida (<Code>CONSULT</Code>):</b> "Simular" e botões com cadeado. O destino leva a ação, e a <Code>sbx-auth</Code> a refaz depois do login: a pessoa vai direto para a simulação ou o formulário.</>,
+                      <><b>Link direto sem visita, já logado:</b> página aberta sem <Code>visit_id</Code> na URL (link colado, favorito) com o login de outra aba. Só o login cria visita nova, então o orquestrador responde <Code>PROFILE_UNAVAILABLE</Code>. A tela pede o login com o destino assinado da própria página (<Code>callPublicSignin</Code>, o mesmo do "Entrar"), apaga a sessão e abre o login; depois dele, a pessoa volta para a página que abriu. Atualizar (F5) uma página que já tem <Code>visit_id</Code> mantém o login.</>,
                     ],
                   },
                   {
