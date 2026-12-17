@@ -677,10 +677,11 @@ function SandboxHelpPage() {
                     a: <>O job do <Code>pg_cron</Code> e a Edge Function rodam em lugares diferentes e não enxergam o cofre um do outro:</>,
                     bullets: [
                       <>O comando do job aparece no SQL Editor, então o segredo não pode estar nele: fica no Vault.</>,
-                      <>A cada disparo, o SQL do job assina o horário (HMAC-SHA256) com o segredo do Vault; só o horário e a assinatura vão nos headers <Code>x-timestamp</Code> e <Code>x-signature</Code>.</>,
+                      <>Uma chave só para os três jobs: <Code>CRON_SIGNING_SECRET</Code> nos Secrets e <Code>cron_signing_secret</Code> no Vault (desde 17/12/2026). Fica separada do <Code>SIGNING_SECRET</Code> porque precisa estar no Vault.</>,
+                      <>A cada disparo, o SQL do job assina <Code>{"cron:v1|<nome-da-função>|<horário>"}</Code> (HMAC-SHA256) com a chave do Vault; só o horário e a assinatura vão nos headers <Code>x-timestamp</Code> e <Code>x-signature</Code>. O nome da função na assinatura impede que a assinatura de um job sirva em outra função.</>,
                       <>A função confere a assinatura com o <b>mesmo valor</b>, guardado nos Secrets dela (<Code>_shared/hmac.ts</Code>, pelo wrapper). A assinatura vale 15 s.</>,
                       <>Valor diferente nos dois cofres = a função responde 401 e o job não faz nada. Para conferir sem expor o valor: compare <Code>{"encode(sha256(decrypted_secret::bytea), 'hex')"}</Code> do Vault com o digest mostrado no painel de Secrets.</>,
-                      <>Usado por <Code>notification-dispatcher</Code>, <Code>log-access</Code> e <Code>screening-daily</Code>.</>,
+                      <>Usado por <Code>notification-dispatcher</Code>, <Code>log-access</Code> e <Code>screening-daily</Code>, e pela continuação da busca do Screening (<Code>signCronCall</Code>).</>,
                     ],
                   },
                 ]}
@@ -706,9 +707,7 @@ function SandboxHelpPage() {
                     bullets: [
                       <><Code>DB_POOLER_URL</Code>: conexão pelo Transaction Pooler como <Code>db_edge_worker</Code> (não como postgres). Usado por <Code>_shared/db.ts</Code> (gravações da simulação, public-gateway, sbx-auth, screening). A senha é a do papel <Code>db_edge_worker</Code>; o comando de criação do papel está no topo de <Code>_shared/db.ts</Code>.</>,
                       <><Code>SIGNING_SECRET</Code> (lido só em <Code>_shared/signing-secret.ts</Code>): assina a sessão do cliente (<Code>_shared/jwt.ts</Code>), o destino do login e o perfil entre funções (<Code>_shared/s2s.ts</Code>) e a visita anônima (<Code>_shared/visit-signature.ts</Code>, prefixo <Code>visit:</Code>) e o IP do usuário entre funções (<Code>_shared/client-ip.ts</Code>, prefixo <Code>client-ip:v1</Code>) e a chamada da <Code>notification-dispatcher</Code> para a <Code>notification-gateway</Code> (<Code>_shared/internal-signature.ts</Code>, prefixo <Code>notify:</Code>: assina a hora e o corpo, vale 60 s). Precisa estar cadastrado antes de publicar as funções. Trocar o valor desloga todo mundo e invalida as visitas anônimas em andamento: só com suspeita de vazamento.</>,
-                      <><Code>NOTIFICATION_DISPATCHER_SECRET</Code>: HMAC do cron de envio de e-mails. <b>Espelho no Vault:</b> <Code>notification_dispatcher_secret</Code>.</>,
-                      <><Code>LOGIN_GEO_RESOLVER_SECRET</Code>: HMAC do cron que completa cidade e estado dos acessos (<Code>log-access</Code>). <b>Espelho no Vault:</b> <Code>login_geo_resolver_secret</Code>.</>,
-                      <><Code>SCREENING_DAILY_SECRET</Code>: HMAC do cron da busca diária do Screening (<Code>screening-daily</Code>; também usado na continuação da busca em etapas). <b>Espelho no Vault:</b> <Code>screening_daily_secret</Code>.</>,
+                      <><Code>CRON_SIGNING_SECRET</Code> (<Code>_shared/hmac.ts</Code>): chave única dos jobs do cron (envio de e-mails, geo dos acessos, busca diária do Screening e a continuação dela). Assina <Code>{"cron:v1|<função>|<horário>"}</Code>. <b>Espelho no Vault:</b> <Code>cron_signing_secret</Code>.</>,
                       <><Code>WEBHOOK_MASTER_SECRET</Code>: assina a URL de retorno enviada à Fandi (<Code>fandi-service.ts</Code>) e confere a volta (<Code>financial-gateway-webhook</Code>). A assinatura vai no caminho da URL.</>,
                       <><Code>FANDI_API_KEY</Code>: fornecida pela Fandi.</>,
                       <><Code>FLOWCREDI_API_KEY</Code>: token do Portal Parceiro da FlowCredi (Staging em dev/homol, Produção em produção). Tem validade: renovar antes de vencer. Como criar: card "Roteiro de um ambiente novo", item 2.1.</>,
@@ -729,7 +728,7 @@ function SandboxHelpPage() {
                     a: <>Lidos só pelos jobs do <Code>pg_cron</Code>:</>,
                     bullets: [
                       <><Code>project_self_url</Code>: URL deste mesmo projeto (<Code>https://&lt;ref&gt;.supabase.co</Code>). Os três crons chamam as funções por ela; uma vez por projeto. Copiar o SQL de outro ambiente sem trocar a URL faz o cron chamar o projeto errado sem erro aparente.</>,
-                      <><Code>notification_dispatcher_secret</Code>, <Code>login_geo_resolver_secret</Code> e <Code>screening_daily_secret</Code>: espelhos dos três secrets HMAC acima, com o mesmo valor.</>,
+                      <><Code>cron_signing_secret</Code>: espelho do Secret <Code>CRON_SIGNING_SECRET</Code>, com o mesmo valor. Os três jobs usam essa mesma chave.</>,
                     ],
                   },
                   {
@@ -832,7 +831,7 @@ function SandboxHelpPage() {
                     q: "2. Secrets das Edge Functions",
                     a: <>Criar todos da lista acima (seção "Secrets das Edge Functions"), com valores próprios do ambiente:</>,
                     bullets: [
-                      <>Gerar os aleatórios (<Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e os três HMAC) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
+                      <>Gerar os aleatórios (<Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
                       <>Os de parceiro (Fandi, FlowCredi) e o SMTP vêm de quem administra cada conta.</>,
                     ],
                   },
@@ -858,7 +857,7 @@ function SandboxHelpPage() {
                     a: <>No SQL Editor do ambiente:</>,
                     bullets: [
                       <><Code>{"select vault.create_secret('https://<ref>.supabase.co', 'project_self_url', 'URL deste projeto, usada pelos crons');"}</Code></>,
-                      <>Para cada HMAC, o mesmo valor do secret da função: <Code>{"select vault.create_secret('<valor>', 'screening_daily_secret', 'HMAC do cron do Screening');"}</Code> (idem <Code>notification_dispatcher_secret</Code> e <Code>login_geo_resolver_secret</Code>).</>,
+                      <>Chave dos jobs, o mesmo valor do Secret <Code>CRON_SIGNING_SECRET</Code>: <Code>{"select vault.create_secret('<valor>', 'cron_signing_secret', 'Chave HMAC única dos jobs do cron');"}</Code></>,
                       <>Se já existir: <Code>{"select vault.update_secret(id, '<valor>') from vault.secrets where name = '<nome>';"}</Code></>,
                     ],
                   },
@@ -1087,7 +1086,7 @@ function SandboxHelpPage() {
                     a: <>Job do <Code>pg_cron</Code> que roda a cada 5 minutos:</>,
                     bullets: [
                       <>A <Code>log_access_event</Code> grava o acesso na hora; país, estado e cidade a partir do IP são preenchidos depois, em lote, para não atrasar o login.</>,
-                      <>O job chama a Edge Function <Code>log-access</Code> com HMAC (segredo no Vault).</>,
+                      <>O job chama a Edge Function <Code>log-access</Code> com HMAC (chave única dos jobs, <Code>cron_signing_secret</Code> no Vault).</>,
                       <>Desativado desde 29/11/2026: a consulta de cidade e estado usava o ip-api.com gratuito, que não pode ser usado comercialmente. Hoje a função <Code>log-access</Code> só responde que está desativada, e o job pode ser removido (<Code>select cron.unschedule('resolver-geo-login-history');</Code>).</>,
                       <>O país do login do backoffice continua certo: a <Code>log_access_event</Code> roda no banco e lá o <Code>cf-ipcountry</Code> chega.</>,
                       <>Para conferir: <Code>select * from cron.job;</Code> e <Code>select * from cron.job_run_details order by start_time desc;</Code>.</>,
@@ -1131,7 +1130,7 @@ function SandboxHelpPage() {
                     q: "Quando a busca roda?",
                     a: <>Todo dia às 20h de Brasília, pelo job <Code>screening-daily</Code> do <Code>pg_cron</Code> (<Code>0 23 * * *</Code> UTC), sempre a Busca completa; e quando um manager ou admin clica em "Buscar na Superbid" (incremental) ou um admin em "Busca completa".</>,
                     bullets: [
-                      <>O job chama a Edge Function <Code>screening-daily</Code> com HMAC: segredo no Vault (<Code>screening_daily_secret</Code>) e o mesmo valor no secret <Code>SCREENING_DAILY_SECRET</Code>. <Code>verify_jwt = false</Code> no <Code>config.toml</Code>.</>,
+                      <>O job chama a Edge Function <Code>screening-daily</Code> com HMAC: chave única dos jobs no Vault (<Code>cron_signing_secret</Code>) e o mesmo valor no secret <Code>CRON_SIGNING_SECRET</Code>. <Code>verify_jwt = false</Code> no <Code>config.toml</Code>.</>,
                       <>O botão chama a Edge Function <Code>screening-run</Code>. Só uma busca por vez (<Code>start_screening_run</Code>).</>,
                       <>Para conferir: <Code>{"select jobname, schedule, active from cron.job where jobname = 'screening-daily';"}</Code></>,
                     ],

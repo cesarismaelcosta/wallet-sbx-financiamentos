@@ -54,7 +54,7 @@ Edge Functions principais:
 | `financial-gateway` | Simulação e envio aos parceiros (`simulation-handler.ts` → `<parceiro>-service.ts`) e gravação (`persist-data.ts`). |
 | `financial-gateway-webhook` | Recebe avisos dos parceiros (`/financial-gateway-webhook/<parceiro>`). |
 | `public-gateway` | Páginas sem login (home, ofertas, `/sbxpay`): botões da home, lotes, visita anônima e login com o destino assinado. `authMode: 'public'`, limite por IP. |
-| `screening-daily` | Busca do Screening pelo pg_cron (todo dia, completa), com assinatura HMAC (`SCREENING_DAILY_SECRET`). |
+| `screening-daily` | Busca do Screening pelo pg_cron (todo dia, completa), com assinatura HMAC (`CRON_SIGNING_SECRET`, chave única dos jobs do cron). |
 | `screening-run` | Busca manual do Screening (botão "Buscar na Superbid"; manager e admin). |
 | `fipe-lookup` | "Consultar FIPE" do Screening (aba Pré-selecionados e janela da FIPE; manager e admin). Grava a FIPE no nosso banco. |
 | `screening-financing` | Login da pessoa na Superbid (Keycloak, PKCE) e financiamento no produto do Webdesk: Habilitar, Voltar para aprovado e Retirar (manager e admin). |
@@ -277,8 +277,9 @@ Regras:
 - **pg_cron + pg_net**: `processar-notificacoes-pendentes` (a cada minuto → `notification-dispatcher`)
   e `resolver-geo-login-history` (a cada 5 min → `log-access`) chamam as funções por
   `net.http_post`. `screening-daily` (todo dia às 20h de Brasília, `0 23 * * *` UTC) chama a função de
-  mesmo nome com HMAC: segredo no Vault (`screening_daily_secret`) e o mesmo valor no secret
-  `SCREENING_DAILY_SECRET` da função. Mexer na `pg_net` para os e-mails e a geolocalização até voltar.
+  mesmo nome com HMAC. Os três jobs usam uma chave só: `cron_signing_secret` no Vault e o mesmo valor
+  no secret `CRON_SIGNING_SECRET`; a assinatura é de `cron:v1|<nome-da-função>|<horário>` (`_shared/hmac.ts`).
+  Mexer na `pg_net` para os e-mails e a geolocalização até voltar.
 
 - **`supabase/config.toml`**: nunca enviar o arquivo inteiro em zip; só a mudança pedida. As
   seções `[functions.financial-gateway-gate]`, `[functions.financial-gateway-webhook]` e

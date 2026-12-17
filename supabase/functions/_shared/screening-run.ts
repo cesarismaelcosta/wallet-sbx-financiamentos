@@ -24,7 +24,7 @@
  * - o andamento fica na execução (`screening_runs.progress`, via `save_screening_progress`):
  *   busca, fase, página e total de páginas, palavra de financiamento já lida e contagens;
  * - perto de `STEP_BUDGET_MS`, a etapa chama `screening-daily` com `{ run_id }` (assinatura HMAC
- *   com `SCREENING_DAILY_SECRET`) e a próxima etapa continua de onde parou;
+ *   com a chave única do cron, `signCronCall` em `_shared/hmac.ts`) e a próxima etapa continua de onde parou;
  * - execução que fica 5 min sem avançar é solta pelo banco (`start_screening_run`).
  *
  * [FLUXO POR BUSCA] (fases em `progress.phase`)
@@ -767,6 +767,7 @@
  */
 
 import { sql } from "./db.ts";
+import { signCronCall } from "./hmac.ts";
 import { resolveFipe, type FipeTarget } from "./fipe.ts";
 import { debugLog, logError } from "./logger.ts";
 import { queueScreeningDailyEmail } from "./screening-email.ts";
@@ -1346,23 +1347,15 @@ async function checkPendingFipe(deadline: number): Promise<void> {
   }
 }
 
-/** Assinatura HMAC-SHA256 (hex) do timestamp, como o cron faz (`_shared/hmac.ts` confere). */
-async function hmacHex(secret: string, message: string): Promise<string> {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
-  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/** Pede a próxima etapa ao `screening-daily` (`{ run_id }`, assinatura HMAC). */
+/** Pede a próxima etapa ao `screening-daily` (`{ run_id }`, assinatura do cron, `_shared/hmac.ts`). */
 async function requestNextStep(runId: string): Promise<boolean> {
-  const secret = Deno.env.get("SCREENING_DAILY_SECRET");
   const baseUrl = Deno.env.get("SUPABASE_URL");
-  if (!secret || !baseUrl) return false;
-  const ts = String(Math.floor(Date.now() / 1000));
+  const signature = await signCronCall("screening-daily");
+  if (!signature || !baseUrl) return false;
   try {
     const response = await fetch(`${baseUrl}/functions/v1/screening-daily`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-timestamp": ts, "x-signature": await hmacHex(secret, ts) },
+      headers: { "Content-Type": "application/json", ...signature },
       body: JSON.stringify({ run_id: runId }),
       signal: AbortSignal.timeout(15_000),
     });

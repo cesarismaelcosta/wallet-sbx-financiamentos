@@ -21,7 +21,7 @@
  * acesso, resolve geo pendente de `login_history`), mas evita manter duas
  * functions deployadas quando uma já estava disponível e livre. Se isso
  * confundir no futuro, dá pra renomear a pasta/slug — mas troque o
- * `registry.ts`, o secret HMAC e o `cron.schedule` junto (ver script de
+ * `registry.ts` e o `cron.schedule` junto (o nome da função entra na assinatura do cron) (ver script de
  * setup abaixo).
  *
  * ============================================================================
@@ -88,16 +88,10 @@
  * --    projetos Supabase, mas IF NOT EXISTS torna isso idempotente)
  * CREATE EXTENSION IF NOT EXISTS pg_cron;
  *
- * -- 2. Guarda o segredo HMAC no Vault (o MESMO valor deve ser configurado
- * --    como env var `LOGIN_GEO_RESOLVER_SECRET` desta Edge Function via
- * --    `supabase secrets set` ou o painel -- Vault e Secrets de Function
- * --    são dois cofres separados, cada um só é lido pelo seu próprio
- * --    runtime)
- * SELECT vault.create_secret(
- *   '<valor-gerado-aleatoriamente>',
- *   'login_geo_resolver_secret',
- *   'Segredo HMAC para autenticar o cron do resolvedor de geo (log-access)'
- * );
+ * -- 2. Chave única dos jobs do cron no Vault (`cron_signing_secret`, o MESMO
+ * --    valor do Secret `CRON_SIGNING_SECRET`): só se ainda não existir — o
+ * --    comando de criação está em `notification-dispatcher/index.ts`, item 3.
+ * --    A assinatura inclui o nome da função (ver `_shared/hmac.ts`).
  *
  * -- 2.5. Guarda a URL do PRÓPRIO projeto no Vault -- rodar só UMA VEZ por
  * --      projeto (pule este passo se já criou esse mesmo segredo pro
@@ -121,7 +115,7 @@
  *     SELECT
  *       extract(epoch FROM now())::bigint::text AS ts,
  *       (SELECT decrypted_secret FROM vault.decrypted_secrets
- *        WHERE name = 'login_geo_resolver_secret') AS secret,
+ *        WHERE name = 'cron_signing_secret') AS secret,
  *       (SELECT decrypted_secret FROM vault.decrypted_secrets
  *        WHERE name = 'project_self_url') AS base_url
  *   )
@@ -130,7 +124,7 @@
  *     headers := jsonb_build_object(
  *       'Content-Type', 'application/json',
  *       'x-timestamp', p.ts,
- *       'x-signature', encode(hmac(p.ts, p.secret, 'sha256'), 'hex')
+ *       'x-signature', encode(hmac('cron:v1|log-access|' || p.ts, p.secret, 'sha256'), 'hex')
  *     ),
  *     body := '{}'::jsonb
  *   )

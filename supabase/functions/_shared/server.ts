@@ -16,7 +16,7 @@
  *    se a rota exige segredo estático server-to-server (`requiresSecret`) ou
  *    assinatura HMAC com janela de validade (`requiresHmac` — para chamadores
  *    que não guardam segredo em texto, como jobs do `pg_cron` calculando a
- *    assinatura via `pgcrypto`/Vault), bloqueando acessos anônimos (`401`) em
+ *    assinatura via `pgcrypto`/Vault; a assinatura inclui o nome da função, ver `hmac.ts`), bloqueando acessos anônimos (`401`) em
  *    qualquer um dos dois casos. Sessão de usuário (`authMode.type === 'session'`)
  *    é tratada à parte, no PASSO 5.0 abaixo, via `session-guard.ts`.
  * 4. Retrocompatibilidade de Resposta: Aceita tanto instâncias nativas de `Response`
@@ -336,7 +336,7 @@ export const withSecurity = (
 
     // 5.B. Validação de assinatura HMAC (Cron / Server-to-Server sem sessão nem segredo em texto)
     if (config.requiresHmac && !perimeterAuthorized) {
-      perimeterAuthorized = await verifyHmacSignature(req, config.requiresHmac);
+      perimeterAuthorized = await verifyHmacSignature(req, config.requiresHmac, functionName);
     }
 
     // Se a função exige explicitamente autenticação (por segredo ou HMAC) e falhou em todas:

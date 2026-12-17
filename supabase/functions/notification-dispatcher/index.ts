@@ -14,11 +14,11 @@
  * Este arquivo não contém nenhuma lógica de autenticação própria — ela vive
  * inteiramente em `_shared/hmac.ts` (`verifyHmacSignature`), reaproveitável
  * por qualquer outra função que precisar do mesmo padrão.
- * O segredo (`NOTIFICATION_DISPATCHER_SECRET`) nunca trafega em texto: o
- * chamador manda um `x-timestamp` e uma `x-signature` (HMAC-SHA256 do
- * timestamp, calculada com o segredo como chave), e a função recalcula e
+ * A chave é a única dos jobs do cron (`CRON_SIGNING_SECRET`) e nunca trafega
+ * em texto: o chamador manda um `x-timestamp` e uma `x-signature` (HMAC-SHA256
+ * de `cron:v1|notification-dispatcher|<timestamp>`), e a função recalcula e
  * compara em tempo constante, rejeitando timestamps fora de uma janela de
- * ~30s (proteção contra replay).
+ * 15 s (proteção contra replay).
  * 4. CONCORRÊNCIA: Atualiza status para 'processing' antes de chamar o Gateway,
  * evitando que o mesmo e-mail seja enviado duas vezes se o cron disparar rápido.
  * 5. VAZÃO: cada execução processa no máximo `BATCH_LIMIT` itens (o cron roda a
@@ -52,14 +52,14 @@
  * FOR EACH ROW
  * EXECUTE FUNCTION public.handle_updated_at();
  *
- * -- 3. Guarda o segredo HMAC no Vault (o MESMO valor deve ser configurado
- * --    como env var `NOTIFICATION_DISPATCHER_SECRET` desta Edge Function
- * --    via `supabase secrets set` ou o painel — Vault e Secrets de Function
- * --    são dois cofres separados, cada um só é lido pelo seu próprio runtime)
+ * -- 3. Chave única dos jobs do cron no Vault — rodar só UMA VEZ por projeto
+ * --    (os três jobs usam a mesma: ver `_shared/hmac.ts`). O MESMO valor vai
+ * --    no Secret `CRON_SIGNING_SECRET` das Edge Functions — Vault e Secrets
+ * --    são dois cofres separados, cada um só é lido pelo seu próprio runtime.
  * SELECT vault.create_secret(
  *   '<valor-gerado-aleatoriamente>',
- *   'notification_dispatcher_secret',
- *   'Segredo HMAC para autenticar o cron do notification-dispatcher'
+ *   'cron_signing_secret',
+ *   'Chave HMAC única dos jobs do cron (CRON_SIGNING_SECRET)'
  * );
  *
  * -- 3.5. Guarda a URL do PRÓPRIO projeto no Vault -- rodar só UMA VEZ por
@@ -90,7 +90,7 @@
  *   SELECT
  *     extract(epoch FROM now())::bigint::text AS ts,
  *     (SELECT decrypted_secret FROM vault.decrypted_secrets
- *      WHERE name = 'notification_dispatcher_secret') AS secret,
+ *      WHERE name = 'cron_signing_secret') AS secret,
  *     (SELECT decrypted_secret FROM vault.decrypted_secrets
  *      WHERE name = 'project_self_url') AS base_url
  * )
@@ -99,7 +99,7 @@
  *   headers := jsonb_build_object(
  *     'Content-Type', 'application/json',
  *     'x-timestamp', p.ts,
- *     'x-signature', encode(hmac(p.ts, p.secret, 'sha256'), 'hex')
+ *     'x-signature', encode(hmac('cron:v1|notification-dispatcher|' || p.ts, p.secret, 'sha256'), 'hex')
  *   ),
  *   body := '{}'::jsonb
  * )

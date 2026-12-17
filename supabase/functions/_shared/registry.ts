@@ -113,9 +113,10 @@
  *     `pg_cron`, cujo comando SQL fica visível para qualquer um com acesso
  *     ao SQL Editor (`select * from cron.job`)?
  *       → `authMode: { type: 'hmac', envVar: 'NOME_DA_ENV_VAR', location: 'header', enforcement: 'wrapper' }`.
- *         O chamador calcula uma assinatura HMAC-SHA256 sobre um timestamp
- *         (usando o segredo como chave, lido do Supabase Vault em tempo de
- *         execução via `pgcrypto`) e manda só o timestamp + a assinatura
+ *         O chamador calcula uma assinatura HMAC-SHA256 sobre o nome da função
+ *         e um timestamp (chave única dos jobs, `CRON_SIGNING_SECRET`, lida do
+ *         Supabase Vault em tempo de execução via `pgcrypto`) e manda só o
+ *         timestamp + a assinatura
  *         (headers `x-timestamp` e `x-signature`) — o segredo em si nunca
  *         trafega nem aparece em texto puro em lugar nenhum. Se a assinatura
  *         vier embutida no PATH da URL em vez de headers (caso do
@@ -326,10 +327,10 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     methods: ['POST', 'GET'],
     requiredHeaders: ['x-timestamp', 'x-signature'],
     origin: 'self',
-    requiresHmac: 'NOTIFICATION_DISPATCHER_SECRET',
+    requiresHmac: 'CRON_SIGNING_SECRET',
     authMode: {
       type: 'hmac',
-      envVar: 'NOTIFICATION_DISPATCHER_SECRET',
+      envVar: 'CRON_SIGNING_SECRET',
       location: 'header',
       enforcement: 'wrapper',
     },
@@ -464,10 +465,10 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     methods: ['POST', 'GET'],
     requiredHeaders: ['x-timestamp', 'x-signature'],
     origin: 'self',
-    requiresHmac: 'LOGIN_GEO_RESOLVER_SECRET',
+    requiresHmac: 'CRON_SIGNING_SECRET',
     authMode: {
       type: 'hmac',
-      envVar: 'LOGIN_GEO_RESOLVER_SECRET',
+      envVar: 'CRON_SIGNING_SECRET',
       location: 'header',
       enforcement: 'wrapper',
     },
@@ -481,10 +482,10 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     methods: ['POST'],
     requiredHeaders: ['x-timestamp', 'x-signature'],
     origin: 'self',
-    requiresHmac: 'SCREENING_DAILY_SECRET',
+    requiresHmac: 'CRON_SIGNING_SECRET',
     authMode: {
       type: 'hmac',
-      envVar: 'SCREENING_DAILY_SECRET',
+      envVar: 'CRON_SIGNING_SECRET',
       location: 'header',
       enforcement: 'wrapper',
     },
