@@ -27,21 +27,23 @@
 
 import { SignJWT, jwtVerify } from "https://deno.land/x/jose@v4.14.4/index.ts";
 import { debugLog } from "./logger.ts";
+import { getSigningSecret } from "./signing-secret.ts";
 
 // ============================================================================
-// 🔐 FAIL-CLOSED NO BOOT: sem JWT_SECRET não existe cartório criptográfico.
+// 🔐 FAIL-CLOSED NO BOOT: sem SIGNING_SECRET (antes JWT_SECRET; ver `signing-secret.ts`)
+// não existe cartório criptográfico.
 // Um fallback literal tornaria todo o Signed State / S2S forjável por terceiros,
 // portanto a função se recusa a inicializar (boot crash explícito e auditável).
 // ============================================================================
-const RAW_SECRET = Deno.env.get("JWT_SECRET");
+const RAW_SECRET = getSigningSecret();
 
 if (!RAW_SECRET || RAW_SECRET.trim().length === 0) {
-  throw new Error("MISSING_JWT_SECRET: defina o secret JWT_SECRET para habilitar a assinatura S2S/Signed State.");
+  throw new Error("MISSING_SIGNING_SECRET: defina o secret SIGNING_SECRET para habilitar a assinatura S2S/Signed State.");
 }
 
 if (RAW_SECRET.trim().length < 32) {
   // ⚠️ Não bloqueia o boot (evita indisponibilidade), mas registra entropia insuficiente.
-  debugLog("⚠️ [S2S Crypto] JWT_SECRET com menos de 32 caracteres. Recomenda-se rotacionar para 256 bits.");
+  debugLog("⚠️ [S2S Crypto] SIGNING_SECRET com menos de 32 caracteres. Recomenda-se rotacionar para 256 bits.");
 }
 
 
@@ -89,7 +91,7 @@ export async function verifySigninParameters(token: string): Promise<SigninParam
   try {
     // 🛡️ [SBXW-08 FIX - extensão]: mesma correção aplicada em jwt.ts, estendida
     // aqui por consistência: este módulo assina/verifica com a MESMA secret
-    // (JWT_SECRET, via S2S_SECRET) e não tinha allowlist de algoritmo.
+    // (SIGNING_SECRET, via S2S_SECRET) e não tinha allowlist de algoritmo.
     const { payload } = await jwtVerify(token, S2S_SECRET, { algorithms: ["HS256"] });
     return payload.data as SigninParameters;
   } catch (error) {

@@ -24,6 +24,7 @@
  */
 
 import { jwtVerify, SignJWT } from "https://deno.land/x/jose@v4.14.4/index.ts";
+import { getSigningSecret } from "./signing-secret.ts";
 import { debugLog } from "./logger.ts";
 
 /**
@@ -55,13 +56,13 @@ export interface SessionValidationResult {
 }
 
 /**
- * Recupera e codifica o segredo JWT a partir das variáveis de infraestrutura.
+ * Recupera e codifica a chave de assinatura (`SIGNING_SECRET`, antes `JWT_SECRET`; ver `signing-secret.ts`).
  * @throws {Error} Interrompe a execução (Fail-Safe) se a chave não for encontrada no ambiente.
  */
 const getJwtSecret = (): Uint8Array => {
-  const secret = Deno.env.get("JWT_SECRET");
+  const secret = getSigningSecret();
   if (!secret) {
-    throw new Error("[CRITICAL CONFIG ERROR]: A variável de ambiente JWT_SECRET está ausente.");
+    throw new Error("[CRITICAL CONFIG ERROR]: o secret SIGNING_SECRET está ausente.");
   }
   return new TextEncoder().encode(secret);
 };
@@ -143,7 +144,7 @@ export async function verifySessionToken(token: string): Promise<SessionValidati
     // 🛡️ [SBXW-28 FIX]: a checagem de `typ` acima só rejeita quando o campo
     // EXISTE e é diferente de "session" — por compatibilidade com tokens
     // legados sem `typ`. Isso deixava passar o token de handoff assinado em
-    // `s2s.ts` (`signSigninParameters`), que usa a mesma secret (`JWT_SECRET`)
+    // `s2s.ts` (`signSigninParameters`), que usa a mesma secret (`SIGNING_SECRET`)
     // mas nunca seta `typ` nem `userId` (seu payload é `{ data: {...} }`).
     // Sem este check, esse token seguia como sessão "válida" com userId vazio.
     const rawUserId = typeof payload.userId === "string" ? payload.userId.trim() : "";

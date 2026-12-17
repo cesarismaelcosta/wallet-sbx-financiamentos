@@ -288,7 +288,7 @@ function SandboxHelpPage() {
                     a: <>Do formulário até cada chamada seguinte:</>,
                     bullets: [
                       <><b>1. Login na Superbid:</b> a <Code>sbx-auth</Code> envia usuário e senha ao OAuth da Superbid (<Code>/account/oauth/token</Code>). O token que volta é da Superbid e só prova que o login bateu.</>,
-                      <><b>2. Nosso token de sessão:</b> a função monta o perfil e chama <Code>generateSessionToken()</Code> (<Code>_shared/jwt.ts</Code>), que assina com HS256 e o segredo <Code>JWT_SECRET</Code> os dados <Code>{"{ typ: 'session', environment, userId, userName, login, backofficeAccess? }"}</Code>. Vale 2 horas (<Code>7200s</Code>).</>,
+                      <><b>2. Nosso token de sessão:</b> a função monta o perfil e chama <Code>generateSessionToken()</Code> (<Code>_shared/jwt.ts</Code>), que assina com HS256 e o segredo <Code>SIGNING_SECRET</Code> os dados <Code>{"{ typ: 'session', environment, userId, userName, login, backofficeAccess? }"}</Code>. Vale 2 horas (<Code>7200s</Code>).</>,
                       <><b>3. Ambiente lacrado:</b> o <Code>environment</Code> (staging ou production) vai dentro da assinatura. Mudar o ambiente por fora invalida o token.</>,
                       <><b>4. Onde o token fica:</b> em produção, quando site e API estão no mesmo domínio (<Code>isSameSite()</Code> em <Code>src/services/session.ts</Code>), vai num cookie <b>HttpOnly</b>, que o JavaScript não lê. Fora disso (dev, preview do Lovable), fica no <Code>sessionStorage</Code> da aba e vai no header <Code>x-session-token</Code>.</>,
                       <><b>5. Conferência em cada chamada:</b> <Code>_shared/auth.ts</Code> lê o token (<Code>x-session-token</Code>, depois <Code>Authorization: Bearer</Code>, depois o cookie) e <Code>verifySessionToken()</Code> confere a assinatura e a validade em memória, sem consultar o banco.</>,
@@ -305,7 +305,7 @@ function SandboxHelpPage() {
                       <>No login, a <Code>sbx-auth</Code> lê o destino assinado e volta exatamente para onde a pessoa estava (detalhes na aba "Páginas sem login").</>,
                       <><b>Clique de navegação (<Code>VISIT</Code>):</b> botões de ofertas e da conta na home, logo, Início, Voltar e o "voltar" do navegador. A página de volta é o destino do clique (<Code>target_url</Code>), não a página de onde a pessoa clicou: com a sessão vencida, quem clicou em "Ver carros financiados" na home entra de novo e cai nas ofertas de carros. Só vale para caminho interno de outra página; com o mesmo caminho (ex.: a abertura da home), fica a origem, com a URL completa (ex.: <Code>?secao=</Code>).</>,
                       <><b>Ação pedida (<Code>CONSULT</Code>):</b> "Simular" e botões com cadeado. O destino leva a ação, e a <Code>sbx-auth</Code> a refaz depois do login: a pessoa vai direto para a simulação ou o formulário.</>,
-                      <><b>Link direto sem visita, já logado:</b> página aberta sem <Code>visit_id</Code> na URL (link colado, favorito) com o login de outra aba. Só o login cria visita nova, então o orquestrador responde <Code>PROFILE_UNAVAILABLE</Code>. A tela pede o login com o destino assinado da própria página (<Code>callPublicSignin</Code>, o mesmo do "Entrar"), apaga a sessão e abre o login; depois dele, a pessoa volta para a página que abriu. Atualizar (F5) uma página que já tem <Code>visit_id</Code> mantém o login.</>,
+                      <><b>Link direto sem visita, já logado:</b> página aberta sem <Code>visit_id</Code> na URL (link colado, favorito) com o login de outra aba. Só o login cria visita nova, então o orquestrador responde <Code>PROFILE_UNAVAILABLE</Code>. A tela pede o login com o destino assinado da própria página (<Code>callPublicSignin</Code>, o mesmo do "Entrar"), apaga a sessão e abre o login; depois dele, a pessoa volta para a página que abriu. Vale para as páginas de <Code>/produtos</Code> e, desde 17/12/2026, para a <Code>/sbxpay</Code>, que segue o mesmo caminho (antes, logada e sem visita, não gravava nada e o logo, o "Início" e o "Voltar" esperavam 5 s). Atualizar (F5) uma página que já tem <Code>visit_id</Code> mantém o login.</>,
                     ],
                   },
                   {
@@ -316,7 +316,7 @@ function SandboxHelpPage() {
                       <><b>Perfil assinado entre funções:</b> depois do login, a <Code>sbx-auth</Code> assina o perfil com <Code>signS2SEntity()</Code> (1 minuto) e manda para o orquestrador (<Code>s2s_signed_entity</Code>), que confere com <Code>verifyS2SEntity()</Code> e <Code>assertS2SEntity()</Code>.</>,
                       <><b>Destino do login:</b> o <Code>handoff_token</Code> (15 minutos), descrito na pergunta anterior.</>,
                       <><b>Assinatura da visita anônima:</b> <Code>visit_sig</Code> (aba "Páginas sem login").</>,
-                      <><Code>_shared/s2s.ts</Code> não sobe sem <Code>JWT_SECRET</Code>: prefere derrubar a função a assinar sem segredo.</>,
+                      <><Code>_shared/s2s.ts</Code> não sobe sem <Code>SIGNING_SECRET</Code>: prefere derrubar a função a assinar sem segredo.</>,
                     ],
                   },
                 ]}
@@ -438,7 +438,7 @@ function SandboxHelpPage() {
                     q: "Como a visita anônima é protegida contra quem copia o link?",
                     a: <>Com a assinatura da visita (<Code>visit_sig</Code>), em <Code>_shared/visit-signature.ts</Code>:</>,
                     bullets: [
-                      <>Ao abrir a visita, o servidor assina o <Code>visit_id</Code> (HMAC-SHA256 com <Code>JWT_SECRET</Code> e o prefixo <Code>visit:</Code>, 22 caracteres) e devolve a assinatura só no corpo da resposta.</>,
+                      <>Ao abrir a visita, o servidor assina o <Code>visit_id</Code> (HMAC-SHA256 com <Code>SIGNING_SECRET</Code> e o prefixo <Code>visit:</Code>, 22 caracteres) e devolve a assinatura só no corpo da resposta.</>,
                       <>A tela guarda a assinatura no <Code>sessionStorage</Code> da aba (<Code>saveVisitSignature</Code>/<Code>visitSignatureFor</Code> em <Code>gateway.ts</Code>). Ela nunca vai na URL.</>,
                       <>Só com a assinatura a visita continua (<Code>action=visit</Code>) ou vai para o login (<Code>action=signin</Code>, "Simular").</>,
                       <>Link copiado (mesmo inteiro), colado em outra aba ou aberto em outro navegador não tem a assinatura: abre uma visita nova e a visita original fica intocada.</>,
@@ -705,7 +705,7 @@ function SandboxHelpPage() {
                     a: <>Nome · para que serve · quem usa · cuidado:</>,
                     bullets: [
                       <><Code>DB_POOLER_URL</Code>: conexão pelo Transaction Pooler como <Code>db_edge_worker</Code> (não como postgres). Usado por <Code>_shared/db.ts</Code> (gravações da simulação, public-gateway, sbx-auth, screening). A senha é a do papel <Code>db_edge_worker</Code>; o comando de criação do papel está no topo de <Code>_shared/db.ts</Code>.</>,
-                      <><Code>JWT_SECRET</Code>: assina a sessão do cliente (<Code>_shared/jwt.ts</Code>), o destino do login e o perfil entre funções (<Code>_shared/s2s.ts</Code>) e a visita anônima (<Code>_shared/visit-signature.ts</Code>, prefixo <Code>visit:</Code>). Trocar desloga todo mundo e invalida as visitas anônimas em andamento: só com suspeita de vazamento.</>,
+                      <><Code>SIGNING_SECRET</Code> (antes <Code>JWT_SECRET</Code>, renomeado em 17/12/2026; lido só em <Code>_shared/signing-secret.ts</Code>): assina a sessão do cliente (<Code>_shared/jwt.ts</Code>), o destino do login e o perfil entre funções (<Code>_shared/s2s.ts</Code>) e a visita anônima (<Code>_shared/visit-signature.ts</Code>, prefixo <Code>visit:</Code>) e o IP do usuário entre funções (<Code>_shared/client-ip.ts</Code>, prefixo <Code>client-ip:v1</Code>). Precisa estar cadastrado antes de publicar as funções, com o mesmo valor do antigo <Code>JWT_SECRET</Code>. Trocar o valor desloga todo mundo e invalida as visitas anônimas em andamento: só com suspeita de vazamento.</>,
                       <><Code>NOTIFICATION_GATEWAY_SECRET</Code>: a <Code>notification-dispatcher</Code> chama a <Code>notification-gateway</Code> com ele (comparado em tempo constante). Só nos Secrets; sem espelho.</>,
                       <><Code>NOTIFICATION_DISPATCHER_SECRET</Code>: HMAC do cron de envio de e-mails. <b>Espelho no Vault:</b> <Code>notification_dispatcher_secret</Code>.</>,
                       <><Code>LOGIN_GEO_RESOLVER_SECRET</Code>: HMAC do cron que completa cidade e estado dos acessos (<Code>log-access</Code>). <b>Espelho no Vault:</b> <Code>login_geo_resolver_secret</Code>.</>,
@@ -833,7 +833,7 @@ function SandboxHelpPage() {
                     q: "2. Secrets das Edge Functions",
                     a: <>Criar todos da lista acima (seção "Secrets das Edge Functions"), com valores próprios do ambiente:</>,
                     bullets: [
-                      <>Gerar os aleatórios (<Code>JWT_SECRET</Code>, <Code>NOTIFICATION_GATEWAY_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e os três HMAC) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
+                      <>Gerar os aleatórios (<Code>SIGNING_SECRET</Code>, <Code>NOTIFICATION_GATEWAY_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e os três HMAC) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
                       <>Os de parceiro (Fandi, FlowCredi) e o SMTP vêm de quem administra cada conta.</>,
                     ],
                   },

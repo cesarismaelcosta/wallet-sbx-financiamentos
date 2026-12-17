@@ -13,15 +13,17 @@
  * aceita `x-client-ip` se a assinatura for válida e recente; sem assinatura,
  * vale a ordem normal dos headers de borda.
  *
- * Segredo: `JWT_SECRET` (já presente em todas as functions), com prefixo de
+ * Segredo: `SIGNING_SECRET` (antes `JWT_SECRET`; ver `signing-secret.ts`), com prefixo de
  * domínio próprio para não colidir com outros usos da mesma chave.
  */
+
+import { getSigningSecret } from "./signing-secret.ts";
 
 const DOMAIN_PREFIX = "client-ip:v1";
 const TOLERANCE_SECONDS = 60;
 
 async function hmacHex(message: string): Promise<string | null> {
-  const secret = Deno.env.get("JWT_SECRET");
+  const secret = getSigningSecret();
   if (!secret) return null;
   const key = await crypto.subtle.importKey(
     "raw",

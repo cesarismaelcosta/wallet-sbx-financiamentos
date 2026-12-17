@@ -148,7 +148,7 @@ Edge Functions principais:
 - A visita anônima é gravada pela `public-gateway` (`PUBLIC_VISIT`, UTMs da URL). Depois, a URL fica com
   `visit_id`/`visit_update_id` no início e sem UTMs (`visitSearch`).
 - **Assinatura da visita anônima (`visit_sig`)**: feita no servidor (`_shared/visit-signature.ts`,
-  `JWT_SECRET` com prefixo `visit:`). **Nunca vai na URL**: fica só no `sessionStorage` da aba
+  `SIGNING_SECRET` com prefixo `visit:`; antes se chamava `JWT_SECRET`, ver `_shared/signing-secret.ts`). **Nunca vai na URL**: fica só no `sessionStorage` da aba
   (`saveVisitSignature`/`visitSignatureFor` em `gateway.ts`). Sem ela, a visita não continua nem vai
   para o login: abre uma visita nova. Link copiado ou outra aba nunca levam a visita.
 - **Dono da visita**: gravado só no login (`sbx-auth`), e só se a visita do destino assinado

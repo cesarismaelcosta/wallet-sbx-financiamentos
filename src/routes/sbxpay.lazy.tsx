@@ -16,6 +16,13 @@
  *   visita na URL (link direto, Google, banner), grava a visita anônima pela `public-gateway`
  *   (`callPublicVisit`, com as UTMs da URL) e coloca os ids no início da URL, sem as UTMs.
  *   Sem login, a visita da URL só vale se esta aba guardou a assinatura dela; senão, grava uma nova.
+ * - Visita com login [2026-12-17]: MESMO CAMINHO do layout de /produtos (`produtos.lazy.tsx`,
+ *   STEP 2 e item 9 do topo). Logado e sem visita na URL (favorito, link colado), pede a visita
+ *   ao orquestrador (`VISIT`); se ele responder `PROFILE_UNAVAILABLE` (só cria visita nova com o
+ *   login), pede o login com o destino assinado desta página (`callPublicSignin`), apaga a sessão e
+ *   vai para o login: depois dele, a pessoa volta para a /sbxpay. Antes, logado sem visita nada era
+ *   gravado e o logo, o "Início" e o "Voltar" do cabeçalho esperavam 5 s a visita que nunca vinha
+ *   (`waitForPageVisit` em `PanelHeader.tsx`). Enquanto vai para o login, a visita anônima não é gravada.
  * - "Ainda com dúvidas?": "Fale Conosco (SAC)" abre o portal de suporte da SBX em outra aba.
  * - Textos para o Google em `sbxpay.tsx`.
  *
@@ -28,7 +35,10 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
-import { callPublicVisit, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callPublicSignin, callPublicVisit, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
+import { getDefaultSbxEnvironment } from "@/services/session";
+import { SIGNIN_ROUTE } from "@/config/routes";
+import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 
 export const Route = createLazyFileRoute("/sbxpay")({
@@ -230,18 +240,98 @@ function TariffsTable() {
 
 function SbxPayPage() {
   const navigate = useNavigate();
-  const { sessionToken, userProfile, logout } = useFinancialAuth();
+  const { sessionToken, userProfile, logout, isLoading } = useFinancialAuth();
   const { setTheme, resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const nightMode = mounted && resolvedTheme === "dark";
 
-  // Sem login e sem visita na URL: grava a visita anônima (uma vez por abertura)
+  // Visita da página (uma vez por abertura): sem login, a anônima; com login, a do orquestrador,
+  // no mesmo caminho do layout de /produtos (ver o topo do arquivo)
   const visitRequested = useRef(false);
+  // Indo para o login: não grava mais nada nesta abertura (nem a visita anônima)
+  const isRedirecting = useRef(false);
   useEffect(() => {
-    if (!mounted || sessionToken || visitRequested.current) return;
+    if (!mounted || isLoading || visitRequested.current || isRedirecting.current) return;
     const searchParams = new URLSearchParams(window.location.search);
-    // Visita anônima só vale se esta aba guardou a assinatura dela; senão, grava uma visita nova
+
+    if (sessionToken) {
+      // Com login: a visita da URL (ids completos) vale; sem ela, pede ao orquestrador
+      const visitId = searchParams.get("visit_id");
+      if (visitId && searchParams.get("visit_update_id")) return;
+      visitRequested.current = true;
+      const currentHref = window.location.href;
+      callOrchestrator(
+        {
+          action: "VISIT",
+          environment: getDefaultSbxEnvironment(),
+          target_url: "/sbxpay",
+          origin_url: currentHref,
+          ...(visitId ? { visit_id: visitId } : {}),
+          interaction_context: {
+            origin_url: currentHref,
+            ...utmFromUrl({ utm_source: "direct", utm_medium: "organic", utm_campaign: "sbxpay_direct" }),
+          },
+        },
+        "POST",
+      )
+        .then((postData) => {
+          if (postData?.url) {
+            // Visita gravada: ids no início da URL e UTMs fora (já estão na visita)
+            const visitUrl = new URL(postData.url, window.location.origin);
+            navigate({ to: visitUrl.pathname as any, search: visitSearch(postData.url) as any, replace: true });
+          } else if (postData?.fallback_url) {
+            // O servidor exigiu login: só pathname+search (nunca outro site)
+            const fallbackUrl = new URL(postData.fallback_url, window.location.origin);
+            navigate({
+              to: fallbackUrl.pathname as any,
+              search: Object.fromEntries(fallbackUrl.searchParams.entries()) as any,
+              replace: true,
+            });
+          }
+        })
+        .catch(async (caught: unknown) => {
+          const err = caught as CaughtError;
+          if (isRedirecting.current) return;
+          isRedirecting.current = true;
+          // Logado sem visita na URL: login com volta para esta página. O destino assinado é
+          // pedido antes de apagar a sessão (a `public-gateway` não usa sessão).
+          if (err?.code === "PROFILE_UNAVAILABLE") {
+            try {
+              const signinUrl = new URL(
+                await callPublicSignin({ target_url: window.location.pathname + window.location.search }),
+                window.location.origin,
+              );
+              logout();
+              navigate({
+                to: signinUrl.pathname as any,
+                search: Object.fromEntries(signinUrl.searchParams.entries()) as any,
+                replace: true,
+              });
+              return;
+            } catch (signinErr: unknown) {
+              // Sem o destino assinado, segue o caminho de sempre (abaixo). Só o código do erro.
+              console.error("[SBX Pay] Falha ao pedir o login com volta:", (signinErr as CaughtError)?.code || "sem código");
+            }
+          }
+          // Mesmo fim do layout de /produtos: apaga a sessão e vai para o login do servidor
+          logout();
+          const fallbackUrl = err?.fallback_url || err?.response?.data?.fallback_url || err?.data?.fallback_url;
+          if (fallbackUrl) {
+            const fallbackUrlObj = new URL(fallbackUrl, window.location.origin);
+            navigate({
+              to: fallbackUrlObj.pathname as any,
+              search: Object.fromEntries(fallbackUrlObj.searchParams.entries()) as any,
+              replace: true,
+            });
+          } else {
+            navigate({ to: SIGNIN_ROUTE, replace: true });
+          }
+        });
+      return;
+    }
+
+    // Sem login: visita anônima só vale se esta aba guardou a assinatura dela; senão, grava uma nova
     if (searchParams.get("visit_update_id") && visitSignatureFor(searchParams.get("visit_id"))) return;
     visitRequested.current = true;
     callPublicVisit({
@@ -258,7 +348,7 @@ function SbxPayPage() {
         // A página continua funcionando sem visita; nova tentativa na próxima abertura
         visitRequested.current = false;
       });
-  }, [mounted, sessionToken, navigate]);
+  }, [mounted, isLoading, sessionToken, navigate, logout]);
 
   return (
     <div className="min-h-screen bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 antialiased font-sans overflow-x-hidden rounded-none transition-colors">
