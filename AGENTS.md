@@ -251,12 +251,14 @@ Regras:
   `x-forwarded-for` como fonte principal (o cliente pode enviá-los). Vale para Edge Functions e
   funções do banco (regra SBXW-17).
 - **Geolocalização**: o `cf-ipcountry` só chega ao BANCO (PostgREST, ex.: `log_access_event`); nas Edge
-  Functions ele NÃO chega (diagnóstico de 2026-12-16), então visitas, simulações e consentimentos gravam
-  país "N/A" desde 2026-11-29. Cidade e estado ficam "N/A". Nunca afirmar que um cabeçalho chega sem testar
-  na própria Edge Function. O ip-api.com gratuito
-  está desativado e comentado em `_shared/infrastructure.ts`: não pode ser usado comercialmente (e só
-  HTTP, 45 consultas/min). Cidade e estado só com serviço pago contratado; nunca segurar a resposta
-  esperando geolocalização.
+  Functions ele NÃO chega (diagnóstico de 2026-12-16). Nunca afirmar que um cabeçalho chega sem testar
+  na própria Edge Function. País, estado e cidade vêm da `resolveGeoFallback` (`_shared/infrastructure.ts`,
+  ipgeolocation.io, secret `IP_GEOLOCATION_API_KEY`, desde 2026-12-17): chamada pela
+  `captureInfrastructure` na gravação de visitas, simulações e consentimentos e pelo job
+  `resolver-geo-login-history` (`log-access`) para o `login_history`. Só a FAIXA do IP sai para o
+  serviço (IPv4 com o último bloco zerado, IPv6 /48). Espera máxima de 2 s, pausa de 60 s depois de
+  falha e memória de 1 h por faixa; plano gratuito de 1.000 consultas/dia. Nunca mandar o IP completo
+  a terceiros, nunca logar a URL da consulta (leva a chave) e nunca segurar a tela esperando geo.
 - **Funções do banco documentadas no código** (obrigatório): toda função, trigger ou tabela do banco
   usada pelo código tem o SQL no comentário de cabeçalho do arquivo que a usa (ex.:
   `backoffice.users.lazy.tsx`, `backoffice.consults.lazy.tsx`, `AuthContext.tsx`,
@@ -288,7 +290,7 @@ Regras:
   `net.http_post`. `screening-daily` (todo dia às 20h de Brasília, `0 23 * * *` UTC) chama a função de
   mesmo nome com HMAC. Os três jobs usam uma chave só: `cron_signing_secret` no Vault e o mesmo valor
   no secret `CRON_SIGNING_SECRET`; a assinatura é de `cron:v1|<nome-da-função>|<horário>` (`_shared/hmac.ts`).
-  Mexer na `pg_net` para os e-mails e a geolocalização até voltar.
+  Sem a `pg_net`, os e-mails e a geolocalização param.
 
 - **`supabase/config.toml`**: nunca enviar o arquivo inteiro em zip; só a mudança pedida. As
   seções `[functions.financial-gateway-gate]`, `[functions.financial-gateway-webhook]` e

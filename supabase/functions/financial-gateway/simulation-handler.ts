@@ -77,8 +77,8 @@ export async function processSimulation(
 
   // 🚀 [PERFORMANCE]: dispara aqui SEM await — roda em paralelo com a validação
   // de integridade e o resolveOrchestratorConfigs logo abaixo (ambos round-trips
-  // de banco), em vez de bloquear a simulação inteira esperando o fallback de
-  // geo (ip-api.com) sozinho, na frente da fila. Mesmo padrão já usado no
+  // de banco), em vez de bloquear a simulação esperando a consulta de geo
+  // (`resolveGeoFallback`, até 2 s) sozinha, na frente da fila. Mesmo padrão já usado no
   // orchestrator/index.ts. Só é `await`ado lá embaixo, no primeiro ponto onde
   // `infra` é de fato consumido (insertSimulationData/updateSimulationData).
   const infraPromise = captureInfrastructure(req);

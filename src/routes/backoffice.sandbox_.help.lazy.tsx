@@ -16,7 +16,8 @@
  *   barra embaixo), cliques que esperam a visita da página e volta do login para o destino do clique de
  *   navegação (VISIT) com a sessão vencida; link direto sem visita com login de outra aba pede o
  *   login com volta para a mesma página; localização "N/A" nas Edge Functions (o `cf-ipcountry` só
- *   chega ao banco) e job de geolocalização do login marcado como desativado.
+ *   chega ao banco). Em 17/12/2026: localização de volta pelo ipgeolocation.io (só a faixa do IP),
+ *   trava de envio dos e-mails e assinaturas internas.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -710,6 +711,7 @@ function SandboxHelpPage() {
                       <><Code>CRON_SIGNING_SECRET</Code> (<Code>_shared/hmac.ts</Code>): chave única dos jobs do cron (envio de e-mails, geo dos acessos, busca diária do Screening e a continuação dela). Assina <Code>{"cron:v1|<função>|<horário>"}</Code>. <b>Espelho no Vault:</b> <Code>cron_signing_secret</Code>.</>,
                       <><Code>WEBHOOK_MASTER_SECRET</Code>: assina a URL de retorno enviada à Fandi (<Code>fandi-service.ts</Code>) e confere a volta (<Code>financial-gateway-webhook</Code>). A assinatura vai no caminho da URL.</>,
                       <><Code>FANDI_API_KEY</Code>: fornecida pela Fandi.</>,
+                      <><Code>IP_GEOLOCATION_API_KEY</Code>: chave do ipgeolocation.io (painel do serviço), usada pela <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>) na gravação de visitas, simulações e consentimentos e no job de geo do login (<Code>log-access</Code>). O serviço só aceita a chave na URL: a URL nunca vai para log. Criar direto no painel da Supabase (criar pelo Lovable regrava a lista antiga de secrets dele).</>,
                       <><Code>FLOWCREDI_API_KEY</Code>: token do Portal Parceiro da FlowCredi (Staging em dev/homol, Produção em produção). Tem validade: renovar antes de vencer. Como criar: card "Roteiro de um ambiente novo", item 2.1.</>,
                       <><Code>FLOWCREDI_WEBHOOK_SECRET</Code>: confere a assinatura (<Code>X-Flowcredi-Signature</Code>) dos avisos da FlowCredi. Diferente por ambiente. É o segredo cadastrado no webhook do Portal Parceiro (item 2.1).</>,
                       <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: envio de e-mail pela <Code>notification-gateway</Code> (remetente "Wallet SBX Serviços Financeiros"). A senha de app é segredo.</>,
@@ -832,7 +834,7 @@ function SandboxHelpPage() {
                     a: <>Criar todos da lista acima (seção "Secrets das Edge Functions"), com valores próprios do ambiente:</>,
                     bullets: [
                       <>Gerar os aleatórios (<Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
-                      <>Os de parceiro (Fandi, FlowCredi) e o SMTP vêm de quem administra cada conta.</>,
+                      <>Os de parceiro (Fandi, FlowCredi), o SMTP e a chave do ipgeolocation.io vêm de quem administra cada conta.</>,
                     ],
                   },
                   {
@@ -1071,14 +1073,15 @@ function SandboxHelpPage() {
                     ],
                   },
                   {
-                    q: "Por que a localização das visitas e simulações aparece N/A?",
-                    a: <>Desde 29/11/2026 às 18:39, país, estado e cidade das visitas, simulações e consentimentos gravam "N/A":</>,
+                    q: "De onde vem a localização das visitas e simulações?",
+                    a: <>Desde 17/12/2026, na própria gravação: a <Code>captureInfrastructure</Code> chama a <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>), que consulta o ipgeolocation.io (secret <Code>IP_GEOLOCATION_API_KEY</Code>):</>,
                     bullets: [
-                      <>Antes, vinham do ip-api.com gratuito, desligado em 29/11 porque não pode ser usado comercialmente (e era só HTTP).</>,
-                      <>A ideia era o país vir do <Code>cf-ipcountry</Code>, mas esse cabeçalho só chega ao banco. Nas Edge Functions chegam só <Code>cf-connecting-ip</Code>, <Code>cf-ray</Code>, <Code>cf-visitor</Code>, <Code>cf-worker</Code>, <Code>cf-ew-via</Code> e <Code>x-forwarded-*</Code> (diagnóstico de 16/12).</>,
-                      <>O IP continua certo em toda gravação (<Code>cf-connecting-ip</Code>); dá para descobrir o país das linhas antigas a partir dele.</>,
-                      <>O login do backoffice não é afetado: grava pelo banco, onde o país chega.</>,
-                      <>Opções sem custo, ainda não aplicadas: IPinfo Lite (só país, uso comercial permitido, com citação da fonte) ou, na produção nova, a localização da Cloudflare da Superbid lida pelo servidor do React e repassada assinada às funções.</>,
+                      <>Só a faixa do IP sai para o serviço (IPv4 com o último bloco zerado, IPv6 só os primeiros 48 bits), nunca o IP completo. O IP completo continua gravado no nosso banco.</>,
+                      <>A tela nunca fica presa: espera de no máximo 2 s; depois de uma falha (sem resposta, recusa, limite do dia) as consultas pausam por 60 s; respostas ficam 1 h na memória da função por faixa.</>,
+                      <>Sem resposta, sem cidade para a faixa, sem a chave ou IP local: grava "N/A" e segue.</>,
+                      <>Plano gratuito: 1.000 consultas por dia (zera 00:00 UTC). Passou disso, grava "N/A" até virar o dia.</>,
+                      <>O <Code>cf-ipcountry</Code> só chega ao banco. Nas Edge Functions chegam só <Code>cf-connecting-ip</Code>, <Code>cf-ray</Code>, <Code>cf-visitor</Code>, <Code>cf-worker</Code>, <Code>cf-ew-via</Code> e <Code>x-forwarded-*</Code> (diagnóstico de 16/12).</>,
+                      <>De 29/11/2026 às 18:39 até 17/12 as gravações ficaram com "N/A" (o serviço anterior não permitia uso comercial).</>,
                     ],
                   },
                   {
@@ -1087,7 +1090,8 @@ function SandboxHelpPage() {
                     bullets: [
                       <>A <Code>log_access_event</Code> grava o acesso na hora; país, estado e cidade a partir do IP são preenchidos depois, em lote, para não atrasar o login.</>,
                       <>O job chama a Edge Function <Code>log-access</Code> com HMAC (chave única dos jobs, <Code>cron_signing_secret</Code> no Vault).</>,
-                      <>Desativado desde 29/11/2026: a consulta de cidade e estado usava o ip-api.com gratuito, que não pode ser usado comercialmente. Hoje a função <Code>log-access</Code> só responde que está desativada. O job continua agendado, com a chave única do cron, até decidirmos removê-lo (<Code>select cron.unschedule('resolver-geo-login-history');</Code>) ou religar com um serviço pago.</>,
+                      <>A cada execução pega até 30 linhas de <Code>login_history</Code> com cidade "N/A" e consulta cada IP pela <Code>resolveGeoFallback</Code> (ipgeolocation.io, só a faixa do IP). Sem resposta, a linha continua "N/A" e volta na próxima execução.</>,
+                      <>Religado em 17/12/2026; de 29/11 a 17/12 ficou desativado (o serviço anterior não permitia uso comercial).</>,
                       <>O país do login do backoffice continua certo: a <Code>log_access_event</Code> roda no banco e lá o <Code>cf-ipcountry</Code> chega.</>,
                       <>Para conferir: <Code>select * from cron.job;</Code> e <Code>select * from cron.job_run_details order by start_time desc;</Code>.</>,
                       <>SQL de configuração do job no topo de <Code>log-access/index.ts</Code>.</>,
