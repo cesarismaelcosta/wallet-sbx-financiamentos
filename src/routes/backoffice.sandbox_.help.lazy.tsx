@@ -699,7 +699,7 @@ function SandboxHelpPage() {
                       <><Code>SUPABASE_URL</Code>: endereço da API do projeto.</>,
                       <><Code>SUPABASE_SECRET_KEYS</Code>: chave secreta nova (<Code>sb_secret_...</Code>), em JSON; usamos a <Code>"default"</Code>. Acesso total, ignora RLS: o segredo mais crítico. Lida só em <Code>_shared/supabase-keys.ts</Code>. Nunca vai para log nem para o navegador.</>,
                       <><Code>SUPABASE_PUBLISHABLE_KEYS</Code>: chave pública nova (<Code>sb_publishable_...</Code>), em JSON; usamos a <Code>"default"</Code>. Confere o login do backoffice (<Code>auth.getUser</Code>) e vai no cabeçalho <Code>apikey</Code> quando uma função chama outra. Lida só em <Code>_shared/supabase-keys.ts</Code>.</>,
-                      <><Code>SUPABASE_ANON_KEY</Code> e <Code>SUPABASE_SERVICE_ROLE_KEY</Code>: chaves antigas, descontinuadas pelo Supabase (fim previsto para o início de 2027). As funções não usam mais. Só a <Code>_shared/auth.ts</Code> ainda reconhece a pública antiga, porque o front ainda a envia; sai quando o front trocar.</>,
+                      <><Code>SUPABASE_ANON_KEY</Code> e <Code>SUPABASE_SERVICE_ROLE_KEY</Code>: chaves antigas, descontinuadas pelo Supabase (fim previsto para o início de 2027). Nem as funções nem o front usam mais. Podem ser desligadas no painel (Project Settings → API Keys, aba das chaves antigas).</>,
                       <><Code>SUPABASE_DB_URL</Code>: conexão direta como postgres. Sem uso (o código usa <Code>DB_POOLER_URL</Code>).</>,
                     ],
                   },

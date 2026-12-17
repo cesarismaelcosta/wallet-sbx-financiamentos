@@ -25,21 +25,12 @@ import { verifySessionToken } from "./jwt.ts";
 import { debugLog } from "./logger.ts";
 
 /**
- * A chave do `Authorization` é a chave pública do projeto, e não uma sessão: chave `sb_publishable_`
- * ou JWT do Supabase com `role` "anon" (lido sem validar a assinatura, só para descartar; a sessão
- * continua validada por `verifySessionToken`).
+ * A chave do `Authorization` é a chave pública do projeto (`sb_publishable_`), e não uma sessão.
+ * Só a chave nova é reconhecida: a antiga (anon, JWT) foi descontinuada pelo Supabase e o front
+ * não a envia mais (`src/lib/supabase-public-key.ts`). A sessão é validada por `verifySessionToken`.
  */
 function isProjectPublicKey(token: string): boolean {
-  if (token === Deno.env.get("SUPABASE_ANON_KEY") || token.startsWith("sb_publishable_")) return true;
-  try {
-    const payloadPart = token.split(".")[1];
-    if (!payloadPart) return false;
-    const base64 = payloadPart.replace(/-/g, "+").replace(/_/g, "/");
-    const payload = JSON.parse(atob(base64 + "=".repeat((4 - (base64.length % 4)) % 4)));
-    return payload?.role === "anon";
-  } catch {
-    return false;
-  }
+  return token.startsWith("sb_publishable_");
 }
 
 export interface AuthContext {
