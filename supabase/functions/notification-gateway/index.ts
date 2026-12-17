@@ -27,6 +27,7 @@ import { verifyInternalCall } from "../_shared/internal-signature.ts";
  */
 import { logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 /**
  * Anexo só do bucket `logos`, com nome simples (letras, números, ponto, hífen, sublinhado).
@@ -52,10 +53,10 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
   }
 
   // 2. INICIALIZAÇÃO DO SUPABASE
-  // Utiliza a Service Role Key para ignorar RLS durante as operações de sistema (Outbox/Histórico)
+  // Usa a chave secreta (_shared/supabase-keys.ts) para ignorar RLS durante as operações de sistema (Outbox/Histórico)
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
-    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    getSupabaseSecretKey()
   );
 
   // Variável extraída para o escopo superior para garantir rastreabilidade no bloco catch

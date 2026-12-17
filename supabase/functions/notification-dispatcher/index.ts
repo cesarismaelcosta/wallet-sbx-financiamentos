@@ -8,7 +8,7 @@
  * trava cada um em 'sending' antes de enviar (`notification-gateway/index.ts`).
  * 2. GATILHO (CRON JOB):
  * Deve ser configurado no Supabase para rodar a cada 1 minuto, autenticando
- * via assinatura HMAC (ver bloco de setup abaixo) — NÃO com a service_role key.
+ * via assinatura HMAC (ver bloco de setup abaixo) — NÃO com a chave secreta da Supabase.
  * * 3. SEGURANÇA: A autenticação do chamador (o cron) é validada de forma
  * centralizada pelo wrapper `withSecurity` (`_shared/server.ts`), através do
  * campo `requiresHmac` configurado em `_shared/registry.ts` para esta função.
@@ -129,6 +129,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { signInternalCall } from "../_shared/internal-signature.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 // Teto de itens processados por execução do cron (roda a cada minuto —
 // não faz sentido uma única chamada tentar drenar uma fila acumulada inteira).
@@ -158,7 +159,7 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
-    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+    getSupabaseSecretKey()
   );
 
   try {

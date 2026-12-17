@@ -141,6 +141,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { resolveGeoFallback } from "../_shared/infrastructure.ts";
 import { debugLog } from "../_shared/logger.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 // Teto de linhas processadas por execução (roda a cada 5 min — não precisa
 // tentar drenar uma fila acumulada inteira numa única chamada).
@@ -149,7 +150,7 @@ const BATCH_LIMIT = 30;
 // notification-dispatcher: nem serializa tudo, nem estoura em rajada).
 const CONCURRENCY = 5;
 
-const supabaseAdmin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+const supabaseAdmin = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
 
 /** Executa `worker` sobre `items` respeitando um teto de concorrência. */
 async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {

@@ -62,6 +62,7 @@ import type { BFFUserProfile, UpstreamDocument, UpstreamPhone } from "../_shared
 
 // ✨ IMPORT DO CARTÓRIO (Zero-Trust Navigation)
 import { verifySigninParameters, signS2SEntity } from "../_shared/s2s.ts";
+import { getSupabasePublishableKey } from "../_shared/supabase-keys.ts";
 
 const ENV_URLS = {
   production: "https://api.s4bdigital.net",
@@ -377,7 +378,7 @@ serve(
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": `Bearer ${Deno.env.get("SUPABASE_ANON_KEY")}`,
+            apikey: getSupabasePublishableKey(),
             "x-session-token": tokenData.session_token,
             "x-original-url": safeOriginUrl,
             // IP do usuário assinado — o orchestrator só confia nele com assinatura válida
@@ -440,7 +441,7 @@ serve(
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "Authorization": `Bearer ${Deno.env.get("SUPABASE_ANON_KEY")}`,
+            apikey: getSupabasePublishableKey(),
             "x-session-token": tokenData.session_token, 
             "x-original-url": safeOriginUrl,
             // IP do usuário assinado — o orchestrator só confia nele com assinatura válida

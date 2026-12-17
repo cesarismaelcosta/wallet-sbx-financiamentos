@@ -78,6 +78,7 @@ type GatePayload = {
   [key: string]: unknown;
 };
 import { signS2SEntity, signSigninParameters } from "../_shared/s2s.ts";
+import { getSupabasePublishableKey, getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 const ENV_URLS = {
   production: {
@@ -453,7 +454,7 @@ serve(
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${Deno.env.get("SUPABASE_ANON_KEY")}`,
+          apikey: getSupabasePublishableKey(),
           "x-session-token": finalJwt,
           "x-original-url": return_uri as string,
           "x-auth-fallback-url": loginFallbackUrl,
@@ -613,7 +614,7 @@ async function alertGateError(
     if (value !== undefined && value !== null && value !== "") details[key] = value;
   }
   try {
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
       auth: { persistSession: false },
     });
     await sendSystemAlert(supabase, {

@@ -697,8 +697,9 @@ function SandboxHelpPage() {
                     a: <>Já existem em toda Edge Function:</>,
                     bullets: [
                       <><Code>SUPABASE_URL</Code>: endereço da API do projeto.</>,
-                      <><Code>SUPABASE_ANON_KEY</Code>: chave pública. Não é sessão: a <Code>_shared/auth.ts</Code> a ignora no Authorization.</>,
-                      <><Code>SUPABASE_SERVICE_ROLE_KEY</Code>: acesso total, ignora RLS. O segredo mais crítico; trocar ("Roll" no painel) exige publicar de novo quase todas as funções.</>,
+                      <><Code>SUPABASE_SECRET_KEYS</Code>: chave secreta nova (<Code>sb_secret_...</Code>), em JSON; usamos a <Code>"default"</Code>. Acesso total, ignora RLS: o segredo mais crítico. Lida só em <Code>_shared/supabase-keys.ts</Code>. Nunca vai para log nem para o navegador.</>,
+                      <><Code>SUPABASE_PUBLISHABLE_KEYS</Code>: chave pública nova (<Code>sb_publishable_...</Code>), em JSON; usamos a <Code>"default"</Code>. Confere o login do backoffice (<Code>auth.getUser</Code>) e vai no cabeçalho <Code>apikey</Code> quando uma função chama outra. Lida só em <Code>_shared/supabase-keys.ts</Code>.</>,
+                      <><Code>SUPABASE_ANON_KEY</Code> e <Code>SUPABASE_SERVICE_ROLE_KEY</Code>: chaves antigas, descontinuadas pelo Supabase (fim previsto para o início de 2027). As funções não usam mais. Só a <Code>_shared/auth.ts</Code> ainda reconhece a pública antiga, porque o front ainda a envia; sai quando o front trocar.</>,
                       <><Code>SUPABASE_DB_URL</Code>: conexão direta como postgres. Sem uso (o código usa <Code>DB_POOLER_URL</Code>).</>,
                     ],
                   },
@@ -737,7 +738,7 @@ function SandboxHelpPage() {
                     q: ".env do front",
                     a: <>Configuração pública, lida no build do Vite:</>,
                     bullets: [
-                      <><Code>VITE_SUPABASE_URL</Code>, <Code>VITE_SUPABASE_ANON_KEY</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code>: projeto do ambiente (painel: Project Settings → API). A chave é a pública.</>,
+                      <><Code>VITE_SUPABASE_URL</Code>, <Code>VITE_SUPABASE_ANON_KEY</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code>: projeto do ambiente (painel: Project Settings → API). A chave é a pública. Hoje ainda é a pública antiga (anon); a troca para a publishable nova está pendente no front.</>,
                       <><Code>VITE_SBX_ENVIRONMENT</Code>: trava o ambiente da Superbid no login do cliente (<Code>getDefaultSbxEnvironment</Code> e <Code>isEnvironmentLocked</Code>, <Code>src/services/session.ts</Code>). <b>Dev e homologação: não usar</b>, para poder testar staging e produção. <b>Produção: obrigatório, com <Code>production</Code></b>; preenchida, o login usa esse ambiente e não deixa trocar. O Sandbox sempre pergunta o ambiente, de propósito: é a ferramenta de teste.</>,
                     ],
                   },
@@ -829,6 +830,7 @@ function SandboxHelpPage() {
                       <>1.2. Gerar a senha: <Code>{"select encode(gen_random_bytes(24), 'hex') as senha;"}</Code> e copiar o resultado (48 letras e números, sem símbolo: não precisa tratar nada na URL).</>,
                       <>1.3. Dar a senha ao usuário: <Code>{"alter role db_edge_worker with password '<senha>';"}</Code></>,
                       <>1.4. Conferir: <Code>{"select rolcanlogin, rolbypassrls from pg_roles where rolname = 'db_edge_worker';"}</Code> mostra os dois <Code>true</Code>. O BYPASSRLS é obrigatório: sem ele as funções não gravam visitas nem simulações. Se vier <Code>false</Code>: <Code>{"alter role db_edge_worker bypassrls;"}</Code></>,
+                      <>Chaves do Supabase: não criar nada. Todo projeto já traz <Code>SUPABASE_SECRET_KEYS</Code> e <Code>SUPABASE_PUBLISHABLE_KEYS</Code> (chaves novas, que as funções usam). Conferir: painel → Project Settings → API Keys mostra uma chave publishable e uma secret chamadas <Code>default</Code>, e <Code>{"supabase secrets list --project-ref <ref>"}</Code> mostra os dois nomes. Sem elas as funções param com erro claro (não voltam para as chaves antigas).</>,
                       <>Conferir no <Code>supabase/config.toml</Code> o <Code>verify_jwt = false</Code> de <Code>financial-gateway-gate</Code>, <Code>financial-gateway-webhook</Code>, <Code>manage-backoffice-users</Code> e <Code>screening-daily</Code>.</>,
                     ],
                   },

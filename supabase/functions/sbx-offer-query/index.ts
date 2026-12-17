@@ -49,6 +49,7 @@ import {
   readOfferQueryParams,
   type OfferQueryError,
 } from "../_shared/offer-query.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 serve(
   withSecurity("sbx-offer-query", async (req: Request, ctx?: RequestContext) => {
@@ -64,7 +65,7 @@ serve(
     const environment = auth?.environment === "production" ? "production" : "staging";
 
     // Cliente com service role (leitura de orchestrator_configs, category_types e simulations)
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
       auth: { persistSession: false },
     });
 

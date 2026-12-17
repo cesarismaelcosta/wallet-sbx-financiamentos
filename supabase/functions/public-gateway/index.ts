@@ -55,6 +55,7 @@ import {
   readOfferQueryParams,
   type OfferQueryError,
 } from "../_shared/offer-query.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 /** Tamanho máximo dos textos gravados na visita (UTMs e URLs). */
 const MAX_UTM_LENGTH = 100;
@@ -112,7 +113,7 @@ function toRelativePath(url: string): string {
 
 /** Cliente Supabase com service role, só para leitura de configuração (home e ofertas). */
 function configReader() {
-  return createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  return createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
     auth: { persistSession: false },
   });
 }

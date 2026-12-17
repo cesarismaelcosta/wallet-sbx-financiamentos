@@ -56,6 +56,7 @@ import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { debugLog } from "../_shared/logger.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
 import { resolveHomeProducts } from "../_shared/home-products.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 /**
  * ============================================================================
@@ -181,7 +182,7 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
     // =========================================================================
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      getSupabaseSecretKey(),
       { auth: { persistSession: false } }
     );
 

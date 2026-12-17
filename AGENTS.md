@@ -212,6 +212,11 @@ Regras:
   `case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end`. A Edge Function
   `manage-backoffice-users` aplica a mesma regra (`isGoogleSession`). Função nova do backoffice:
   use `current_backoffice_actor()` em vez de ler o e-mail do token direto.
+- **Chaves do Supabase nas Edge Functions**: só pelas chaves novas, via `_shared/supabase-keys.ts`
+  (`getSupabaseSecretKey()` lê `SUPABASE_SECRET_KEYS`, `getSupabasePublishableKey()` lê
+  `SUPABASE_PUBLISHABLE_KEYS`, ambas na chave `"default"`). Nunca ler `SUPABASE_SERVICE_ROLE_KEY`
+  nem `SUPABASE_ANON_KEY` (descontinuadas). A chave nova não é JWT: entre funções vai no cabeçalho
+  `apikey`, nunca em `Authorization: Bearer`. Nunca logar nem mandar ao navegador.
 - **Segredos fora do banco e do log**: todo `raw_payload` gravado passa por `stripSecrets`
   (`_shared/strip-secrets.ts`), que troca por "[OCULTO]" só os campos de segredo (`chaveAcesso`,
   `urlCallback`, tokens, `authorization`, `signature`, senhas) e mantém o resto (pedido e resposta

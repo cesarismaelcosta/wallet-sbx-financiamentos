@@ -52,9 +52,10 @@ import { withSecurity } from "../_shared/server.ts";
 import { sql } from "../_shared/db.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { continueScreeningRun, runInBackground, startScreeningRun } from "../_shared/screening-run.ts";
+import { getSupabasePublishableKey } from "../_shared/supabase-keys.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+const PUBLISHABLE_KEY = getSupabasePublishableKey();
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Perfis que podem disparar a busca. */
 const RUNNER_ROLES = ["admin", "manager"];
@@ -79,7 +80,7 @@ function isGoogleSession(token: string): boolean {
 async function ensureRunner(authHeader: string | null) {
   if (!authHeader) return { ok: false as const, status: 401, error: "unauthenticated" };
   const token = authHeader.replace(/bearer\s+/i, "").trim();
-  const userClient = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const userClient = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: { user }, error } = await userClient.auth.getUser(token);
   if (error || !user?.email) return { ok: false as const, status: 401, error: "unauthenticated" };
   if (!isGoogleSession(token)) return { ok: false as const, status: 403, error: "google_only" };

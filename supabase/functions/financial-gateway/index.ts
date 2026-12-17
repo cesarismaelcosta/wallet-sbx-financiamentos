@@ -51,6 +51,7 @@ import { sql } from "../_shared/db.ts";
 import type { SimulationPayload } from "../_shared/types.ts";
 
 import { getSafeRedirectUrl } from "../_shared/security.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestContext) => {
   // Descoberta da Origem da Navegação (Usado para o Fallback de Erro)
@@ -81,7 +82,7 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
     // =========================================================================
 
     // Cliente Supabase Service Role necessário para validações que requerem Bypass de RLS
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
       auth: { persistSession: false },
     });
 

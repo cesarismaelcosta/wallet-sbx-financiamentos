@@ -151,7 +151,8 @@
  * como indisponível (ver [FAIL-CLOSED] abaixo).
  *
  * [FAIL-CLOSED - 2026-10-01]: se a checagem falhar por qualquer motivo (banco
- * fora do ar, timeout de RATE_LIMIT_TIMEOUT_MS, SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY
+ * fora do ar, timeout de RATE_LIMIT_TIMEOUT_MS, SUPABASE_URL ou chave secreta
+ * (`SUPABASE_SECRET_KEYS`, `supabase-keys.ts`)
  * ausentes, falta de grant, etc.), retorna `null` e o wrapper (`server.ts`)
  * RECUSA a requisição com 503. Antes era fail-open (liberava tudo); mudou porque
  * a própria requisição também depende do banco -- liberar não ganhava
@@ -177,7 +178,7 @@
 // Pela API, a function não abre nem segura conexão nenhuma: o PostgREST tem o
 // próprio pool, sempre aberto, e empresta uma conexão por milissegundos.
 //
-// Segurança: chamada com a SERVICE_ROLE_KEY (secret do servidor, nunca vai ao
+// Segurança: chamada com a chave secreta (`sb_secret_`, papel service_role; secret do servidor, nunca vai ao
 // navegador). A function SQL roda como quem chama (não é SECURITY DEFINER) e
 // as tabelas têm RLS e só a política restritiva "Sem_Acesso_Direto" -- `anon`/`authenticated` não gravam nelas
 // nem via RPC. Mesmo assim, a execução da function é restrita à service_role:
@@ -187,15 +188,23 @@
 //
 // RATE_LIMIT_TIMEOUT_MS: quanto esperamos o banco antes de considerar a checagem indisponível (503).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getSupabaseSecretKey } from "./supabase-keys.ts";
 
 const RATE_LIMIT_TIMEOUT_MS = 10000;
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL");
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+// Chave secreta nova (supabase-keys.ts); ausente vira null e a checagem fica indisponível (503).
+const secretKey = (() => {
+  try {
+    return getSupabaseSecretKey();
+  } catch {
+    return null;
+  }
+})();
 
 // Cliente HTTP (fetch) -- não mantém conexão com o banco.
-const rateLimitClient = supabaseUrl && serviceRoleKey
-  ? createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } })
+const rateLimitClient = supabaseUrl && secretKey
+  ? createClient(supabaseUrl, secretKey, { auth: { persistSession: false } })
   : null;
 
 /**
@@ -212,7 +221,7 @@ export async function checkRateLimit(
   windowSeconds: number,
 ): Promise<boolean | null> {
   if (!rateLimitClient) {
-    console.error("[rate-limit] SUPABASE_URL/SERVICE_ROLE_KEY ausentes -- checagem indisponível (503).");
+    console.error("[rate-limit] SUPABASE_URL ou chave secreta ausentes -- checagem indisponível (503).");
     return null;
   }
 

@@ -20,6 +20,7 @@ import { generateSignature } from "../_shared/crypto.ts";
  */
 import { debugLog, logError } from "../_shared/logger.ts";
 import type { OriginDetails } from "../_shared/types.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 /** Simulação devolvida pela Fandi no webhook (PascalCase ou camelCase). */
 type FandiWebhookSimulacao = {
@@ -196,7 +197,7 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
 
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+    getSupabaseSecretKey()
   );
 
   // Removido o .maybeSingle(). Agora tratamos como array, impossível dar PGRST116.

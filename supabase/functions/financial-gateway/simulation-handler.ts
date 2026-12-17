@@ -49,10 +49,11 @@ import { processFlowcrediHomeEquity } from "./flowcredi-home-equity-service.ts";
 import { processFlowcrediAutoEquity } from "./flowcredi-auto-equity-service.ts";
 import { isFlowBusinessError } from "./flowcredi-service.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
-  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+  getSupabaseSecretKey()
 );
 
 /**

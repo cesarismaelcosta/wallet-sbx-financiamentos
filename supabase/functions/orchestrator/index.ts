@@ -49,6 +49,7 @@ import { getSafeRedirectUrl } from "../_shared/security.ts";
 import { verifyS2SEntity } from "../_shared/s2s.ts";
 
 import type { OrchestratorPayload, ThinPayload } from "../_shared/types.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 /**
  * ============================================================================
@@ -200,7 +201,7 @@ serve(
     const globalFallbackUrl = getSafeRedirectUrl(req.headers.get("x-original-url") || "/");
 
     try {
-      const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+      const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
         auth: { persistSession: false },
       });
 

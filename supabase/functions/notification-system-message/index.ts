@@ -20,9 +20,17 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { dispatchSystemAlert } from "../_shared/alert.ts";
 import { debugLog } from "../_shared/logger.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
-const SUPABASE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+// Chave secreta nova (_shared/supabase-keys.ts); ausente vira null e a chamada responde 500.
+const SUPABASE_KEY = (() => {
+  try {
+    return getSupabaseSecretKey();
+  } catch {
+    return null;
+  }
+})();
 
 serve(withSecurity('notification-system-message', async (req: Request, ctx?: RequestContext) => {
   // -----------------------------------------------------------------------

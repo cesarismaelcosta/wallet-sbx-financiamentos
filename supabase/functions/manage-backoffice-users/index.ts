@@ -63,13 +63,14 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { queueAccessEmail } from "../_shared/backoffice-access-email.ts";
+import { getSupabasePublishableKey, getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+const SECRET_KEY = getSupabaseSecretKey();
+const PUBLISHABLE_KEY = getSupabasePublishableKey();
 
 // Cliente administrativo restrito ao escopo do servidor
-const adminClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+const adminClient = createClient(SUPABASE_URL, SECRET_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
@@ -204,7 +205,7 @@ async function adminEmails(): Promise<string[]> {
 async function ensureRequester(authHeader: string | null) {
   if (!authHeader) return { ok: false as const, status: 401, error: "missing_authorization" };
   const token = authHeader.replace(/bearer\s+/i, "").trim();
-  const userClient = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const userClient = createClient(SUPABASE_URL, PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: { user }, error } = await userClient.auth.getUser(token);
   if (error || !user?.email) return { ok: false as const, status: 401, error: "unauthenticated" };
   if (!isGoogleSession(token)) return { ok: false as const, status: 403, error: "google_only" };
@@ -278,7 +279,7 @@ async function ensureAdmin(authHeader: string | null) {
   
   const token = authHeader.replace(/bearer\s+/i, "").trim();
   
-  const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+  const userClient = createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   
@@ -619,4 +620,4 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
     default:
       return { status: 400, data: { error: "unknown_action" } };
   }
-}));
+}));
