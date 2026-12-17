@@ -416,7 +416,7 @@ entrypoint = "./functions/notification-gateway/index.ts"
 
 [functions.sbx-auth]
 enabled = true
-verify_jwt = true
+verify_jwt = false
 import_map = "./functions/sbx-auth/deno.json"
 # Uncomment to specify a custom file path to the entrypoint.
 # Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
@@ -427,7 +427,7 @@ entrypoint = "./functions/sbx-auth/index.ts"
 
 [functions.sbx-offer]
 enabled = true
-verify_jwt = true
+verify_jwt = false
 import_map = "./functions/sbx-offer/deno.json"
 # Uncomment to specify a custom file path to the entrypoint.
 # Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
@@ -438,7 +438,7 @@ entrypoint = "./functions/sbx-offer/index.ts"
 
 [functions.notification-system-message]
 enabled = true
-verify_jwt = true
+verify_jwt = false
 import_map = "./functions/notification-system-message/deno.json"
 # Uncomment to specify a custom file path to the entrypoint.
 # Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
@@ -449,7 +449,7 @@ entrypoint = "./functions/notification-system-message/index.ts"
 
 [functions.sbx-auth-exchange]
 enabled = true
-verify_jwt = true
+verify_jwt = false
 import_map = "./functions/sbx-auth-exchange/deno.json"
 # Uncomment to specify a custom file path to the entrypoint.
 # Supported file extensions are: .ts, .js, .mjs, .jsx, .tsx
@@ -481,3 +481,15 @@ entrypoint = "./functions/manage-backoffice-users/index.ts"
 enabled = true
 verify_jwt = false
 entrypoint = "./functions/screening-daily/index.ts"
+
+[functions.sbx-event]
+enabled = true
+verify_jwt = false
+
+[functions.sbx-offer-query]
+enabled = true
+verify_jwt = false
+
+[functions.public-gateway]
+enabled = true
+verify_jwt = false

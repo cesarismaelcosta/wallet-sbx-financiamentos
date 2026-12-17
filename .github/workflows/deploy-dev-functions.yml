@@ -35,7 +35,8 @@ env:
   NO_VERIFY_JWT: >-
     financial-gateway financial-gateway-gate financial-gateway-webhook log-access
     manage-backoffice-users notification-dispatcher notification-gateway orchestrator
-    orchestrator-configs screening-daily
+    orchestrator-configs screening-daily notification-system-message public-gateway sbx-auth
+    sbx-auth-exchange sbx-event sbx-offer sbx-offer-query
 
 jobs:
   deploy:
