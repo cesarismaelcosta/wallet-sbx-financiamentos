@@ -706,7 +706,7 @@ function SandboxHelpPage() {
                     q: "Secrets das Edge Functions (configurar em cada ambiente)",
                     a: <>Nome · para que serve · quem usa · cuidado:</>,
                     bullets: [
-                      <><Code>DB_POOLER_URL</Code>: conexão pelo Transaction Pooler como <Code>db_edge_worker</Code> (não como postgres). Usado por <Code>_shared/db.ts</Code> (gravações da simulação, public-gateway, sbx-auth, screening). A senha é a do papel <Code>db_edge_worker</Code>; o comando de criação do papel está no topo de <Code>_shared/db.ts</Code>.</>,
+                      <><Code>DB_POOLER_URL</Code>: conexão pelo Transaction Pooler como <Code>db_edge_worker</Code> (não como postgres). Usado por <Code>_shared/db.ts</Code> (gravações da simulação, public-gateway, sbx-auth, screening). Como montar: "Roteiro de um ambiente novo", itens 1 e 1.1.</>,
                       <><Code>SIGNING_SECRET</Code> (lido só em <Code>_shared/signing-secret.ts</Code>): assina a sessão do cliente (<Code>_shared/jwt.ts</Code>), o destino do login e o perfil entre funções (<Code>_shared/s2s.ts</Code>) e a visita anônima (<Code>_shared/visit-signature.ts</Code>, prefixo <Code>visit:</Code>) e o IP do usuário entre funções (<Code>_shared/client-ip.ts</Code>, prefixo <Code>client-ip:v1</Code>) e a chamada da <Code>notification-dispatcher</Code> para a <Code>notification-gateway</Code> (<Code>_shared/internal-signature.ts</Code>, prefixo <Code>notify:</Code>: assina a hora e o corpo, vale 60 s). Precisa estar cadastrado antes de publicar as funções. Trocar o valor desloga todo mundo e invalida as visitas anônimas em andamento: só com suspeita de vazamento.</>,
                       <><Code>CRON_SIGNING_SECRET</Code> (<Code>_shared/hmac.ts</Code>): chave única dos jobs do cron (envio de e-mails, geo dos acessos, busca diária do Screening e a continuação dela). Assina <Code>{"cron:v1|<função>|<horário>"}</Code>. <b>Espelho no Vault:</b> <Code>cron_signing_secret</Code>.</>,
                       <><Code>WEBHOOK_MASTER_SECRET</Code>: assina a URL de retorno enviada à Fandi (<Code>fandi-service.ts</Code>) e confere a volta (<Code>financial-gateway-webhook</Code>). A assinatura vai no caminho da URL.</>,
@@ -778,7 +778,7 @@ function SandboxHelpPage() {
                       <><b>Redirect URLs</b> (Authentication → URL Configuration): <Code>{"<origem>/backoffice/login"}</Code> e <Code>{"<origem>/backoffice/screening/login"}</Code>. Conferir no painel: é o que mais quebra o login.</>,
                       <><b>Front:</b> <Code>AuthContext.tsx</Code> e <Code>ScreeningAuthContext.tsx</Code> chamam <Code>{'signInWithSSO({ domain: "superbid.net" })'}</Code> e voltam para <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code>; as telas de login falam de SSO (sem o logo do Google). Erro <Code>saml_only</Code> em <Code>screening-api.ts</Code>.</>,
                       <><b>Edge Functions:</b> <Code>manage-backoffice-users</Code>, <Code>screening-run</Code>, <Code>fipe-lookup</Code> e <Code>screening-financing</Code> usam <Code>isSamlSession</Code> (em dev, <Code>isGoogleSession</Code>).</>,
-                      <><b>Banco:</b> exigem <Code>{'amr @> [{"method":"sso/saml"}]'}</Code> as funções <Code>check_user_role</Code>, <Code>current_backoffice_actor</Code>, <Code>get_backoffice_session</Code>, <Code>is_current_user_backoffice</Code>, <Code>is_current_user_backoffice_admin</Code> (SQL <Code>20261130120000_backoffice_login_saml</Code>), <Code>current_screening_actor</Code> e <Code>get_screening_session</Code> (pacote do Screening). Em dev exigem Google (<Code>oauth</Code>).</>,
+                      <><b>Banco:</b> exigem <Code>{'amr @> [{"method":"sso/saml"}]'}</Code> as funções <Code>check_user_role</Code>, <Code>current_backoffice_actor</Code>, <Code>get_backoffice_session</Code>, <Code>is_current_user_backoffice</Code>, <Code>is_current_user_backoffice_admin</Code> (SQL 30/11/2026), <Code>current_screening_actor</Code> e <Code>get_screening_session</Code> (pacote do Screening). Em dev exigem Google (<Code>oauth</Code>).</>,
                     ],
                   },
                   {
@@ -821,20 +821,40 @@ function SandboxHelpPage() {
                 description="O que configurar fora do código, na ordem. Nenhum valor real aparece aqui: gere cada um na hora."
                 items={[
                   {
-                    q: "1. Banco e permissões",
-                    a: <>Estrutura e acesso das funções:</>,
+                    q: "1. Banco: estrutura e usuário das funções (db_edge_worker)",
+                    a: <>Todo SQL deste roteiro roda no <b>SQL Editor do projeto do ambiente</b>: menu lateral → SQL Editor → New query → colar → Run. Antes de rodar, confira se o endereço do navegador mostra o ref do ambiente certo. Não salve como snippet as consultas que têm senha ou chave, e apague o texto depois.</>,
                     bullets: [
-                      <>Aplicar as migrações (<Code>supabase db push</Code>). Não editar migração já aplicada.</>,
-                      <>Criar o papel <Code>db_edge_worker</Code> com senha gerada na hora (comando e grants no topo de <Code>_shared/db.ts</Code>) e montar o <Code>DB_POOLER_URL</Code> com essa senha.</>,
+                      <>1.1. Criar a estrutura do banco: o <Code>supabase db push</Code> roda, em ordem, os arquivos SQL da pasta <Code>supabase/migrations</Code>. O primeiro é o baseline (<Code>20261217210000_baseline.sql</Code>, tirado de homologação em 17/12/2026): cria tabelas, funções, políticas, gatilhos, permissões, extensões e o usuário <Code>db_edge_worker</Code>. Esse usuário nasce <b>sem senha</b> (senha não fica em arquivo); os passos 1.2 e 1.3 completam.</>,
+                      <>Como rodar o 1.1: a CLI 3 recusa o <Code>supabase/config.toml</Code> do projeto (seção <Code>[inbucket]</Code>). Crie uma pasta temporária fora do projeto com <Code>supabase/config.toml</Code> contendo só <Code>{'project_id = "<ref>"'}</Code> e uma cópia da pasta <Code>supabase/migrations</Code>; dentro dela rode <Code>{"supabase db push --project-ref <ref>"}</Code>. Sem a CLI: abrir o arquivo do baseline, copiar tudo e rodar no SQL Editor.</>,
+                      <>1.2. Gerar a senha: <Code>{"select encode(gen_random_bytes(24), 'hex') as senha;"}</Code> e copiar o resultado (48 letras e números, sem símbolo: não precisa tratar nada na URL).</>,
+                      <>1.3. Dar a senha ao usuário: <Code>{"alter role db_edge_worker with password '<senha>';"}</Code></>,
+                      <>1.4. Conferir: <Code>{"select rolcanlogin, rolbypassrls from pg_roles where rolname = 'db_edge_worker';"}</Code> mostra os dois <Code>true</Code>. O BYPASSRLS é obrigatório: sem ele as funções não gravam visitas nem simulações. Se vier <Code>false</Code>: <Code>{"alter role db_edge_worker bypassrls;"}</Code></>,
                       <>Conferir no <Code>supabase/config.toml</Code> o <Code>verify_jwt = false</Code> de <Code>financial-gateway-gate</Code>, <Code>financial-gateway-webhook</Code>, <Code>manage-backoffice-users</Code> e <Code>screening-daily</Code>.</>,
                     ],
                   },
                   {
-                    q: "2. Secrets das Edge Functions",
-                    a: <>Criar todos da lista acima (seção "Secrets das Edge Functions"), com valores próprios do ambiente:</>,
+                    q: "1.1. DB_POOLER_URL (como as funções entram no banco)",
+                    a: <>Secret das Edge Functions, sem espelho no Vault. Formato: <Code>{"postgresql://db_edge_worker.<ref>:<senha>@<host-do-pooler>:6543/postgres"}</Code></>,
                     bullets: [
-                      <>Gerar os aleatórios (<Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
-                      <>Os de parceiro (Fandi, FlowCredi), o SMTP e a chave do ipgeolocation.io vêm de quem administra cada conta.</>,
+                      <>Onde pegar o host: no painel do projeto, botão <b>Connect</b> (topo) → Connection string → Method: <b>Transaction pooler</b>. Copie a linha.</>,
+                      <>Na linha copiada: troque <Code>{"postgres.<ref>"}</Code> por <Code>{"db_edge_worker.<ref>"}</Code> e <Code>[YOUR-PASSWORD]</Code> pela senha do item 1.2. Host e porta 6543 ficam como vieram. Nunca copie de outro ambiente: cada projeto tem ref e host próprios.</>,
+                      <>Gravar como <Code>DB_POOLER_URL</Code> (item 2). Vale na próxima chamada, sem publicar de novo.</>,
+                      <>Não clique em "Reset database password" nessa tela: ele troca a senha do <Code>postgres</Code>, não a do <Code>db_edge_worker</Code>.</>,
+                      <>Trocar a senha depois: rodar o <Code>alter role</Code> do item 1.3 com a senha nova e atualizar o secret logo em seguida. Até atualizar, as funções não conectam.</>,
+                    ],
+                  },
+                  {
+                    q: "2. Secrets das Edge Functions: como criar",
+                    a: <>Criar todos da lista "Secrets das Edge Functions" (card "Lista completa"). Cada ambiente tem os seus valores: nunca copiar de outro ambiente.</>,
+                    bullets: [
+                      <>Pelo painel: menu lateral → Edge Functions → Secrets → Add new secret → Name (exatamente como na lista) e Value → Save. Para trocar, editar o existente. Vale na próxima chamada, sem publicar de novo.</>,
+                      <>Pela CLI (opcional): criar, <b>fora da pasta do projeto</b>, um arquivo de texto com uma linha por secret (<Code>NOME=valor</Code>), rodar <Code>{"supabase secrets set --env-file <arquivo> --project-ref <ref>"}</Code> e apagar o arquivo. Não usar <Code>supabase secrets set NOME=valor</Code> direto: o valor fica no histórico do terminal.</>,
+                      <>Conferir: <Code>{"supabase secrets list --project-ref <ref>"}</Code> (mostra só os nomes) ou a lista no painel.</>,
+                      <>Não criar pelo Lovable: ele regrava no Supabase a lista antiga de secrets dele. Nunca colar valor em chat, e-mail ou arquivo do repositório.</>,
+                      <>Formato: <Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>: gerar cada um com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> (64 letras e números), um valor diferente para cada. A <Code>CRON_SIGNING_SECRET</Code> é a única com espelho no Vault (item 3).</>,
+                      <><Code>DB_POOLER_URL</Code>: item 1.1. <Code>FANDI_API_KEY</Code>: chave que a Fandi entrega para o ambiente. <Code>FLOWCREDI_API_KEY</Code> e <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: item 2.1. <Code>IP_GEOLOCATION_API_KEY</Code>: chave do painel do ipgeolocation.io.</>,
+                      <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code>: e-mail da conta que envia. <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: senha de app gerada nessa conta Google (não é a senha normal).</>,
+                      <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
                     ],
                   },
                   {
@@ -855,12 +875,14 @@ function SandboxHelpPage() {
                     ],
                   },
                   {
-                    q: "3. Vault (espelhos e URL)",
-                    a: <>No SQL Editor do ambiente:</>,
+                    q: "3. Vault (o cofre lido pelo cron)",
+                    a: <>O Vault fica dentro do banco e só os jobs do cron leem. As funções não leem o Vault e o cron não lê os Secrets. Só dois valores ficam lá. Rodar no SQL Editor do ambiente:</>,
                     bullets: [
-                      <><Code>{"select vault.create_secret('https://<ref>.supabase.co', 'project_self_url', 'URL deste projeto, usada pelos crons');"}</Code></>,
-                      <>Chave dos jobs, o mesmo valor do Secret <Code>CRON_SIGNING_SECRET</Code>: <Code>{"select vault.create_secret('<valor>', 'cron_signing_secret', 'Chave HMAC única dos jobs do cron');"}</Code></>,
-                      <>Se já existir: <Code>{"select vault.update_secret(id, '<valor>') from vault.secrets where name = '<nome>';"}</Code></>,
+                      <><Code>project_self_url</Code> (só existe no Vault): <Code>{"select vault.create_secret('https://<ref>.supabase.co', 'project_self_url', 'URL deste projeto, usada pelos crons');"}</Code></>,
+                      <><Code>cron_signing_secret</Code> (espelho da <Code>CRON_SIGNING_SECRET</Code>, com o <b>mesmo valor</b>): <Code>{"select vault.create_secret('<mesmo valor>', 'cron_signing_secret', 'Chave HMAC única dos jobs do cron');"}</Code></>,
+                      <>Se já existir, para trocar: <Code>{"select vault.update_secret(id, '<valor novo>') from vault.secrets where name = '<nome>';"}</Code></>,
+                      <>Conferir só os nomes: <Code>{"select name, updated_at from vault.secrets order by name;"}</Code></>,
+                      <>Ao trocar a <Code>CRON_SIGNING_SECRET</Code>: trocar nos dois cofres, um logo depois do outro. Enquanto estiverem diferentes, os jobs respondem 401 e os e-mails e a geolocalização do login param.</>,
                     ],
                   },
                   {
@@ -1016,7 +1038,7 @@ function SandboxHelpPage() {
                     a: <>Regras completas no <Code>AGENTS.md</Code> (seção Migrations):</>,
                     bullets: [
                       <>Tabela nova ou recriada declara RLS, políticas, permissões (<Code>revoke all … from anon, authenticated</Code> e depois só o necessário), triggers, chaves estrangeiras e índices.</>,
-                      <>Recriar tabela (ex.: <Code>backoffice_users.sbx_login</Code> em <Code>20261120210000</Code>): copiar os dados antes dos triggers, mesmos nomes, tudo entre <Code>begin</Code> e <Code>commit</Code>.</>,
+                      <>Recriar tabela (ex.: <Code>backoffice_users.sbx_login</Code> em 20/11/2026): copiar os dados antes dos triggers, mesmos nomes, tudo entre <Code>begin</Code> e <Code>commit</Code>.</>,
                       <>Funções <Code>security definer</Code> sempre com <Code>search_path</Code> fixo; o SQL vai no comentário <Code>[BANCO]</Code> do arquivo que usa a função.</>,
                       <>O SQL fica em <Code>Claude outputs/</Code> com nome datado e é rodado em cada ambiente; depois, conferir dados, colunas, políticas, triggers, índices e permissões.</>,
                     ],
@@ -1025,7 +1047,7 @@ function SandboxHelpPage() {
                     q: "Como as visitas se separam das simulações?",
                     a: <>Dois grupos de tabelas:</>,
                     bullets: [
-                      <><b>Visitas:</b> <Code>visits</Code>, <Code>visit_updates</Code>, <Code>visit_entities</Code> (dono da visita, um só: índice único <Code>visit_entities_visit_id_key</Code>, migração <Code>20261128220000</Code>) e <Code>visit_consents</Code>. Guardam UTMs, IP, navegador e cada passo. Visita sem login fica sem linha em <Code>visit_entities</Code> até o login.</>,
+                      <><b>Visitas:</b> <Code>visits</Code>, <Code>visit_updates</Code>, <Code>visit_entities</Code> (dono da visita, um só: índice único <Code>visit_entities_visit_id_key</Code>, de 28/11/2026) e <Code>visit_consents</Code>. Guardam UTMs, IP, navegador e cada passo. Visita sem login fica sem linha em <Code>visit_entities</Code> até o login.</>,
                       <><b>Simulações:</b> <Code>simulations</Code> e as tabelas ligadas a ela (atualizações, garantias, auditoria).</>,
                     ],
                   },
@@ -1056,17 +1078,17 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "O que faz a log_access_event(...)?",
-                    a: <>Grava uma linha em <Code>login_history</Code> (migração <Code>20260917120000</Code>, que substituiu a antiga Edge Function de mesmo papel):</>,
+                    a: <>Grava uma linha em <Code>login_history</Code> (de 17/09/2026, que substituiu a antiga Edge Function de mesmo papel):</>,
                     bullets: [
                       <>Parâmetros: <Code>p_event</Code>, <Code>p_success</Code>, <Code>p_origin_page</Code>, <Code>p_origin_function</Code>, <Code>p_failure_reason</Code>. A pessoa vem de <Code>auth.email()</Code>.</>,
-                      <>Só aceita eventos da lista (<Code>login</Code>, <Code>refresh</Code>, <Code>logout</Code>, <Code>failed_attempt</Code>, <Code>blocked</Code>, <Code>page_view</Code>, <Code>ui_error</Code>) e páginas da lista (inclui as do Sandbox, desde <Code>20261120230000</Code>).</>,
+                      <>Só aceita eventos da lista (<Code>login</Code>, <Code>refresh</Code>, <Code>logout</Code>, <Code>failed_attempt</Code>, <Code>blocked</Code>, <Code>page_view</Code>, <Code>ui_error</Code>) e páginas da lista (inclui as do Sandbox, desde 20/11/2026).</>,
                       <>Tem limite de chamadas, confere se é funcionário, corta textos longos e identifica aparelho e sistema pelo navegador.</>,
-                      <>IP pela regra SBXW-17 e navegador limitado a 500 caracteres (<Code>20261120220000</Code>). Execução só para <Code>authenticated</Code>.</>,
+                      <>IP pela regra SBXW-17 e navegador limitado a 500 caracteres (20/11/2026). Execução só para <Code>authenticated</Code>.</>,
                     ],
                   },
                   {
                     q: "O que faz a has_backoffice_access(login)?",
-                    a: <>Usada no login do hub para a marca <Code>backofficeAccess</Code> (migração <Code>20261120240000</Code>):</>,
+                    a: <>Usada no login do hub para a marca <Code>backofficeAccess</Code> (de 20/11/2026):</>,
                     bullets: [
                       <>Devolve só sim ou não: existe usuário ativo em <Code>backoffice_users</Code> com esse <Code>sbx_login</Code> (sem diferenciar maiúsculas).</>,
                       <><Code>security definer</Code>, <Code>search_path</Code> fixo; execução só para <Code>db_edge_worker</Code>.</>,
@@ -1102,7 +1124,7 @@ function SandboxHelpPage() {
                     bullets: [
                       <>Status na fila: <Code>pending</Code> (aguardando) → <Code>processing</Code> (o dispatcher pegou) → <Code>sending</Code> (o gateway travou e está enviando). Enviado, sai da fila e vai para <Code>notifications</Code> com <Code>sent</Code>.</>,
                       <>O dispatcher chama a <Code>notification-gateway</Code> assinando com o <Code>SIGNING_SECRET</Code> (prefixo <Code>notify:</Code>, vale 60 s). Desde 17/12/2026 o corpo leva só o <Code>id</Code>: destinatário, assunto e conteúdo o gateway lê do banco, então nenhum dado do cliente trafega na chamada.</>,
-                      <>Trava de envio (17/12/2026, migração <Code>20261217180000</Code>): antes de enviar, o gateway passa de <Code>processing</Code> para <Code>sending</Code> numa única operação. Uma chamada repetida, mesmo capturada e reenviada, não consegue travar e responde 409 sem enviar.</>,
+                      <>Trava de envio (17/12/2026): antes de enviar, o gateway passa de <Code>processing</Code> para <Code>sending</Code> numa única operação. Uma chamada repetida, mesmo capturada e reenviada, não consegue travar e responde 409 sem enviar.</>,
                       <>Erro antes do envio terminar (anexo, SMTP): volta para <Code>pending</Code> e tenta de novo; esgotadas as tentativas, <Code>dead_letter</Code> com alerta.</>,
                       <>Enviado mas sem conseguir arquivar: fica em <Code>sending</Code> com "Enviada; falha ao arquivar" em <Code>error_message</Code> e não é reenviado.</>,
                     ],
@@ -1161,8 +1183,8 @@ function SandboxHelpPage() {
                       <>Fonte: <Code>fipe.parallelum.com.br</Code>, gratuita, 500 consultas por dia sem token (sem secret); reserva: site oficial da FIPE.</>,
                       <>Botão "Consultar FIPE" (só na aba Pré-selecionados: aprovado já tem FIPE): lotes da página ainda sem FIPE, pela Edge Function <Code>fipe-lookup</Code>, para não passar das 500 por dia.</>,
                       <>Mais de uma versão: link "FIPE: escolher versão (N)" na linha do lote. "FIPE não encontrada": link para consultar de novo ou informar o Código Fipe (valor pelo código e o ano do lote). Implementos (ex.: semirreboque) não têm tabela FIPE.</>,
-                      <>A busca tenta a tabela da busca e, se não achar, a outra (caminhões ↔ carros; ex.: Kia Bongo na busca Caminhões). Modelo sem a 1ª palavra no nome da FIPE é procurado pelo número (ex.: "Delivery 11.180" → "11-180"). Tração do título ou da descrição (4x2, 4x4…) tira as versões com outra tração; palavras da descrição desempatam (migração 20261206130000).</>,
-                      <>"Tabela FIPE" da busca (Configuração: Nenhuma, Carros ou Caminhões; <Code>screening_searches.fipe_vehicle_type</Code>, migração 20261206140000). Definida: o motor e o botão consultam a FIPE nessa tabela, e o lote só pode ser aprovado com FIPE encontrada (Aprovar desabilitado; o banco recusa com <Code>fipe_required</Code>). Implementos sem tabela FIPE ficam sem aprovação nessa busca. O "Valor mínimo em % da FIPE" é só o corte.</>,
+                      <>A busca tenta a tabela da busca e, se não achar, a outra (caminhões ↔ carros; ex.: Kia Bongo na busca Caminhões). Modelo sem a 1ª palavra no nome da FIPE é procurado pelo número (ex.: "Delivery 11.180" → "11-180"). Tração do título ou da descrição (4x2, 4x4…) tira as versões com outra tração; palavras da descrição desempatam (migração de 06/12/2026).</>,
+                      <>"Tabela FIPE" da busca (Configuração: Nenhuma, Carros ou Caminhões; <Code>screening_searches.fipe_vehicle_type</Code>, migração de 06/12/2026). Definida: o motor e o botão consultam a FIPE nessa tabela, e o lote só pode ser aprovado com FIPE encontrada (Aprovar desabilitado; o banco recusa com <Code>fipe_required</Code>). Implementos sem tabela FIPE ficam sem aprovação nessa busca. O "Valor mínimo em % da FIPE" é só o corte.</>,
                       <>Sem lotes pendentes na página, o botão vira "Reconsultar FIPE" (lotes com mais de uma versão ou não encontrados). A janela da FIPE mostra a descrição do lote, com tração, E5/E6, eixos e cabine em negrito.</>,
                     ],
                   },
@@ -1220,7 +1242,7 @@ function SandboxHelpPage() {
 
               <HelpCard
                 title="E-mail diário"
-                description="Resumo enviado depois da busca agendada, configurado por pessoa (migração 20261207100000)."
+                description="Resumo enviado depois da busca agendada, configurado por pessoa (migração de 07/12/2026)."
                 items={[
                   {
                     q: "Quem recebe?",

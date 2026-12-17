@@ -72,14 +72,14 @@ Edge Functions principais:
 - **Toda chave nova em `rules`/`page_configs` precisa estar editável no Backoffice**
   (`src/routes/backoffice.routes.lazy.tsx`).
 - **Botões da home**: colunas `home_key`, `home_status` (`visible`/`coming_soon`/`hidden`),
-  `home_order` e `home_offer_filter` (migração 20261128100000), lidas pela `orchestrator-configs`
+  `home_order` e `home_offer_filter` (migração de 28/11/2026), lidas pela `orchestrator-configs`
   (`?mode=home`). Botão `visible` com `home_offer_filter` é conferido na Superbid (keyword
   `financiamentosuperbidpay` + o filtro, `pageSize=1`, ambiente do token): total 0 → `no_offers`,
   botão desabilitado com "Aguarde novos lotes". Falha da Superbid mantém `visible`. Filtro vazio
   não confere (cartão, equity, seguros). O filtro é o mesmo da lista (`sbx-offer-query`).
 - **Lotes com financiamento**: carros, caminhões, máquinas e imóveis só listam lotes com
   `financiamentosuperbidpay` na descrição (marcação da Superbid). A palavra é configurável em
-  `orchestrator_configs.offer_query_keyword` (migração 20261128120000, campo "Palavra-chave dos
+  `orchestrator_configs.offer_query_keyword` (migração de 28/11/2026, campo "Palavra-chave dos
   lotes" no backoffice), lida pela contagem da home e pela lista (`sbx-offer-query`) com a mesma
   regra: a primeira preenchida entre as linhas do botão (PF e PJ); todas vazias = todos os lotes
   abertos (teste). Sem linha configurada, vale `financiamentosuperbidpay`.
@@ -115,6 +115,12 @@ Edge Functions principais:
 
 ### Migrations
 
+- A pasta `supabase/migrations` começa no baseline `20261217210000_baseline.sql` (estrutura de
+  homologação em 17/12/2026, login SAML; os arquivos anteriores foram apagados). Ambiente novo: o
+  `supabase db push` roda o baseline inteiro (roteiro na Ajuda do Sandbox, "Roteiro de um ambiente
+  novo"). Dev e homologação: o baseline NÃO roda, só é registrado
+  (`supabase migration repair 20261217210000 --status applied`). Mudança nova no banco: arquivo
+  novo, com data depois do baseline; nunca editar o baseline.
 - Toda tabela nova ou recriada declara: RLS ligado, políticas, permissões
   (`revoke all … from anon, authenticated` e depois só o necessário — o Supabase dá permissões
   amplas a tabelas novas por padrão), triggers, chaves estrangeiras e índices.
@@ -282,7 +288,7 @@ Regras:
   - Tabela/coluna nova ou alterada: descrever colunas, índices, RLS/políticas e permissões no mesmo
     formato, com a migration.
 
-- **Extensões** ficam no esquema `extensions`, nunca em `public` (migração 20261123130000:
+- **Extensões** ficam no esquema `extensions`, nunca em `public` (migração de 23/11/2026:
   `pg_trgm`, `pg_net`). Funções usam `search_path` fixo (`public, pg_temp`).
 - **pg_cron + pg_net**: `processar-notificacoes-pendentes` (a cada minuto → `notification-dispatcher`)
   e `resolver-geo-login-history` (a cada 5 min → `log-access`) chamam as funções por
@@ -380,12 +386,12 @@ Todo arquivo começa com um cabeçalho:
   Corte: `screening_searches.min_fipe_percent` (valor do lote abaixo desse % da FIPE → `below_fipe`).
   Busca com FIPE = `screening_searches.fipe_vehicle_type` (cars/trucks): só ela consulta a FIPE e só
   aprova lote com FIPE encontrada (`fipe_required`). O % mínimo é só o corte.
-- Canal do evento (migração 20261208100000): o filtro da API não leva mais o canal
+- Canal do evento (migração de 08/12/2026): o filtro da API não leva mais o canal
   (`auction.subMarketplaces`); o motor grava `offer_data.channel` {ids, names} e o banco retira com
   `channel_not_allowed` o lote fora de `screening_searches.allowed_channel_ids` (vazio = todos) ou sem
   canal quando `allow_no_channel` = false. Lote sem `offer_data.channel` (lido antes) não sai por canal.
   Lista: filtro "Origem" com 3 opções (AV, Canal, Vendedor = `manager_not_allowed`, `channel_not_allowed`,
-  `seller_blocked`) por `get_screening_offers.p_origin` e `origin_counts` (20261208110000); `p_channel`
+  `seller_blocked`) por `get_screening_offers.p_origin` e `origin_counts` (08/12/2026); `p_channel`
   (código ou `none`) no clique do aviso "Canal: …".
 - Financiamento na Superbid (`screening-financing` + `_shared/superbid-webdesk.ts`): token da própria
   pessoa (cliente público `platform-client`, realm `sbws`), nunca gravado; sessão só no sessionStorage,

@@ -1,43 +1,21 @@
 /**
- * SETUP DE INFRAESTRUTURA (rodar uma vez no SQL Editor do projeto, e uma
- * vez via CLI para o secret da function):
+ * SETUP DE INFRAESTRUTURA (uma vez por ambiente; passo a passo completo no "Roteiro de um
+ * ambiente novo" da Ajuda do Sandbox, itens 1 e 1.1):
  *
- * -- 1. Cria o role dedicado à conexão via Transaction Pooler (Supavisor).
- * --    Um role NOVO (não `postgres`) evita o bug de cache de credencial do
- * --    Supavisor que causou o incidente de 16/09 — ver comentário abaixo.
- * --    Troque <senha-gerada-aleatoriamente> por um valor forte e aleatório
- * --    (ex: `openssl rand -hex 24`, ou gerado no próprio SQL Editor com
- * --    `encode(gen_random_bytes(24), 'hex')`) — NUNCA a senha real deve
- * --    ficar neste arquivo nem em nenhum arquivo versionado.
- * --    (pgcrypto já vem habilitado por padrão no projeto Supabase — não é
- * --    preciso "garantir" isso rodando gen_random_bytes(0): essa chamada,
- * --    aliás, dá erro ["Length not in range"], porque o pgcrypto exige um
- * --    tamanho > 0. Use gen_random_bytes(24) diretamente, como no passo 2.)
- *
- * CREATE ROLE db_edge_worker WITH LOGIN PASSWORD '<senha-gerada-aleatoriamente>' BYPASSRLS;
- *
- * -- 2. Concede só o necessário — SELECT/INSERT/UPDATE nas tabelas que este
- * --    client realmente usa (persist-data.ts, simulation-handler.ts,
- * --    hydrate-data.ts, fandi-service.ts). Nunca `ALL PRIVILEGES`/
- * --    `ALL TABLES IN SCHEMA public` — isso daria acesso a tabelas sem
- * --    nenhuma relação com este client (ex: login_history, backoffice_users).
- * GRANT SELECT, INSERT, UPDATE
- * ON simulations, simulation_updates, simulation_offers, simulation_consults,
- *    simulation_consents, visits, visit_updates, visit_offers,
- *    visit_orchestrator_configs, visit_entities, visit_consents,
- *    result_partner_types, notification_outbox
- * TO db_edge_worker;
- *
- * -- Só USAGE (não ALL) — suficiente para nextval()/currval() em colunas
- * -- com sequence. Inofensivo nas tabelas que usam UUID em vez de serial.
- * GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO db_edge_worker;
- *
- * -- USAGE no schema public -- OBRIGATÓRIO. Sem ele o Postgres não enxerga as
- * -- tabelas pelo nome e responde `relation "visits" does not exist` (e não
- * -- "permission denied"), mesmo com os GRANTs de tabela acima. Foi o que
- * -- aconteceu em homologação em 29/09/2026. Só dá visibilidade do schema --
- * -- não libera nenhuma tabela além das listadas no GRANT acima.
- * GRANT USAGE ON SCHEMA public TO db_edge_worker;
+ * -- 1. O usuário `db_edge_worker` e as permissões dele vêm do baseline
+ * --    (`supabase/migrations/20261217210000_baseline.sql`): LOGIN e BYPASSRLS, SELECT/INSERT/UPDATE
+ * --    só nas tabelas que este client usa (visitas, simulações, notification_outbox e afins),
+ * --    USAGE no schema public e EXECUTE nas RPCs do motor. Um role NOVO (não `postgres`) evita
+ * --    o bug de cache de credencial do Supavisor que causou o incidente de 16/09.
+ * --    Ele nasce SEM senha: a senha nunca fica em arquivo versionado.
+ * --
+ * -- 2. Dar a senha, no SQL Editor do ambiente (valor forte e aleatório, gerado na hora):
+ * --
+ * --      select encode(gen_random_bytes(24), 'hex') as senha;
+ * --      alter role db_edge_worker with password '<senha>';
+ * --
+ * --    Conferir: select rolcanlogin, rolbypassrls from pg_roles where rolname = 'db_edge_worker';
+ * --    (os dois true; sem BYPASSRLS nenhuma gravação passa — ver nota mais abaixo).
  *
  * -- 3. Guarda a connection string como secret das functions (DB_POOLER_URL).
  * --    Formato (SEMPRE Transaction pooler, porta 6543, usuário com sufixo do
@@ -77,9 +55,11 @@
  * --       secret se não existir) -> cole a string do passo b com a senha.
  * --       Vale na próxima execução das functions, sem redeploy.
  * --
- * -- 3.2 Pelo CLI (equivalente ao 3.1, com --project-ref do ambiente certo):
+ * -- 3.2 Pelo CLI (equivalente ao 3.1): num arquivo de texto FORA da pasta do projeto, a linha
+ * --    DB_POOLER_URL=postgresql://db_edge_worker.<project-ref>:<senha>@<host-do-pooler>:6543/postgres
+ * --    e então (depois, apagar o arquivo; com o valor direto no comando, ele fica no histórico):
  * --
- * --      supabase secrets set DB_POOLER_URL="postgresql://db_edge_worker.<project-ref>:<senha>@<host-do-pooler>:6543/postgres" --project-ref <project-ref>
+ * --      supabase secrets set --env-file <arquivo> --project-ref <project-ref>
  * --
  * -- 3.3 Conferência: faça uma chamada que use o banco (ex.: uma simulação) e,
  * --    logo em seguida, no SQL Editor do projeto:
@@ -91,7 +71,7 @@
  * --    Deve aparecer db_edge_worker com application_name = Supavisor. Vazio
  * --    com tudo parado é normal (idle_timeout fecha as conexões ociosas).
  * --
- * --    E as permissões do passo 2 (as duas colunas têm que vir true):
+ * --    E as permissões que vêm do baseline (as duas colunas têm que vir true):
  * --
  * --      select has_schema_privilege('db_edge_worker', 'public', 'USAGE')         as usage_schema_public,
  * --             has_table_privilege ('db_edge_worker', 'public.visits', 'SELECT') as select_visits;
