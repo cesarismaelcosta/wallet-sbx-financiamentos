@@ -10,6 +10,7 @@
  */
 
 import { fetchOptions, authHeaders } from './session.ts';
+import { SUPABASE_PUBLIC_KEY, publicKeyHeaders } from "@/lib/supabase-public-key";
 
 export interface SystemErrorPayload {
   context: string;
@@ -33,9 +34,9 @@ export const logSystemError = async (
   payloadDetails?: SystemErrorPayload
 ): Promise<void> => {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+  const supabasePublicKey = SUPABASE_PUBLIC_KEY;
 
-  if (!supabaseUrl || !supabaseAnonKey) return;
+  if (!supabaseUrl || !supabasePublicKey) return;
 
   let errorData: SystemErrorPayload;
 
@@ -61,8 +62,7 @@ export const logSystemError = async (
     const response = await fetch(`${supabaseUrl}/functions/v1/notification-system-message`, {
       method: "POST",
       headers: {
-        "Authorization": `Bearer ${supabaseAnonKey}`,
-        "apikey": supabaseAnonKey,
+        ...publicKeyHeaders(),
         "Content-Type": "application/json",
         ...authHeaders()
       },

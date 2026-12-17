@@ -197,6 +197,7 @@ import { PanelFooter } from "@/features/financial-hub/components/shared/renderes
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import type { BFFOfferDetails, ConsentConfig, FaqItem, IntegrationDetails, PageConfigs, ProductRules } from "@/features/financial-hub/components/shared/types";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
+import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
 /** Cards de fluxo: sem foto ou foto com erro. */
 const SANDBOX_NOPHOTO = (
@@ -356,12 +357,11 @@ const buscarPerfilSbx = async (
   environment: "staging" | "production",
 ): Promise<BFFUserProfile | null> => {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
   const res = await fetch(`${supabaseUrl}/functions/v1/sbx-auth-exchange`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${supabaseAnonKey}`,
+      ...publicKeyHeaders(),
       "x-access-token": sbxAccessToken,
     },
     body: JSON.stringify({ environment }),
@@ -377,7 +377,6 @@ const buscarPerfilSbx = async (
  */
 const trocarTokenNaEdgeFunction = async (rawTokenPayload: { access_token?: string; [key: string]: unknown }, environment: "staging" | "production") => {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
   const sbxAccessToken = rawTokenPayload?.access_token || "";
 
   if (!sbxAccessToken) {
@@ -387,7 +386,7 @@ const trocarTokenNaEdgeFunction = async (rawTokenPayload: { access_token?: strin
   const endpoint = `${supabaseUrl}/functions/v1/sbx-auth-exchange`;
   const baseHeaders = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${supabaseAnonKey}`,
+    ...publicKeyHeaders(),
   };
 
   // ---- SALTO 1: issue ----

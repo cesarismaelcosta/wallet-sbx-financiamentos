@@ -2,6 +2,8 @@
 // [REFACTOR E4]: Telemetria Segura, Zero LocalStorage e Alinhada com a Borda
 // =========================================================================
 
+import { SUPABASE_PUBLIC_KEY } from "@/lib/supabase-public-key";
+
 // Configuração central do Storage (Session, para evaporar ao fechar a aba)
 const STORAGE = typeof window !== "undefined" ? sessionStorage : null;
 const LAST_LOG_KEY = "sbx.login.last";
@@ -95,7 +97,7 @@ async function postEvent(payload: LogLoginHistoryInput, accessToken: string): Pr
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: import.meta.env.VITE_SUPABASE_ANON_KEY, // exigido pelo Kong/PostgREST da Supabase
+        apikey: SUPABASE_PUBLIC_KEY, // exigido pelo Kong/PostgREST da Supabase
         Authorization: `Bearer ${accessToken}`, // Token isolado e seguro no Header
       },
       body: JSON.stringify(rpcPayload), // Envia SEM o email (RPC lê de auth.email())

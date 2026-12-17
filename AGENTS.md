@@ -217,6 +217,10 @@ Regras:
   `SUPABASE_PUBLISHABLE_KEYS`, ambas na chave `"default"`). Nunca ler `SUPABASE_SERVICE_ROLE_KEY`
   nem `SUPABASE_ANON_KEY` (descontinuadas). A chave nova não é JWT: entre funções vai no cabeçalho
   `apikey`, nunca em `Authorization: Bearer`. Nunca logar nem mandar ao navegador.
+- **Chave do Supabase no front**: só a publishable (`sb_publishable_...`) em
+  `VITE_SUPABASE_SB_PUBLISHABLE_KEY`, lida só por `src/lib/supabase-public-key.ts`
+  (`SUPABASE_PUBLIC_KEY`, `publicKeyHeaders()`). O Lovable injeta a chave antiga em
+  `VITE_SUPABASE_PUBLISHABLE_KEY`/`VITE_SUPABASE_ANON_KEY` por cima do `.env`: não usar.
 - **Segredos fora do banco e do log**: todo `raw_payload` gravado passa por `stripSecrets`
   (`_shared/strip-secrets.ts`), que troca por "[OCULTO]" só os campos de segredo (`chaveAcesso`,
   `urlCallback`, tokens, `authorization`, `signature`, senhas) e mantém o resto (pedido e resposta

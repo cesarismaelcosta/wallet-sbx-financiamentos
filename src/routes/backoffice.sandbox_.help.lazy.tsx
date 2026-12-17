@@ -738,7 +738,7 @@ function SandboxHelpPage() {
                     q: ".env do front",
                     a: <>Configuração pública, lida no build do Vite:</>,
                     bullets: [
-                      <><Code>VITE_SUPABASE_URL</Code>, <Code>VITE_SUPABASE_ANON_KEY</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code>: projeto do ambiente (painel: Project Settings → API). A chave é a pública. Hoje ainda é a pública antiga (anon); a troca para a publishable nova está pendente no front.</>,
+                      <><Code>VITE_SUPABASE_URL</Code>, <Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code>: projeto do ambiente (painel: Project Settings → API Keys). A chave é a publishable (<Code>sb_publishable_...</Code>, a <Code>"default"</Code>), lida só por <Code>src/lib/supabase-public-key.ts</Code>. Nome próprio porque o Lovable grava a chave antiga em <Code>VITE_SUPABASE_PUBLISHABLE_KEY</Code> e <Code>VITE_SUPABASE_ANON_KEY</Code>, que não são mais usadas.</>,
                       <><Code>VITE_SBX_ENVIRONMENT</Code>: trava o ambiente da Superbid no login do cliente (<Code>getDefaultSbxEnvironment</Code> e <Code>isEnvironmentLocked</Code>, <Code>src/services/session.ts</Code>). <b>Dev e homologação: não usar</b>, para poder testar staging e produção. <b>Produção: obrigatório, com <Code>production</Code></b>; preenchida, o login usa esse ambiente e não deixa trocar. O Sandbox sempre pergunta o ambiente, de propósito: é a ferramenta de teste.</>,
                     ],
                   },
@@ -912,7 +912,13 @@ function SandboxHelpPage() {
                     q: "6. Front e publicação",
                     a: <>Por último:</>,
                     bullets: [
-                      <>Preencher o <Code>.env</Code> do front (seção ".env do front"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>.</>,
+                      <><b>Chave pública do front (<Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code>):</b></>,
+                      <>6.1. Abrir <Code>{"https://supabase.com/dashboard/project/<ref>/settings/api-keys"}</Code>, aba "Publishable and secret API keys".</>,
+                      <>6.2. No quadro "Publishable key", copiar o valor da linha <Code>default</Code> (começa com <Code>sb_publishable_</Code>). <b>Nunca</b> copiar o quadro "Secret keys" (<Code>sb_secret_</Code>): essa dá acesso total ao banco.</>,
+                      <>6.3. Colar no chat do Lovable pedindo: "grave no <Code>.env</Code> a <Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code> com este valor". A chave é pública, pode ir no chat. Cada ambiente usa a do seu próprio projeto: nunca copiar de outro ambiente.</>,
+                      <>6.4. Não usar <Code>VITE_SUPABASE_PUBLISHABLE_KEY</Code> nem <Code>VITE_SUPABASE_ANON_KEY</Code>: o Lovable regrava as duas com a chave antiga.</>,
+                      <>6.5. Conferir: publicar, abrir o site, F12 → Rede. As chamadas ao Supabase devem levar <Code>apikey: sb_publishable_...</Code>.</>,
+                      <>Demais itens do <Code>.env</Code>: seção ".env do front" (card "Lista completa"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>.</>,
                       <>Cadastrar as rotas da jornada em <Code>orchestrator_configs</Code> (card "Domínios e rotas cadastrados"). <b>Em produção</b>, tirar localhost e Lovable das listas de domínios do código antes de publicar.</>,
                       <>Publicar todas as Edge Functions e regenerar <Code>src/integrations/supabase/types.ts</Code>.</>,
                       <>Conferir: login do cliente e do backoffice, uma simulação com e-mail, o Sandbox e uma busca do Screening.</>,

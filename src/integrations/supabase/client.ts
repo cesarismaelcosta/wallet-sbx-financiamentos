@@ -1,15 +1,16 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
+import { SUPABASE_PUBLIC_KEY } from "@/lib/supabase-public-key";
 
 // O Vite injeta variáveis que começam com VITE_
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const supabasePublicKey = SUPABASE_PUBLIC_KEY;
 
-if (!supabaseUrl || !supabaseAnonKey) {
+if (!supabaseUrl || !supabasePublicKey) {
   throw new Error("Variáveis de ambiente do Supabase não encontradas. Verifique seu arquivo .env");
 }
 
-export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
+export const supabase = createClient<Database>(supabaseUrl, supabasePublicKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,

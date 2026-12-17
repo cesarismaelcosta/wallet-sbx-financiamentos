@@ -34,6 +34,7 @@ import { BFFOfferDetails, BFFErrorResponse } from "@/features/financial-hub/comp
 import { fetchOptions, authHeaders, getDefaultSbxEnvironment } from "@/services/session";
 import { ROOT_ROUTE } from "@/config/routes";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
+import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
 interface FetchOfferOptions {
   signal?: AbortSignal;
@@ -74,7 +75,6 @@ export const fetchOfferDetails = async (
 ): Promise<BFFOfferDetails> => {
   
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
   const url = `${supabaseUrl}/functions/v1/sbx-offer?offer_id=${offerId}`;
 
   const currentUrl = originUrl || (typeof window !== "undefined" ? window.location.href : "/");
@@ -87,7 +87,7 @@ export const fetchOfferDetails = async (
       signal,
       ...fetchOptions, // Credenciais injetadas com base no ambiente
       headers: {
-        "Authorization": `Bearer ${supabaseAnonKey}`,
+        ...publicKeyHeaders(),
         "Content-Type": "application/json",
         "Accept": "application/json",
         ...authHeaders(), // Fallback SessionStorage em DevMode
@@ -183,7 +183,6 @@ export async function fetchOffersQuery(
 ): Promise<OffersQueryResult> {
   
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
   // [v2.1.0 — GET]: rota convertida de POST pra GET (consulta pura de
   // catálogo, sem efeito colateral) — parâmetros agora vão na query string.
@@ -217,7 +216,7 @@ export async function fetchOffersQuery(
           method: "GET",
           signal,
           headers: {
-            "Authorization": `Bearer ${supabaseAnonKey}`,
+            ...publicKeyHeaders(),
             "Content-Type": "application/json",
             "Accept": "application/json",
           },
@@ -227,7 +226,7 @@ export async function fetchOffersQuery(
           signal,
           ...fetchOptions, // Permite envio seguro de Cookie HTTPOnly
           headers: {
-            "Authorization": `Bearer ${supabaseAnonKey}`,
+            ...publicKeyHeaders(),
             "Content-Type": "application/json",
             "Accept": "application/json",
             ...authHeaders(), // Injeção transacional segura em dev

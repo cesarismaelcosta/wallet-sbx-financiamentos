@@ -14,6 +14,7 @@
  */
 
 import { setSessionToken, USE_COOKIE } from "@/services/session";
+import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
 export const autenticateWalletsbX = async (
   user: string, 
@@ -23,7 +24,6 @@ export const autenticateWalletsbX = async (
 ) => {
 
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
   try {
     // -----------------------------------------------------------------------
@@ -34,8 +34,7 @@ export const autenticateWalletsbX = async (
       credentials: USE_COOKIE ? "include" : "omit",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${supabaseAnonKey}`,
-        "apikey": supabaseAnonKey,
+        ...publicKeyHeaders(),
       },
       body: JSON.stringify({
         username: user,

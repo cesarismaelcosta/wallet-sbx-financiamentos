@@ -42,6 +42,7 @@
 import { authHeaders, fetchOptions, getDefaultSbxEnvironment } from "@/services/session";
 import { buildSigninRedirect } from "@/config/routes";
 import { GatewayResult, HubData, InteractionContext, OrchestratorConfigsResult, OrchestratorPayload, OrchestratorPostResponse } from "@/features/financial-hub/components/shared/types";
+import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
 /** Contrato único de erro do Gateway consumido por hooks, steps e wrappers. */
 export interface GatewayErrorResponse {
@@ -194,7 +195,7 @@ function currentContext(originPath?: string) {
 function baseHeaders(currentPath: string, loginFallbackUrl: string): HeadersInit {
   return {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+    ...publicKeyHeaders(),
     "x-original-url": currentPath,
     "x-auth-fallback-url": loginFallbackUrl,
     ...authHeaders(), // sessionStorage em DEV, Cookie HttpOnly em PROD
@@ -401,7 +402,7 @@ export function visitSearch(visitUrl: string): Record<string, string> {
 function publicHeaders(): HeadersInit {
   return {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+    ...publicKeyHeaders(),
   };
 }
 

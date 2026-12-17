@@ -23,6 +23,7 @@ import { BFFErrorResponse } from "@/features/financial-hub/components/shared/typ
 import { fetchOptions, authHeaders } from "@/services/session";
 import { ROOT_ROUTE } from "@/config/routes";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
+import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
 interface FetchEventOptions {
   signal?: AbortSignal;
@@ -47,7 +48,6 @@ export const fetchEventDetails = async (
 ): Promise<Record<string, unknown>> => {
   
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-  const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
   const url = `${supabaseUrl}/functions/v1/sbx-event?event_id=${eventId}`;
 
   const currentUrl = originUrl || (typeof window !== "undefined" ? window.location.href : "/");
@@ -60,7 +60,7 @@ export const fetchEventDetails = async (
       signal,
       ...fetchOptions, // Credenciais injetadas com base no ambiente
       headers: {
-        "Authorization": `Bearer ${supabaseAnonKey}`,
+        ...publicKeyHeaders(),
         "Content-Type": "application/json",
         "Accept": "application/json",
         ...authHeaders(), // Fallback SessionStorage em DevMode
