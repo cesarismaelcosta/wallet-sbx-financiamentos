@@ -1,9 +1,17 @@
 /**
  * NOTIFICATION GATEWAY (WORKER)
- * @description Endpoint serverless responsável por escutar a fila quente (notification_outbox),
- * processar o payload (incluindo mapeamento de anexos inline/CID) e realizar o disparo via SMTP.
- * Possui controle transacional em três fases: Disparo, Arquivamento (Histórico) e Faxina, 
- * além de roteamento para Dead Letter Queue (DLQ) em caso de falhas excessivas.
+ * @description Envia por SMTP uma notificação da fila quente (notification_outbox), incluindo
+ * anexos inline/CID. Chamada só pela `notification-dispatcher`, uma vez por notificação.
+ * - Quem chama [2026-12-17]: só a `notification-dispatcher`, com a assinatura `notify:` do
+ *   SIGNING_SECRET (hora + corpo, 60 s; `_shared/internal-signature.ts`). O corpo leva só o `id`
+ *   da notificação; destinatário, assunto e conteúdo são lidos do banco, nunca da chamada.
+ * - Trava de envio [2026-12-17]: antes de enviar, passa o status de 'processing' para 'sending'
+ *   numa única operação no banco. Uma chamada repetida (mesmo capturada e reenviada dentro dos
+ *   60 s) não consegue travar de novo e desiste sem enviar (409). Fluxo do status na fila:
+ *   'pending' -> 'processing' (dispatcher) -> 'sending' (gateway) -> sai da fila (enviada) ou
+ *   volta a 'pending'/'dead_letter' (erro antes do envio terminar).
+ * - Depois do envio: Arquivamento (Histórico) e Faxina; falhas excessivas vão para a Dead
+ *   Letter Queue (DLQ) com alerta.
  */
 
 import { createClient } from 'jsr:@supabase/supabase-js@2'
@@ -54,19 +62,28 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
   let targetId: string | null = null;
 
   try {
-    // 3. CAPTURA E VALIDAÇÃO DA FILA QUENTE
+    // 3. CAPTURA E TRAVA DA NOTIFICAÇÃO
+    // O corpo traz só o `id`; o resto vem do banco. A trava [2026-12-17] passa de 'processing'
+    // para 'sending' numa única operação: só a primeira chamada consegue. Repetida, ou de uma
+    // notificação que não está mais 'processing' (já enviada e apagada, de volta a 'pending'),
+    // responde 409 sem enviar e sem mexer na fila (não passa pelo catch, que reagendaria).
     const body = JSON.parse(rawBody);
-    targetId = body.id;
+    targetId = typeof body?.id === 'string' ? body.id : null;
 
     if (!targetId) throw new Error("ID da notificação não fornecido no payload.");
 
-    const { data: notif, error: fetchError } = await supabase
+    const { data: notif, error: claimError } = await supabase
       .from('notification_outbox')
-      .select('*')
+      .update({ status: 'sending', updated_at: new Date().toISOString() })
       .eq('id', targetId)
-      .single();
+      .eq('status', 'processing')
+      .select('*')
+      .maybeSingle();
 
-    if (fetchError || !notif) throw new Error("Notificação não encontrada no banco de dados.");
+    if (claimError) throw new Error(`Falha ao travar a notificação: ${claimError.message}`);
+    if (!notif) {
+      return { status: 409, data: { status: "not_claimable", id: targetId } };
+    }
 
     // 4. CONFIGURAÇÃO DO TRANSPORTER (SMTP)
     const senderEmail = Deno.env.get('GOOGLE_WORKSPACE_SMTP_USER');
@@ -146,8 +163,9 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
       });
 
     if (archiveError) {
-      // Não apaga da Outbox: o registro fica como prova do envio (status 'processing',
-      // o dispatcher não reenvia) com o motivo em error_message.
+      // Não apaga da Outbox: o registro fica como prova do envio (status 'sending': o
+      // dispatcher só pega 'pending' e o gateway só trava 'processing', então ninguém reenvia)
+      // com o motivo em error_message.
       logError("notification-gateway: enviada, mas falhou ao arquivar no histórico", archiveError, { notification_id: targetId });
       await supabase
         .from('notification_outbox')
@@ -174,7 +192,8 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
     logError("notification-gateway", err, { notification_id: targetId });
     
     // 9. CONTROLE DE RETRY E DEAD LETTER QUEUE (DLQ)
-    // Evita loop infinito incrementando o contador e definindo morte térmica (dead_letter) se necessário.
+    // Erro antes do envio terminar (ex.: anexo, SMTP): solta a trava ('sending' -> 'pending') para
+    // o dispatcher tentar de novo, ou 'dead_letter' quando acabam as tentativas.
     if (targetId) {
       const { data: current } = await supabase
         .from('notification_outbox')

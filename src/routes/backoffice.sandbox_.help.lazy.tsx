@@ -305,7 +305,7 @@ function SandboxHelpPage() {
                       <>No login, a <Code>sbx-auth</Code> lê o destino assinado e volta exatamente para onde a pessoa estava (detalhes na aba "Páginas sem login").</>,
                       <><b>Clique de navegação (<Code>VISIT</Code>):</b> botões de ofertas e da conta na home, logo, Início, Voltar e o "voltar" do navegador. A página de volta é o destino do clique (<Code>target_url</Code>), não a página de onde a pessoa clicou: com a sessão vencida, quem clicou em "Ver carros financiados" na home entra de novo e cai nas ofertas de carros. Só vale para caminho interno de outra página; com o mesmo caminho (ex.: a abertura da home), fica a origem, com a URL completa (ex.: <Code>?secao=</Code>).</>,
                       <><b>Ação pedida (<Code>CONSULT</Code>):</b> "Simular" e botões com cadeado. O destino leva a ação, e a <Code>sbx-auth</Code> a refaz depois do login: a pessoa vai direto para a simulação ou o formulário.</>,
-                      <><b>Link direto sem visita, já logado:</b> página aberta sem <Code>visit_id</Code> na URL (link colado, favorito) com o login de outra aba. Só o login cria visita nova, então o orquestrador responde <Code>PROFILE_UNAVAILABLE</Code>. A tela pede o login com o destino assinado da própria página (<Code>callPublicSignin</Code>, o mesmo do "Entrar"), apaga a sessão e abre o login; depois dele, a pessoa volta para a página que abriu. Vale para as páginas de <Code>/produtos</Code> e, desde 17/12/2026, para a <Code>/sbxpay</Code>, que segue o mesmo caminho (antes, logada e sem visita, não gravava nada e o logo, o "Início" e o "Voltar" esperavam 5 s). Atualizar (F5) uma página que já tem <Code>visit_id</Code> mantém o login.</>,
+                      <><b>Link direto sem visita, já logado:</b> página aberta sem <Code>visit_id</Code> na URL (link colado, favorito) com o login de outra aba. Só o login cria visita nova, então o orquestrador responde <Code>PROFILE_UNAVAILABLE</Code>. A tela pede o login com o destino assinado da própria página (<Code>callPublicSignin</Code>, o mesmo do "Entrar"), apaga a sessão e abre o login; depois dele, a pessoa volta para a página que abriu. Vale para as páginas de <Code>/produtos</Code> e, desde 17/12/2026, para a <Code>/sbxpay</Code>, que segue o mesmo caminho (antes, logada e sem visita, não gravava nada e o logo, o "Início" e o "Voltar" esperavam 5 s). Qualquer outro erro do orquestrador nessa hora também apaga a sessão e abre o login, nas duas. Atualizar (F5) uma página que já tem <Code>visit_id</Code> mantém o login.</>,
                     ],
                   },
                   {
@@ -1087,10 +1087,21 @@ function SandboxHelpPage() {
                     bullets: [
                       <>A <Code>log_access_event</Code> grava o acesso na hora; país, estado e cidade a partir do IP são preenchidos depois, em lote, para não atrasar o login.</>,
                       <>O job chama a Edge Function <Code>log-access</Code> com HMAC (chave única dos jobs, <Code>cron_signing_secret</Code> no Vault).</>,
-                      <>Desativado desde 29/11/2026: a consulta de cidade e estado usava o ip-api.com gratuito, que não pode ser usado comercialmente. Hoje a função <Code>log-access</Code> só responde que está desativada, e o job pode ser removido (<Code>select cron.unschedule('resolver-geo-login-history');</Code>).</>,
+                      <>Desativado desde 29/11/2026: a consulta de cidade e estado usava o ip-api.com gratuito, que não pode ser usado comercialmente. Hoje a função <Code>log-access</Code> só responde que está desativada. O job continua agendado, com a chave única do cron, até decidirmos removê-lo (<Code>select cron.unschedule('resolver-geo-login-history');</Code>) ou religar com um serviço pago.</>,
                       <>O país do login do backoffice continua certo: a <Code>log_access_event</Code> roda no banco e lá o <Code>cf-ipcountry</Code> chega.</>,
                       <>Para conferir: <Code>select * from cron.job;</Code> e <Code>select * from cron.job_run_details order by start_time desc;</Code>.</>,
-                      <>Configuração em <Code>login_geo_resolver_cron_setup.sql</Code>, na raiz do projeto.</>,
+                      <>SQL de configuração do job no topo de <Code>log-access/index.ts</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Como um e-mail sai da fila (notification_outbox)?",
+                    a: <>O job <Code>processar-notificacoes-pendentes</Code> chama a <Code>notification-dispatcher</Code> a cada minuto (SQL no topo de <Code>notification-dispatcher/index.ts</Code>):</>,
+                    bullets: [
+                      <>Status na fila: <Code>pending</Code> (aguardando) → <Code>processing</Code> (o dispatcher pegou) → <Code>sending</Code> (o gateway travou e está enviando). Enviado, sai da fila e vai para <Code>notifications</Code> com <Code>sent</Code>.</>,
+                      <>O dispatcher chama a <Code>notification-gateway</Code> assinando com o <Code>SIGNING_SECRET</Code> (prefixo <Code>notify:</Code>, vale 60 s). Desde 17/12/2026 o corpo leva só o <Code>id</Code>: destinatário, assunto e conteúdo o gateway lê do banco, então nenhum dado do cliente trafega na chamada.</>,
+                      <>Trava de envio (17/12/2026, migração <Code>20261217180000</Code>): antes de enviar, o gateway passa de <Code>processing</Code> para <Code>sending</Code> numa única operação. Uma chamada repetida, mesmo capturada e reenviada, não consegue travar e responde 409 sem enviar.</>,
+                      <>Erro antes do envio terminar (anexo, SMTP): volta para <Code>pending</Code> e tenta de novo; esgotadas as tentativas, <Code>dead_letter</Code> com alerta.</>,
+                      <>Enviado mas sem conseguir arquivar: fica em <Code>sending</Code> com "Enviada; falha ao arquivar" em <Code>error_message</Code> e não é reenviado.</>,
                     ],
                   },
                 ]}

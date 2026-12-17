@@ -4,16 +4,18 @@
  * * ESTRUTURA DE ORQUESTRAÇÃO:
  * --------------------------------------------------------------------------------
  * Este serviço é o CÉREBRO da fila. Ele varre o banco em busca de tarefas.
- * * 1. OBJETIVO: Mover registros 'pending' para 'processing' e chamar o Gateway.
+ * * 1. OBJETIVO: Mover registros 'pending' para 'processing' e chamar o Gateway, que
+ * trava cada um em 'sending' antes de enviar (`notification-gateway/index.ts`).
  * 2. GATILHO (CRON JOB):
  * Deve ser configurado no Supabase para rodar a cada 1 minuto, autenticando
  * via assinatura HMAC (ver bloco de setup abaixo) — NÃO com a service_role key.
  * * 3. SEGURANÇA: A autenticação do chamador (o cron) é validada de forma
  * centralizada pelo wrapper `withSecurity` (`_shared/server.ts`), através do
  * campo `requiresHmac` configurado em `_shared/registry.ts` para esta função.
- * Este arquivo não contém nenhuma lógica de autenticação própria — ela vive
- * inteiramente em `_shared/hmac.ts` (`verifyHmacSignature`), reaproveitável
- * por qualquer outra função que precisar do mesmo padrão.
+ * Este arquivo não confere a assinatura do cron — isso vive em `_shared/hmac.ts`
+ * (`verifyHmacSignature`), reaproveitável por qualquer outra função.
+ * Na saída, ele ASSINA a chamada ao Gateway (`notify:` do SIGNING_SECRET,
+ * `_shared/internal-signature.ts`, item 3.2 abaixo); o corpo leva só o `id`.
  * A chave é a única dos jobs do cron (`CRON_SIGNING_SECRET`) e nunca trafega
  * em texto: o chamador manda um `x-timestamp` e uma `x-signature` (HMAC-SHA256
  * de `cron:v1|notification-dispatcher|<timestamp>`), e a função recalcula e
@@ -21,6 +23,8 @@
  * 15 s (proteção contra replay).
  * 4. CONCORRÊNCIA: Atualiza status para 'processing' antes de chamar o Gateway,
  * evitando que o mesmo e-mail seja enviado duas vezes se o cron disparar rápido.
+ * O Gateway completa com a trava 'processing' -> 'sending': uma chamada repetida
+ * a ele não envia de novo.
  * 5. VAZÃO: cada execução processa no máximo `BATCH_LIMIT` itens (o cron roda a
  * cada minuto, então não há motivo pra uma única execução tentar drenar uma
  * fila inteira acumulada), e os disparos ao Gateway rodam em paralelo com um
@@ -65,7 +69,7 @@
  * -- 3.5. Guarda a URL do PRÓPRIO projeto no Vault -- rodar só UMA VEZ por
  * --      projeto (pule este passo se já criou esse mesmo segredo pra outro
  * --      cron, ex: `resolver-geo-login-history` em `log-access/index.ts` --
- * --      os dois reaproveitam o MESMO `project_self_url`). Existe pra
+ * --      os três jobs do cron reaproveitam o MESMO `project_self_url`). Existe pra
  * --      corrigir um bug real que já aconteceu: alguém copia este SQL de
  * --      um ambiente pro outro e esquece de trocar a URL cravada no
  * --      comando do cron -- o cron dispara normalmente, só que contra o
@@ -209,8 +213,10 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
       // [2026-12-17]: a chamada vai assinada com o SIGNING_SECRET e o prefixo `notify:`
       // (`_shared/internal-signature.ts`), cobrindo a hora e o corpo. Nenhum segredo vai no
       // cabeçalho (nem a service role: o gateway roda com verify_jwt desligado).
+      // O corpo leva só o `id`: o gateway lê destinatário, assunto e conteúdo do banco, então
+      // nenhum dado do cliente trafega na chamada.
       try {
-        const gatewayBody = JSON.stringify(task);
+        const gatewayBody = JSON.stringify({ id: task.id });
         const response = await fetch(
           `${Deno.env.get("SUPABASE_URL")}/functions/v1/notification-gateway`,
           {

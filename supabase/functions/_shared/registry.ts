@@ -99,14 +99,19 @@
  *         consegue cobrir sozinho — funções que ainda não têm sessão para
  *         exigir (ex.: `sbx-auth`, `sbx-auth-exchange`, `financial-gateway-gate`)
  *         ou que fazem checagem de papel/JWT específica inline (ex.:
- *         `manage-backoffice-users`, `log-access`).
+ *         `manage-backoffice-users`).
  *
  *   - Outra Edge Function ou serviço interno que PODE guardar um segredo
  *     estático em texto puro no seu próprio ambiente (ex: uma function
  *     chamando outra function, ambas com acesso a Secrets do Supabase)?
- *       → `authMode: { type: 'secret', envVar: 'NOME_DA_ENV_VAR', enforcement: 'wrapper' }`.
- *         O wrapper compara o header `x-gateway-secret` (ou `Authorization`)
- *         em tempo constante contra o valor dessa env var.
+ *       → Preferir assinatura em vez de senha [2026-12-17]: o chamador assina a
+ *         chamada com o `SIGNING_SECRET` e um prefixo próprio
+ *         (`_shared/internal-signature.ts`, hora + corpo, 60 s) e a função
+ *         confere no handler (`type: 'hmac'`, `enforcement: 'manual'`), como a
+ *         `notification-gateway` (`notify:`). Nenhuma senha trafega.
+ *         O modo `type: 'secret'` (o wrapper compara o header
+ *         `x-gateway-secret` ou `Authorization` em tempo constante contra uma
+ *         env var) continua existindo, mas hoje nenhuma função o usa.
  *
  *   - Um chamador que NÃO guarda segredo em texto no local de origem porque
  *     esse local não é seguro para isso — o exemplo canônico é um job do

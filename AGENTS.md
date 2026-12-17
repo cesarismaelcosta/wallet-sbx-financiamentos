@@ -136,6 +136,9 @@ Edge Functions principais:
 - Valores do cliente (preço, regra, limite) são sempre revalidados no servidor com o `rules` do banco,
   nunca com o que veio do navegador.
 - Com login, toda navegação do hub leva `visit_id` e `visit_update_id` (visita pelo `orchestrator`).
+  Logado e sem visita na URL (favorito, link colado), `/produtos` e `/sbxpay` seguem o mesmo caminho:
+  pedem a visita ao orquestrador; com `PROFILE_UNAVAILABLE`, pedem o login com o destino assinado
+  (`callPublicSignin`) e a pessoa volta para a página depois dele.
 
 ### Páginas sem login
 - Só a home (`/produtos`), a lista de ofertas (`/produtos/ofertas`) e `/sbxpay` abrem sem login
@@ -216,6 +219,12 @@ Regras:
   (`lovable.app`, `localhost`…) até as URLs definitivas de homologação e produção serem definidas;
   aí deve ser trocada pelos endereços exatos.
 - **Anexos de e-mail**: o `notification-gateway` só baixa `logos/<arquivo>` (bucket `logos`).
+- **Fila de e-mail** (`notification_outbox`): `pending` → `processing` (dispatcher) → `sending`
+  (gateway trava numa única operação antes de enviar; chamada repetida responde 409 sem enviar,
+  migração 20261217180000) → sai da fila e vai para `notifications`. O dispatcher chama o gateway
+  assinando com o `SIGNING_SECRET` (prefixo `notify:`, hora + corpo, 60 s,
+  `_shared/internal-signature.ts`) e o corpo leva só o `id`: nenhum dado do cliente na chamada.
+  Status novo na fila: incluir no CHECK `notification_outbox_status_check`.
 - **Permissões de tabela** (migração 20261125100000, registro do banco real): `anon`/`authenticated`
   sem acesso às tabelas de dados; as 8 de domínio só leitura; `backoffice_users` só leitura para
   `authenticated`. Tabela nova de dados: `revoke all … from anon, authenticated` na própria migration.

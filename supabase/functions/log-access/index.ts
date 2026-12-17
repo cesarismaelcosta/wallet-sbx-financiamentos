@@ -35,12 +35,12 @@
  * não controlamos, já que é a CDN da Supabase, não a nossa). Por isso toda
  * linha nasce com `city = 'N/A'`.
  *
- * Este worker varre periodicamente as linhas com `city = 'N/A'`, resolve o
- * geo via `ip-api.com` (mesmo fallback externo que `_shared/infrastructure.ts`
- * sempre teve) e atualiza o banco — de forma DURÁVEL: se uma execução falhar
- * ou a instância for reciclada no meio do caminho, a linha continua "N/A" e
- * é pega de novo na próxima execução do cron. Nenhuma linha fica presa
- * esperando um `waitUntil` que pode não terminar a tempo.
+ * Até 2026-11-29, este worker varria as linhas com `city = 'N/A'`, resolvia o
+ * geo via `ip-api.com` e atualizava o banco de forma durável (linha que falhava
+ * continuava "N/A" e era pega na execução seguinte do cron). HOJE ESTÁ
+ * DESATIVADO: só responde que está desativado, sem ler o banco (ver
+ * [DESATIVADO] abaixo). O job continua agendado, com a chave única do cron,
+ * até decidirmos removê-lo ou religar com um serviço pago.
  *
  * ============================================================================
  * [SEGURANÇA: MESMO MOLDE DO notification-dispatcher]
@@ -95,7 +95,7 @@
  *
  * -- 2.5. Guarda a URL do PRÓPRIO projeto no Vault -- rodar só UMA VEZ por
  * --      projeto (pule este passo se já criou esse mesmo segredo pro
- * --      `notification-dispatcher` -- os dois crons reaproveitam o MESMO
+ * --      `notification-dispatcher` -- os três jobs do cron reaproveitam o MESMO
  * --      `project_self_url`, ver `notification-dispatcher/index.ts` para
  * --      o racional completo).
  * SELECT vault.create_secret(
