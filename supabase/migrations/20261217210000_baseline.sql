@@ -1,0 +1,7941 @@
+-- =============================================================================
+-- BASELINE DE DEV — estrutura do banco Wallet sbX de DESENVOLVIMENTO em 17/12/2026
+--
+-- Base: o baseline de homologação (pg_dump, só estrutura) com as 14 funções que
+-- são diferentes em DEV trocadas pela versão do banco de DEV (pg_get_functiondef):
+-- login do backoffice e do Screening pelo Google (sem SAML) e os ajustes de DEV em
+-- simulações, digest do Screening e logs de acesso. Conferido contra o banco de DEV:
+-- 42 tabelas (mesmas colunas), 94 funções (corpos iguais), 42 políticas, 37 gatilhos.
+--
+-- O que NÃO tem: dados, senhas, Secrets, Vault, jobs do cron e o bucket "logos".
+--
+-- Como usar:
+-- - DEV: NÃO executar (a estrutura já existe). Só registrar como aplicada:
+--   supabase migration repair 20261217210000 --status applied
+-- - Ambiente novo de DEV: roda inteiro pelo `supabase db push` e segue o
+--   "Roteiro de um ambiente novo" da Ajuda do Sandbox.
+-- - NUNCA rodar em homologação ou produção (login SAML lá).
+-- =============================================================================
+
+-- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
+-- em arquivo. Definir depois, no SQL Editor do ambiente:
+--   alter role db_edge_worker with password '<senha gerada na hora>';
+-- BYPASSRLS é obrigatório: sem ele as funções não gravam visitas nem simulações.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'db_edge_worker') THEN
+    CREATE ROLE db_edge_worker LOGIN BYPASSRLS;
+  END IF;
+END
+$$;
+
+
+
+
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+
+CREATE EXTENSION IF NOT EXISTS "pg_cron" WITH SCHEMA "pg_catalog";
+
+
+
+
+
+
+CREATE EXTENSION IF NOT EXISTS "pg_net" WITH SCHEMA "extensions";
+
+
+
+
+
+
+
+
+ALTER SCHEMA "public" OWNER TO "postgres";
+
+
+CREATE EXTENSION IF NOT EXISTS "pg_stat_statements" WITH SCHEMA "extensions";
+
+
+
+
+
+
+CREATE EXTENSION IF NOT EXISTS "pg_trgm" WITH SCHEMA "extensions";
+
+
+
+
+
+
+CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA "extensions";
+
+
+
+
+
+
+CREATE EXTENSION IF NOT EXISTS "supabase_vault" WITH SCHEMA "vault";
+
+
+
+
+
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA "extensions";
+
+
+
+
+
+
+CREATE TYPE "public"."backofficerole" AS ENUM (
+    'admin',
+    'viewer',
+    'manager'
+);
+
+
+ALTER TYPE "public"."backofficerole" OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."audit_login_stats"("p_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_status" "text" DEFAULT 'all'::"text", "p_event" "text" DEFAULT 'all'::"text", "p_search" "text" DEFAULT NULL::"text") RETURNS TABLE("total" bigint, "sucessos" bigint, "falhas" bigint, "bloqueios" bigint, "emails_unicos" bigint)
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+begin
+  -- [FIX F3]: antes exigia só is_current_user_backoffice() (qualquer papel,
+  -- inclusive viewer), permitindo usar p_search como oráculo de existência de
+  -- e-mail/IP no login_history. Alinhado ao mesmo gate de get_backoffice_audit.
+  if not public.is_current_user_backoffice_admin() then
+    raise exception 'not authorized';
+  end if;
+
+  return query
+  select
+    count(*)::bigint,
+    count(*) filter (where success = true)::bigint,
+    count(*) filter (where success = false)::bigint,
+    count(*) filter (where event = 'blocked' or failure_reason = 'account_locked')::bigint,
+    count(distinct lower(email))::bigint
+  from public.login_history
+  where (p_from   is null or created_at >= p_from)
+    and (p_to     is null or created_at <= p_to)
+    and (p_status = 'all' or (p_status = 'success' and success = true)
+                          or (p_status = 'fail' and success = false))
+    and (p_event  = 'all' or event = p_event)
+    and (p_search is null or email ilike '%' || replace(replace(replace(p_search, '\', '\\'), '%', '\%'), '_', '\_') || '%'
+                          or ip_address ilike '%' || replace(replace(replace(p_search, '\', '\\'), '%', '\%'), '_', '\_') || '%');
+end;
+$$;
+
+
+ALTER FUNCTION "public"."audit_login_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) RETURNS boolean
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_count integer;
+  v_window_start timestamptz;
+begin
+  insert into public.edge_rate_limits (bucket_key, window_start, request_count)
+  values (p_bucket_key, now(), 1)
+  on conflict (bucket_key) do update set
+    request_count = case
+      when public.edge_rate_limits.window_start <= now() - (p_window_seconds || ' seconds')::interval
+        then 1
+      else public.edge_rate_limits.request_count + 1
+    end,
+    window_start = case
+      when public.edge_rate_limits.window_start <= now() - (p_window_seconds || ' seconds')::interval
+        then now()
+      else public.edge_rate_limits.window_start
+    end
+  returning request_count, window_start into v_count, v_window_start;
+
+  if v_count > p_max_requests then
+    -- Só chega aqui quando estoura -- "somente o que estourar jogamos lá".
+    insert into public.edge_rate_limit_blocks (
+      bucket_key, window_start, blocked_count, max_requests, window_seconds, last_blocked_at
+    )
+    values (p_bucket_key, v_window_start, 1, p_max_requests, p_window_seconds, now())
+    on conflict (bucket_key, window_start) do update set
+      blocked_count = public.edge_rate_limit_blocks.blocked_count + 1,
+      last_blocked_at = now();
+
+    return false;
+  end if;
+
+  return true;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."check_screening_runner"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select true;
+$$;
+
+
+ALTER FUNCTION "public"."check_screening_runner"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."check_screening_runner"() IS 'Screening: confere que a conexão da Edge Function (db_edge_worker) pode chamar as funções do Screening.';
+
+
+
+CREATE OR REPLACE FUNCTION public.check_user_role(required_roles text[])
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+     and coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false)
+     and exists (
+       select 1 from public.backoffice_users
+        where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+          and is_active = true
+          and role::text = any(required_roles)
+     );
+$function$;
+
+
+ALTER FUNCTION "public"."check_user_role"("required_roles" "text"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."check_user_role"("required_roles" "text"[]) IS 'Objetivo: Verifica se o usuário autenticado possui pelo menos uma das roles especificadas no array (admin, manager, viewer) na tabela backoffice_users. Segurança: SECURITY DEFINER (search_path = public). Uso em RLS: Empregada em políticas de controle de acesso granular por cargo. Acessos: Restrita a usuários autenticados (bloqueada para anon e public).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_run public.screening_runs%rowtype;
+  v_offer record;
+  v_closed integer := 0;
+  v_hidden integer := 0;
+begin
+  select * into v_run from public.screening_runs where id = p_run_id;
+  if not found or v_run.status <> 'running' then
+    return jsonb_build_object('ok', false, 'error', 'run_not_running');
+  end if;
+  for v_offer in
+    select id, status, hidden_at from public.screening_offers
+     where search_id = p_search_id and closed_at is null and end_date < now()
+     for update
+  loop
+    if v_offer.status in ('preselected', 'excluded') and v_offer.hidden_at is null then
+      update public.screening_offers set closed_at = now(), hidden_at = now() where id = v_offer.id;
+      insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
+      values (v_offer.id, 'HIDE', v_offer.status, v_offer.status, 'system',
+              jsonb_build_object('run_id', p_run_id, 'reason', 'end_date_passed'));
+      v_hidden := v_hidden + 1;
+    else
+      update public.screening_offers set closed_at = now() where id = v_offer.id;
+    end if;
+    v_closed := v_closed + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'closed', v_closed, 'hidden', v_hidden);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") IS 'Screening: lotes com data de fim vencida ganham closed_at; Pré-selecionado e Fora dos filtros somem da tela.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+
+  begin
+    insert into public.notification_alert_recipients (name, email, alert_category, is_active)
+    values (p_name, p_email, 'ALL', true);
+  exception when unique_violation then
+    raise exception 'email_in_use';
+  end;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_domain"("p_domain" "text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+
+  begin
+    insert into public.allowed_email_domains (domain, is_active) values (p_domain, true);
+  exception when unique_violation then
+    raise exception 'domain_in_use';
+  end;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."create_backoffice_domain"("p_domain" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION public.current_backoffice_actor()
+ RETURNS TABLE(role text, allowed_partners jsonb, allowed_products jsonb)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_email text := auth.jwt() ->> 'email';
+begin
+  if v_email is null
+     or not coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+     or not coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) then
+    return;
+  end if;
+  return query
+  select b.role::text, b.allowed_partners, b.allowed_products
+    from public.backoffice_users b
+   where lower(b.email) = lower(v_email)
+     and b.is_active = true;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."current_backoffice_actor"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION public.current_screening_actor()
+ RETURNS TABLE(email text, name text, role text)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_email text := auth.jwt() ->> 'email';
+begin
+  if v_email is null
+     or not coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+     or not coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) then
+    return;
+  end if;
+  return query
+  select lower(u.email), u.name, u.role
+    from public.screening_users u
+   where lower(u.email) = lower(v_email)
+     and u.is_active = true;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."current_screening_actor"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."current_screening_actor"() IS 'Screening: e-mail, nome e perfil de quem chama (sessão Google + ativo em screening_users). Vazio = sem acesso.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."delete_backoffice_alert"("p_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_actor RECORD;
+BEGIN
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+      RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  DELETE FROM notification_alert_recipients WHERE id = p_id;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."delete_backoffice_alert"("p_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_run public.screening_runs%rowtype;
+  v_offer record;
+  v_count integer := 0;
+begin
+  select * into v_run from public.screening_runs where id = p_run_id;
+  if not found or v_run.status <> 'running' then
+    return jsonb_build_object('ok', false, 'error', 'run_not_running');
+  end if;
+  for v_offer in
+    select id from public.screening_offers
+     where search_id = p_search_id and status = 'enabled' and closed_at is null
+       and not (offer_id = any (coalesce(p_offer_ids, '{}')))
+     for update
+  loop
+    update public.screening_offers set status = 'disabled' where id = v_offer.id;
+    insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
+    values (v_offer.id, 'DISABLE', 'enabled', 'disabled', 'system',
+            jsonb_build_object('run_id', p_run_id, 'reason', 'financing_keyword_removed'));
+    v_count := v_count + 1;
+  end loop;
+  return jsonb_build_object('ok', true, 'disabled', v_count);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) IS 'Screening: Habilitado aberto que saiu da listagem da palavra de financiamento vira Desligado.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."document_fingerprint"("p" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'pg_catalog'
+    AS $$
+  select case when coalesce(regexp_replace(p, '\D', '', 'g'), '') = '' then null
+              else md5(regexp_replace(p, '\D', '', 'g')) end
+$$;
+
+
+ALTER FUNCTION "public"."document_fingerprint"("p" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."document_sha256"("p" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'public', 'extensions', 'pg_catalog'
+    AS $$
+  select case when coalesce(regexp_replace(p, '\D', '', 'g'), '') = '' then null
+              else encode(sha256(convert_to(regexp_replace(p, '\D', '', 'g'), 'UTF8')), 'hex') end
+$$;
+
+
+ALTER FUNCTION "public"."document_sha256"("p" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb" DEFAULT '{}'::"jsonb", "p_error_message" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+begin
+  if p_status is null or p_status not in ('success', 'failed') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_status');
+  end if;
+  if p_counts is not null and jsonb_typeof(p_counts) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_counts');
+  end if;
+  update public.screening_runs
+     set status = p_status, finished_at = now(), counts = coalesce(p_counts, '{}'::jsonb),
+         error_message = left(p_error_message, 1000)
+   where id = p_run_id and status = 'running';
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'run_not_running');
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") IS 'Screening: fecha a execução (success/failed) com as contagens e o erro.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_access_summary"("p_detail_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor  record;
+  v_det    record;
+  v_record jsonb;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role <> 'admin' then
+    return jsonb_build_object('error', 'forbidden');
+  end if;
+
+  select * into v_det from login_history_details where id = p_detail_id;
+  if not found then
+    return null;
+  end if;
+
+  if v_det.record_type = 'simulation' then
+    select jsonb_build_object(
+      'created_at', s.created_at,
+      'name', s.name,
+      'document', public.mask_document(s.document),
+      'phone', public.mask_phone(s.phone),
+      'email', public.mask_email(s.email),
+      'product', pt.name, 'partner', p.name, 'status', st.name,
+      'financed_amount', s.financed_amount, 'installments', s.installments, 'installment_value', s.installment_value,
+      'offer', (select (to_jsonb(so) - 'raw_payload') || jsonb_build_object('category_types', jsonb_build_object('name', ct.name))
+                from simulation_offers so left join category_types ct on ct.id = so.category_id
+                where so.simulation_id = s.id limit 1)
+    ) into v_record
+    from simulations s
+    left join product_types pt on pt.id = s.product_id
+    left join partners p on p.id = s.partner_id
+    left join status_types st on st.id = s.status_id
+    where s.id = v_det.record_id;
+  else
+    select jsonb_build_object(
+      'created_at', vu.created_at,
+      'action', vu.action,
+      'name', ve.name,
+      'document', public.mask_document(ve.document),
+      'phone', public.mask_phone(ve.phone),
+      'email', public.mask_email(ve.email),
+      'product', pt.name, 'partner', p.name,
+      'offer', (select (to_jsonb(vo) - 'raw_payload') || jsonb_build_object('category_types', jsonb_build_object('name', ct.name))
+                from visit_offers vo left join category_types ct on ct.id = vo.category_id
+                where vo.visit_id = vu.visit_id
+                order by (vo.visit_update_id = vu.id) desc nulls last, vo.created_at desc limit 1)
+    ) into v_record
+    from visit_updates vu
+    left join visit_entities ve on ve.visit_id = vu.visit_id
+    left join product_types pt on pt.id = vu.product_id
+    left join partners p on p.id = vu.partner_id
+    where vu.id = v_det.record_id
+    limit 1;
+  end if;
+
+  return jsonb_build_object(
+    'detail_id', v_det.id,
+    'record_type', v_det.record_type,
+    'record_id', v_det.record_id,
+    'actor_email', v_det.actor_email,
+    'accessed_at', v_det.created_at,
+    'ip_address', v_det.ip_address,
+    'user_agent', v_det.user_agent,
+    'record', v_record
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_access_summary"("p_detail_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_alerts"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+    v_actor RECORD;
+BEGIN
+    SELECT * INTO v_actor FROM public.current_backoffice_actor();
+    IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+        RETURN '[]'::jsonb;
+    END IF;
+
+    RETURN COALESCE((SELECT jsonb_agg(row_to_json(a)) FROM (SELECT * FROM notification_alert_recipients ORDER BY created_at DESC) a), '[]'::jsonb);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_alerts"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_audit"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_status" "text" DEFAULT 'all'::"text", "p_event" "text" DEFAULT 'all'::"text", "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_result JSONB;
+  v_actor RECORD;
+BEGIN
+  p_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
+
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+      RETURN '[]'::jsonb;
+  END IF;
+
+  WITH paginated_audit AS (
+    SELECT
+      lh.id, lh.email, lh.event, lh.success, lh.failure_reason, lh.ip_address, lh.country, lh.state, lh.city,
+      lh.user_agent, lh.device_type, lh.operating_system, lh.origin_details, lh.created_at, lh.origin_page, lh.origin_function
+    FROM login_history lh
+    WHERE
+      (p_date_from IS NULL OR lh.created_at >= p_date_from)
+      AND (p_date_to IS NULL OR lh.created_at <= p_date_to)
+      AND (p_status = 'all' OR (p_status = 'success' AND lh.success = true) OR (p_status = 'fail' AND lh.success = false))
+      AND (p_event = 'all' OR lh.event = p_event)
+      AND (p_search IS NULL OR p_search = '' OR lh.email ILIKE '%' || replace(replace(replace(p_search, '\', '\\'), '%', '\%'), '_', '\_') || '%' OR lh.ip_address ILIKE '%' || replace(replace(replace(p_search, '\', '\\'), '%', '\%'), '_', '\_') || '%'
+           OR (length(regexp_replace(p_search, '\D', '', 'g')) IN (11, 14) AND EXISTS (
+                 SELECT 1 FROM login_history_details lhd
+                 WHERE lhd.login_history_id = lh.id
+                   AND lhd.subject_document_hash = public.document_sha256(p_search))))
+    ORDER BY lh.created_at DESC
+    LIMIT p_limit OFFSET p_offset
+  )
+  SELECT jsonb_agg(
+    jsonb_build_object(
+      'id', pa.id, 'email', pa.email, 'event', pa.event, 'success', pa.success, 'failure_reason', pa.failure_reason,
+      'ip_address', pa.ip_address, 'country', pa.country, 'state', pa.state, 'city', pa.city,
+      'user_agent', pa.user_agent, 'device_type', pa.device_type, 'operating_system', pa.operating_system,
+      'origin_details', pa.origin_details, 'created_at', pa.created_at, 'origin_page', pa.origin_page, 'origin_function', pa.origin_function,
+      'details', (SELECT jsonb_agg(jsonb_build_object('id', lhd.id, 'record_type', lhd.record_type, 'record_id', lhd.record_id,
+                                                      'created_at', lhd.created_at, 'ip_address', lhd.ip_address) ORDER BY lhd.created_at)
+                  FROM login_history_details lhd WHERE lhd.login_history_id = pa.id)
+    )
+  ) INTO v_result FROM paginated_audit pa;
+
+  RETURN COALESCE(v_result, '[]'::jsonb);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_audit"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_result JSONB;
+  v_actor RECORD;
+  v_allowed_partners JSONB;
+  v_allowed_products JSONB;
+BEGIN
+   SELECT * INTO v_actor FROM public.current_backoffice_actor();
+   IF v_actor.role IS NULL THEN
+       RETURN jsonb_build_object('error', 'forbidden');
+   END IF;
+
+   -- [FIX]: mesmo escopo de allowed_partners/allowed_products das listas.
+   v_allowed_partners := v_actor.allowed_partners;
+   v_allowed_products := v_actor.allowed_products;
+   IF v_actor.role IN ('admin', 'manager') THEN
+     v_allowed_partners := '["*"]'::jsonb;
+     v_allowed_products := '["*"]'::jsonb;
+   END IF;
+
+   SELECT jsonb_build_object(
+     'id', vu.id, 'action', vu.action, 'created_at', vu.created_at, 'partner_id', vu.partner_id,
+     'product_id', vu.product_id, 'raw_payload', vu.raw_payload,
+     'partners', CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('name', p.name, 'logo_url', p.logo_url) ELSE NULL END,
+     'product_types', CASE WHEN pt.id IS NOT NULL THEN jsonb_build_object('name', pt.name) ELSE NULL END,
+     'visits', jsonb_build_array(jsonb_build_object(
+         'id', v.id, 'utm_source', v.utm_source, 'utm_campaign', v.utm_campaign, 'country', v.country,
+         'state', v.state, 'city', v.city, 'ip_address', v.ip_address, 'operating_system', v.operating_system,
+         'device_type', v.device_type, 'origin_url', v.origin_url, 'target_url', v.target_url, 'raw_payload', v.raw_payload,
+         'visit_entities', (
+            SELECT jsonb_agg(jsonb_build_object('id', ve.id, 'name', ve.name, 'document', ve.document, 'phone', ve.phone, 'email', ve.email, 'birth_date', ve.birth_date, 'gender', ve.gender, 'entity_type', ve.entity_type, 'entity_details', ve.entity_details))
+            FROM visit_entities ve WHERE ve.visit_id = v.id
+         ),
+         'visit_offers', (
+            SELECT jsonb_agg(jsonb_build_object('id', vo.id, 'visit_id', vo.visit_id, 'visit_update_id', vo.visit_update_id, 'manager_name', vo.manager_name, 'seller_id', vo.seller_id, 'legal_name', vo.legal_name, 'trade_name', vo.trade_name, 'event_id', vo.event_id, 'event_description', vo.event_description, 'event_start_date', vo.event_start_date, 'event_end_date', vo.event_end_date, 'offer_id', vo.offer_id, 'offer_description', vo.offer_description, 'offer_value', vo.offer_value, 'category_id', vo.category_id, 'created_at', vo.created_at, 'subcategory', vo.subcategory, 'category_types', CASE WHEN ct.id IS NOT NULL THEN jsonb_build_object('name', ct.name) ELSE NULL END))
+            FROM visit_offers vo LEFT JOIN category_types ct ON vo.category_id = ct.id WHERE vo.visit_id = v.id
+         ),
+         'visit_consents', (
+            SELECT jsonb_agg(jsonb_build_object('id', vc.id, 'consent_id', vc.consent_id, 'accepted', vc.accepted, 'accepted_at', vc.accepted_at, 'created_at', vc.created_at, 'ip_address', vc.ip_address, 'country', vc.country, 'state', vc.state, 'city', vc.city, 'operating_system', vc.operating_system, 'device_type', vc.device_type, 'origin_details', vc.origin_details, 'page_snapshot', vc.page_snapshot, 'visit_update_id', vc.visit_update_id))
+            FROM visit_consents vc WHERE vc.visit_id = v.id
+         )
+     ))
+   ) INTO v_result
+   FROM visit_updates vu
+   JOIN visits v ON vu.visit_id = v.id
+   LEFT JOIN partners p ON vu.partner_id = p.id
+   LEFT JOIN product_types pt ON vu.product_id = pt.id
+   WHERE vu.id = p_visit_update_id
+     -- [FIX]: registro tem que estar dentro do escopo do usuário logado.
+     AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? vu.partner_id::TEXT)
+     AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? vu.product_id::TEXT);
+
+   -- [LGPD]: registra quem abriu o detalhe (dados pessoais completos).
+   IF v_result IS NOT NULL THEN
+     PERFORM public.log_pii_view('consult', p_visit_update_id);
+   END IF;
+
+   RETURN v_result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_consults"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_partner_ids" integer[] DEFAULT NULL::integer[], "p_product_ids" integer[] DEFAULT NULL::integer[], "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_result JSONB;
+  v_actor RECORD;
+  v_effective_partners TEXT[];
+  v_effective_products TEXT[];
+BEGIN
+  p_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
+
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL THEN
+      RETURN '[]'::jsonb;
+  END IF;
+
+  IF v_actor.role IN ('admin', 'manager') THEN
+      v_effective_partners := ARRAY['*'];
+      v_effective_products := ARRAY['*'];
+  ELSE
+      SELECT COALESCE(ARRAY_AGG(value::TEXT), '{}'::TEXT[]) INTO v_effective_partners
+      FROM jsonb_array_elements_text(v_actor.allowed_partners);
+
+      SELECT COALESCE(ARRAY_AGG(value::TEXT), '{}'::TEXT[]) INTO v_effective_products
+      FROM jsonb_array_elements_text(v_actor.allowed_products);
+  END IF;
+
+  WITH paginated_results AS (
+    SELECT
+      v.id AS v_id, vu.id AS vu_id, vu.action, vu.created_at, vu.partner_id, vu.product_id, vu.raw_payload,
+      v.utm_source, v.state,
+      p.id AS p_id, p.name AS p_name, p.logo_url AS p_logo_url,
+      pt.id AS pt_id, pt.name AS pt_name
+    FROM visit_updates vu
+    JOIN visits v ON vu.visit_id = v.id
+    LEFT JOIN partners p ON vu.partner_id = p.id
+    LEFT JOIN product_types pt ON vu.product_id = pt.id
+    WHERE vu.action IN ('SIMULATE', 'CONSULT', 'REDIRECT')
+      AND (p_search IS NULL OR btrim(p_search) = '' OR EXISTS (
+          SELECT 1 FROM visit_entities ves
+          WHERE ves.visit_id = v.id
+            AND (ves.name ILIKE '%' || btrim(p_search) || '%'
+                 OR (regexp_replace(p_search, '\D', '', 'g') <> ''
+                     AND regexp_replace(coalesce(ves.document, ''), '\D', '', 'g') LIKE '%' || regexp_replace(p_search, '\D', '', 'g') || '%'))))
+      AND (p_date_from IS NULL OR vu.created_at >= p_date_from)
+      AND (p_date_to IS NULL OR vu.created_at <= p_date_to)
+      AND (p_partner_ids IS NULL OR vu.partner_id = ANY(p_partner_ids))
+      AND (p_product_ids IS NULL OR vu.product_id = ANY(p_product_ids))
+      AND (
+        v_effective_partners IS NULL
+        OR '{"*"}'::TEXT[] <@ v_effective_partners
+        OR vu.partner_id::TEXT = ANY(v_effective_partners)
+      )
+      AND (
+        v_effective_products IS NULL
+        OR '{"*"}'::TEXT[] <@ v_effective_products
+        OR vu.product_id::TEXT = ANY(v_effective_products)
+      )
+    ORDER BY vu.created_at DESC
+    LIMIT p_limit OFFSET p_offset
+  )
+  SELECT jsonb_agg(
+    jsonb_build_object(
+      'id', pr.v_id, 'row_id', pr.vu_id, 'action', pr.action, 'created_at', pr.created_at,
+      'partner_id', pr.partner_id, 'product_id', pr.product_id, 'raw_payload', pr.raw_payload,
+      'utm_source', pr.utm_source, 'state', pr.state,
+      'partners', CASE WHEN pr.p_id IS NOT NULL THEN jsonb_build_object('name', pr.p_name, 'logo_url', pr.p_logo_url) ELSE NULL END,
+      'product_types', CASE WHEN pr.pt_id IS NOT NULL THEN jsonb_build_object('name', pr.pt_name) ELSE NULL END,
+      'visit_entities', (SELECT jsonb_agg(jsonb_build_object('name', ve.name, 'document', public.mask_document(ve.document), 'phone', public.mask_phone(ve.phone), 'email', public.mask_email(ve.email))) FROM visit_entities ve WHERE ve.visit_id = pr.v_id),
+      'visit_offers', (
+         SELECT jsonb_agg(jsonb_build_object(
+          'visit_update_id', vo.visit_update_id, 'offer_id', vo.offer_id, 'offer_description', vo.offer_description,
+          'offer_value', vo.offer_value, 'event_id', vo.event_id, 'event_description', vo.event_description,
+          'event_start_date', vo.event_start_date, 'event_end_date', vo.event_end_date, 'created_at', vo.created_at,
+          'category_types', jsonb_build_object('name', ct.name)
+         ))
+         FROM visit_offers vo LEFT JOIN category_types ct ON vo.category_id = ct.id
+         WHERE vo.visit_id = pr.v_id
+      ),
+      -- [FIX F8]: calcula "houve contato?" aqui dentro, já escopado pela mesma
+      -- CTE (pr.v_id só existe se a visita já passou pelo filtro de
+      -- allowed_partners/allowed_products acima). Elimina a necessidade do
+      -- frontend fazer supabase.from("visit_updates") direto depois.
+      'has_contact', EXISTS (
+        SELECT 1 FROM visit_updates vuc
+        WHERE vuc.visit_id = pr.v_id AND UPPER(vuc.action) LIKE '%CONTACT%'
+      )
+    )
+  ) INTO v_result
+  FROM paginated_results pr;
+
+  RETURN COALESCE(v_result, '[]'::jsonb);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_domains"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$ 
+DECLARE
+    v_actor RECORD;
+BEGIN 
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+      RETURN '[]'::jsonb;
+  END IF;
+
+  RETURN COALESCE(
+    (SELECT jsonb_agg(row_to_json(d)) 
+     FROM (SELECT id, domain, is_active, created_at, updated_at FROM allowed_email_domains ORDER BY created_at DESC) d), 
+    '[]'::jsonb
+  ); 
+END; 
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_domains"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_orchestrator_data"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$ 
+DECLARE 
+  v_result JSONB; 
+  v_actor RECORD;
+BEGIN 
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+      RETURN jsonb_build_object('error', 'forbidden');
+  END IF;
+
+  SELECT jsonb_build_object(
+    'configs', (SELECT COALESCE(jsonb_agg(row_to_json(oc)), '[]'::jsonb) FROM (SELECT * FROM orchestrator_configs ORDER BY id ASC) oc),
+    'products', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', pt.id, 'name', pt.name)), '[]'::jsonb) FROM product_types pt),
+    'categories', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', ct.id, 'name', ct.name)), '[]'::jsonb) FROM category_types ct),
+    'partners', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'logo_url', p.logo_url)), '[]'::jsonb) FROM partners p)
+  ) INTO v_result; 
+  
+  RETURN v_result; 
+END; 
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_orchestrator_data"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text" DEFAULT NULL::"text", "p_seller_id" "text" DEFAULT NULL::"text", "p_product_id" "text" DEFAULT NULL::"text", "p_category_id" "text" DEFAULT NULL::"text", "p_entity_type" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_profile text := case when upper(coalesce(p_entity_type, '')) in ('J', 'PJ') then 'PJ' else 'PF' end;
+  v_step record;
+  v_row public.orchestrator_configs%rowtype;
+begin
+  if not public.is_current_user_backoffice() then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if coalesce(p_event_id, p_seller_id, p_product_id, p_category_id) is null then
+    return jsonb_build_object('ok', false, 'error', 'missing_parameter');
+  end if;
+
+  -- Cascata: a primeira que achar vale; perfil exato antes de PF+PJ
+  for v_step in
+    select * from (values (1, 'EVENT', p_event_id), (2, 'SELLER', p_seller_id),
+                          (3, 'PRODUCT', p_product_id), (4, 'CATEGORY', p_category_id)) s(ord, kind, id)
+    where nullif(btrim(s.id), '') is not null and s.id <> 'undefined' and btrim(s.id) ~ '^\d{1,18}$'
+    order by s.ord
+  loop
+    select * into v_row
+      from public.orchestrator_configs c
+     where c.lookup_id = btrim(v_step.id)::bigint
+       and c.config_type = v_step.kind
+       and c.is_active
+       and c.entity_type in (v_profile, 'PF+PJ')
+     order by (c.entity_type = v_profile) desc
+     limit 1;
+    if found then
+      return jsonb_build_object('ok', true, 'matched_by', v_step.kind, 'config', to_jsonb(v_row));
+    end if;
+  end loop;
+
+  return jsonb_build_object('ok', false, 'error', 'not_found');
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_seller_id" "text", "p_product_id" "text", "p_category_id" "text", "p_entity_type" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_seller_id" "text", "p_product_id" "text", "p_category_id" "text", "p_entity_type" "text") IS 'Backoffice (Sandbox): configuração completa da rota pela mesma cascata da orchestrator-configs (EVENT > SELLER > PRODUCT > CATEGORY, PF/PJ). Só usuário do backoffice.';
+
+
+
+CREATE OR REPLACE FUNCTION public.get_backoffice_session()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_caller_email text := auth.jwt() ->> 'email';
+  v_user_record record;
+begin
+  if v_caller_email is null then
+    return jsonb_build_object('error', 'token_ausente_ou_invalido');
+  end if;
+  if not coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+     or not coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) then
+    return jsonb_build_object('error', 'login_google_obrigatorio');
+  end if;
+  select * into v_user_record from public.backoffice_users where lower(email) = lower(v_caller_email);
+  if not found then
+    return jsonb_build_object('error', 'user_does_not_exist');
+  elsif v_user_record.is_active = false then
+    return jsonb_build_object('error', 'user_inactive');
+  end if;
+  return jsonb_build_object(
+    'email', v_user_record.email,
+    'name', v_user_record.name,
+    'role', v_user_record.role,
+    'is_active', v_user_record.is_active,
+    'allowed_partners', v_user_record.allowed_partners,
+    'allowed_products', v_user_record.allowed_products
+  );
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_session"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_simulation_details"("p_simulation_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_result jsonb;
+  v_actor record;
+  v_allowed_partners jsonb;
+  v_allowed_products jsonb;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null then
+    return jsonb_build_object('error', 'forbidden');
+  end if;
+
+  -- mesmo escopo de allowed_partners/allowed_products das listas
+  v_allowed_partners := v_actor.allowed_partners;
+  v_allowed_products := v_actor.allowed_products;
+  if v_actor.role in ('admin', 'manager') then
+    v_allowed_partners := '["*"]'::jsonb;
+    v_allowed_products := '["*"]'::jsonb;
+  end if;
+
+  select jsonb_build_object(
+    'id', s.id, 'created_at', s.created_at, 'updated_at', s.updated_at, 'name', s.name, 'document', s.document, 'phone', s.phone, 'email', s.email,
+    'amortization_type', s.amortization_type, 'installment_value', s.installment_value, 'last_installment_value', s.last_installment_value,
+    'requested_value', s.requested_value, 'down_payment_amount', s.down_payment_amount, 'down_payment_percentage', s.down_payment_percentage,
+    'financed_amount', s.financed_amount, 'installments', s.installments, 'cet_rate', s.cet_rate,
+    'raw_payload', s.raw_payload, 'entity_details', s.entity_details, 'birth_date', s.birth_date, 'gender', s.gender, 'entity_type', s.entity_type,
+    'simulation_details', s.simulation_details, 'product_id', s.product_id, 'partner_id', s.partner_id, 'stage_id', s.stage_id, 'status_id', s.status_id,
+    'partners', case when p.id is not null then jsonb_build_object('id', p.id, 'name', p.name, 'logo_url', p.logo_url) else null end,
+    'product_types', case when pt.id is not null then jsonb_build_object('id', pt.id, 'name', pt.name) else null end,
+    'stage_types', case when st.id is not null then jsonb_build_object('id', st.id, 'name', st.name, 'description', st.description) else null end,
+    'status_types', case when stt.id is not null then jsonb_build_object('id', stt.id, 'name', stt.name, 'description', stt.description) else null end,
+    'financial_institutions', case when fi.id is not null then jsonb_build_object('id', fi.id, 'name', fi.name, 'logo_url', fi.logo_url) else null end,
+    'result_partner_types', case when rpt.id is not null then jsonb_build_object('id', rpt.id, 'description', rpt.description) else null end,
+    'visits', case when v.id is not null then jsonb_build_object('id', v.id, 'created_at', v.created_at, 'utm_source', v.utm_source, 'utm_campaign', v.utm_campaign, 'country', v.country, 'state', v.state, 'city', v.city, 'ip_address', v.ip_address, 'operating_system', v.operating_system, 'device_type', v.device_type, 'origin_url', v.origin_url, 'target_url', v.target_url) else null end,
+    'simulation_offers', (select jsonb_agg(jsonb_build_object('id', so.id, 'simulation_id', so.simulation_id, 'manager_name', so.manager_name, 'seller_id', so.seller_id, 'legal_name', so.legal_name, 'trade_name', so.trade_name, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date, 'event_start_date', so.event_start_date, 'offer_id', so.offer_id, 'offer_description', so.offer_description, 'offer_value', so.offer_value, 'category_id', so.category_id, 'subcategory_id', so.subcategory_id, 'subcategory', so.subcategory, 'offer_details', so.offer_details, 'event_details', so.event_details, 'manager_details', so.manager_details, 'category_types', case when ct.id is not null then jsonb_build_object('id', ct.id, 'name', ct.name) else null end)) from simulation_offers so left join category_types ct on so.category_id = ct.id where so.simulation_id = s.id),
+    'simulation_consents', (select jsonb_agg(jsonb_build_object('id', sc.id, 'consent_id', sc.consent_id, 'accepted', sc.accepted, 'accepted_at', sc.accepted_at, 'created_at', sc.created_at, 'ip_address', sc.ip_address, 'country', sc.country, 'state', sc.state, 'city', sc.city, 'operating_system', sc.operating_system, 'device_type', sc.device_type, 'origin_details', sc.origin_details, 'page_snapshot', sc.page_snapshot)) from simulation_consents sc where sc.simulation_id = s.id),
+    'simulation_updates', (select jsonb_agg(jsonb_build_object('id', su.id, 'operation', su.operation, 'created_at', su.created_at, 'ip_address', su.ip_address, 'country', su.country, 'state', su.state, 'city', su.city, 'user_agent', su.user_agent, 'device_type', su.device_type, 'operating_system', su.operating_system, 'origin_details', su.origin_details)) from simulation_updates su where su.simulation_id = s.id),
+    'simulation_consults', (select jsonb_agg(jsonb_build_object(
+        'id', c.id, 'created_at', c.created_at, 'status_id', c.status_id, 'is_selected', c.is_selected,
+        'financial_institution_id', c.financial_institution_id,
+        'financial_institutions', case when cfi.id is not null then jsonb_build_object('id', cfi.id, 'name', cfi.name, 'logo_url', cfi.logo_url) else null end,
+        'amortization_type', c.amortization_type, 'installment_value', c.installment_value, 'last_installment_value', c.last_installment_value,
+        'requested_value', c.requested_value, 'down_payment_amount', c.down_payment_amount, 'financed_amount', c.financed_amount,
+        'installments', c.installments, 'cet_rate', c.cet_rate, 'external_operation_id', c.external_operation_id,
+        'simulation_details', c.simulation_details
+      ) order by c.is_selected desc nulls last, c.installment_value nulls last)
+      from simulation_consults c
+      left join financial_institutions cfi on cfi.id::text = c.financial_institution_id::text
+      where c.simulation_id = s.id),
+    'collateral_home', (select to_jsonb(h) - 'simulation_id' from simulation_collateral_home h where h.simulation_id = s.id limit 1),
+    'collateral_vehicle', (select to_jsonb(cv) - 'simulation_id' from simulation_collateral_vehicle cv where cv.simulation_id = s.id limit 1)
+  ) into v_result
+  from simulations s
+  left join partners p on s.partner_id = p.id
+  left join product_types pt on s.product_id = pt.id
+  left join stage_types st on s.stage_id = st.id
+  left join status_types stt on s.status_id = stt.id
+  left join financial_institutions fi on s.financial_institution_id = fi.id
+  left join result_partner_types rpt on s.result_partner_id = rpt.id
+  left join visits v on s.visit_id = v.id
+  where s.id = p_simulation_id
+    and (v_allowed_partners is null or v_allowed_partners ? '*' or v_allowed_partners ? s.partner_id::text)
+    and (v_allowed_products is null or v_allowed_products ? '*' or v_allowed_products ? s.product_id::text);
+
+  -- LGPD: registra quem abriu o detalhe (dados pessoais completos)
+  if v_result is not null then
+    perform public.log_pii_view('simulation', p_simulation_id);
+  end if;
+
+  return v_result;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_simulation_details"("p_simulation_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION public.get_backoffice_simulations(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_search text DEFAULT NULL::text, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_result jsonb;
+  v_caller_email text := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
+  v_role text;
+  v_allowed_partners jsonb;
+  v_allowed_products jsonb;
+begin
+  -- [FIX F6]: sem isso, uma chamada direta ao RPC podia pedir qualquer
+  -- volume de PII (name/document/phone/email) numa única página.
+  p_limit := least(greatest(coalesce(p_limit, 50), 1), 200);
+
+  select role, allowed_partners, allowed_products
+  into v_role, v_allowed_partners, v_allowed_products
+  from backoffice_users
+  where lower(email) = lower(v_caller_email) and is_active = true;
+
+  if v_role is null then return '[]'::jsonb; end if;
+
+  if v_role in ('admin', 'manager') then
+    v_allowed_partners := '["*"]'::jsonb;
+    v_allowed_products := '["*"]'::jsonb;
+  end if;
+
+  with paginated_simulations as (
+    select s.id, s.created_at, s.updated_at, s.name, s.document, s.phone, s.email, s.financed_amount, s.installment_value, s.installments, s.down_payment_percentage, s.partner_id, s.product_id, s.status_id, s.stage_id, s.financial_institution_id, p.id as p_id, p.name as p_name, p.logo_url as p_logo_url, pt.id as pt_id, pt.name as pt_name, st.id as st_id, st.name as st_name, stt.id as stt_id, stt.name as stt_name, fi.id as fi_id, fi.name as fi_name, fi.logo_url as fi_logo_url
+    from simulations s
+    left join partners p on s.partner_id = p.id
+    left join product_types pt on s.product_id = pt.id
+    left join stage_types st on s.stage_id = st.id
+    left join status_types stt on s.status_id = stt.id
+    left join financial_institutions fi on s.financial_institution_id = fi.id
+    where (p_search is null or p_search = '' or s.name ilike '%' || p_search || '%' or regexp_replace(s.document, '\D', '', 'g') like '%' || regexp_replace(p_search, '\D', '', 'g') || '%')
+      and (p_partner_ids is null or s.partner_id = any(p_partner_ids))
+      and (p_product_ids is null or s.product_id = any(p_product_ids))
+      and (v_allowed_partners is null or v_allowed_partners ? '*' or v_allowed_partners ? s.partner_id::text)
+      and (v_allowed_products is null or v_allowed_products ? '*' or v_allowed_products ? s.product_id::text)
+    order by s.created_at desc
+    limit p_limit offset p_offset
+  )
+  select jsonb_agg(jsonb_build_object(
+    'id', ps.id, 'created_at', ps.created_at, 'updated_at', ps.updated_at, 'name', ps.name, 'document', public.mask_document(ps.document), 'phone', public.mask_phone(ps.phone), 'email', public.mask_email(ps.email), 'financed_amount', ps.financed_amount, 'installment_value', ps.installment_value, 'installments', ps.installments, 'down_payment_percentage', ps.down_payment_percentage, 'partner_id', ps.partner_id, 'product_id', ps.product_id, 'status_id', ps.status_id, 'stage_id', ps.stage_id,
+    'partners', case when ps.p_id is not null then jsonb_build_object('id', ps.p_id, 'name', ps.p_name, 'logo_url', ps.p_logo_url) else null end,
+    'product_types', case when ps.pt_id is not null then jsonb_build_object('id', ps.pt_id, 'name', ps.pt_name) else null end,
+    'stage_types', case when ps.st_id is not null then jsonb_build_object('id', ps.st_id, 'name', ps.st_name) else null end,
+    'status_types', case when ps.stt_id is not null then jsonb_build_object('id', ps.stt_id, 'name', ps.stt_name) else null end,
+    'financial_institutions', case when ps.fi_id is not null then jsonb_build_object('id', ps.fi_id, 'name', ps.fi_name, 'logo_url', ps.fi_logo_url) else null end,
+    'simulation_offers', (select jsonb_agg(jsonb_build_object('offer_description', so.offer_description, 'offer_value', so.offer_value, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date)) from simulation_offers so where so.simulation_id = ps.id)
+  )) into v_result from paginated_simulations ps;
+
+  return coalesce(v_result, '[]'::jsonb);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_user_history"("p_user_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role <> 'admin' then
+    return jsonb_build_object('error', 'forbidden');
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('id', d.id, 'action', d.action, 'actor_email', d.actor_email,
+             'old_values', d.old_values, 'new_values', d.new_values, 'created_at', d.created_at) order by d.created_at desc)
+    from backoffice_user_details d where d.backoffice_user_id = p_user_id), '[]'::jsonb);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_user_history"("p_user_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_users_data"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE 
+  v_result JSONB;
+  v_actor RECORD;
+BEGIN
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+      RETURN jsonb_build_object('error', 'forbidden');
+  END IF;
+
+  SELECT jsonb_build_object(
+    'users', (
+      SELECT COALESCE(jsonb_agg(row_to_json(bu)), '[]'::jsonb)
+      FROM (SELECT * FROM backoffice_users ORDER BY created_at DESC) bu
+    ),
+    'domains', (
+      SELECT COALESCE(jsonb_agg(d.domain), '[]'::jsonb)
+      FROM allowed_email_domains d WHERE d.is_active = true
+    ),
+    'partners', (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name)), '[]'::jsonb)
+      FROM partners p
+    ),
+    'products', (
+      SELECT COALESCE(jsonb_agg(jsonb_build_object('id', pt.id, 'name', pt.name)), '[]'::jsonb)
+      FROM product_types pt
+    )
+  ) INTO v_result;
+
+  RETURN v_result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_users_data"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_dashboard_contact_count"("p_start" timestamp with time zone, "p_end" timestamp with time zone) RETURNS integer
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE 
+  v_count INT;
+  v_caller_email TEXT := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
+  v_role TEXT;
+  v_allowed_partners JSONB;
+  v_allowed_products JSONB;
+BEGIN
+  SELECT role, allowed_partners, allowed_products INTO v_role, v_allowed_partners, v_allowed_products FROM backoffice_users WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true;
+  IF v_role IS NULL THEN RETURN 0; END IF;
+  IF v_role IN ('admin', 'manager') THEN v_allowed_partners := '["*"]'::jsonb; v_allowed_products := '["*"]'::jsonb; END IF;
+
+  SELECT COUNT(DISTINCT v.id) INTO v_count FROM visits v JOIN visit_updates vu ON v.id = vu.visit_id
+  WHERE vu.action = 'CONTACT' AND v.created_at >= p_start AND v.created_at <= p_end
+    AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? vu.partner_id::TEXT)
+    AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? vu.product_id::TEXT);
+  RETURN COALESCE(v_count, 0);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_dashboard_contact_count"("p_start" timestamp with time zone, "p_end" timestamp with time zone) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_dashboard_simulations_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone, "p_partner_ids" integer[] DEFAULT NULL::integer[], "p_product_ids" integer[] DEFAULT NULL::integer[]) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE 
+  v_result JSONB;
+  v_caller_email TEXT := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
+  v_role TEXT;
+  v_allowed_partners JSONB;
+  v_allowed_products JSONB;
+BEGIN
+  SELECT role, allowed_partners, allowed_products INTO v_role, v_allowed_partners, v_allowed_products FROM backoffice_users WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true;
+  IF v_role IS NULL THEN RETURN '[]'::jsonb; END IF;
+  IF v_role IN ('admin', 'manager') THEN v_allowed_partners := '["*"]'::jsonb; v_allowed_products := '["*"]'::jsonb; END IF;
+
+  SELECT jsonb_agg(jsonb_build_object(
+      'id', s.id, 'financed_amount', s.financed_amount, 'document', public.document_fingerprint(s.document), 'created_at', s.created_at,
+      'partner_id', s.partner_id, 'product_id', s.product_id,
+      'status_types', CASE WHEN stt.id IS NOT NULL THEN jsonb_build_object('name', stt.name) ELSE NULL END,
+      'partners', CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('name', p.name) ELSE NULL END,
+      'product_types', CASE WHEN pt.id IS NOT NULL THEN jsonb_build_object('name', pt.name) ELSE NULL END
+  )) INTO v_result FROM simulations s
+  LEFT JOIN status_types stt ON s.status_id = stt.id LEFT JOIN partners p ON s.partner_id = p.id LEFT JOIN product_types pt ON s.product_id = pt.id
+  WHERE s.created_at >= p_start AND s.created_at <= p_end
+    AND (p_partner_ids IS NULL OR s.partner_id = ANY(p_partner_ids)) AND (p_product_ids IS NULL OR s.product_id = ANY(p_product_ids))
+    AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? s.partner_id::TEXT)
+    AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? s.product_id::TEXT)
+  LIMIT 5000;
+  RETURN COALESCE(v_result, '[]'::jsonb);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_dashboard_simulations_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[]) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_dashboard_visits_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_result JSONB;
+  v_caller_email TEXT := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
+  v_role TEXT;
+  v_allowed_partners JSONB;
+  v_allowed_products JSONB;
+BEGIN
+  SELECT role, allowed_partners, allowed_products INTO v_role, v_allowed_partners, v_allowed_products
+  FROM backoffice_users WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true;
+  IF v_role IS NULL THEN RETURN '[]'::jsonb; END IF;
+  IF v_role IN ('admin', 'manager') THEN v_allowed_partners := '["*"]'::jsonb; v_allowed_products := '["*"]'::jsonb; END IF;
+
+  SELECT jsonb_agg(jsonb_build_object(
+      'id', v.id, 'action', v.action, 'utm_source', v.utm_source, 'created_at', v.created_at, 'ip_address', v.ip_address,
+      'visit_entities', (SELECT jsonb_agg(jsonb_build_object('document', public.document_fingerprint(ve.document))) FROM visit_entities ve WHERE ve.visit_id = v.id),
+      -- [FIX F2]: mesmo filtro de escopo aplicado aqui dentro, não só no EXISTS do WHERE externo.
+      'visit_updates', (
+        SELECT jsonb_agg(jsonb_build_object('id', vu.id, 'partner_id', vu.partner_id, 'product_id', vu.product_id, 'action', vu.action))
+        FROM visit_updates vu
+        WHERE vu.visit_id = v.id
+          AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? vu.partner_id::TEXT)
+          AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? vu.product_id::TEXT)
+      )
+  )) INTO v_result FROM visits v
+  WHERE v.created_at >= p_start AND v.created_at <= p_end
+  AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR EXISTS (SELECT 1 FROM visit_updates vu2 WHERE vu2.visit_id = v.id AND v_allowed_partners ? vu2.partner_id::TEXT))
+  AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR EXISTS (SELECT 1 FROM visit_updates vu3 WHERE vu3.visit_id = v.id AND v_allowed_products ? vu3.product_id::TEXT))
+  LIMIT 10000;
+  RETURN COALESCE(v_result, '[]'::jsonb);
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_dashboard_visits_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_config"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is null then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  return jsonb_build_object(
+    'ok', true,
+    'role', v_actor.role,
+    'searches', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', s.id, 'search_key', s.search_key, 'name', s.name, 'offer_filter', s.offer_filter,
+        'financing_keyword', (select min(oc.offer_query_keyword) from public.orchestrator_configs oc where oc.home_key = s.search_key and nullif(btrim(oc.offer_query_keyword), '') is not null), 'max_age_years', s.max_age_years,
+        'max_mileage_km', s.max_mileage_km, 'min_offer_value', s.min_offer_value, 'fipe_vehicle_type', s.fipe_vehicle_type, 'min_fipe_percent', s.min_fipe_percent,
+        'max_damaged_items', s.max_damaged_items, 'exclude_bad_engine', s.exclude_bad_engine,
+        'allowed_subcategory_ids', to_jsonb(s.allowed_subcategory_ids),
+        'allowed_channel_ids', to_jsonb(s.allowed_channel_ids), 'allow_no_channel', s.allow_no_channel, 'alert_terms', to_jsonb(s.alert_terms), 'exclusion_terms', to_jsonb(s.exclusion_terms),
+        'max_capital_distance_km', s.max_capital_distance_km, 'is_active', s.is_active,
+        'updated_at', s.updated_at, 'updated_by', s.updated_by,
+        'managers', coalesce((select jsonb_agg(jsonb_build_object(
+            'id', m.id, 'manager_id', m.manager_id, 'manager_name', m.manager_name, 'is_active', m.is_active,
+            'updated_at', m.updated_at, 'updated_by', coalesce(m.updated_by, m.created_by))
+            order by m.manager_name nulls last, m.manager_id)
+          from public.screening_managers m where m.search_id = s.id), '[]'::jsonb),
+        'blocked_sellers', coalesce((select jsonb_agg(jsonb_build_object(
+            'id', b.id, 'seller_id', b.seller_id, 'seller_name', b.seller_name, 'reason', b.reason,
+            'is_active', b.is_active, 'updated_at', b.updated_at, 'updated_by', coalesce(b.updated_by, b.created_by))
+            order by b.seller_name nulls last, b.seller_id)
+          from public.screening_blocked_sellers b where b.search_id = s.id), '[]'::jsonb)
+      ) order by s.name)
+      from public.screening_searches s), '[]'::jsonb)
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_config"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_config"() IS 'Screening: buscas (com agentes e vendedores bloqueados).';
+
+
+
+CREATE OR REPLACE FUNCTION public.get_screening_daily_digest(p_run_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_run public.screening_runs%rowtype;
+  v_dow smallint;
+begin
+  select * into v_run from public.screening_runs where id = p_run_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'run_not_found');
+  end if;
+  v_dow := extract(isodow from (v_run.started_at at time zone 'America/Sao_Paulo'))::smallint;
+  return jsonb_build_object(
+    'ok', true,
+    'run_id', v_run.id,
+    'started_at', v_run.started_at,
+    'generated_at', now(),
+    'run', jsonb_build_object(
+      'status', v_run.status,
+      'mode', v_run.mode,
+      'started_at', v_run.started_at,
+      'finished_at', v_run.finished_at,
+      'error_message', v_run.error_message,
+      'found', coalesce((v_run.counts->>'found')::integer, 0),
+      'changes', coalesce((v_run.counts->>'new_offers')::integer, 0) + coalesce((v_run.counts->>'enabled')::integer, 0)
+               + coalesce((v_run.counts->>'enabled_error')::integer, 0) + coalesce((v_run.counts->>'disabled')::integer, 0)
+               + coalesce((v_run.counts->>'reopened')::integer, 0) + coalesce((v_run.counts->>'excluded')::integer, 0)
+               + coalesce((v_run.counts->>'preselected')::integer, 0)),
+    'recipients', coalesce((
+      with people as (
+        select 'user'::text as kind, u.id, lower(u.email) as email, u.name, u.email_alerts as alerts,
+               u.search_ids, u.send_days, coalesce(u.last_digest_sent_at, v_run.started_at) as since
+          from public.screening_users u
+         where u.is_active and u.email_enabled and u.email_alerts <> '{}'::jsonb
+        union all
+        select 'recipient', r.id, lower(r.email), r.name, r.email_alerts,
+               r.search_ids, r.send_days, coalesce(r.last_digest_sent_at, v_run.started_at)
+          from public.screening_recipients r
+         where r.is_active and r.email_alerts <> '{}'::jsonb
+      ), merged as (
+        select g.email,
+               case when bool_or(g.kind = 'user') then 'user' else 'recipient' end as kind,
+               (array_agg(g.name order by g.kind desc) filter (where g.name is not null))[1] as name,
+               min(g.since) as since,
+               jsonb_agg(jsonb_build_object('kind', g.kind, 'id', g.id) order by g.kind desc) as ids,
+               bool_or(cardinality(g.search_ids) = 0) as all_searches
+          from people g
+         group by g.email
+      )
+      select jsonb_agg(jsonb_build_object(
+               'kind', m.kind,
+               'id', m.ids->0->>'id',
+               'ids', m.ids,
+               'email', m.email,
+               'name', m.name,
+               'alerts', x.alerts,
+               'search_ids', to_jsonb(x.search_ids),
+               'send_days', to_jsonb(x.send_days),
+               'send_today', v_dow = any (x.send_days),
+               'since', m.since) order by m.email)
+        from merged m
+        cross join lateral (
+          select
+            (select jsonb_object_agg(a.key, a.value) from (
+               select distinct on (e.key) e.key, e.value
+                 from people p, jsonb_each(p.alerts) e
+                where p.email = m.email
+                order by e.key, (e.value->>'format' = 'cards') desc nulls last,
+                         case when e.value->>'limit' = 'all' then 2147483647
+                              else coalesce((e.value->>'limit')::integer, 0) end desc) a) as alerts,
+            case when m.all_searches then '{}'::uuid[] else
+              (select array_agg(distinct i order by i) from people p, unnest(p.search_ids) i where p.email = m.email) end as search_ids,
+            (select array_agg(distinct d order by d) from people p, unnest(p.send_days) d where p.email = m.email) as send_days
+        ) x
+    ), '[]'::jsonb)
+  );
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") IS 'Screening (e-mail diário, só db_edge_worker/service_role): { ok, run_id, started_at, generated_at, run{…}, recipients[{kind, id, ids[], email, name, alerts, search_ids, send_days, send_today, since}] }. Entram usuários ativos com email_enabled e destinatários ativos, com algum alerta; mesmo e-mail = uma entrada.';
+
+
+
+CREATE OR REPLACE FUNCTION public.get_screening_digest_sections(p_run_id uuid, p_since timestamp with time zone, p_search_ids uuid[])
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_since timestamptz;
+begin
+  if not exists (select 1 from public.screening_runs where id = p_run_id) then
+    return jsonb_build_object('ok', false, 'error', 'run_not_found');
+  end if;
+  v_since := coalesce(p_since, (select started_at from public.screening_runs where id = p_run_id));
+  return jsonb_build_object('ok', true, 'since', v_since, 'searches', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'search_key', s.search_key,
+      'name', s.name,
+      'new_preselected', coalesce((
+        select jsonb_agg(c.card order by c.v desc nulls last) from (
+          select public.screening_digest_card(o) as card, o.offer_value as v from public.screening_offers o
+           where o.search_id = s.id and o.status = 'preselected' and o.data_complete
+             and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())
+             and o.first_seen_at >= v_since
+           order by o.offer_value desc nulls last limit 500) c), '[]'::jsonb),
+      'new_preselected_total', (
+        select count(*) from public.screening_offers o
+         where o.search_id = s.id and o.status = 'preselected' and o.data_complete
+           and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())
+           and o.first_seen_at >= v_since),
+      'open_preselected', coalesce((
+        select jsonb_agg(c.card order by c.v desc nulls last) from (
+          select public.screening_digest_card(o) as card, o.offer_value as v from public.screening_offers o
+           where o.search_id = s.id and o.status = 'preselected' and o.data_complete
+             and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())
+             and o.first_seen_at < v_since
+           order by o.offer_value desc nulls last limit 500) c), '[]'::jsonb),
+      'open_preselected_total', (
+        select count(*) from public.screening_offers o
+         where o.search_id = s.id and o.status = 'preselected' and o.data_complete
+           and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())
+           and o.first_seen_at < v_since),
+      'new_excluded', coalesce((
+        select jsonb_object_agg(r.reason, r.n) from (
+          select unnest(o.exclusion_reasons) as reason, count(*) as n
+            from public.screening_offers o
+           where o.search_id = s.id and o.status = 'excluded' and o.first_seen_at >= v_since
+           group by 1) r), '{}'::jsonb),
+      'new_excluded_total', (
+        select count(*) from public.screening_offers o
+         where o.search_id = s.id and o.status = 'excluded' and o.first_seen_at >= v_since),
+      'excluded_sample', coalesce((
+        select jsonb_agg(c.card order by c.v desc nulls last) from (
+          select public.screening_digest_card(o) as card, o.offer_value as v from public.screening_offers o
+           where o.search_id = s.id and o.status = 'excluded' and o.data_complete
+             and o.first_seen_at >= v_since
+           order by o.offer_value desc nulls last limit 500) c), '[]'::jsonb),
+      'enabled_new', coalesce((
+        select jsonb_agg(c.card order by c.v desc nulls last) from (
+          select public.screening_digest_card(o) as card, o.offer_value as v from public.screening_offers o
+           where o.search_id = s.id and o.status = 'enabled' and o.data_complete
+             and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())
+             and exists (select 1 from public.screening_offer_updates up
+                          where up.screening_offer_id = o.id and up.status = 'enabled' and up.created_at >= v_since)
+           order by o.offer_value desc nulls last limit 500) c), '[]'::jsonb),
+      'enabled_new_total', (
+        select count(*) from public.screening_offers o
+         where o.search_id = s.id and o.status = 'enabled' and o.data_complete
+           and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())
+           and exists (select 1 from public.screening_offer_updates up
+                        where up.screening_offer_id = o.id and up.status = 'enabled' and up.created_at >= v_since)),
+      'enabled_error', coalesce((
+        select jsonb_agg(c.card order by c.v desc nulls last) from (
+          select public.screening_digest_card(o) as card, o.offer_value as v from public.screening_offers o
+           where o.search_id = s.id and o.status = 'enabled_error' and o.data_complete
+             and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())
+           order by o.offer_value desc nulls last limit 500) c), '[]'::jsonb),
+      'enabled_error_total', (
+        select count(*) from public.screening_offers o
+         where o.search_id = s.id and o.status = 'enabled_error' and o.data_complete
+           and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())),
+      'enabled_all', coalesce((
+        select jsonb_agg(c.card order by c.v desc nulls last) from (
+          select public.screening_digest_card(o) as card, o.offer_value as v from public.screening_offers o
+           where o.search_id = s.id and o.status = 'enabled' and o.data_complete
+             and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())
+           order by o.offer_value desc nulls last limit 500) c), '[]'::jsonb),
+      'enabled_all_total', (
+        select count(*) from public.screening_offers o
+         where o.search_id = s.id and o.status = 'enabled' and o.data_complete
+           and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now()))
+    ) order by s.name)
+    from public.screening_searches s
+    where s.is_active and (cardinality(coalesce(p_search_ids, '{}')) = 0 or s.id = any (p_search_ids))), '[]'::jsonb));
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) IS 'Screening (e-mail diário, só db_edge_worker/service_role): seções de uma janela (since) por busca ativa (p_search_ids vazio = todas): pré-selecionados novos e antigos, novos fora dos filtros (por motivo e cards), Habilitados novos, com erro e todos. Até 500 cards por lista (opção Todos); totais em *_total.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_enabled_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_skip_ids" bigint[] DEFAULT '{}'::bigint[]) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_run public.screening_runs%rowtype;
+begin
+  select * into v_run from public.screening_runs where id = p_run_id;
+  if not found or v_run.status <> 'running' then
+    return jsonb_build_object('ok', false, 'error', 'run_not_running');
+  end if;
+  return jsonb_build_object('ok', true, 'offer_ids', coalesce((
+    select jsonb_agg(o.offer_id order by o.offer_id)
+      from public.screening_offers o
+     where o.search_id = p_search_id and o.status in ('enabled', 'enabled_error')
+       and o.closed_at is null and o.hidden_at is null
+       and not (o.offer_id = any (coalesce(p_skip_ids, '{}')))), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_enabled_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_skip_ids" bigint[]) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_exclusion_reasons"("p_search_id" "uuid", "p_manager_id" bigint, "p_seller_id" "text", "p_manufacture_year" integer, "p_model_year" integer, "p_subcategory_id" integer, "p_text" "text" DEFAULT NULL::"text", "p_offer_value" numeric DEFAULT NULL::numeric, "p_fipe_value" numeric DEFAULT NULL::numeric, "p_channel" "jsonb" DEFAULT NULL::"jsonb") RETURNS "text"[]
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_search public.screening_searches%rowtype;
+  v_reasons text[] := '{}';
+  v_laudo jsonb;
+begin
+  select * into v_search from public.screening_searches where id = p_search_id;
+  if p_manager_id is null or not exists (
+    select 1 from public.screening_managers
+    where search_id = p_search_id and manager_id = p_manager_id and is_active) then
+    v_reasons := v_reasons || 'manager_not_allowed'::text;
+  end if;
+  if p_seller_id is not null and exists (
+    select 1 from public.screening_blocked_sellers
+    where search_id = p_search_id and seller_id = p_seller_id and is_active) then
+    v_reasons := v_reasons || 'seller_blocked'::text;
+  end if;
+  -- Idade: ano corrente - ano de fabricação; sem ano de fabricação não exclui (vira alerta)
+  if v_search.max_age_years is not null and p_manufacture_year is not null
+     and extract(year from (now() at time zone 'America/Sao_Paulo'))::integer - p_manufacture_year > v_search.max_age_years then
+    v_reasons := v_reasons || 'above_max_age'::text;
+  end if;
+  if cardinality(v_search.allowed_subcategory_ids) > 0
+     and (p_subcategory_id is null or not (p_subcategory_id = any (v_search.allowed_subcategory_ids))) then
+    v_reasons := v_reasons || 'subcategory_not_allowed'::text;
+  end if;
+  -- Canal do evento: sem canal = opção da busca; com canal fora dos permitidos (lista vazia = qualquer) = retira.
+  -- Sem a informação (lote gravado antes do campo): não retira.
+  if jsonb_typeof(p_channel->'ids') = 'array' then
+    if jsonb_array_length(p_channel->'ids') = 0 then
+      if not v_search.allow_no_channel then
+        v_reasons := v_reasons || 'channel_not_allowed'::text;
+      end if;
+    elsif cardinality(v_search.allowed_channel_ids) > 0 and not exists (
+      select 1 from jsonb_array_elements_text(p_channel->'ids') c
+       where c ~ '^\d+$' and c::integer = any (v_search.allowed_channel_ids)) then
+      v_reasons := v_reasons || 'channel_not_allowed'::text;
+    end if;
+  end if;
+  -- Termo que tira da lista no título ou na descrição
+  if cardinality(v_search.exclusion_terms) > 0
+     and jsonb_array_length(public.screening_term_matches(v_search.exclusion_terms, p_text, 'excluded_term')) > 0 then
+    v_reasons := v_reasons || 'term_found'::text;
+  end if;
+  -- Quilometragem acima do máximo (pelo texto; sem km informada não exclui)
+  if v_search.max_mileage_km is not null
+     and coalesce(public.screening_mileage_from_text(p_text), 0) > v_search.max_mileage_km then
+    v_reasons := v_reasons || 'above_max_mileage'::text;
+  end if;
+  -- Valor (lance atual/venda) abaixo do mínimo
+  if v_search.min_offer_value is not null and p_offer_value is not null and p_offer_value < v_search.min_offer_value then
+    v_reasons := v_reasons || 'below_min_value'::text;
+  end if;
+  -- Valor muito abaixo da FIPE (provável sinistro/destruído); sem FIPE não exclui
+  if v_search.min_fipe_percent is not null and p_offer_value is not null and coalesce(p_fipe_value, 0) > 0
+     and p_offer_value < p_fipe_value * v_search.min_fipe_percent / 100 then
+    v_reasons := v_reasons || 'below_fipe'::text;
+  end if;
+  -- Laudo: itens avariados acima do máximo e motor ruim
+  if v_search.max_damaged_items is not null or v_search.exclude_bad_engine then
+    v_laudo := public.screening_laudo(p_text);
+    if v_search.max_damaged_items is not null and (v_laudo->>'damaged_items')::integer > v_search.max_damaged_items then
+      v_reasons := v_reasons || 'damaged_items'::text;
+    end if;
+    if v_search.exclude_bad_engine and (v_laudo->>'engine_bad')::boolean then
+      v_reasons := v_reasons || 'bad_engine'::text;
+    end if;
+  end if;
+  return v_reasons;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."get_screening_exclusion_reasons"("p_search_id" "uuid", "p_manager_id" bigint, "p_seller_id" "text", "p_manufacture_year" integer, "p_model_year" integer, "p_subcategory_id" integer, "p_text" "text", "p_offer_value" numeric, "p_fipe_value" numeric, "p_channel" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_offer public.screening_offers%rowtype;
+  v_key text;
+  v_type text;
+begin
+  select * into v_offer from public.screening_offers where id = p_screening_offer_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'not_found');
+  end if;
+  select s.search_key, s.fipe_vehicle_type into v_key, v_type from public.screening_searches s where s.id = v_offer.search_id;
+  return jsonb_build_object(
+    'ok', true,
+    'screening_offer_id', v_offer.id,
+    'offer_id', v_offer.offer_id,
+    'product_id', case when v_offer.offer_data->'offer'->>'product_id' ~ '^[0-9]{1,15}$'
+                       then (v_offer.offer_data->'offer'->>'product_id')::bigint end,
+    'status', v_offer.status,
+    'closed_at', v_offer.closed_at,
+    'search_key', v_key,
+    'fipe_vehicle_type', v_type,
+    'keyword', (select min(oc.offer_query_keyword) from public.orchestrator_configs oc
+                 where oc.home_key = v_key and nullif(btrim(oc.offer_query_keyword), '') is not null),
+    'title', coalesce(v_offer.offer_data->'offer'->>'offer_description', ''),
+    'model_year', v_offer.model_year,
+    'financing', v_offer.offer_data->'financing',
+    'fipe', jsonb_build_object('code', v_offer.fipe_code, 'value', v_offer.fipe_value, 'status', v_offer.fipe_status));
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") IS 'Screening: dados do lote para ligar/desligar o financiamento na Superbid, com o número do produto (só Edge Function screening-financing).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[] DEFAULT NULL::"uuid"[], "p_limit" integer DEFAULT 40) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_limit integer := least(greatest(coalesce(p_limit, 40), 1), 100);
+begin
+  return jsonb_build_object('ok', true, 'offers', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', o.id,
+      'offer_id', o.offer_id,
+      'vehicle_type', o.fipe_vehicle_type,
+      'title', coalesce(o.offer_data->'offer'->>'offer_description', ''),
+      'description', left(btrim(regexp_replace(regexp_replace(coalesce(o.description, ''), '<[^>]+>', ' ', 'g'), '\s+', ' ', 'g')), 3000),
+      'model_year', o.model_year,
+      'fipe_code', nullif(o.offer_data->'offer'->'vehicle_details'->>'fipe_code', '')) order by o.first_seen_at desc)
+    from (
+      select i.*, s.fipe_vehicle_type from public.screening_offers i
+        join public.screening_searches s on s.id = i.search_id and s.fipe_vehicle_type is not null
+       where i.status in ('preselected', 'approved', 'enabled', 'enabled_error')
+         and i.hidden_at is null and i.closed_at is null
+         and (case when cardinality(p_ids) > 0 then i.id = any (p_ids) else i.fipe_checked_at is null end)
+       order by i.first_seen_at desc
+       limit v_limit
+    ) o), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p_limit" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p_limit" integer) IS 'Screening: lotes para consultar a FIPE (pendentes ou os informados; só pré-selecionados e aprovados de buscas com tabela FIPE), com título e descrição. Motor e fipe-lookup.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" "uuid" DEFAULT NULL::"uuid", "p_days" integer DEFAULT 30, "p_expired" boolean DEFAULT false) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+  v_since timestamptz := now() - make_interval(days => least(greatest(coalesce(p_days, 30), 1), 365));
+  v_expired boolean := coalesce(p_expired, false);
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is null then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'since', v_since,
+    'expired', v_expired,
+    'by_reason', coalesce((
+      select jsonb_object_agg(r.reason, r.n) from (
+        select unnest(o.exclusion_reasons) as reason, count(*) as n
+          from public.screening_offers o
+         where o.status = 'excluded' and o.first_seen_at >= v_since
+           and (p_search_id is null or o.search_id = p_search_id)
+           and (o.closed_at is not null or o.end_date < now()) = v_expired
+         group by 1) r), '{}'::jsonb),
+    'by_manager', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'search_id', g.search_id, 'manager_id', g.manager_id, 'manager_name', g.manager_name,
+        'offers', g.n, 'total_value', g.total_value,
+        'is_allowed', exists (select 1 from public.screening_managers m
+                              where m.search_id = g.search_id and m.manager_id = g.manager_id and m.is_active))
+        order by g.n desc, g.manager_name)
+      from (
+        select o.search_id, o.manager_id, max(o.manager_name) as manager_name, count(*) as n,
+               sum(o.offer_value) as total_value
+          from public.screening_offers o
+         where o.status = 'excluded' and 'manager_not_allowed' = any (o.exclusion_reasons)
+           and o.first_seen_at >= v_since and (p_search_id is null or o.search_id = p_search_id)
+           and (o.closed_at is not null or o.end_date < now()) = v_expired
+         group by o.search_id, o.manager_id) g), '[]'::jsonb),
+    'by_seller', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'search_id', g.search_id, 'seller_id', g.seller_id, 'seller_name', g.seller_name,
+        'offers', g.n, 'total_value', g.total_value)
+        order by g.n desc, g.seller_name)
+      from (
+        select o.search_id, o.seller_id, max(o.seller_name) as seller_name, count(*) as n,
+               sum(o.offer_value) as total_value
+          from public.screening_offers o
+         where o.status = 'excluded' and 'seller_blocked' = any (o.exclusion_reasons)
+           and o.first_seen_at >= v_since and (p_search_id is null or o.search_id = p_search_id)
+           and (o.closed_at is not null or o.end_date < now()) = v_expired
+         group by o.search_id, o.seller_id) g), '[]'::jsonb)
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" "uuid", "p_days" integer, "p_expired" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" "uuid", "p_days" integer, "p_expired" boolean) IS 'Screening: lotes Fora dos filtros por motivo, agente não liberado e vendedor bloqueado, no período, Abertos ou Vencidos.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer DEFAULT 100) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_run public.screening_runs%rowtype;
+begin
+  select * into v_run from public.screening_runs where id = p_run_id;
+  if not found or v_run.status <> 'running' then
+    return jsonb_build_object('ok', false, 'error', 'run_not_running');
+  end if;
+  return jsonb_build_object('ok', true, 'offer_ids', coalesce((
+    select jsonb_agg(o.offer_id order by o.last_seen_at)
+      from (select offer_id, last_seen_at from public.screening_offers
+             where search_id = p_search_id and hidden_at is null and closed_at is null
+               and last_seen_at < v_run.started_at
+             order by last_seen_at
+             limit least(greatest(coalesce(p_limit, 100), 1), 500)) o), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer) IS 'Screening: lotes abertos da busca não vistos nesta execução (para conferir se encerraram).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_offer_detail"("p_screening_offer_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+  v_offer public.screening_offers%rowtype;
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is null then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  select * into v_offer from public.screening_offers where id = p_screening_offer_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'not_found');
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'description', v_offer.description,
+    'event_open_count', case when v_offer.event_id is null then 0 else (
+      select count(*) from public.screening_offers e
+       where e.event_id = v_offer.event_id and e.status in ('preselected', 'approved', 'excluded')) end,
+    'event_total_count', case when v_offer.event_id is null then 0 else (
+      select count(*) from public.screening_offers e where e.event_id = v_offer.event_id) end,
+    'history', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'operation', u.operation, 'previous_status', u.previous_status, 'status', u.status,
+               'actor', u.actor, 'reason', u.reason, 'details', u.details, 'created_at', u.created_at)
+             order by u.created_at desc)
+        from public.screening_offer_updates u where u.screening_offer_id = v_offer.id), '[]'::jsonb)
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_offer_detail"("p_screening_offer_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_offer_detail"("p_screening_offer_id" "uuid") IS 'Screening: descrição, histórico e contagem de lotes do evento para o painel de detalhe do lote.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_offers"("p_search_id" "uuid" DEFAULT NULL::"uuid", "p_status" "text" DEFAULT 'preselected'::"text", "p_expired" boolean DEFAULT false, "p_page" integer DEFAULT 1, "p_page_size" integer DEFAULT 50, "p_order" "text" DEFAULT 'value_desc'::"text", "p_terms" "text"[] DEFAULT NULL::"text"[], "p_event_id" bigint DEFAULT NULL::bigint, "p_manager_id" bigint DEFAULT NULL::bigint, "p_seller_id" "text" DEFAULT NULL::"text", "p_channel" "text" DEFAULT NULL::"text", "p_origin" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_actor record;
+  v_status text := coalesce(nullif(p_status, ''), 'preselected');
+  v_expired boolean := coalesce(p_expired, false);
+  v_order text := coalesce(nullif(p_order, ''), 'value_desc');
+  v_terms text[] := case when cardinality(p_terms) > 0 then p_terms end;
+  v_term_counts jsonb;
+  v_page integer := greatest(coalesce(p_page, 1), 1);
+  v_size integer := least(greatest(coalesce(p_page_size, 50), 1), 500);
+  v_total bigint;
+  v_offers jsonb;
+  v_counts jsonb;
+  v_channel text := nullif(btrim(coalesce(p_channel, '')), '');
+  v_origin jsonb;
+  v_origin_reason text := nullif(btrim(coalesce(p_origin, '')), '');
+  v_channel_id jsonb;
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is null then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if v_status not in ('preselected', 'approved', 'enabled', 'enabled_error', 'disabled', 'rejected', 'excluded') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_status');
+  end if;
+  -- Origem: motivo que retirou o lote (AV não liberado, canal não aceito, vendedor bloqueado)
+  if v_origin_reason is not null and v_origin_reason not in ('manager_not_allowed', 'channel_not_allowed', 'seller_blocked') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_origin');
+  end if;
+  -- Canal: código numérico ou 'none' (evento sem canal)
+  if v_channel is not null and v_channel !~ '^(none|\d{1,6})$' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_channel');
+  end if;
+  -- Código numérico como jsonb (só aqui o texto vira número; 'none' não passa por cast)
+  if v_channel ~ '^\d{1,6}$' then
+    v_channel_id := to_jsonb(v_channel::integer);
+  end if;
+  if v_order not in ('value_desc', 'value_asc', 'visits', 'end_date', 'offer_id') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_order');
+  end if;
+
+  -- Vencido = encerrado pela busca (closed_at) ou data de fim passada; aberto também precisa estar visível
+  select count(*) into v_total
+    from public.screening_offers o
+   where o.status = v_status and o.data_complete
+     and (p_search_id is null or o.search_id = p_search_id)
+     and (o.closed_at is not null or o.end_date < now()) = v_expired
+     and (v_expired or o.hidden_at is null)
+     and (v_terms is null or o.matched_terms && v_terms)
+     and (p_event_id is null or o.event_id = p_event_id)
+       and (p_manager_id is null or o.manager_id = p_manager_id)
+       and (p_seller_id is null or o.seller_id = p_seller_id)
+       and (v_channel is null or (v_channel = 'none' and o.offer_data->'channel'->'ids' = '[]'::jsonb)
+            or coalesce(o.offer_data->'channel'->'ids', '[]'::jsonb) @> v_channel_id)
+       and (v_origin_reason is null or o.exclusion_reasons @> array[v_origin_reason]);
+
+  with ordered as (
+    select o.*, s.name as search_name, s.min_offer_value as search_min_value, s.max_damaged_items as search_max_damaged, s.min_fipe_percent as search_min_fipe_percent, s.fipe_vehicle_type as search_fipe_vehicle_type,
+           row_number() over (order by
+             case when v_order = 'value_desc' then o.offer_value end desc nulls last,
+             case when v_order = 'value_asc' then o.offer_value end asc nulls last,
+             case when v_order = 'visits' then o.visits end desc nulls last,
+             case when v_order = 'end_date' then o.end_date end asc nulls last,
+             case when v_order = 'offer_id' then o.offer_id end desc,
+             o.offer_id) as rn
+      from public.screening_offers o
+      join public.screening_searches s on s.id = o.search_id
+     where o.status = v_status and o.data_complete
+       and (p_search_id is null or o.search_id = p_search_id)
+       and (o.closed_at is not null or o.end_date < now()) = v_expired
+       and (v_expired or o.hidden_at is null)
+       and (v_terms is null or o.matched_terms && v_terms)
+     and (p_event_id is null or o.event_id = p_event_id)
+       and (p_manager_id is null or o.manager_id = p_manager_id)
+       and (p_seller_id is null or o.seller_id = p_seller_id)
+       and (v_channel is null or (v_channel = 'none' and o.offer_data->'channel'->'ids' = '[]'::jsonb)
+            or coalesce(o.offer_data->'channel'->'ids', '[]'::jsonb) @> v_channel_id)
+       and (v_origin_reason is null or o.exclusion_reasons @> array[v_origin_reason])
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', x.id,
+           'offer_id', x.offer_id,
+           'search_id', x.search_id,
+           'search_name', x.search_name,
+           'status', x.status,
+           'is_expired', (x.closed_at is not null or x.end_date < now()),
+           'offer_data', x.offer_data,
+           'alerts', x.alerts,
+           'is_private_event', x.is_private_event,
+           'event_id', x.event_id,
+           'event_description', x.event_description,
+           'manager_id', x.manager_id,
+           'manager_name', x.manager_name,
+           'seller_id', x.seller_id,
+           'seller_name', x.seller_name,
+           'subcategory_name', x.subcategory_name,
+           'manufacture_year', x.manufacture_year,
+           'model_year', x.model_year,
+           'offer_value', x.offer_value,
+           'visits', x.visits,
+           'mileage_km', x.mileage_km,
+           'fipe', jsonb_build_object('code', x.fipe_code, 'model', x.fipe_model, 'value', x.fipe_value,
+             'reference', x.fipe_reference, 'status', x.fipe_status, 'candidates', x.fipe_candidates,
+             'checked_at', x.fipe_checked_at, 'min_percent', x.search_min_fipe_percent, 'vehicle_type', x.search_fipe_vehicle_type),
+           'laudo', public.screening_laudo(x.description),
+           'min_offer_value', x.search_min_value,
+           'max_damaged_items', x.search_max_damaged,
+           'matched_terms', to_jsonb(x.matched_terms),
+           'city', x.city,
+           'state', x.state,
+           'capital_distance_km', x.capital_distance_km,
+           'end_date', x.end_date,
+           'exclusion_reasons', to_jsonb(x.exclusion_reasons),
+           'reviewed_by', x.reviewed_by,
+           'reviewed_at', x.reviewed_at,
+           'review_reason', x.review_reason,
+           'enabled_at', x.enabled_at,
+           'closed_at', x.closed_at,
+           'first_seen_at', x.first_seen_at,
+           'seller_enabled_count', case when x.status in ('preselected', 'approved', 'enabled', 'enabled_error') and x.seller_id is not null then (
+             select count(*) from public.screening_offers e
+              where e.seller_id = x.seller_id and e.id <> x.id
+                and (e.enabled_at is not null or e.status in ('enabled', 'enabled_error'))) end
+         ) order by x.rn), '[]'::jsonb)
+    into v_offers
+    from ordered x
+   where x.rn > (v_page - 1) * v_size and x.rn <= v_page * v_size;
+
+  select jsonb_build_object(
+           'open', coalesce(jsonb_object_agg(c.status, c.n) filter (where not c.expired), '{}'::jsonb),
+           'expired', coalesce(jsonb_object_agg(c.status, c.n) filter (where c.expired), '{}'::jsonb))
+    into v_counts
+  from (
+    select o.status, (o.closed_at is not null or o.end_date < now()) as expired, count(*) as n
+      from public.screening_offers o
+     where o.data_complete
+       and (p_search_id is null or o.search_id = p_search_id)
+       and (p_event_id is null or o.event_id = p_event_id)
+       and (p_manager_id is null or o.manager_id = p_manager_id)
+       and (p_seller_id is null or o.seller_id = p_seller_id)
+       and (v_channel is null or (v_channel = 'none' and o.offer_data->'channel'->'ids' = '[]'::jsonb)
+            or coalesce(o.offer_data->'channel'->'ids', '[]'::jsonb) @> v_channel_id)
+       and (v_origin_reason is null or o.exclusion_reasons @> array[v_origin_reason])
+       and ((o.closed_at is not null or o.end_date < now()) or o.hidden_at is null)
+     group by 1, 2
+  ) c;
+
+  -- Lotes por termo (mesma busca, situação e prazo), para o filtro
+  select coalesce(jsonb_object_agg(t.term, t.n), '{}'::jsonb) into v_term_counts
+  from (
+    select mt as term, count(*) as n
+      from public.screening_offers o, unnest(o.matched_terms) mt
+     where o.status = v_status and o.data_complete
+       and (p_search_id is null or o.search_id = p_search_id)
+       and (p_event_id is null or o.event_id = p_event_id)
+       and (p_manager_id is null or o.manager_id = p_manager_id)
+       and (p_seller_id is null or o.seller_id = p_seller_id)
+       and (v_channel is null or (v_channel = 'none' and o.offer_data->'channel'->'ids' = '[]'::jsonb)
+            or coalesce(o.offer_data->'channel'->'ids', '[]'::jsonb) @> v_channel_id)
+       and (v_origin_reason is null or o.exclusion_reasons @> array[v_origin_reason])
+       and (o.closed_at is not null or o.end_date < now()) = v_expired
+       and (v_expired or o.hidden_at is null)
+     group by 1
+  ) t;
+
+  -- Origem: quantos lotes cada regra de origem retirou (AV não liberado, canal não aceito, vendedor
+  -- bloqueado), na mesma busca, situação e prazo; não aplica o próprio filtro de origem.
+  select jsonb_build_object(
+           'manager_not_allowed', count(*) filter (where o.exclusion_reasons @> array['manager_not_allowed']),
+           'channel_not_allowed', count(*) filter (where o.exclusion_reasons @> array['channel_not_allowed']),
+           'seller_blocked', count(*) filter (where o.exclusion_reasons @> array['seller_blocked']))
+    into v_origin
+    from public.screening_offers o
+   where o.status = v_status and o.data_complete
+     and (p_search_id is null or o.search_id = p_search_id)
+     and (p_event_id is null or o.event_id = p_event_id)
+     and (o.closed_at is not null or o.end_date < now()) = v_expired
+     and (v_expired or o.hidden_at is null);
+
+  return jsonb_build_object('ok', true, 'term_counts', v_term_counts, 'origin_counts', v_origin, 'total', v_total, 'page', v_page, 'page_size', v_size,
+                            'expired', v_expired, 'order', v_order, 'counts', v_counts, 'offers', v_offers);
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."get_screening_offers"("p_search_id" "uuid", "p_status" "text", "p_expired" boolean, "p_page" integer, "p_page_size" integer, "p_order" "text", "p_terms" "text"[], "p_event_id" bigint, "p_manager_id" bigint, "p_seller_id" "text", "p_channel" "text", "p_origin" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_recipients"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+begin
+  if not public.is_current_user_backoffice_admin() then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  return jsonb_build_object('ok', true, 'searches', public.screening_search_options(), 'recipients', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', r.id, 'name', r.name, 'email', r.email, 'note', r.note, 'email_alerts', r.email_alerts,
+      'search_ids', to_jsonb(r.search_ids), 'send_days', to_jsonb(r.send_days),
+      'last_digest_sent_at', r.last_digest_sent_at, 'is_active', r.is_active,
+      'created_at', r.created_at, 'updated_at', r.updated_at, 'created_by', r.created_by,
+      'updated_by', r.updated_by) order by lower(r.email))
+    from public.screening_recipients r), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_recipients"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_recipients"() IS 'Screening › Alertas (só admin do backoffice): { ok, recipients[], searches[] }.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_run public.screening_runs%rowtype;
+begin
+  select * into v_run from public.screening_runs where id = p_run_id;
+  if not found or v_run.status <> 'running' then
+    return jsonb_build_object('ok', false, 'error', 'run_not_running');
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'run_id', v_run.id,
+    'trigger_type', v_run.trigger_type,
+    'mode', v_run.mode,
+    'started_at', v_run.started_at,
+    'progress', v_run.progress,
+    'searches', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', s.id,
+        'search_key', s.search_key,
+        'name', s.name,
+        'offer_filter', s.offer_filter,
+        -- Palavra de financiamento da rota (orchestrator_configs.offer_query_keyword, home_key = search_key)
+        'financing_keyword', (select min(oc.offer_query_keyword) from public.orchestrator_configs oc where oc.home_key = s.search_key and nullif(btrim(oc.offer_query_keyword), '') is not null),
+        'max_age_years', s.max_age_years,
+        'allowed_subcategory_ids', to_jsonb(s.allowed_subcategory_ids),
+        'alert_terms', to_jsonb(s.alert_terms),
+        'max_capital_distance_km', s.max_capital_distance_km,
+        'manager_ids', coalesce((
+          select jsonb_agg(m.manager_id order by m.manager_id)
+          from public.screening_managers m where m.search_id = s.id and m.is_active), '[]'::jsonb),
+        'blocked_seller_ids', coalesce((
+          select jsonb_agg(b.seller_id order by b.seller_id)
+          from public.screening_blocked_sellers b where b.search_id = s.id and b.is_active), '[]'::jsonb)
+      ) order by s.search_key)
+      from public.screening_searches s
+      where s.is_active
+        and (cardinality(v_run.search_ids) = 0 or s.id = any (v_run.search_ids))
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") IS 'Screening: buscas ativas da execução, com agentes aceitos, vendedores bloqueados e lotes conhecidos não encerrados.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_runs"("p_limit" integer DEFAULT 10) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is null then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  return jsonb_build_object('ok', true, 'runs', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', r.id, 'trigger_type', r.trigger_type, 'mode', r.mode, 'triggered_by', r.triggered_by,
+      'status', r.status, 'started_at', r.started_at, 'finished_at', r.finished_at,
+      'counts', r.counts, 'progress', r.progress, 'error_message', r.error_message, 'updated_at', r.updated_at,
+      'search_names', coalesce((select jsonb_agg(s.name order by s.name) from public.screening_searches s
+                                where s.id = any (r.search_ids)), '[]'::jsonb)
+    ) order by r.started_at desc)
+    from (select * from public.screening_runs order by started_at desc
+          limit least(greatest(coalesce(p_limit, 10), 1), 50)) r
+  ), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_runs"("p_limit" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_runs"("p_limit" integer) IS 'Screening: últimas execuções da busca.';
+
+
+
+CREATE OR REPLACE FUNCTION public.get_screening_session()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_email text := auth.jwt() ->> 'email';
+  v_user public.screening_users%rowtype;
+begin
+  if v_email is null then
+    return jsonb_build_object('error', 'token_ausente_ou_invalido');
+  end if;
+  if not coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+     or not coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) then
+    return jsonb_build_object('error', 'login_google_obrigatorio');
+  end if;
+  select * into v_user from public.screening_users where lower(email) = lower(v_email);
+  if not found then
+    return jsonb_build_object('error', 'user_does_not_exist');
+  elsif not v_user.is_active then
+    return jsonb_build_object('error', 'user_inactive');
+  end if;
+  return jsonb_build_object('email', lower(v_user.email), 'name', v_user.name, 'role', v_user.role);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_screening_session"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_session"() IS 'Screening: sessão do módulo /screening (mesmo molde de get_backoffice_session).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_user_role"("p_email" "text") RETURNS "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select role from public.screening_users
+  where p_email is not null
+    and length(btrim(p_email)) between 3 and 200
+    and lower(email) = lower(btrim(p_email))
+    and is_active = true
+  limit 1;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_user_role"("p_email" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_user_role"("p_email" "text") IS 'Screening: perfil ativo (viewer, manager, admin) do e-mail em screening_users, ou null. Só o perfil; usado pelo screening-run.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_screening_users"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+begin
+  if not public.is_current_user_backoffice_admin() then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  return jsonb_build_object('ok', true, 'searches', public.screening_search_options(), 'users', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', u.id, 'email', u.email, 'name', u.name, 'sbx_login', u.sbx_login, 'role', u.role,
+      'email_enabled', u.email_enabled, 'email_alerts', u.email_alerts, 'search_ids', to_jsonb(u.search_ids),
+      'send_days', to_jsonb(u.send_days), 'last_digest_sent_at', u.last_digest_sent_at,
+      'is_active', u.is_active, 'granted_by', u.granted_by, 'granted_at', u.granted_at,
+      'updated_at', u.updated_at, 'updated_by', u.updated_by) order by lower(u.email))
+    from public.screening_users u), '[]'::jsonb));
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_screening_users"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_screening_users"() IS 'Screening › Usuários (só admin do backoffice): { ok, users[], searches[] } com os campos de envio do e-mail diário.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."handle_updated_at"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    NEW.updated_at = now();
+    RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."handle_updated_at"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."has_backoffice_access"("p_login" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select exists (
+    select 1 from public.backoffice_users
+    where p_login is not null
+      and length(btrim(p_login)) between 2 and 100
+      and lower(sbx_login) = lower(btrim(p_login))
+      and is_active = true
+  );
+$$;
+
+
+ALTER FUNCTION "public"."has_backoffice_access"("p_login" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."has_screening_access"("p_login" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select exists (
+    select 1 from public.screening_users
+    where p_login is not null
+      and length(btrim(p_login)) between 2 and 100
+      and lower(sbx_login) = lower(btrim(p_login))
+      and is_active = true
+  );
+$$;
+
+
+ALTER FUNCTION "public"."has_screening_access"("p_login" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."has_screening_access"("p_login" "text") IS 'Screening: o login da Superbid tem acesso ativo ao módulo (screening_users.sbx_login). Só true/false; usado no login do site para mostrar o link do Screening no menu do avatar.';
+
+
+
+CREATE OR REPLACE FUNCTION public.is_current_user_backoffice()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+     and coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false)
+     and exists (
+       select 1 from public.backoffice_users
+        where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+          and is_active = true
+     );
+$function$;
+
+
+ALTER FUNCTION "public"."is_current_user_backoffice"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."is_current_user_backoffice"() IS 'Objetivo: Valida se o e-mail do usuário logado via JWT possui cadastro ativo na tabela backoffice_users. Segurança: SECURITY DEFINER, STABLE (search_path = public). Uso em RLS: Base fundamental para as políticas de leitura e escrita ("Leitura_Staff", "Escrita_Admin_Mgr_Ins") em dezenas de tabelas operacionais (simulations, visits, partners, etc.). Acessos: Restrita a usuários autenticados (bloqueada para anon e public).';
+
+
+
+CREATE OR REPLACE FUNCTION public.is_current_user_backoffice_admin()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+     and coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false)
+     and exists (
+       select 1 from public.backoffice_users bu
+        where lower(bu.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+          and bu.is_active = true
+          and bu.role = 'admin'
+     );
+$function$;
+
+
+ALTER FUNCTION "public"."is_current_user_backoffice_admin"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."is_current_user_backoffice_admin"() IS 'Objetivo: Confere se o usuário autenticado via JWT possui a role de administrador ("admin") e está ativo em backoffice_users. Segurança: SECURITY DEFINER, STABLE (search_path = public). Uso em RLS: Aplicada em políticas restritivas para operações privilegiadas de exclusão e governança ("Delete_Admin", "Acesso_Admin_Total"). Acessos: Restrita a usuários autenticados (bloqueada para anon e public).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."locate_screening_city"("p_city" "text", "p_state" "text") RETURNS TABLE("city" "text", "state" "text", "capital_distance_km" numeric, "found" boolean)
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_city text := nullif(btrim(regexp_replace(coalesce(p_city, ''), '(\s+-\s+[A-Za-z]{2})+\s*$', '')), '');
+  v_state text := upper(nullif(btrim(coalesce(p_state, '')), ''));
+  v_norm text;
+  v_distance numeric;
+begin
+  if v_state is not null and v_state !~ '^[A-Z]{2}$' then
+    v_state := null;
+  end if;
+  if v_city is null then
+    return query select null::text, v_state, null::numeric, false;
+    return;
+  end if;
+  v_norm := public.normalize_screening_name(v_city);
+  -- Sem UF: só quando o nome é único no país
+  if v_state is null then
+    select min(m.state) into v_state
+      from public.screening_municipalities m
+     where m.normalized_name = v_norm
+    having count(*) = 1;
+  end if;
+  if v_state is not null then
+    select round((6371 * 2 * asin(sqrt(
+             power(sin(radians(c.latitude - m.latitude) / 2), 2)
+             + cos(radians(m.latitude)) * cos(radians(c.latitude))
+               * power(sin(radians(c.longitude - m.longitude) / 2), 2))))::numeric, 1)
+      into v_distance
+      from public.screening_municipalities m
+      join public.screening_municipalities c on c.state = m.state and c.is_capital
+     where m.state = v_state and m.normalized_name = v_norm
+     limit 1;
+    if v_distance is not null then
+      return query select v_city, v_state, v_distance, true;
+      return;
+    end if;
+  end if;
+  return query select v_city, v_state, null::numeric, false;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."locate_screening_city"("p_city" "text", "p_state" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."locate_screening_city"("p_city" "text", "p_state" "text") IS 'Screening: cidade sem o " - UF" da Superbid, UF (deduzida pelo nome único quando vazia) e distância até a capital da UF (uso interno).';
+
+
+
+CREATE OR REPLACE FUNCTION public.log_access_event(p_event text, p_success boolean DEFAULT true, p_origin_page text DEFAULT NULL::text, p_origin_function text DEFAULT NULL::text, p_failure_reason text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_email text := auth.email();
+  v_headers jsonb := current_setting('request.headers', true)::jsonb;
+  -- IP: mesma regra das Edge Functions (SBXW-17). cf-connecting-ip é definido pela Cloudflare
+  -- (não forjável); os demais cabeçalhos podem ser enviados pelo cliente e só valem como reserva.
+  v_ip text := coalesce(
+    nullif(v_headers->>'cf-connecting-ip', ''),
+    nullif(split_part(v_headers->>'x-forwarded-for', ',', 1), ''),
+    nullif(v_headers->>'x-real-ip', ''),
+    '0.0.0.0'
+  );
+  v_country text := coalesce(nullif(v_headers->>'cf-ipcountry', ''), 'N/A');
+  v_ua text := left(coalesce(v_headers->>'user-agent', ''), 500);
+  v_device text;
+  v_os text;
+  v_safe_page text;
+  v_safe_function text;
+  v_effective_success boolean := coalesce(p_success, true);
+  v_is_staff boolean;
+  v_recent_count int;
+begin
+  -- Zero-Trust Identity: sem e-mail verificado via JWT, não grava nada.
+  if v_email is null then
+    return;
+  end if;
+
+  -- Filtro Ofensivo contra Log Flooding: evento fora da allowlist é
+  -- descartado silenciosamente (mesmo comportamento neutro de sempre).
+  if p_event not in ('page_view','ui_error','blocked','login','refresh','logout','failed_attempt') then
+    return;
+  end if;
+
+  -- Rate limit: 20 eventos / 60s por e-mail.
+  select count(*) into v_recent_count
+  from public.login_history
+  where email = v_email and created_at >= now() - interval '60 seconds';
+
+  if v_recent_count >= 20 then
+    return;
+  end if;
+
+  -- Staff-check: eventos que representam uma SESSÃO válida de backoffice
+  -- (login/logout/refresh com success != false) exigem e-mail cadastrado e
+  -- ativo em backoffice_users. "blocked"/"failed_attempt"/"page_view"/
+  -- "ui_error" continuam liberados para qualquer JWT autenticado.
+  if p_event in ('login','logout','refresh') and v_effective_success is distinct from false then
+    select exists(
+      select 1 from public.backoffice_users
+      where email = lower(v_email) and is_active = true
+    ) into v_is_staff;
+
+    if not v_is_staff then
+      return;
+    end if;
+  end if;
+
+  -- Sanitização Anti-XSS (fallback de rotas invasivas).
+  v_safe_page := case when p_origin_page in (
+    '/backoffice','/backoffice/login','/backoffice/simulations','/backoffice/consults',
+    '/backoffice/users','/backoffice/audit','/backoffice/reports','/backoffice/configs',
+    '/backoffice/domains','/backoffice/alerts','/backoffice/routes',
+    '/backoffice/sandbox','/backoffice/sandbox/help'
+  ) then p_origin_page else '/backoffice/unknown_route' end;
+
+  v_safe_function := coalesce(left(p_origin_function, 100), 'validateUserAccess');
+
+  v_device := case when v_ua ilike '%Mobi%' then 'Mobile' else 'Desktop' end;
+  v_os := case
+    when v_ua ilike '%Windows%' then 'Windows'
+    when v_ua ilike '%Mac%' then 'MacOS'
+    when v_ua ilike '%Android%' then 'Android'
+    when v_ua ilike '%iPhone%' then 'iOS'
+    else 'Linux/Other'
+  end;
+
+  insert into public.login_history (
+    email, event, success, origin_page, origin_function, failure_reason,
+    ip_address, country, state, city, device_type, operating_system, user_agent,
+    origin_details
+  ) values (
+    v_email, p_event, v_effective_success, v_safe_page, v_safe_function,
+    left(p_failure_reason, 100),
+    v_ip, v_country, 'N/A', 'N/A', v_device, v_os, v_ua,
+    jsonb_build_object(
+      'event', p_event,
+      'reason', coalesce(left(p_failure_reason, 100), 'sessionRefresh'),
+      'success', v_effective_success,
+      'origin_page', v_safe_page,
+      'origin_function', v_safe_function
+    )
+  );
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."log_access_event"("p_event" "text", "p_success" boolean, "p_origin_page" "text", "p_origin_function" "text", "p_failure_reason" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."log_backoffice_user_change"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor text := coalesce(nullif(new.updated_by, ''), auth.email(), 'sistema');
+  v_new   jsonb := jsonb_build_object('role', new.role, 'is_active', new.is_active, 'sbx_login', new.sbx_login,
+                                      'allowed_partners', new.allowed_partners, 'allowed_products', new.allowed_products);
+  v_old   jsonb;
+begin
+  if tg_op = 'INSERT' then
+    insert into backoffice_user_details (backoffice_user_id, target_email, action, actor_email, old_values, new_values)
+    values (new.id, new.email, 'CREATE', v_actor, null, v_new);
+    return new;
+  end if;
+  v_old := jsonb_build_object('role', old.role, 'is_active', old.is_active, 'sbx_login', old.sbx_login,
+                              'allowed_partners', old.allowed_partners, 'allowed_products', old.allowed_products);
+  if new.is_active is distinct from old.is_active then
+    insert into backoffice_user_details (backoffice_user_id, target_email, action, actor_email, old_values, new_values)
+    values (new.id, new.email, case when new.is_active then 'ACTIVATE' else 'DEACTIVATE' end, v_actor, v_old, v_new);
+  end if;
+  if new.role is distinct from old.role then
+    insert into backoffice_user_details (backoffice_user_id, target_email, action, actor_email, old_values, new_values)
+    values (new.id, new.email, 'ROLE_CHANGE', v_actor, v_old, v_new);
+  end if;
+  if new.allowed_partners is distinct from old.allowed_partners or new.allowed_products is distinct from old.allowed_products then
+    insert into backoffice_user_details (backoffice_user_id, target_email, action, actor_email, old_values, new_values)
+    values (new.id, new.email, 'PERMISSIONS_CHANGE', v_actor, v_old, v_new);
+  end if;
+  if new.sbx_login is distinct from old.sbx_login then
+    insert into backoffice_user_details (backoffice_user_id, target_email, action, actor_email, old_values, new_values)
+    values (new.id, new.email, 'SBX_LOGIN_CHANGE', v_actor, v_old, v_new);
+  end if;
+  return new;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."log_backoffice_user_change"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION public.log_pii_view(p_record_type text, p_record_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_email   text := lower(auth.email());
+  v_headers jsonb := coalesce(nullif(current_setting('request.headers', true), '')::jsonb, '{}'::jsonb);
+  v_ip      text;
+  v_ua      text;
+  v_doc     text;
+  v_lh_id   uuid;
+begin
+  if v_email is null or p_record_id is null or p_record_type not in ('simulation', 'consult') then
+    return;
+  end if;
+
+  v_ip := coalesce(
+    nullif(v_headers->>'cf-connecting-ip', ''),
+    nullif(split_part(v_headers->>'x-forwarded-for', ',', 1), ''),
+    nullif(v_headers->>'x-real-ip', ''),
+    '0.0.0.0');
+  v_ua := coalesce(v_headers->>'user-agent', '');
+
+  if p_record_type = 'simulation' then
+    select s.document into v_doc from simulations s where s.id = p_record_id;
+  else
+    select ve.document into v_doc
+    from visit_updates vu join visit_entities ve on ve.visit_id = vu.visit_id
+    where vu.id = p_record_id
+    limit 1;
+  end if;
+
+  select lh.id into v_lh_id from login_history lh
+  where lower(lh.email) = v_email
+    and lh.event = 'page_view'
+  order by lh.created_at desc
+  limit 1;
+
+  if v_lh_id is null then
+    insert into login_history (email, origin_page, origin_function, event, success, ip_address, country, state, city, device_type, operating_system, user_agent)
+    values (
+      v_email,
+      case when p_record_type = 'simulation' then '/backoffice/simulations' else '/backoffice/consults' end,
+      case when p_record_type = 'simulation' then 'get_backoffice_simulation_details' else 'get_backoffice_consult_details' end,
+      'pii_view', true, v_ip, coalesce(nullif(v_headers->>'cf-ipcountry', ''), 'N/A'), 'N/A', 'N/A',
+      case when v_ua ilike '%Mobi%' then 'Mobile' else 'Desktop' end,
+      case when v_ua ilike '%Windows%' then 'Windows' when v_ua ilike '%Mac%' then 'MacOS'
+           when v_ua ilike '%Android%' then 'Android' when v_ua ilike '%iPhone%' then 'iOS' else 'Linux/Other' end,
+      v_ua)
+    returning id into v_lh_id;
+  end if;
+
+  -- Uma linha por registro em cada entrada no menu: já registrado neste grupo = não grava de novo.
+  if exists (
+    select 1 from login_history_details d
+    where d.login_history_id = v_lh_id and d.record_type = p_record_type and d.record_id = p_record_id
+  ) then
+    return;
+  end if;
+
+  insert into login_history_details (login_history_id, actor_email, record_type, record_id, subject_document_hash, ip_address, user_agent)
+  values (v_lh_id, v_email, p_record_type, p_record_id, public.document_sha256(v_doc), v_ip, v_ua);
+exception when others then
+  raise warning '[log_pii_view] falha ao registrar acesso: %', sqlerrm;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."log_pii_view"("p_record_type" "text", "p_record_id" "uuid") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION public.log_simulation_status_change()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+    -- Lógica interna de trigger de auditoria de simulação
+    return new;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."log_simulation_status_change"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_users integer;
+  v_recipients integer;
+begin
+  if p_targets is null or jsonb_typeof(p_targets) <> 'array' or p_sent_at is null then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end if;
+  update public.screening_users u set last_digest_sent_at = p_sent_at
+   where u.id in (select (t->>'id')::uuid from jsonb_array_elements(p_targets) t where t->>'kind' = 'user')
+     and (u.last_digest_sent_at is null or u.last_digest_sent_at < p_sent_at);
+  get diagnostics v_users = row_count;
+  update public.screening_recipients r set last_digest_sent_at = p_sent_at
+   where r.id in (select (t->>'id')::uuid from jsonb_array_elements(p_targets) t where t->>'kind' = 'recipient')
+     and (r.last_digest_sent_at is null or r.last_digest_sent_at < p_sent_at);
+  get diagnostics v_recipients = row_count;
+  return jsonb_build_object('ok', true, 'users', v_users, 'recipients', v_recipients);
+exception
+  when invalid_text_representation then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+end;
+$$;
+
+
+ALTER FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) IS 'Screening (e-mail diário, só a edge): grava last_digest_sent_at = p_sent_at nos alvos [{kind: user|recipient, id}], sem voltar a data.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."mask_document"("p" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'pg_catalog'
+    AS $$
+  select case
+    when p is null or p = '' then p
+    when length(regexp_replace(p, '\D', '', 'g')) = 11
+      then left(regexp_replace(p, '\D', '', 'g'), 3) || '.***.***-' || right(regexp_replace(p, '\D', '', 'g'), 2)
+    when length(regexp_replace(p, '\D', '', 'g')) = 14
+      then left(regexp_replace(p, '\D', '', 'g'), 2) || '.***.***/****-' || right(regexp_replace(p, '\D', '', 'g'), 2)
+    else '***' end
+$$;
+
+
+ALTER FUNCTION "public"."mask_document"("p" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."mask_email"("p" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'pg_catalog'
+    AS $$
+  select case
+    when p is null or p = '' or position('@' in p) = 0 then p
+    else left(split_part(p, '@', 1), 2) || '***@' || split_part(p, '@', 2) end
+$$;
+
+
+ALTER FUNCTION "public"."mask_email"("p" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."mask_phone"("p" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'pg_catalog'
+    AS $$
+  select case
+    when p is null or p = '' then p
+    when length(regexp_replace(p, '\D', '', 'g')) >= 4 then '(**) *****-' || right(regexp_replace(p, '\D', '', 'g'), 4)
+    else '***' end
+$$;
+
+
+ALTER FUNCTION "public"."mask_phone"("p" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."normalize_screening_name"("p_name" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select translate(lower(btrim(p_name)), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc');
+$$;
+
+
+ALTER FUNCTION "public"."normalize_screening_name"("p_name" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."normalize_screening_name"("p_name" "text") IS 'Screening: nome em minúsculas e sem acento, igual a screening_municipalities.normalized_name. Uso interno.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."normalize_screening_text"("p_text" "text") RETURNS "text"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select translate(lower(coalesce(p_text, '')),
+                   'áàâãäéèêëíìîïóòôõöúùûüçñ',
+                   'aaaaaeeeeiiiiooooouuuucn');
+$$;
+
+
+ALTER FUNCTION "public"."normalize_screening_text"("p_text" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid", "p_actor" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_search public.screening_searches%rowtype;
+  v_offer record;
+  v_reasons text[];
+  v_excluded integer := 0;
+  v_reopened integer := 0;
+begin
+  select * into v_search from public.screening_searches where id = p_search_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'search_not_found');
+  end if;
+
+  -- Termos e alertas de termo de todos os lotes da busca
+  update public.screening_offers o set
+    alerts = (select coalesce(jsonb_agg(a), '[]'::jsonb) from jsonb_array_elements(o.alerts) a
+               where coalesce(a->>'type', '') not in ('term', 'excluded_term'))
+             || x.terms,
+    matched_terms = public.screening_matched_terms(x.terms)
+  from (
+    select i.id,
+           public.screening_term_matches(v_search.exclusion_terms,
+             coalesce(i.offer_data->'offer'->>'offer_description', '') || ' | ' || coalesce(i.description, ''), 'excluded_term')
+           || public.screening_term_matches(v_search.alert_terms,
+             coalesce(i.offer_data->'offer'->>'offer_description', '') || ' | ' || coalesce(i.description, ''), 'term') as terms
+      from public.screening_offers i
+     where i.search_id = p_search_id
+  ) x
+  where o.id = x.id;
+
+  for v_offer in
+    select id, status, exclusion_reasons, manager_id, seller_id, manufacture_year, model_year, subcategory_id, offer_value, fipe_value,
+           offer_data->'channel' as channel,
+           coalesce(offer_data->'offer'->>'offer_description', '') || ' | ' || coalesce(description, '') as search_text
+      from public.screening_offers
+     where search_id = p_search_id and status in ('preselected', 'excluded', 'enabled', 'enabled_error')
+       and hidden_at is null and closed_at is null
+     for update
+  loop
+    v_reasons := public.get_screening_exclusion_reasons(p_search_id, v_offer.manager_id, v_offer.seller_id,
+                                                        v_offer.manufacture_year, v_offer.model_year, v_offer.subcategory_id,
+                                                        v_offer.search_text, v_offer.offer_value, v_offer.fipe_value, v_offer.channel);
+    if v_offer.status = 'preselected' and cardinality(v_reasons) > 0 then
+      update public.screening_offers set status = 'excluded', exclusion_reasons = v_reasons where id = v_offer.id;
+      insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
+      values (v_offer.id, 'EXCLUDE', 'preselected', 'excluded', coalesce(p_actor, 'system'),
+              jsonb_build_object('reason', 'config_change', 'exclusion_reasons', to_jsonb(v_reasons)));
+      v_excluded := v_excluded + 1;
+    elsif v_offer.status = 'excluded' and cardinality(v_reasons) = 0 then
+      update public.screening_offers set status = 'preselected', exclusion_reasons = '{}' where id = v_offer.id;
+      insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
+      values (v_offer.id, 'REOPEN', 'excluded', 'preselected', coalesce(p_actor, 'system'),
+              jsonb_build_object('reason', 'config_change'));
+      v_reopened := v_reopened + 1;
+    elsif v_offer.status in ('excluded', 'enabled', 'enabled_error') and v_reasons is distinct from v_offer.exclusion_reasons then
+      update public.screening_offers set exclusion_reasons = v_reasons where id = v_offer.id;
+    end if;
+  end loop;
+  return jsonb_build_object('ok', true, 'excluded', v_excluded, 'reopened', v_reopened);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid", "p_actor" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid", "p_actor" "text") IS 'Screening: recalcula Pré-selecionado ⇄ Fora dos filtros dos lotes abertos da busca depois de mudar a configuração (uso interno das funções de cadastro).';
+
+
+
+CREATE OR REPLACE FUNCTION public.register_access_log(_email text, _event text, _success boolean, _failure_reason text, _origin_details jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+    insert into public.login_history (email, event, success, failure_reason, origin_details)
+    values (_email, _event, _success, _failure_reason, _origin_details);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") IS 'Objetivo: Insere um registro estruturado de auditoria e telemetria de acesso na tabela login_history. Segurança: SECURITY DEFINER (sem exposição direta de comandos de escrita ao front-end). Uso em RLS: Executada exclusivamente pelo back-end para rastreabilidade de eventos de segurança. Acessos: Restrita estritamente ao papel de sistema service_role (bloqueada para public, anon e authenticated).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then raise exception 'forbidden'; end if;
+  if p_payload ? 'id' then
+    update orchestrator_configs set
+      lookup_id = (p_payload->>'lookup_id')::bigint,
+      config_type = p_payload->>'config_type',
+      entity_type = p_payload->>'entity_type',
+      page_url = p_payload->>'page_url',
+      integration_method = p_payload->>'integration_method',
+      partner_id = (p_payload->>'partner_id')::bigint,
+      is_active = (p_payload->>'is_active')::boolean,
+      home_key = nullif(trim(p_payload->>'home_key'), ''),
+      home_status = coalesce(nullif(p_payload->>'home_status', ''), 'hidden'),
+      home_order = nullif(p_payload->>'home_order', '')::int,
+      home_offer_filter = case when p_payload ? 'home_offer_filter' then nullif(trim(p_payload->>'home_offer_filter'), '') else home_offer_filter end,
+      offer_query_keyword = case when p_payload ? 'offer_query_keyword' then nullif(trim(p_payload->>'offer_query_keyword'), '') else offer_query_keyword end,
+      is_integrated = (p_payload->>'is_integrated')::boolean,
+      integration_details = p_payload->'integration_details',
+      rules = p_payload->'rules',
+      page_configs = p_payload->'page_configs',
+      consent_configs = p_payload->'consent_configs',
+      page_faqs = p_payload->'page_faqs',
+      updated_at = now()
+    where id = (p_payload->>'id')::bigint;
+  else
+    insert into orchestrator_configs (
+      lookup_id, config_type, entity_type, page_url, integration_method, partner_id, is_active,
+      home_key, home_status, home_order, home_offer_filter, offer_query_keyword, is_integrated,
+      integration_details, rules, page_configs, consent_configs, page_faqs
+    ) values (
+      (p_payload->>'lookup_id')::bigint, p_payload->>'config_type', p_payload->>'entity_type', p_payload->>'page_url',
+      p_payload->>'integration_method', (p_payload->>'partner_id')::bigint, coalesce((p_payload->>'is_active')::boolean, true),
+      nullif(trim(p_payload->>'home_key'), ''), coalesce(nullif(p_payload->>'home_status', ''), 'hidden'),
+      nullif(p_payload->>'home_order', '')::int, nullif(trim(p_payload->>'home_offer_filter'), ''),
+      nullif(trim(p_payload->>'offer_query_keyword'), ''),
+      coalesce((p_payload->>'is_integrated')::boolean, true), p_payload->'integration_details', p_payload->'rules',
+      p_payload->'page_configs', p_payload->'consent_configs', p_payload->'page_faqs'
+    );
+  end if;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_blocked_seller"("p_search_id" "uuid", "p_seller_id" "text", "p_seller_name" "text" DEFAULT NULL::"text", "p_reason" "text" DEFAULT NULL::"text", "p_is_active" boolean DEFAULT true) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+  v_id uuid;
+  v_seller text := nullif(btrim(coalesce(p_seller_id, '')), '');
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is distinct from 'admin' then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if v_seller is null or length(v_seller) > 50 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_seller_id');
+  end if;
+  if not exists (select 1 from public.screening_searches where id = p_search_id) then
+    return jsonb_build_object('ok', false, 'error', 'search_not_found');
+  end if;
+  if v_reason is not null and length(v_reason) > 500 then
+    return jsonb_build_object('ok', false, 'error', 'reason_too_long');
+  end if;
+  -- Já cadastrado: atualiza (desbloquear ou religar mantém o motivo gravado se não vier outro)
+  update public.screening_blocked_sellers set
+    seller_name = coalesce(nullif(left(btrim(coalesce(p_seller_name, '')), 200), ''), seller_name),
+    reason = coalesce(v_reason, reason),
+    is_active = coalesce(p_is_active, true),
+    updated_by = v_actor.email
+  where search_id = p_search_id and seller_id = v_seller
+  returning id into v_id;
+  if v_id is not null then
+    -- Recalcula os lotes já gravados da busca (agente, vendedor, ano, subcategoria)
+  perform public.recalculate_screening_search(p_search_id, v_actor.email);
+  return jsonb_build_object('ok', true, 'id', v_id);
+  end if;
+  -- Bloqueio novo exige motivo
+  if v_reason is null then
+    return jsonb_build_object('ok', false, 'error', 'reason_required');
+  end if;
+  insert into public.screening_blocked_sellers (search_id, seller_id, seller_name, reason, is_active, created_by, updated_by)
+  values (p_search_id, v_seller, nullif(left(btrim(coalesce(p_seller_name, '')), 200), ''), v_reason,
+          coalesce(p_is_active, true), v_actor.email, v_actor.email)
+  returning id into v_id;
+  -- Recalcula os lotes já gravados da busca (agente, vendedor, ano, subcategoria)
+  perform public.recalculate_screening_search(p_search_id, v_actor.email);
+  return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."save_screening_blocked_seller"("p_search_id" "uuid", "p_seller_id" "text", "p_seller_name" "text", "p_reason" "text", "p_is_active" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_blocked_seller"("p_search_id" "uuid", "p_seller_id" "text", "p_seller_name" "text", "p_reason" "text", "p_is_active" boolean) IS 'Screening: vendedor bloqueado na busca (motivo obrigatório no bloqueio novo). Só admin do Screening.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_event_review"("p_event_id" bigint, "p_reason" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_offer record;
+  v_count integer := 0;
+  v_headers jsonb := coalesce(nullif(current_setting('request.headers', true), '')::jsonb, '{}'::jsonb);
+  v_ip text;
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is null or v_actor.role not in ('manager', 'admin') then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if p_event_id is null then
+    return jsonb_build_object('ok', false, 'error', 'invalid_event');
+  end if;
+  if v_reason is null then
+    return jsonb_build_object('ok', false, 'error', 'reason_required');
+  end if;
+  if length(v_reason) > 500 then
+    return jsonb_build_object('ok', false, 'error', 'reason_too_long');
+  end if;
+
+  v_ip := coalesce(
+    nullif(v_headers->>'cf-connecting-ip', ''),
+    nullif(split_part(v_headers->>'x-forwarded-for', ',', 1), ''),
+    nullif(v_headers->>'x-real-ip', '')
+  );
+
+  for v_offer in
+    select id, status, exclusion_reasons from public.screening_offers
+     where event_id = p_event_id and status in ('preselected', 'approved', 'excluded')
+     for update
+  loop
+    update public.screening_offers set
+      status = 'rejected', exclusion_reasons = '{}', reviewed_by = v_actor.email, reviewed_at = now(), review_reason = v_reason
+    where id = v_offer.id;
+    insert into public.screening_offer_updates (
+      screening_offer_id, operation, previous_status, status, actor, reason, ip_address, country, user_agent, details
+    ) values (
+      v_offer.id, 'REJECT', v_offer.status, 'rejected', v_actor.email, v_reason, left(v_ip, 100),
+      nullif(v_headers->>'cf-ipcountry', ''), left(nullif(v_headers->>'user-agent', ''), 500),
+      jsonb_build_object('event_id', p_event_id, 'scope', 'event')
+        || case when v_offer.status = 'excluded' then jsonb_build_object('exclusion_reasons', to_jsonb(v_offer.exclusion_reasons)) else '{}'::jsonb end
+    );
+    v_count := v_count + 1;
+  end loop;
+
+  return jsonb_build_object('ok', true, 'count', v_count);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."save_screening_event_review"("p_event_id" bigint, "p_reason" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_event_review"("p_event_id" bigint, "p_reason" "text") IS 'Screening: retira (rejected, com motivo) todos os lotes abertos de um evento — pré-selecionados, aprovados e fora dos filtros.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_offer public.screening_offers%rowtype;
+  v_actor text := lower(btrim(coalesce(p_actor, '')));
+  v_action text := p_payload->>'action';
+  v_reason text := nullif(btrim(coalesce(p_payload->>'reason', '')), '');
+  v_status text;
+  v_operation text;
+begin
+  if v_actor !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or p_payload is null or jsonb_typeof(p_payload) <> 'object'
+     or v_action is null or v_action not in ('enable', 'back_to_approved', 'reject') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end if;
+  if v_reason is not null and length(v_reason) > 500 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end if;
+  select * into v_offer from public.screening_offers where id = p_screening_offer_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'not_found');
+  end if;
+
+  if v_action = 'enable' and v_offer.status in ('approved', 'enabled_error') then
+    v_status := 'enabled'; v_operation := 'ENABLE';
+  elsif v_action = 'back_to_approved' and v_offer.status = 'enabled' then
+    v_status := 'approved'; v_operation := 'DISABLE';
+  elsif v_action = 'reject' and v_offer.status in ('enabled', 'enabled_error') then
+    if v_reason is null then
+      return jsonb_build_object('ok', false, 'error', 'reason_required');
+    end if;
+    v_status := 'rejected'; v_operation := 'REJECT';
+  else
+    return jsonb_build_object('ok', false, 'error', 'invalid_transition', 'status', v_offer.status);
+  end if;
+
+  update public.screening_offers set
+    status = v_status,
+    exclusion_reasons = case when v_status = 'enabled' then v_offer.exclusion_reasons else '{}' end,
+    -- Corrigido pelo Webdesk: palavra + Sim + Código Fipe gravados (a próxima busca confirma)
+    offer_data = case when v_action = 'enable' and v_offer.offer_data ? 'financing'
+                      then jsonb_set(v_offer.offer_data, '{financing,missing}', '[]'::jsonb) else v_offer.offer_data end,
+    enabled_at = case when v_status = 'enabled' then now() else enabled_at end,
+    reviewed_by = case when v_operation = 'REJECT' then v_actor else reviewed_by end,
+    reviewed_at = case when v_operation = 'REJECT' then now() else reviewed_at end,
+    review_reason = case when v_operation = 'REJECT' then v_reason else null end
+  where id = v_offer.id;
+
+  insert into public.screening_offer_updates (
+    screening_offer_id, operation, previous_status, status, actor, reason, ip_address, country, user_agent, details
+  ) values (
+    v_offer.id, v_operation, v_offer.status, v_status, v_actor, v_reason,
+    left(nullif(p_payload->>'ip', ''), 100), left(nullif(p_payload->>'country', ''), 10),
+    left(nullif(p_payload->>'user_agent', ''), 500),
+    jsonb_build_object(
+      'source', 'financing_button',
+      'action', v_action,
+      'product_id', p_payload->'product_id',
+      'environment', left(coalesce(p_payload->>'environment', ''), 20))
+  );
+  return jsonb_build_object('ok', true, 'status', v_status);
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") IS 'Screening: depois de gravar o produto no Webdesk — enable (aprovado→habilitado), back_to_approved (habilitado→aprovado) ou reject (habilitado→retirado, com motivo).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_manager_id" bigint, "p_manager_name" "text" DEFAULT NULL::"text", "p_is_active" boolean DEFAULT true) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+  v_id uuid;
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is distinct from 'admin' then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if p_manager_id is null or p_manager_id <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_manager_id');
+  end if;
+  if not exists (select 1 from public.screening_searches where id = p_search_id) then
+    return jsonb_build_object('ok', false, 'error', 'search_not_found');
+  end if;
+  insert into public.screening_managers (search_id, manager_id, manager_name, is_active, created_by, updated_by)
+  values (p_search_id, p_manager_id, nullif(left(btrim(coalesce(p_manager_name, '')), 200), ''),
+          coalesce(p_is_active, true), v_actor.email, v_actor.email)
+  on conflict (search_id, manager_id) do update set
+    manager_name = coalesce(excluded.manager_name, screening_managers.manager_name),
+    is_active = excluded.is_active,
+    updated_by = v_actor.email
+  returning id into v_id;
+  -- Recalcula os lotes já gravados da busca (agente, vendedor, ano, subcategoria)
+  perform public.recalculate_screening_search(p_search_id, v_actor.email);
+  return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_manager_id" bigint, "p_manager_name" "text", "p_is_active" boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_manager_id" bigint, "p_manager_name" "text", "p_is_active" boolean) IS 'Screening: agente aceito na busca (liga/desliga). Só admin do Screening.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_run public.screening_runs%rowtype;
+  v_search public.screening_searches%rowtype;
+  v_old public.screening_offers%rowtype;
+  v_exists boolean;
+  v_offer_id bigint;
+  v_manager_id bigint;
+  v_seller_id text;
+  v_subcategory_id integer;
+  v_manufacture_year integer;
+  v_model_year integer;
+  v_city text;
+  v_state text;
+  v_is_private boolean;
+  v_has_keyword boolean;
+  v_is_closed boolean;
+  v_data_complete boolean;
+  v_reasons text[] := '{}';
+  v_alerts jsonb;
+  v_distance numeric;
+  v_city_found boolean := false;
+  v_status text;
+  v_operation text;
+  v_hide boolean := false;
+  v_id uuid;
+  v_text text;
+  v_terms jsonb;
+  v_accepts boolean;
+  v_fipe_code text;
+  v_on boolean;
+  v_target text;
+  v_missing text[] := '{}';
+  v_fin jsonb;
+  v_closed_reason text;
+begin
+  -- Execução e busca
+  select * into v_run from public.screening_runs where id = p_run_id;
+  if not found or v_run.status <> 'running' then
+    return jsonb_build_object('ok', false, 'error', 'run_not_running');
+  end if;
+  select * into v_search from public.screening_searches where id = p_search_id;
+  if not found or not v_search.is_active
+     or (cardinality(v_run.search_ids) > 0 and not (p_search_id = any (v_run.search_ids))) then
+    return jsonb_build_object('ok', false, 'error', 'search_not_in_run');
+  end if;
+
+  -- Entrada
+  if p_offer is null or jsonb_typeof(p_offer) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_offer');
+  end if;
+  begin
+    v_offer_id := (p_offer->>'offer_id')::bigint;
+    v_manager_id := nullif(p_offer->>'manager_id', '')::bigint;
+    v_subcategory_id := nullif(p_offer->>'subcategory_id', '')::integer;
+    v_manufacture_year := nullif(p_offer->>'manufacture_year', '')::integer;
+    v_model_year := nullif(p_offer->>'model_year', '')::integer;
+    v_is_private := coalesce((p_offer->>'is_private_event')::boolean, false);
+    v_has_keyword := coalesce((p_offer->>'has_financing_keyword')::boolean, false);
+    v_is_closed := coalesce((p_offer->>'is_closed')::boolean, false);
+    v_data_complete := coalesce((p_offer->>'data_complete')::boolean, false);
+    v_accepts := coalesce((p_offer->>'accepts_financing')::boolean, false);
+  exception when others then
+    return jsonb_build_object('ok', false, 'error', 'invalid_offer');
+  end;
+  if v_offer_id is null or v_offer_id <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_offer');
+  end if;
+  if p_offer ? 'offer_data' and jsonb_typeof(p_offer->'offer_data') <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_offer');
+  end if;
+  if p_offer ? 'alerts' and jsonb_typeof(p_offer->'alerts') <> 'array' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_offer');
+  end if;
+  v_seller_id := nullif(btrim(p_offer->>'seller_id'), '');
+  v_city := nullif(btrim(p_offer->>'city'), '');
+  v_state := upper(nullif(btrim(p_offer->>'state'), ''));
+  if v_state is not null and v_state !~ '^[A-Z]{2}$' then
+    v_state := null;
+  end if;
+
+  select * into v_old from public.screening_offers where offer_id = v_offer_id;
+  v_exists := found;
+  -- O lote é de uma busca só (o primeiro que achou)
+  if v_exists and v_old.search_id <> p_search_id then
+    return jsonb_build_object('ok', true, 'skipped', 'other_search', 'status', v_old.status);
+  end if;
+  -- Lote conhecido: campo que não veio (ex.: lote encerrado, fora da listagem) fica com o valor gravado
+  if v_exists then
+    if not (p_offer ? 'manager_id') then v_manager_id := v_old.manager_id; end if;
+    if not (p_offer ? 'seller_id') then v_seller_id := v_old.seller_id; end if;
+    if not (p_offer ? 'subcategory_id') then v_subcategory_id := v_old.subcategory_id; end if;
+    if not (p_offer ? 'manufacture_year') then v_manufacture_year := v_old.manufacture_year; end if;
+    if not (p_offer ? 'model_year') then v_model_year := v_old.model_year; end if;
+    if not (p_offer ? 'is_private_event') then v_is_private := v_old.is_private_event; end if;
+    v_city := coalesce(v_city, v_old.city);
+    v_state := coalesce(v_state, v_old.state);
+  end if;
+
+  -- Motivos de exclusão (pela configuração da busca; mesma regra do recálculo)
+  -- Sem ano na ficha: tira do título
+  if v_manufacture_year is null then
+    declare
+      v_years integer[] := public.screening_years_from_title(
+        coalesce(p_offer->'offer_data'->'offer'->>'offer_description', v_old.offer_data->'offer'->>'offer_description'));
+    begin
+      v_manufacture_year := v_years[1];
+      v_model_year := coalesce(v_model_year, v_years[2]);
+    end;
+  end if;
+
+  -- Texto para os termos: título (offer_data) + descrição; sem eles na entrada, os já gravados
+  v_text := coalesce(p_offer->'offer_data'->'offer'->>'offer_description', v_old.offer_data->'offer'->>'offer_description', '')
+            || ' | ' || coalesce(p_offer->>'description', v_old.description, '');
+  v_reasons := public.get_screening_exclusion_reasons(p_search_id, v_manager_id, v_seller_id,
+                                                      v_manufacture_year, v_model_year, v_subcategory_id, v_text,
+                                                      coalesce(nullif(p_offer->>'offer_value', '')::numeric, v_old.offer_value), v_old.fipe_value,
+                                                      coalesce(p_offer->'offer_data'->'channel', v_old.offer_data->'channel'));
+
+  -- Cidade (sem o " - UF" que a Superbid acrescenta), UF (deduzida pelo nome se vier vazia e o nome
+  -- for único no país) e distância até a capital da UF: locate_screening_city
+  select l.city, l.state, l.capital_distance_km, l.found
+    into v_city, v_state, v_distance, v_city_found
+    from public.locate_screening_city(v_city, v_state) l;
+
+  -- Alertas: os da Edge Function (sem os tipos que o banco calcula) + os do banco
+  select coalesce(jsonb_agg(a), '[]'::jsonb) into v_alerts
+    from jsonb_array_elements(coalesce(p_offer->'alerts', '[]'::jsonb)) a
+   where jsonb_typeof(a) = 'object'
+     and coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found', 'year_missing', 'term', 'excluded_term');
+  if v_is_private then
+    v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'private_event'));
+  end if;
+  if not v_city_found then
+    v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'city_not_found'));
+  elsif v_search.max_capital_distance_km is not null and v_distance > v_search.max_capital_distance_km then
+    v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'capital_distance', 'value', v_distance));
+  end if;
+  -- Termos achados no título/descrição: os que tiram da lista (excluded_term) e os de alerta (term)
+  v_terms := public.screening_term_matches(v_search.exclusion_terms, v_text, 'excluded_term')
+          || public.screening_term_matches(v_search.alert_terms, v_text, 'term');
+  v_alerts := v_alerts || v_terms;
+  -- Busca com idade máxima e lote sem ano de fabricação: entra, com alerta
+  if v_search.max_age_years is not null and v_manufacture_year is null then
+    v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'year_missing'));
+  end if;
+
+  -- Financiamento (A/F): ligado = palavra ou "Aceita financiamento" = Sim; completo = palavra + Sim
+  -- + Código Fipe (só nas buscas com tabela FIPE). Ligado e incompleto = Habilitado com erro.
+  v_fipe_code := nullif(btrim(coalesce(p_offer->>'superbid_fipe_code', '')), '');
+  v_closed_reason := left(nullif(btrim(coalesce(p_offer->>'closed_reason', '')), ''), 50);
+  v_on := v_has_keyword or v_accepts;
+  if not v_has_keyword then v_missing := array_append(v_missing, 'keyword'); end if;
+  if not v_accepts then v_missing := array_append(v_missing, 'accepts'); end if;
+  if v_search.fipe_vehicle_type is not null and v_fipe_code is null then
+    v_missing := array_append(v_missing, 'fipe_code');
+  end if;
+  v_target := case when cardinality(v_missing) = 0 then 'enabled' else 'enabled_error' end;
+  -- Motor antigo (sem accepts_financing): só a palavra, sem "Habilitado com erro"
+  if not (p_offer ? 'accepts_financing') then
+    v_on := v_has_keyword;
+    v_target := 'enabled';
+    v_missing := '{}';
+  end if;
+  -- Lote lido na listagem (com os campos de financiamento): guarda em offer_data.financing
+  if p_offer ? 'accepts_financing' then
+    v_fin := jsonb_build_object('keyword', v_has_keyword, 'accepts', v_accepts, 'fipe_code', v_fipe_code,
+                               'missing', to_jsonb(v_missing), 'read_at', now());
+  end if;
+
+  -- Situação
+  if not v_exists then
+    if v_on then v_status := v_target; v_operation := 'ENABLE';
+    elsif cardinality(v_reasons) > 0 then v_status := 'excluded'; v_operation := 'EXCLUDE';
+    else v_status := 'preselected'; v_operation := 'PRESELECT';
+    end if;
+  else
+    v_status := v_old.status;
+    if v_on and v_old.status is distinct from v_target then
+      v_status := v_target; v_operation := 'ENABLE';
+    elsif not v_on and v_old.status in ('enabled', 'enabled_error') then
+      v_status := 'disabled'; v_operation := 'DISABLE';
+    elsif v_old.status = 'preselected' and cardinality(v_reasons) > 0 then
+      v_status := 'excluded'; v_operation := 'EXCLUDE';
+    elsif v_old.status = 'excluded' and cardinality(v_reasons) = 0 then
+      v_status := 'preselected'; v_operation := 'REOPEN';
+    end if;
+  end if;
+  -- Lote encerrado (conferido pelo id): não muda de situação (sem a listagem, a palavra de
+  -- financiamento não vem; um Habilitado vira "Habilitado encerrado" pelo closed_at)
+  if v_is_closed and v_exists then
+    v_status := v_old.status;
+    v_operation := null;
+  end if;
+  -- Encerrado sem avaliação: some da tela (o HIDE vem depois da mudança de situação, se houver)
+  if v_is_closed and v_status in ('preselected', 'excluded')
+     and (not v_exists or v_old.hidden_at is null) then
+    v_hide := true;
+  end if;
+
+  if not v_exists then
+    insert into public.screening_offers (
+      search_id, offer_id, event_id, event_description, is_private_event, manager_id, manager_name,
+      seller_id, seller_name, subcategory_id, subcategory_name, manufacture_year, model_year,
+      offer_value, city, state, capital_distance_km, end_date, offer_data, description, alerts,
+      data_complete, fetched_at, status, exclusion_reasons, enabled_at, hidden_at, closed_at, visits, matched_terms, mileage_km
+    ) values (
+      p_search_id, v_offer_id, nullif(p_offer->>'event_id', '')::bigint, left(p_offer->>'event_description', 500),
+      v_is_private, v_manager_id, left(p_offer->>'manager_name', 200),
+      v_seller_id, left(p_offer->>'seller_name', 200), v_subcategory_id, left(p_offer->>'subcategory_name', 200),
+      v_manufacture_year, v_model_year, nullif(p_offer->>'offer_value', '')::numeric(14, 2),
+      left(v_city, 120), v_state, v_distance, nullif(p_offer->>'end_date', '')::timestamptz,
+      coalesce(p_offer->'offer_data', '{}'::jsonb) || case when v_fin is null then '{}'::jsonb else jsonb_build_object('financing', v_fin) end,
+      p_offer->>'description', v_alerts,
+      v_data_complete, case when v_data_complete then now() end,
+      v_status, case when v_status in ('excluded', 'enabled', 'enabled_error') then v_reasons else '{}' end,
+      case when v_operation = 'ENABLE' then now() end, case when v_hide then now() end,
+      case when v_is_closed then now() end, nullif(p_offer->>'visits', '')::integer,
+      public.screening_matched_terms(v_terms),
+      public.screening_mileage_from_text(v_text)
+    )
+    returning id into v_id;
+  else
+    v_id := v_old.id;
+    update public.screening_offers set
+      event_id = coalesce(nullif(p_offer->>'event_id', '')::bigint, event_id),
+      event_description = coalesce(left(p_offer->>'event_description', 500), event_description),
+      is_private_event = v_is_private,
+      manager_id = v_manager_id,
+      manager_name = coalesce(left(p_offer->>'manager_name', 200), manager_name),
+      seller_id = v_seller_id,
+      seller_name = coalesce(left(p_offer->>'seller_name', 200), seller_name),
+      subcategory_id = v_subcategory_id,
+      subcategory_name = coalesce(left(p_offer->>'subcategory_name', 200), subcategory_name),
+      manufacture_year = v_manufacture_year,
+      model_year = v_model_year,
+      offer_value = coalesce(nullif(p_offer->>'offer_value', '')::numeric(14, 2), offer_value),
+      visits = coalesce(nullif(p_offer->>'visits', '')::integer, visits),
+      matched_terms = public.screening_matched_terms(v_terms),
+      mileage_km = coalesce(public.screening_mileage_from_text(v_text), mileage_km),
+      city = coalesce(left(v_city, 120), city),
+      state = coalesce(v_state, state),
+      capital_distance_km = case when v_city_found then v_distance else capital_distance_km end,
+      end_date = coalesce(nullif(p_offer->>'end_date', '')::timestamptz, end_date),
+      -- Oferta completa e descrição: só troca quando vierem (a Edge Function pula a busca completa
+      -- de lote já completo e atualizado)
+      offer_data = (case when p_offer ? 'offer_data' then p_offer->'offer_data' else offer_data end)
+                   || case when coalesce(v_fin, offer_data->'financing') is null then '{}'::jsonb
+                        else jsonb_build_object('financing', coalesce(v_fin, offer_data->'financing')) end,
+      description = case when p_offer ? 'description' then p_offer->>'description' else description end,
+      -- Sem alertas na entrada: mantém os da Edge Function já gravados e refaz os do banco
+      alerts = case when p_offer ? 'alerts' then v_alerts
+                    else (select coalesce(jsonb_agg(a), '[]'::jsonb) from jsonb_array_elements(alerts) a
+                          where coalesce(a->>'type', '') not in ('private_event', 'capital_distance', 'city_not_found', 'year_missing', 'term', 'excluded_term'))
+                         || v_alerts end,
+      data_complete = data_complete or v_data_complete,
+      fetched_at = case when v_data_complete then now() else fetched_at end,
+      status = v_status,
+      exclusion_reasons = case when v_status in ('excluded', 'enabled', 'enabled_error') then v_reasons else '{}' end,
+      enabled_at = case when v_operation = 'ENABLE' then now() else enabled_at end,
+      hidden_at = case when v_hide then now() else hidden_at end,
+      closed_at = case when v_is_closed then coalesce(closed_at, now()) else null end,
+      last_seen_at = case when v_is_closed then last_seen_at else now() end
+    where id = v_id;
+  end if;
+
+  -- Histórico
+  if v_operation is not null then
+    insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
+    values (v_id, v_operation, case when v_exists then v_old.status end, v_status, 'system',
+            jsonb_build_object('run_id', p_run_id)
+            || case when v_status = 'excluded' then jsonb_build_object('exclusion_reasons', to_jsonb(v_reasons))
+                    else '{}'::jsonb end
+            || case when v_status = 'enabled_error' then jsonb_build_object('missing', to_jsonb(v_missing))
+                    else '{}'::jsonb end);
+  end if;
+  if v_hide then
+    insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
+    values (v_id, 'HIDE', v_status, v_status, 'system',
+            jsonb_build_object('run_id', p_run_id) || case when v_closed_reason is null then '{}'::jsonb
+                    else jsonb_build_object('reason', v_closed_reason) end);
+  end if;
+  -- Encerrado sem sumir da tela (Habilitado, Aprovado, Retirado...): registro CLOSE com o motivo
+  if v_is_closed and v_exists and v_old.closed_at is null and not v_hide and v_closed_reason is not null then
+    insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
+    values (v_id, 'CLOSE', v_status, v_status, 'system', jsonb_build_object('run_id', p_run_id, 'reason', v_closed_reason));
+  end if;
+
+  return jsonb_build_object('ok', true, 'status', v_status, 'operation', v_operation, 'hidden', v_hide,
+                            'is_new', not v_exists,
+                            'exclusion_reasons', to_jsonb(case when v_status in ('excluded', 'enabled', 'enabled_error') then v_reasons else '{}' end));
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") IS 'Screening: grava um lote da busca. O banco decide a situação e os motivos de exclusão, calcula a distância até a capital e grava o histórico em screening_offer_updates.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_offer public.screening_offers%rowtype;
+  v_status text := p_result->>'status';
+  v_first jsonb;
+  v_code text;
+  v_value numeric(14,2);
+  v_reasons text[];
+  v_below boolean := false;
+begin
+  if p_result is null or jsonb_typeof(p_result) <> 'object' or v_status is null or v_status not in ('found', 'options', 'not_found', 'chosen') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end if;
+  select * into v_offer from public.screening_offers where id = p_screening_offer_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'not_found');
+  end if;
+  -- chosen: a pessoa escolheu uma das versões já gravadas (fipe_candidates) pelo Código Fipe
+  if v_status = 'chosen' then
+    select c into v_first from jsonb_array_elements(v_offer.fipe_candidates) c
+     where c->>'fipe_code' = p_result->>'fipe_code' limit 1;
+    if v_first is null then
+      return jsonb_build_object('ok', false, 'error', 'fipe_not_in_candidates');
+    end if;
+    v_status := 'found';
+  elsif v_status = 'found' then
+    v_first := p_result->'candidates'->0;
+  end if;
+
+  v_code := nullif(v_first->>'fipe_code', '');
+  if v_code is not null and v_code !~ '^\d{6}-\d$' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_fipe_code');
+  end if;
+  -- "R$ 478.440,00" -> 478440.00
+  begin
+    v_value := nullif(replace(replace(regexp_replace(coalesce(v_first->>'price', ''), '[^0-9,.]', '', 'g'), '.', ''), ',', '.'), '')::numeric;
+  exception when others then
+    v_value := null;
+  end;
+
+  update public.screening_offers set
+    fipe_code = v_code,
+    fipe_model = case when v_status = 'found' then nullif(left(v_first->>'model', 200), '') end,
+    fipe_value = case when v_value > 0 then v_value end,
+    fipe_reference = case when v_status = 'found' then nullif(left(v_first->>'reference_month', 40), '') end,
+    fipe_status = v_status,
+    fipe_candidates = case when v_status = 'options' then coalesce(p_result->'candidates', '[]'::jsonb) else '[]'::jsonb end,
+    fipe_checked_at = now()
+  where id = v_offer.id;
+
+  -- Corte pela FIPE: só pré-selecionado sai sozinho; aprovado fica (decisão de quem aprovou)
+  if v_offer.status = 'preselected' and v_value > 0 then
+    v_reasons := public.get_screening_exclusion_reasons(v_offer.search_id, v_offer.manager_id, v_offer.seller_id,
+      v_offer.manufacture_year, v_offer.model_year, v_offer.subcategory_id,
+      coalesce(v_offer.offer_data->'offer'->>'offer_description', '') || ' | ' || coalesce(v_offer.description, ''),
+      v_offer.offer_value, v_value, v_offer.offer_data->'channel');
+    if 'below_fipe' = any (v_reasons) then
+      v_below := true;
+      update public.screening_offers set status = 'excluded', exclusion_reasons = v_reasons where id = v_offer.id;
+      insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
+      values (v_offer.id, 'EXCLUDE', 'preselected', 'excluded', coalesce(nullif(btrim(p_actor), ''), 'system'),
+              jsonb_build_object('reason', 'fipe', 'exclusion_reasons', to_jsonb(v_reasons),
+                                 'fipe_code', v_code, 'fipe_value', v_value, 'offer_value', v_offer.offer_value));
+    end if;
+  end if;
+  return jsonb_build_object('ok', true, 'status', v_status, 'below_fipe', v_below);
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") IS 'Screening: grava o resultado da FIPE do lote e, em pré-selecionado, aplica o corte min_fipe_percent (below_fipe).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_offer_review"("p_screening_offer_id" "uuid", "p_action" "text", "p_reason" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+  v_offer public.screening_offers%rowtype;
+  v_reason text := nullif(btrim(coalesce(p_reason, '')), '');
+  v_status text;
+  v_operation text;
+  v_headers jsonb := coalesce(nullif(current_setting('request.headers', true), '')::jsonb, '{}'::jsonb);
+  v_ip text;
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is null or v_actor.role not in ('manager', 'admin') then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if p_action is null or p_action not in ('approve', 'reject', 'reopen') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_action');
+  end if;
+  if v_reason is not null and length(v_reason) > 500 then
+    return jsonb_build_object('ok', false, 'error', 'reason_too_long');
+  end if;
+
+  select * into v_offer from public.screening_offers where id = p_screening_offer_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'not_found');
+  end if;
+
+  -- Aprovar: pré-selecionado, Fora dos filtros (decisão manual acima do filtro) ou retirado
+  -- Busca com tabela FIPE: só aprova com FIPE encontrada
+  if p_action = 'approve' and v_offer.fipe_status is distinct from 'found'
+     and exists (select 1 from public.screening_searches s where s.id = v_offer.search_id and s.fipe_vehicle_type is not null) then
+    return jsonb_build_object('ok', false, 'error', 'fipe_required');
+  end if;
+  if p_action = 'approve' and v_offer.status in ('preselected', 'excluded', 'rejected') then
+    v_status := 'approved'; v_operation := 'APPROVE';
+  elsif p_action = 'reject' and v_offer.status in ('preselected', 'approved') then
+    if v_reason is null then
+      return jsonb_build_object('ok', false, 'error', 'reason_required');
+    end if;
+    v_status := 'rejected'; v_operation := 'REJECT';
+  elsif p_action = 'reopen' and v_offer.status in ('approved', 'rejected') then
+    v_status := 'preselected'; v_operation := 'REOPEN';
+  else
+    return jsonb_build_object('ok', false, 'error', 'invalid_transition', 'status', v_offer.status);
+  end if;
+
+  update public.screening_offers set
+    status = v_status,
+    exclusion_reasons = '{}',
+    reviewed_by = case when v_operation = 'REOPEN' then null else v_actor.email end,
+    reviewed_at = case when v_operation = 'REOPEN' then null else now() end,
+    review_reason = case when v_operation = 'REJECT' then v_reason else null end
+  where id = v_offer.id;
+
+  v_ip := coalesce(
+    nullif(v_headers->>'cf-connecting-ip', ''),
+    nullif(split_part(v_headers->>'x-forwarded-for', ',', 1), ''),
+    nullif(v_headers->>'x-real-ip', '')
+  );
+  insert into public.screening_offer_updates (
+    screening_offer_id, operation, previous_status, status, actor, reason, ip_address, country, user_agent, details
+  ) values (
+    v_offer.id, v_operation, v_offer.status, v_status, v_actor.email, v_reason, left(v_ip, 100),
+    nullif(v_headers->>'cf-ipcountry', ''), left(nullif(v_headers->>'user-agent', ''), 500),
+    case when v_offer.status = 'excluded' then jsonb_build_object('exclusion_reasons', to_jsonb(v_offer.exclusion_reasons)) else '{}'::jsonb end
+  );
+
+  return jsonb_build_object('ok', true, 'status', v_status);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."save_screening_offer_review"("p_screening_offer_id" "uuid", "p_action" "text", "p_reason" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_offer_review"("p_screening_offer_id" "uuid", "p_action" "text", "p_reason" "text") IS 'Screening: aprovar, negar (motivo obrigatório) ou voltar para pré-selecionado. Só manager e admin; grava screening_offer_updates.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_item jsonb;
+  v_result jsonb;
+  v_counts jsonb := jsonb_build_object('saved', 0, 'new', 0, 'preselected', 0, 'excluded', 0, 'enabled', 0, 'enabled_error', 0,
+                                       'disabled', 0, 'reopened', 0, 'hidden', 0, 'errors', 0);
+  v_key text;
+begin
+  if p_offers is null or jsonb_typeof(p_offers) <> 'array' or jsonb_array_length(p_offers) > 200 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_offers');
+  end if;
+  for v_item in select value from jsonb_array_elements(p_offers) loop
+    v_result := public.save_screening_offer(p_run_id, p_search_id, v_item);
+    if coalesce((v_result->>'ok')::boolean, false) is false then
+      if v_result->>'error' in ('run_not_running', 'search_not_in_run') then
+        return jsonb_build_object('ok', false, 'error', v_result->>'error');
+      end if;
+      v_counts := jsonb_set(v_counts, '{errors}', to_jsonb((v_counts->>'errors')::int + 1));
+      continue;
+    end if;
+    v_counts := jsonb_set(v_counts, '{saved}', to_jsonb((v_counts->>'saved')::int + 1));
+    if coalesce((v_result->>'is_new')::boolean, false) then
+      v_counts := jsonb_set(v_counts, '{new}', to_jsonb((v_counts->>'new')::int + 1));
+    end if;
+    v_key := case v_result->>'operation'
+               when 'PRESELECT' then 'preselected' when 'EXCLUDE' then 'excluded' when 'ENABLE' then case when v_result->>'status' = 'enabled_error' then 'enabled_error' else 'enabled' end
+               when 'DISABLE' then 'disabled' when 'REOPEN' then 'reopened' end;
+    if v_key is not null then
+      v_counts := jsonb_set(v_counts, array[v_key], to_jsonb((v_counts->>v_key)::int + 1));
+    end if;
+    if coalesce((v_result->>'hidden')::boolean, false) then
+      v_counts := jsonb_set(v_counts, '{hidden}', to_jsonb((v_counts->>'hidden')::int + 1));
+    end if;
+  end loop;
+  return jsonb_build_object('ok', true, 'counts', v_counts);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") IS 'Screening: grava uma página de lotes (até 200) com save_screening_offer e devolve as contagens.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+begin
+  if p_progress is null or jsonb_typeof(p_progress) <> 'object'
+     or p_counts is null or jsonb_typeof(p_counts) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_progress');
+  end if;
+  update public.screening_runs set progress = p_progress, counts = p_counts
+   where id = p_run_id and status = 'running';
+  if not found then
+    return jsonb_build_object('ok', false, 'error', 'run_not_running');
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") IS 'Screening: andamento e contagens parciais da execução (renova updated_at).';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_recipient"("p_payload" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_admin text := lower(auth.jwt() ->> 'email');
+  v_id uuid;
+  v_name text;
+  v_email text;
+  v_note text;
+  v_alerts jsonb;
+  v_days smallint[];
+  v_searches uuid[];
+begin
+  if not public.is_current_user_backoffice_admin() then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if p_payload is null or jsonb_typeof(p_payload) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end if;
+  v_name := btrim(coalesce(p_payload->>'name', ''));
+  v_email := lower(btrim(coalesce(p_payload->>'email', '')));
+  v_note := nullif(btrim(coalesce(p_payload->>'note', '')), '');
+  if length(v_name) not between 1 and 120 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_name');
+  end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 200 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_email');
+  end if;
+  if v_note is not null and length(v_note) > 500 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_note');
+  end if;
+  if p_payload ? 'email_alerts' then
+    v_alerts := p_payload->'email_alerts';
+    if not public.screening_valid_email_alerts(v_alerts) then
+      return jsonb_build_object('ok', false, 'error', 'invalid_alerts');
+    end if;
+  end if;
+  if p_payload ? 'send_days' then
+    v_days := public.screening_parse_send_days(p_payload->'send_days');
+    if v_days is null then
+      return jsonb_build_object('ok', false, 'error', 'invalid_days');
+    end if;
+  end if;
+  if p_payload ? 'search_ids' then
+    v_searches := public.screening_parse_search_ids(p_payload->'search_ids');
+    if v_searches is null then
+      return jsonb_build_object('ok', false, 'error', 'invalid_searches');
+    end if;
+  end if;
+
+  begin
+    if p_payload ? 'id' then
+      update public.screening_recipients set
+        name = v_name,
+        email = v_email,
+        note = case when p_payload ? 'note' then v_note else note end,
+        email_alerts = coalesce(v_alerts, email_alerts),
+        search_ids = coalesce(v_searches, search_ids),
+        send_days = coalesce(v_days, send_days),
+        is_active = coalesce((p_payload->>'is_active')::boolean, is_active),
+        updated_by = v_admin
+      where id = (p_payload->>'id')::uuid
+      returning id into v_id;
+      if v_id is null then
+        return jsonb_build_object('ok', false, 'error', 'not_found');
+      end if;
+    else
+      insert into public.screening_recipients
+        (name, email, note, email_alerts, search_ids, send_days, is_active, created_by, updated_by)
+      values (v_name, v_email, v_note, coalesce(v_alerts, public.screening_default_email_alerts()),
+              coalesce(v_searches, '{}'), coalesce(v_days, '{1,2,3,4,5}'),
+              coalesce((p_payload->>'is_active')::boolean, true), v_admin, v_admin)
+      returning id into v_id;
+    end if;
+  exception
+    when unique_violation then
+      return jsonb_build_object('ok', false, 'error', 'email_in_use');
+    when invalid_text_representation or check_violation then
+      return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end;
+  return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."save_screening_recipient"("p_payload" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_recipient"("p_payload" "jsonb") IS 'Screening › Alertas (só admin do backoffice): cria (sem id) ou edita um destinatário. Payload: { id?, name, email, note?, email_alerts?, search_ids?, send_days?, is_active? }. Sem exclusão (desativar). Erros: forbidden, invalid_payload, invalid_name, invalid_email, invalid_note, invalid_alerts, invalid_days, invalid_searches, email_in_use, not_found.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_search"("p_payload" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_actor record;
+  v_id uuid;
+  v_max_age integer;
+  v_distance integer;
+  v_subcats integer[];
+  v_channels integer[];
+  v_terms text[];
+  v_excl text[];
+  v_min_value numeric(14, 2);
+  v_min_fipe numeric(5, 2);
+  v_fipe_type text;
+  v_max_damaged integer;
+  v_max_km integer;
+begin
+  select * into v_actor from public.current_screening_actor();
+  if v_actor.role is distinct from 'admin' then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if p_payload is null or jsonb_typeof(p_payload) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end if;
+  begin
+    v_max_age := nullif(p_payload->>'max_age_years', '')::integer;
+    v_min_value := nullif(p_payload->>'min_offer_value', '')::numeric(14, 2);
+    v_min_fipe := nullif(p_payload->>'min_fipe_percent', '')::numeric(5, 2);
+    v_fipe_type := nullif(btrim(coalesce(p_payload->>'fipe_vehicle_type', '')), '');
+    v_max_damaged := nullif(p_payload->>'max_damaged_items', '')::integer;
+    v_max_km := nullif(p_payload->>'max_mileage_km', '')::integer;
+    v_distance := nullif(p_payload->>'max_capital_distance_km', '')::integer;
+    v_subcats := coalesce((select array_agg(distinct x::integer) from jsonb_array_elements_text(
+                   coalesce(p_payload->'allowed_subcategory_ids', '[]'::jsonb)) x where btrim(x) <> ''), '{}');
+    v_channels := coalesce((select array_agg(distinct x::integer) from jsonb_array_elements_text(
+                     coalesce(p_payload->'allowed_channel_ids', '[]'::jsonb)) x where btrim(x) <> ''), '{}');
+    v_terms := coalesce((select array_agg(distinct btrim(x)) from jsonb_array_elements_text(
+                 coalesce(p_payload->'alert_terms', '[]'::jsonb)) x where btrim(x) <> ''), '{}');
+    v_excl := coalesce((select array_agg(distinct btrim(x)) from jsonb_array_elements_text(
+                coalesce(p_payload->'exclusion_terms', '[]'::jsonb)) x where btrim(x) <> ''), '{}');
+  exception when others then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end;
+  if exists (select 1 from unnest(v_terms || v_excl) t where length(t) > 100)
+     or cardinality(v_terms) > 100 or cardinality(v_excl) > 100 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_alert_terms');
+  end if;
+
+  begin
+    if p_payload ? 'id' then
+      update public.screening_searches set
+        name = btrim(p_payload->>'name'),
+        offer_filter = btrim(p_payload->>'offer_filter'),
+        max_age_years = v_max_age,
+        min_offer_value = v_min_value,
+        fipe_vehicle_type = case when p_payload ? 'fipe_vehicle_type' then v_fipe_type else fipe_vehicle_type end,
+        min_fipe_percent = v_min_fipe,
+        max_damaged_items = v_max_damaged,
+        max_mileage_km = v_max_km,
+        exclude_bad_engine = coalesce((p_payload->>'exclude_bad_engine')::boolean, exclude_bad_engine),
+        allowed_subcategory_ids = v_subcats,
+        allowed_channel_ids = case when p_payload ? 'allowed_channel_ids' then v_channels else allowed_channel_ids end,
+        allow_no_channel = coalesce((p_payload->>'allow_no_channel')::boolean, allow_no_channel),
+        alert_terms = v_terms,
+        exclusion_terms = v_excl,
+        max_capital_distance_km = v_distance,
+        is_active = coalesce((p_payload->>'is_active')::boolean, is_active),
+        updated_by = v_actor.email
+      where id = (p_payload->>'id')::uuid
+      returning id into v_id;
+      if v_id is null then
+        return jsonb_build_object('ok', false, 'error', 'not_found');
+      end if;
+    else
+      insert into public.screening_searches (search_key, name, offer_filter, max_age_years, max_mileage_km, min_offer_value,
+        fipe_vehicle_type, min_fipe_percent, max_damaged_items, exclude_bad_engine, allowed_subcategory_ids, alert_terms, exclusion_terms,
+        max_capital_distance_km, is_active, updated_by, allowed_channel_ids, allow_no_channel)
+      values (lower(btrim(p_payload->>'search_key')), btrim(p_payload->>'name'), btrim(p_payload->>'offer_filter'),
+              v_max_age, v_max_km, v_min_value, v_fipe_type, v_min_fipe, v_max_damaged,
+              coalesce((p_payload->>'exclude_bad_engine')::boolean, false), v_subcats, v_terms, v_excl, v_distance,
+              coalesce((p_payload->>'is_active')::boolean, false), v_actor.email,
+              v_channels, coalesce((p_payload->>'allow_no_channel')::boolean, true))
+      returning id into v_id;
+    end if;
+  exception
+    when unique_violation then
+      return jsonb_build_object('ok', false, 'error', 'search_key_in_use');
+    when check_violation or not_null_violation or invalid_text_representation then
+      return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end;
+
+  -- Recalcula os lotes já gravados da busca (agente, vendedor, idade, subcategoria, termos, FIPE)
+  perform public.recalculate_screening_search(v_id, v_actor.email);
+  return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."save_screening_search"("p_payload" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_search"("p_payload" "jsonb") IS 'Screening: cria ou edita busca. Só admin do Screening.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."save_screening_user"("p_payload" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_admin text := lower(auth.jwt() ->> 'email');
+  v_id uuid;
+  v_email text;
+  v_role text;
+  v_login text;
+  v_alerts jsonb;
+  v_days smallint[];
+  v_searches uuid[];
+begin
+  if not public.is_current_user_backoffice_admin() then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if p_payload is null or jsonb_typeof(p_payload) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end if;
+  v_email := lower(btrim(coalesce(p_payload->>'email', '')));
+  v_role := coalesce(nullif(p_payload->>'role', ''), 'viewer');
+  v_login := nullif(btrim(coalesce(p_payload->>'sbx_login', '')), '');
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 200 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_email');
+  end if;
+  if v_role not in ('viewer', 'manager', 'admin') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_role');
+  end if;
+  if v_login is not null and v_login !~ '^\S{2,100}$' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_sbx_login');
+  end if;
+  -- Campos de envio: sem a chave, mantém (edição) ou usa o padrão (cadastro)
+  if p_payload ? 'email_alerts' then
+    v_alerts := p_payload->'email_alerts';
+    if not public.screening_valid_email_alerts(v_alerts) then
+      return jsonb_build_object('ok', false, 'error', 'invalid_alerts');
+    end if;
+  end if;
+  if p_payload ? 'send_days' then
+    v_days := public.screening_parse_send_days(p_payload->'send_days');
+    if v_days is null then
+      return jsonb_build_object('ok', false, 'error', 'invalid_days');
+    end if;
+  end if;
+  if p_payload ? 'search_ids' then
+    v_searches := public.screening_parse_search_ids(p_payload->'search_ids');
+    if v_searches is null then
+      return jsonb_build_object('ok', false, 'error', 'invalid_searches');
+    end if;
+  end if;
+
+  begin
+    if p_payload ? 'id' then
+      update public.screening_users set
+        email = v_email,
+        name = nullif(left(btrim(coalesce(p_payload->>'name', '')), 200), ''),
+        -- sem a chave, mantém o login da Superbid (a tela não mostra o campo)
+        sbx_login = case when p_payload ? 'sbx_login' then v_login else sbx_login end,
+        role = v_role,
+        email_enabled = coalesce((p_payload->>'email_enabled')::boolean, email_enabled),
+        email_alerts = coalesce(v_alerts, email_alerts),
+        search_ids = coalesce(v_searches, search_ids),
+        send_days = coalesce(v_days, send_days),
+        is_active = coalesce((p_payload->>'is_active')::boolean, is_active),
+        updated_by = v_admin
+      where id = (p_payload->>'id')::uuid
+      returning id into v_id;
+      if v_id is null then
+        return jsonb_build_object('ok', false, 'error', 'not_found');
+      end if;
+    else
+      insert into public.screening_users
+        (email, name, sbx_login, role, email_enabled, email_alerts, search_ids, send_days, is_active, granted_by, updated_by)
+      values (v_email, nullif(left(btrim(coalesce(p_payload->>'name', '')), 200), ''), v_login, v_role,
+              coalesce((p_payload->>'email_enabled')::boolean, true),
+              coalesce(v_alerts, public.screening_default_email_alerts()),
+              coalesce(v_searches, '{}'), coalesce(v_days, '{1,2,3,4,5,6,7}'),
+              coalesce((p_payload->>'is_active')::boolean, true), v_admin, v_admin)
+      returning id into v_id;
+    end if;
+  exception
+    when unique_violation then
+      if sqlerrm like '%sbx_login%' then
+        return jsonb_build_object('ok', false, 'error', 'sbx_login_in_use');
+      end if;
+      return jsonb_build_object('ok', false, 'error', 'email_in_use');
+    when invalid_text_representation or check_violation then
+      return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end;
+  return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."save_screening_user"("p_payload" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") IS 'Screening › Usuários (só admin do backoffice): cria (sem id) ou edita. Payload: { id?, email, name?, sbx_login?, role, email_enabled?, email_alerts?, search_ids?, send_days?, is_active? }; chave ausente mantém o valor (edição) ou usa o padrão (cadastro). Erros: forbidden, invalid_payload, invalid_email, invalid_role, invalid_sbx_login, invalid_alerts, invalid_days, invalid_searches, email_in_use, sbx_login_in_use, not_found.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_default_email_alerts"() RETURNS "jsonb"
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select '{"new_preselected": {"format": "cards", "limit": 30}, "open_preselected": {"format": "cards", "limit": 30},
+           "new_excluded": {"format": "cards", "limit": 30}, "enabled_new": {"format": "cards", "limit": 30},
+           "enabled_error": {"format": "cards", "limit": 30}, "enabled_all": {"format": "cards", "limit": 30},
+           "run_failed": {}, "run_no_changes": {}}'::jsonb;
+$$;
+
+
+ALTER FUNCTION "public"."screening_default_email_alerts"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."screening_default_email_alerts"() IS 'Screening: email_alerts de cadastro novo (os 8 alertas, os de lote com fotos, 30 cards).';
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = "heap";
+
+
+CREATE TABLE IF NOT EXISTS "public"."screening_offers" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "search_id" "uuid" NOT NULL,
+    "offer_id" bigint NOT NULL,
+    "event_id" bigint,
+    "event_description" "text",
+    "is_private_event" boolean DEFAULT false NOT NULL,
+    "manager_id" bigint,
+    "manager_name" "text",
+    "seller_id" "text",
+    "seller_name" "text",
+    "subcategory_id" integer,
+    "subcategory_name" "text",
+    "manufacture_year" integer,
+    "model_year" integer,
+    "mileage_km" integer,
+    "fipe_code" "text",
+    "fipe_model" "text",
+    "fipe_value" numeric(14,2),
+    "fipe_reference" "text",
+    "fipe_status" "text",
+    "fipe_candidates" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "fipe_checked_at" timestamp with time zone,
+    "offer_value" numeric(14,2),
+    "visits" integer,
+    "city" "text",
+    "state" "text",
+    "capital_distance_km" numeric(8,1),
+    "end_date" timestamp with time zone,
+    "offer_data" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "description" "text",
+    "alerts" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "matched_terms" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "data_complete" boolean DEFAULT false NOT NULL,
+    "fetched_at" timestamp with time zone,
+    "status" "text" DEFAULT 'preselected'::"text" NOT NULL,
+    "exclusion_reasons" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "enabled_at" timestamp with time zone,
+    "hidden_at" timestamp with time zone,
+    "closed_at" timestamp with time zone,
+    "reviewed_by" "text",
+    "reviewed_at" timestamp with time zone,
+    "review_reason" "text",
+    "first_seen_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "last_seen_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "screening_offers_alerts_check" CHECK (("jsonb_typeof"("alerts") = 'array'::"text")),
+    CONSTRAINT "screening_offers_exclusion_reasons_check" CHECK ((("exclusion_reasons" <@ ARRAY['manager_not_allowed'::"text", 'seller_blocked'::"text", 'above_max_age'::"text", 'subcategory_not_allowed'::"text", 'term_found'::"text", 'below_min_value'::"text", 'damaged_items'::"text", 'bad_engine'::"text", 'above_max_mileage'::"text", 'below_fipe'::"text", 'channel_not_allowed'::"text"]) AND (("status" <> 'excluded'::"text") OR ("cardinality"("exclusion_reasons") >= 1)) AND (("status" = ANY (ARRAY['excluded'::"text", 'enabled'::"text", 'enabled_error'::"text"])) OR ("cardinality"("exclusion_reasons") = 0)))),
+    CONSTRAINT "screening_offers_fipe_candidates_check" CHECK (("jsonb_typeof"("fipe_candidates") = 'array'::"text")),
+    CONSTRAINT "screening_offers_fipe_code_check" CHECK ((("fipe_code" IS NULL) OR ("fipe_code" ~ '^\d{6}-\d$'::"text"))),
+    CONSTRAINT "screening_offers_fipe_status_check" CHECK ((("fipe_status" IS NULL) OR ("fipe_status" = ANY (ARRAY['found'::"text", 'options'::"text", 'not_found'::"text"])))),
+    CONSTRAINT "screening_offers_fipe_value_check" CHECK ((("fipe_value" IS NULL) OR ("fipe_value" > (0)::numeric))),
+    CONSTRAINT "screening_offers_mileage_km_check" CHECK ((("mileage_km" IS NULL) OR ("mileage_km" > 0))),
+    CONSTRAINT "screening_offers_rejected_reason_check" CHECK ((("status" <> 'rejected'::"text") OR (("length"("btrim"(COALESCE("review_reason", ''::"text"))) >= 1) AND ("length"("btrim"(COALESCE("review_reason", ''::"text"))) <= 500)))),
+    CONSTRAINT "screening_offers_state_check" CHECK ((("state" IS NULL) OR ("state" ~ '^[A-Z]{2}$'::"text"))),
+    CONSTRAINT "screening_offers_status_check" CHECK (("status" = ANY (ARRAY['preselected'::"text", 'approved'::"text", 'enabled'::"text", 'enabled_error'::"text", 'disabled'::"text", 'rejected'::"text", 'excluded'::"text"])))
+);
+
+
+ALTER TABLE "public"."screening_offers" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."screening_offers" IS 'Screening (pré-seleção): lotes encontrados pela busca. offer_data = oferta no formato do card da vitrine; description = descrição completa; alerts = [{type, term?, excerpt?, value?}]; matched_terms = termos que tiraram o lote da lista; mileage_km = quilometragem pelo texto; fipe_* = valor FIPE do veículo (só no nosso banco). status: preselected / approved / enabled / disabled / rejected / excluded (Fora dos filtros, motivos em exclusion_reasons = manager_not_allowed, seller_blocked, above_max_age, subcategory_not_allowed, term_found, below_min_value, damaged_items, bad_engine, above_max_mileage, below_fipe). hidden_at = encerrado sem avaliação; closed_at = encerrado na Superbid. Toda mudança de situação grava screening_offer_updates.';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."mileage_km" IS 'Quilometragem tirada do título/descrição ("Quilometragem acima de: N", "N KM", "KM: N"); vazio quando não informada ou zero.';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."fipe_code" IS 'Código Fipe do veículo (da Superbid, achado pela busca ou escolhido no Screening).';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."fipe_model" IS 'Modelo na tabela FIPE correspondente ao fipe_code.';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."fipe_value" IS 'Valor FIPE (R$) do modelo/ano no mês de fipe_reference. Só no nosso banco: usado no corte min_fipe_percent.';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."fipe_reference" IS 'Mês de referência da tabela FIPE do fipe_value (ex.: "dezembro de 2026").';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."fipe_status" IS 'Resultado da consulta FIPE: found (um modelo), options (várias versões; escolher no Screening), not_found (sem tabela/marca/modelo/ano). Vazio = ainda não consultado.';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."fipe_candidates" IS 'Versões encontradas na FIPE quando fipe_status = options ([{brand, model, model_year, fipe_code, price, reference_month}]).';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."fipe_checked_at" IS 'Quando a FIPE foi consultada. Vazio em pré-selecionado/aprovado = pendente para o motor.';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."visits" IS 'Visitas do lote na Superbid na última leitura (campo visits da API de ofertas).';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."matched_terms" IS 'Termos de exclusão achados no título/descrição (tag na foto e filtro).';
+
+
+
+COMMENT ON COLUMN "public"."screening_offers"."closed_at" IS 'Screening: quando o lote encerrou na Superbid (conferido pelo id). Habilitado com closed_at = Habilitado encerrado.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_digest_card"("o" "public"."screening_offers") RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select jsonb_build_object(
+    'offer_id', o.offer_id,
+    'status', o.status,
+    'lot_number', o.offer_data->'offer'->>'lot_number',
+    'title', coalesce(o.offer_data->'offer'->>'offer_description', ''),
+    -- modalidade (mesma regra de getOfferCategory) e encerramento ("Encerra dd/mm hh:mm")
+    'is_shopping', (o.offer_data->'offer'->>'is_shopping')::boolean,
+    'offer_type_id', o.offer_data->'offer'->'offer_type_id',
+    'modality_id', o.offer_data->'event'->'modality_id',
+    'modality_desc', o.offer_data->'event'->>'modality_desc',
+    'event_end_date', o.offer_data->'event'->>'event_end_date',
+    'end_date', o.end_date,
+    'search_name', s.name,
+    'subcategory_name', o.subcategory_name,
+    'manufacture_year', o.manufacture_year,
+    'model_year', o.model_year,
+    'visits', o.visits,
+    'city', coalesce(nullif(o.offer_data->'offer'->'location'->>'city', ''), o.city),
+    'state', coalesce(nullif(o.offer_data->'offer'->'location'->>'state', ''), o.state),
+    'capital_distance_km', o.capital_distance_km,
+    'seller_name', coalesce(o.offer_data->'seller'->>'trade_name', o.seller_name),
+    'event_id', o.event_id,
+    'event_description', o.event_description,
+    'offer_value', o.offer_value,
+    'price_formatted', o.offer_data->'offer'->>'price_formatted',
+    -- FIPE só nas buscas com FIPE (isFipeSearch: fipe_vehicle_type), como a FipeLine
+    'fipe_search', s.fipe_vehicle_type is not null,
+    'fipe_status', o.fipe_status,
+    'fipe_code', o.fipe_code,
+    'fipe_value', o.fipe_value,
+    'fipe_percent', case when o.fipe_value > 0 and o.offer_value is not null
+                         then round(o.offer_value / o.fipe_value * 100) end,
+    'fipe_min_percent', s.min_fipe_percent,
+    'manager_name', o.manager_name,
+    'mileage_km', o.mileage_km,
+    'photo', (select p->>'link' from jsonb_array_elements(coalesce(o.offer_data->'offer'->'photos', '[]'::jsonb)) p
+               order by (p->>'highlight')::boolean desc nulls last limit 1),
+    'exclusion_reasons', to_jsonb(o.exclusion_reasons),
+    'matched_terms', to_jsonb(o.matched_terms),
+    -- "Falta: …" do Habilitado com erro
+    'missing', case when o.status = 'enabled_error' then coalesce(o.offer_data->'financing'->'missing', '[]'::jsonb) else '[]'::jsonb end
+  )
+  from public.screening_searches s
+  where s.id = o.search_id;
+$$;
+
+
+ALTER FUNCTION "public"."screening_digest_card"("o" "public"."screening_offers") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."screening_digest_card"("o" "public"."screening_offers") IS 'Screening: lote para o e-mail diário, com os campos do card da tela (modalidade, encerramento, lote, título, busca, subcategoria, ano, visitas, cidade/UF, distância, vendedor, evento, valor, FIPE, agente, km, foto, motivos, termos e "Falta").';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_laudo"("p_text" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_plain text := public.normalize_screening_text(regexp_replace(coalesce(p_text, ''), '<[^>]*>', ' | ', 'g'));
+  v_engine text;
+  v_bad boolean := false;
+begin
+  v_engine := btrim((regexp_match(v_plain, 'motor\s*:\s*([^|\n]{1,60})'))[1]);
+  if v_engine is not null and v_engine ~ '(desmontad|avariad|fundid|nao funciona|nao liga|travad|inexistente|sem motor)' then
+    v_bad := true;
+  end if;
+  return jsonb_build_object(
+    'damaged_items', (select count(*) from regexp_matches(v_plain, 'avariad[oa]s?', 'g')),
+    'engine', v_engine,
+    'engine_bad', v_bad);
+end;
+$$;
+
+
+ALTER FUNCTION "public"."screening_laudo"("p_text" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_matched_terms"("p_alerts" "jsonb") RETURNS "text"[]
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select coalesce(array_agg(a->>'term'), '{}')
+    from jsonb_array_elements(coalesce(p_alerts, '[]'::jsonb)) a
+   where a->>'type' = 'excluded_term';
+$$;
+
+
+ALTER FUNCTION "public"."screening_matched_terms"("p_alerts" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_mileage_from_text"("p_text" "text") RETURNS integer
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_plain text := lower(regexp_replace(coalesce(p_text, ''), '<[^>]*>', ' ', 'g'));
+  v_m text[];
+  v_km bigint;
+begin
+  v_m := regexp_match(v_plain, 'quilometragem[^0-9]{0,25}([0-9][0-9\.]{0,9})');
+  if v_m is null then
+    v_m := regexp_match(v_plain, '([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{2,7})\s*km\M');
+  end if;
+  if v_m is null then
+    v_m := regexp_match(v_plain, '\mkm\s*[:\-]?\s*([0-9]{1,3}(?:\.[0-9]{3})+|[0-9]{2,7})');
+  end if;
+  if v_m is null then
+    return null;
+  end if;
+  v_km := nullif(regexp_replace(v_m[1], '\.', '', 'g'), '')::bigint;
+  if v_km is null or v_km <= 0 or v_km > 3000000 then
+    return null;
+  end if;
+  return v_km::integer;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."screening_mileage_from_text"("p_text" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_parse_search_ids"("p" "jsonb") RETURNS "uuid"[]
+    LANGUAGE "plpgsql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_ids uuid[];
+begin
+  if p is null or jsonb_typeof(p) <> 'array' then
+    return null;
+  end if;
+  if exists (select 1 from jsonb_array_elements(p) x
+              where jsonb_typeof(x) <> 'string'
+                 or x #>> '{}' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') then
+    return null;
+  end if;
+  v_ids := coalesce((select array_agg(distinct (x #>> '{}')::uuid order by (x #>> '{}')::uuid) from jsonb_array_elements(p) x), '{}');
+  if exists (select 1 from unnest(v_ids) i where not exists (select 1 from public.screening_searches s where s.id = i)) then
+    return null;
+  end if;
+  return v_ids;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."screening_parse_search_ids"("p" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."screening_parse_search_ids"("p" "jsonb") IS 'Screening: buscas da tela → uuid[] (vazio = todas); null se algum id não for uuid ou não existir em screening_searches.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_parse_send_days"("p" "jsonb") RETURNS smallint[]
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+begin
+  if p is null or jsonb_typeof(p) <> 'array' or jsonb_array_length(p) = 0 then
+    return null;
+  end if;
+  if exists (select 1 from jsonb_array_elements(p) x where x::text !~ '^[1-7]$') then
+    return null;
+  end if;
+  return (select array_agg(distinct x::text::smallint order by x::text::smallint) from jsonb_array_elements(p) x);
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."screening_parse_send_days"("p" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."screening_parse_send_days"("p" "jsonb") IS 'Screening: dias de envio da tela (ISO 1 = seg … 7 = dom) → smallint[] sem repetir e em ordem; null se inválido ou vazio.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_search_options"() RETURNS "jsonb"
+    LANGUAGE "sql" STABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'search_key', s.search_key, 'name', s.name, 'is_active', s.is_active)
+                            order by s.is_active desc, s.name), '[]'::jsonb)
+    from public.screening_searches s;
+$$;
+
+
+ALTER FUNCTION "public"."screening_search_options"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."screening_search_options"() IS 'Screening: buscas ({id, search_key, name, is_active}) para o seletor de envio das telas Usuários e Alertas. Só chamada por funções security definer.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_term_matches"("p_terms" "text"[], "p_text" "text", "p_type" "text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_plain text := regexp_replace(regexp_replace(coalesce(p_text, ''), '<[^>]*>', ' ', 'g'), '\s+', ' ', 'g');
+  v_norm text;
+  v_term text;
+  v_needle text;
+  v_at integer;
+  v_start integer;
+  v_result jsonb := '[]'::jsonb;
+begin
+  v_norm := public.normalize_screening_text(v_plain);
+  foreach v_term in array coalesce(p_terms, '{}') loop
+    v_needle := public.normalize_screening_text(btrim(v_term));
+    continue when v_needle = '';
+    v_at := strpos(v_norm, v_needle);
+    continue when v_at = 0;
+    v_start := greatest(v_at - 60, 1);
+    v_result := v_result || jsonb_build_array(jsonb_build_object(
+      'type', p_type, 'term', btrim(v_term),
+      'excerpt', case when v_start > 1 then '…' else '' end
+                 || btrim(substr(v_plain, v_start, length(v_needle) + 120))
+                 || case when v_at + length(v_needle) + 60 < length(v_plain) then '…' else '' end));
+  end loop;
+  return v_result;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."screening_term_matches"("p_terms" "text"[], "p_text" "text", "p_type" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") RETURNS boolean
+    LANGUAGE "sql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select coalesce(jsonb_typeof(p) = 'object', false) and not exists (
+    select 1 from jsonb_each(p) e
+     where not (
+       (e.key in ('run_failed', 'run_no_changes') and e.value = '{}'::jsonb)
+       or (e.key in ('new_preselected', 'open_preselected', 'new_excluded', 'enabled_new', 'enabled_error', 'enabled_all')
+           and (e.value = '{"format": "total"}'::jsonb
+                or (jsonb_typeof(e.value) = 'object'
+                    and e.value->>'format' = 'cards'
+                    and (select count(*) from jsonb_object_keys(e.value)) = 2
+                    and e.value->'limit' = any (array['5', '10', '20', '30', '"all"']::jsonb[]))))
+     )
+  );
+$$;
+
+
+ALTER FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") IS 'Screening: true se email_alerts é válido. Chaves: new_preselected, open_preselected, new_excluded, enabled_new, enabled_error, enabled_all ({"format":"total"} ou {"format":"cards","limit":5|10|20|30|"all"}); run_failed e run_no_changes ({}). Chave ausente = desligado.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."screening_years_from_title"("p_title" "text") RETURNS integer[]
+    LANGUAGE "plpgsql" IMMUTABLE
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_max integer := extract(year from now())::integer + 1;
+  v_m text[];
+  v_fab integer;
+  v_model integer;
+begin
+  v_m := regexp_match(coalesce(p_title, ''), '(?:^|[^0-9])((?:19|20)[0-9]{2})\s*/\s*((?:19|20)?[0-9]{2})(?:[^0-9]|$)');
+  if v_m is not null then
+    v_fab := v_m[1]::integer;
+    v_model := case when length(v_m[2]) = 2 then (left(v_m[1], 2) || v_m[2])::integer else v_m[2]::integer end;
+  else
+    v_m := regexp_match(coalesce(p_title, ''), '(?:^|[^0-9])((?:19|20)[0-9]{2})(?:[^0-9]|$)');
+    if v_m is not null then
+      v_fab := v_m[1]::integer;
+      v_model := v_fab;
+    end if;
+  end if;
+  if v_fab is null or v_fab < 1950 or v_fab > v_max then
+    return array[null, null]::integer[];
+  end if;
+  if v_model is null or v_model < v_fab or v_model > v_fab + 1 then
+    v_model := null;
+  end if;
+  return array[v_fab, v_model];
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."screening_years_from_title"("p_title" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."simulation_stats"("p_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_partner_ids" bigint[] DEFAULT NULL::bigint[], "p_product_ids" integer[] DEFAULT NULL::integer[], "p_search" "text" DEFAULT NULL::"text", "p_status" "text"[] DEFAULT NULL::"text"[]) RETURNS TABLE("total" bigint, "com_condicoes" bigint, "leads_enviados" bigint, "pre_aprovadas" bigint, "volume" numeric)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_user  public.backoffice_users;
+  v_parts text[];
+  v_prods text[];
+begin
+  select * into v_user
+  from public.backoffice_users
+  where lower(email) = lower(coalesce(case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end,''))
+    and is_active = true;
+
+  if v_user.id is null then
+    raise exception 'not authorized';
+  end if;
+
+  if v_user.role = 'viewer' then
+    v_parts := array(select jsonb_array_elements_text(coalesce(v_user.allowed_partners, '[]'::jsonb)));
+    v_prods := array(select jsonb_array_elements_text(coalesce(v_user.allowed_products, '[]'::jsonb)));
+  end if;
+
+  return query
+  select
+    count(*)::bigint,
+    count(*) filter (where s.status_id = 9)::bigint,
+    count(*) filter (where s.status_id = 11)::bigint,
+    count(*) filter (where s.status_id = 12)::bigint,
+    coalesce(sum(s.financed_amount) filter (where s.status_id in (11, 12)), 0)::numeric
+  from public.simulations s
+  left join public.status_types st on st.id = s.status_id
+  where (p_from is null or s.created_at >= p_from)
+    and (p_to   is null or s.created_at <= p_to)
+    and (v_parts is null or '*' = any(v_parts) or s.partner_id::text = any(v_parts))
+    and (v_prods is null or '*' = any(v_prods) or s.product_id::text = any(v_prods))
+    and (p_partner_ids is null or s.partner_id = any(p_partner_ids))
+    and (p_product_ids is null or s.product_id = any(p_product_ids))
+    and (p_status is null or st.name = any(p_status))
+    and (p_search is null
+         or s.name ilike '%'||p_search||'%'
+         or regexp_replace(coalesce(s.document,''), '\D', '', 'g') like '%'||regexp_replace(p_search, '\D', '', 'g')||'%');
+end;
+$$;
+
+
+ALTER FUNCTION "public"."simulation_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_partner_ids" bigint[], "p_product_ids" integer[], "p_search" "text", "p_status" "text"[]) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[] DEFAULT '{}'::"uuid"[], "p_mode" "text" DEFAULT 'full'::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_search_ids uuid[] := coalesce(p_search_ids, '{}');
+  v_run_id uuid;
+  v_running record;
+begin
+  if p_trigger_type is null or p_trigger_type not in ('schedule', 'manual') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_trigger_type');
+  end if;
+  if p_mode is null or p_mode not in ('incremental', 'full') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_mode');
+  end if;
+  if p_trigger_type = 'schedule' and p_triggered_by is distinct from 'system' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_triggered_by');
+  end if;
+  if p_trigger_type = 'manual'
+     and (p_triggered_by is null or p_triggered_by !~* '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(p_triggered_by) > 200) then
+    return jsonb_build_object('ok', false, 'error', 'invalid_triggered_by');
+  end if;
+  if cardinality(v_search_ids) > 20 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_search_ids');
+  end if;
+  -- Busca pedida tem que existir e estar ativa
+  if cardinality(v_search_ids) > 0 and exists (
+    select 1 from unnest(v_search_ids) as s(id)
+    where not exists (select 1 from public.screening_searches ss where ss.id = s.id and ss.is_active)
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'search_not_active');
+  end if;
+  if cardinality(v_search_ids) = 0 and not exists (select 1 from public.screening_searches where is_active) then
+    return jsonb_build_object('ok', false, 'error', 'no_active_search');
+  end if;
+
+  -- Agendada: no máximo uma (rodando ou concluída) a cada 20 h; repetição da chamada não roda de novo
+  if p_trigger_type = 'schedule' and exists (
+    select 1 from public.screening_runs r
+     where r.trigger_type = 'schedule'
+       and r.status in ('running', 'success')
+       and r.started_at > now() - interval '20 hours'
+  ) then
+    return jsonb_build_object('ok', false, 'error', 'scheduled_already_ran');
+  end if;
+
+  -- Libera a execução presa: 5 min sem avançar (cada página gravada atualiza updated_at)
+  update public.screening_runs
+     set status = 'failed', finished_at = now(),
+         error_message = 'Execução interrompida: ficou 5 minutos sem avançar.'
+   where status = 'running' and updated_at < now() - interval '5 minutes';
+
+  begin
+    insert into public.screening_runs (trigger_type, triggered_by, search_ids, mode)
+    values (p_trigger_type, p_triggered_by, v_search_ids, p_mode)
+    returning id into v_run_id;
+  exception when unique_violation then
+    select id, started_at, triggered_by into v_running
+      from public.screening_runs where status = 'running' limit 1;
+    return jsonb_build_object('ok', false, 'error', 'run_in_progress',
+                              'running_since', v_running.started_at,
+                              'running_triggered_by', v_running.triggered_by);
+  end;
+
+  return jsonb_build_object('ok', true, 'run_id', v_run_id);
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[], "p_mode" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[], "p_mode" "text") IS 'Screening: abre uma execução (schedule = "system"; manual = e-mail de quem clicou), modo incremental ou full. search_ids vazio = todas as buscas ativas. Solta a execução parada há 5 min; com outra rodando, devolve run_in_progress.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."toggle_backoffice_alert"("p_id" "uuid", "p_active" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_actor RECORD;
+BEGIN
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+      RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  UPDATE notification_alert_recipients SET is_active = p_active WHERE id = p_id;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."toggle_backoffice_alert"("p_id" "uuid", "p_active" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."toggle_backoffice_domain"("p_id" "uuid", "p_active" boolean) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$ 
+DECLARE
+  v_actor RECORD;
+BEGIN 
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+      RAISE EXCEPTION 'forbidden';
+  END IF;
+
+  UPDATE allowed_email_domains SET is_active = p_active, updated_at = NOW() WHERE id = p_id; 
+END; 
+$$;
+
+
+ALTER FUNCTION "public"."toggle_backoffice_domain"("p_id" "uuid", "p_active" boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."visit_stats"("p_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_partner_ids" bigint[] DEFAULT NULL::bigint[], "p_product_ids" integer[] DEFAULT NULL::integer[], "p_search" "text" DEFAULT NULL::"text", "p_status" "text"[] DEFAULT NULL::"text"[]) RETURNS TABLE("total" bigint, "consultas" bigint, "sites_parceiros" bigint, "simulacoes" bigint)
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare
+  v_user  public.backoffice_users;
+  v_parts text[];
+  v_prods text[];
+begin
+  select * into v_user
+  from public.backoffice_users
+  where lower(email) = lower(coalesce(case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end,''))
+    and is_active = true;
+
+  if v_user.id is null then
+    raise exception 'not authorized';
+  end if;
+
+  if v_user.role = 'viewer' then
+    v_parts := array(select jsonb_array_elements_text(coalesce(v_user.allowed_partners, '[]'::jsonb)));
+    v_prods := array(select jsonb_array_elements_text(coalesce(v_user.allowed_products, '[]'::jsonb)));
+  end if;
+
+  return query
+  select
+    count(*)::bigint,
+    count(*) filter (where upper(v.action) like '%CONSULT%')::bigint,
+    count(*) filter (where upper(v.action) like '%REDIRECT%')::bigint,
+    count(*) filter (where upper(v.action) like '%SIMUL%')::bigint
+  from public.visits v
+  where (p_from is null or v.created_at >= p_from)
+    and (p_to   is null or v.created_at <= p_to)
+    -- [FIX F4]: visits não tem partner_id/product_id — esses campos vivem em
+    -- visit_updates. Antes: v.partner_id/v.product_id (coluna inexistente,
+    -- quebrava a função). Agora: EXISTS em visit_updates, mesmo padrão de
+    -- get_dashboard_visits_raw.
+    and (v_parts is null or '*' = any(v_parts) or exists (
+          select 1 from public.visit_updates vu where vu.visit_id = v.id and vu.partner_id::text = any(v_parts)))
+    and (v_prods is null or '*' = any(v_prods) or exists (
+          select 1 from public.visit_updates vu where vu.visit_id = v.id and vu.product_id::text = any(v_prods)))
+    and (p_partner_ids is null or exists (
+          select 1 from public.visit_updates vu where vu.visit_id = v.id and vu.partner_id = any(p_partner_ids)))
+    and (p_product_ids is null or exists (
+          select 1 from public.visit_updates vu where vu.visit_id = v.id and vu.product_id = any(p_product_ids)))
+    and (
+      p_status is null
+      or ('Qualificadas' = any(p_status) and upper(coalesce(v.action,'VISIT')) not like '%VISIT%')
+      or (('SIMULAÇÃO' = any(p_status)) and upper(v.action) like '%SIMUL%')
+      or (('CONSULTA'  = any(p_status)) and upper(v.action) like '%CONSULT%')
+      or (('PARCEIRO'  = any(p_status)) and upper(v.action) like '%REDIRECT%')
+      or (('VISITA'    = any(p_status)) and upper(coalesce(v.action,'VISIT')) like '%VISIT%')
+    )
+    and (
+      p_search is null
+      or exists (
+        select 1
+        from public.visit_entities e
+        where e.visit_id = v.id
+          and (
+            e.name ilike '%'||p_search||'%'
+            or regexp_replace(coalesce(e.document,''), '\D', '', 'g')
+               like '%'||regexp_replace(p_search, '\D', '', 'g')||'%'
+          )
+      )
+    );
+end;
+$$;
+
+
+ALTER FUNCTION "public"."visit_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_partner_ids" bigint[], "p_product_ids" integer[], "p_search" "text", "p_status" "text"[]) OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."allowed_email_domains" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "domain" "text" NOT NULL,
+    "is_active" boolean DEFAULT true,
+    "created_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL
+);
+
+
+ALTER TABLE "public"."allowed_email_domains" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."backoffice_access_requests" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "email" "text" NOT NULL,
+    "name" "text",
+    "partners" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "products" "jsonb" DEFAULT '[]'::"jsonb" NOT NULL,
+    "reason" "text" NOT NULL,
+    "status" "text" DEFAULT 'pending'::"text" NOT NULL,
+    "rejected_reason" "text",
+    "requested_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "decided_at" timestamp with time zone,
+    "decided_by" "text",
+    CONSTRAINT "backoffice_access_requests_reason_check" CHECK ((("length"("btrim"("reason")) >= 1) AND ("length"("btrim"("reason")) <= 500))),
+    CONSTRAINT "backoffice_access_requests_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'approved'::"text", 'rejected'::"text"])))
+);
+
+
+ALTER TABLE "public"."backoffice_access_requests" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."backoffice_access_requests" IS 'Pedidos de acesso ao backoffice (quem entrou com Google e não está em backoffice_users). Lido e gravado só pela Edge Function manage-backoffice-users.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."backoffice_user_details" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "backoffice_user_id" "uuid",
+    "target_email" "text" NOT NULL,
+    "action" "text" NOT NULL,
+    "actor_email" "text" NOT NULL,
+    "old_values" "jsonb",
+    "new_values" "jsonb" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "backoffice_user_details_action_check" CHECK (("action" = ANY (ARRAY['CREATE'::"text", 'ACTIVATE'::"text", 'DEACTIVATE'::"text", 'ROLE_CHANGE'::"text", 'PERMISSIONS_CHANGE'::"text", 'SBX_LOGIN_CHANGE'::"text"])))
+);
+
+
+ALTER TABLE "public"."backoffice_user_details" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."backoffice_users" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "name" "text",
+    "email" "text" NOT NULL,
+    "sbx_login" "text",
+    "role" "public"."backofficerole" DEFAULT 'viewer'::"public"."backofficerole" NOT NULL,
+    "is_active" boolean DEFAULT true,
+    "allowed_partners" "jsonb" DEFAULT '[]'::"jsonb",
+    "allowed_products" "jsonb" DEFAULT '[]'::"jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_by" "text"
+);
+
+
+ALTER TABLE "public"."backoffice_users" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."category_types" (
+    "id" integer NOT NULL,
+    "name" "text" NOT NULL,
+    "product_id" integer,
+    "is_active" boolean DEFAULT true,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."category_types" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."edge_rate_limit_blocks" (
+    "bucket_key" "text" NOT NULL,
+    "window_start" timestamp with time zone NOT NULL,
+    "blocked_count" integer DEFAULT 1 NOT NULL,
+    "max_requests" integer NOT NULL,
+    "window_seconds" integer NOT NULL,
+    "last_blocked_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."edge_rate_limit_blocks" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."edge_rate_limits" (
+    "bucket_key" "text" NOT NULL,
+    "window_start" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "request_count" integer DEFAULT 1 NOT NULL
+);
+
+
+ALTER TABLE "public"."edge_rate_limits" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."financial_institutions" (
+    "id" integer NOT NULL,
+    "name" "text" NOT NULL,
+    "logo_url" "text",
+    "is_active" boolean DEFAULT true,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."financial_institutions" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."login_history" (
+    "id" "uuid" DEFAULT "extensions"."uuid_generate_v4"() NOT NULL,
+    "email" "text",
+    "origin_page" "text",
+    "origin_function" "text",
+    "event" "text",
+    "success" boolean,
+    "failure_reason" "text",
+    "ip_address" "text",
+    "country" "text",
+    "state" "text",
+    "city" "text",
+    "user_agent" "text",
+    "device_type" "text",
+    "operating_system" "text",
+    "origin_details" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."login_history" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."login_history" IS 'Tabela de histórico de acesso com suporte a origem';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."login_history_details" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "login_history_id" "uuid" NOT NULL,
+    "actor_email" "text" NOT NULL,
+    "record_type" "text" NOT NULL,
+    "record_id" "uuid" NOT NULL,
+    "subject_document_hash" "text",
+    "ip_address" "text",
+    "user_agent" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "login_history_details_record_type_check" CHECK (("record_type" = ANY (ARRAY['simulation'::"text", 'consult'::"text"])))
+);
+
+
+ALTER TABLE "public"."login_history_details" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."login_history_details" IS 'Detalhe de eventos do login_history com acesso a dados pessoais (pii_view): quem abriu qual registro de qual cliente.';
+
+
+
+COMMENT ON COLUMN "public"."login_history_details"."record_type" IS 'simulation = simulations.id | consult = visit_updates.id';
+
+
+
+COMMENT ON COLUMN "public"."login_history_details"."subject_document_hash" IS 'sha256 do CPF/CNPJ (só dígitos) do cliente do registro, para busca "quem acessou o cliente X".';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."notification_alert_recipients" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "name" "text" NOT NULL,
+    "email" "text" NOT NULL,
+    "alert_category" "text" DEFAULT 'ALL'::"text" NOT NULL,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL
+);
+
+
+ALTER TABLE "public"."notification_alert_recipients" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."notification_outbox" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "context_type" "text" NOT NULL,
+    "visit_id" "uuid",
+    "visit_update_id" "uuid",
+    "simulation_id" "uuid",
+    "simulation_update_id" "uuid",
+    "channel" "text" NOT NULL,
+    "template_slug" "text" NOT NULL,
+    "recipient_type" "text" NOT NULL,
+    "recipient" "text" NOT NULL,
+    "subject" "text",
+    "rendered_content" "text",
+    "attachments" "jsonb",
+    "raw_payload" "jsonb",
+    "status" "text" DEFAULT 'pending'::"text" NOT NULL,
+    "retry_count" integer DEFAULT 0,
+    "max_retries" integer DEFAULT 3,
+    "error_message" "text",
+    "created_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    CONSTRAINT "notification_outbox_channel_check" CHECK (("channel" = ANY (ARRAY['email'::"text", 'whatsapp'::"text", 'sms'::"text", 'push'::"text", 'slack'::"text"]))),
+    CONSTRAINT "notification_outbox_context_type_check" CHECK (("context_type" = ANY (ARRAY['SIMULATION'::"text", 'VISIT'::"text", 'SYSTEM_ERROR'::"text", 'BACKOFFICE_ACCESS'::"text", 'SCREENING'::"text"]))),
+    CONSTRAINT "notification_outbox_recipient_type_check" CHECK (("recipient_type" = ANY (ARRAY['ENTITY'::"text", 'PARTNER'::"text", 'INTERNAL'::"text"]))),
+    CONSTRAINT "notification_outbox_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'processing'::"text", 'sending'::"text", 'dead_letter'::"text"])))
+);
+
+
+ALTER TABLE "public"."notification_outbox" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."notification_outbox"."status" IS 'pending (na fila) -> processing (dispatcher pegou) -> sending (gateway travou e está enviando). dead_letter: tentativas esgotadas. Enviada sai da fila e vai para notifications.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."notifications" (
+    "id" "uuid" NOT NULL,
+    "context_type" "text" NOT NULL,
+    "visit_id" "uuid",
+    "visit_update_id" "uuid",
+    "simulation_id" "uuid",
+    "simulation_update_id" "uuid",
+    "channel" "text" NOT NULL,
+    "template_slug" "text" NOT NULL,
+    "recipient_type" "text" NOT NULL,
+    "recipient" "text" NOT NULL,
+    "subject" "text",
+    "rendered_content" "text",
+    "attachments" "jsonb",
+    "raw_payload" "jsonb",
+    "status" "text" DEFAULT 'sent'::"text" NOT NULL,
+    "created_at" timestamp with time zone NOT NULL,
+    "sent_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    CONSTRAINT "notifications_channel_check" CHECK (("channel" = ANY (ARRAY['email'::"text", 'whatsapp'::"text", 'sms'::"text", 'push'::"text", 'slack'::"text"]))),
+    CONSTRAINT "notifications_context_type_check" CHECK (("context_type" = ANY (ARRAY['SIMULATION'::"text", 'VISIT'::"text", 'SYSTEM_ERROR'::"text", 'BACKOFFICE_ACCESS'::"text", 'SCREENING'::"text"]))),
+    CONSTRAINT "notifications_recipient_type_check" CHECK (("recipient_type" = ANY (ARRAY['ENTITY'::"text", 'PARTNER'::"text", 'INTERNAL'::"text"]))),
+    CONSTRAINT "notifications_status_check" CHECK (("status" = 'sent'::"text"))
+);
+
+
+ALTER TABLE "public"."notifications" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."orchestrator_configs" (
+    "id" bigint NOT NULL,
+    "partner_id" bigint,
+    "config_type" "text" NOT NULL,
+    "lookup_id" bigint NOT NULL,
+    "page_url" "text",
+    "is_active" boolean DEFAULT true,
+    "home_key" "text",
+    "home_status" "text" DEFAULT 'hidden'::"text" NOT NULL,
+    "home_order" integer,
+    "is_integrated" boolean DEFAULT false,
+    "integration_method" "text",
+    "entity_type" "text" DEFAULT 'PF+PJ'::"text",
+    "integration_details" "jsonb" DEFAULT '{}'::"jsonb",
+    "rules" "jsonb" DEFAULT '{"allow_custom_value": true, "installment_options": [12, 24, 36, 48, 60], "default_installments": 48, "max_down_payment_percentage": 80, "min_down_payment_percentage": 20}'::"jsonb",
+    "consent_configs" "jsonb" DEFAULT '[]'::"jsonb",
+    "page_configs" "jsonb" DEFAULT '{"box_bg": "bg-white/80", "box_radius": "rounded-3xl", "primary_color": "#8B5CF6"}'::"jsonb",
+    "page_faqs" "jsonb" DEFAULT '[]'::"jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "home_offer_filter" "text",
+    "offer_query_keyword" "text",
+    CONSTRAINT "orchestrator_configs_config_type_check" CHECK (("config_type" = ANY (ARRAY['EVENT'::"text", 'SELLER'::"text", 'PRODUCT'::"text", 'SUBCATEGORY'::"text", 'CATEGORY'::"text"]))),
+    CONSTRAINT "orchestrator_configs_entity_type_check" CHECK (("entity_type" = ANY (ARRAY['PF'::"text", 'PJ'::"text", 'PF+PJ'::"text"]))),
+    CONSTRAINT "orchestrator_configs_home_status_check" CHECK (("home_status" = ANY (ARRAY['visible'::"text", 'coming_soon'::"text", 'hidden'::"text"]))),
+    CONSTRAINT "orchestrator_configs_integration_method_check" CHECK (("integration_method" = ANY (ARRAY['API'::"text", 'EMAIL'::"text", 'FILE'::"text", 'MANUAL'::"text"])))
+);
+
+
+ALTER TABLE "public"."orchestrator_configs" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."orchestrator_configs"."home_key" IS 'Botão da home que esta linha alimenta (chave do flowsConfig em produtos.index.lazy.tsx).';
+
+
+
+COMMENT ON COLUMN "public"."orchestrator_configs"."home_status" IS 'Exibição na home: visible | coming_soon (Em breve, desabilitado) | hidden.';
+
+
+
+COMMENT ON COLUMN "public"."orchestrator_configs"."home_order" IS 'Ordem do botão na home.';
+
+
+
+COMMENT ON COLUMN "public"."orchestrator_configs"."home_offer_filter" IS 'Filtro da Superbid para contar lotes do botão da home (com keyword financiamentosuperbidpay). Vazio = não conta.';
+
+
+
+COMMENT ON COLUMN "public"."orchestrator_configs"."offer_query_keyword" IS 'Palavra (keyword) da consulta de lotes na Superbid para o botão da home e a lista. Vazio = todos os lotes abertos.';
+
+
+
+ALTER TABLE "public"."orchestrator_configs" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "public"."orchestrator_configs_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."partners" (
+    "id" bigint NOT NULL,
+    "name" "text" NOT NULL,
+    "document" "text",
+    "business_model" "text",
+    "phone" "text",
+    "email" "text",
+    "contact_type" "text",
+    "logo_url" "text",
+    "is_active" boolean DEFAULT true,
+    "created_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    CONSTRAINT "partners_business_model_check" CHECK (("business_model" = ANY (ARRAY['bank'::"text", 'corban'::"text", 'seller'::"text"]))),
+    CONSTRAINT "partners_contact_type_check" CHECK (("contact_type" = ANY (ARRAY['whatsapp'::"text", 'email'::"text"])))
+);
+
+
+ALTER TABLE "public"."partners" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."partners"."business_model" IS 'Define se o parceiro é um Banco Direto, um Correspondente (Fandi) ou o próprio Vendedor (Financiamento Próprio).';
+
+
+
+ALTER TABLE "public"."partners" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "public"."partners_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."product_types" (
+    "id" integer NOT NULL,
+    "name" "text" NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."product_types" OWNER TO "postgres";
+
+
+CREATE SEQUENCE IF NOT EXISTS "public"."product_types_id_seq"
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE "public"."product_types_id_seq" OWNER TO "postgres";
+
+
+ALTER SEQUENCE "public"."product_types_id_seq" OWNED BY "public"."product_types"."id";
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."result_partner_types" (
+    "id" character varying NOT NULL,
+    "partner_id" integer NOT NULL,
+    "status_id" integer NOT NULL,
+    "description" "text" NOT NULL,
+    "result_id" character varying,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "result_partner_types_id_check" CHECK (("length"(("id")::"text") = 8))
+);
+
+
+ALTER TABLE "public"."result_partner_types" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."result_partner_types" IS 'Mapeamento de mensagens brutas de parceiros para resultados sbX.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."result_types" (
+    "id" character varying NOT NULL,
+    "description" "text" NOT NULL,
+    "status_id" integer NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "result_types_id_check" CHECK (("char_length"(("id")::"text") = 5))
+);
+
+
+ALTER TABLE "public"."result_types" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."result_types" IS 'Dicionário mestre de resultados padronizados sbX.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."screening_blocked_sellers" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "search_id" "uuid" NOT NULL,
+    "seller_id" "text" NOT NULL,
+    "seller_name" "text",
+    "reason" "text" NOT NULL,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
+    "updated_by" "text",
+    CONSTRAINT "screening_blocked_sellers_reason_check" CHECK ((("length"("btrim"("reason")) >= 1) AND ("length"("btrim"("reason")) <= 500)))
+);
+
+
+ALTER TABLE "public"."screening_blocked_sellers" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."screening_blocked_sellers" IS 'Screening (pré-seleção): vendedores bloqueados em cada busca (lote de vendedor bloqueado ativo nunca entra), com o motivo.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."screening_managers" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "search_id" "uuid" NOT NULL,
+    "manager_id" bigint NOT NULL,
+    "manager_name" "text",
+    "is_active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
+    "updated_by" "text"
+);
+
+
+ALTER TABLE "public"."screening_managers" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."screening_managers" IS 'Screening (pré-seleção): agentes de vendas (manager do lote na Superbid) aceitos em cada busca. Só lotes de agente ativo da lista entram; busca sem agente ativo não pré-seleciona nada.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."screening_municipalities" (
+    "ibge_code" integer NOT NULL,
+    "name" "text" NOT NULL,
+    "normalized_name" "text" NOT NULL,
+    "state" "text" NOT NULL,
+    "latitude" numeric(9,6) NOT NULL,
+    "longitude" numeric(9,6) NOT NULL,
+    "is_capital" boolean DEFAULT false NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "screening_municipalities_state_check" CHECK (("state" ~ '^[A-Z]{2}$'::"text"))
+);
+
+
+ALTER TABLE "public"."screening_municipalities" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."screening_municipalities" IS 'Screening (pré-seleção): cidades do IBGE com coordenadas e a marcação de capital, para o alerta de distância até a capital da UF (linha reta). normalized_name = nome em minúsculas, sem acento, para achar a cidade do lote. Carga em migração à parte.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."screening_offer_updates" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "screening_offer_id" "uuid" NOT NULL,
+    "operation" "text" NOT NULL,
+    "previous_status" "text",
+    "status" "text" NOT NULL,
+    "actor" "text" NOT NULL,
+    "reason" "text",
+    "details" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "ip_address" "text",
+    "country" "text",
+    "user_agent" "text",
+    "device_type" "text",
+    "operating_system" "text",
+    "raw_payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "screening_offer_updates_operation_check" CHECK (("operation" = ANY (ARRAY['PRESELECT'::"text", 'EXCLUDE'::"text", 'APPROVE'::"text", 'REJECT'::"text", 'ENABLE'::"text", 'DISABLE'::"text", 'REOPEN'::"text", 'HIDE'::"text", 'CLOSE'::"text"]))),
+    CONSTRAINT "screening_offer_updates_previous_status_check" CHECK ((("previous_status" IS NULL) OR ("previous_status" = ANY (ARRAY['preselected'::"text", 'approved'::"text", 'enabled'::"text", 'enabled_error'::"text", 'disabled'::"text", 'rejected'::"text", 'excluded'::"text"])))),
+    CONSTRAINT "screening_offer_updates_reason_check" CHECK ((("reason" IS NULL) OR ("length"("reason") <= 500))),
+    CONSTRAINT "screening_offer_updates_status_check" CHECK (("status" = ANY (ARRAY['preselected'::"text", 'approved'::"text", 'enabled'::"text", 'enabled_error'::"text", 'disabled'::"text", 'rejected'::"text", 'excluded'::"text"])))
+);
+
+
+ALTER TABLE "public"."screening_offer_updates" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."screening_offer_updates" IS 'Screening: histórico de cada mudança de situação de um lote (screening_offers guarda só a atual). operation: PRESELECT (busca diária pré-selecionou), EXCLUDE (ficou fora dos filtros), APPROVE / REJECT (avaliação), ENABLE (habilitado: achado com a palavra de financiamento ou, na fase 2, pelo Webdesk), DISABLE (financiamento desligado), REOPEN (voltou para Pré-selecionado), HIDE (encerrou sem avaliação). actor = e-mail de quem fez ou "system" (busca diária). details = dados da mudança (ex.: motivos de exclusão); raw_payload = resposta da Superbid/Webdesk na fase 2, sempre sem segredos (stripSecrets).';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."screening_recipients" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "name" "text" NOT NULL,
+    "email" "text" NOT NULL,
+    "note" "text",
+    "email_alerts" "jsonb" DEFAULT "public"."screening_default_email_alerts"() NOT NULL,
+    "search_ids" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
+    "send_days" smallint[] DEFAULT '{1,2,3,4,5}'::smallint[] NOT NULL,
+    "last_digest_sent_at" timestamp with time zone,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
+    "updated_by" "text",
+    CONSTRAINT "screening_recipients_email_alerts_check" CHECK ("public"."screening_valid_email_alerts"("email_alerts")),
+    CONSTRAINT "screening_recipients_email_check" CHECK (("email" ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'::"text")),
+    CONSTRAINT "screening_recipients_name_check" CHECK ((("length"("btrim"("name")) >= 1) AND ("length"("btrim"("name")) <= 120))),
+    CONSTRAINT "screening_recipients_note_check" CHECK ((("note" IS NULL) OR ("length"("note") <= 500))),
+    CONSTRAINT "screening_recipients_send_days_check" CHECK (((("cardinality"("send_days") >= 1) AND ("cardinality"("send_days") <= 7)) AND ("send_days" <@ ARRAY[(1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint, (7)::smallint])))
+);
+
+
+ALTER TABLE "public"."screening_recipients" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."screening_recipients" IS 'Screening: quem recebe o e-mail diário sem ter acesso ao módulo (gestores, listas de e-mail). Cadastro na tela Backoffice › Screening › Alertas (só admin do backoffice). Sem exclusão: desativar com is_active = false. Mesmo e-mail aqui e em screening_users = um e-mail só, com os alertas somados.';
+
+
+
+COMMENT ON COLUMN "public"."screening_recipients"."name" IS 'Nome de quem recebe (1 a 120 caracteres).';
+
+
+
+COMMENT ON COLUMN "public"."screening_recipients"."email" IS 'E-mail (único, sem diferenciar maiúsculas).';
+
+
+
+COMMENT ON COLUMN "public"."screening_recipients"."note" IS 'Observação livre (até 500 caracteres).';
+
+
+
+COMMENT ON COLUMN "public"."screening_recipients"."email_alerts" IS 'Alertas do e-mail diário (jsonb, validado por screening_valid_email_alerts). Chave ausente = desligado.';
+
+
+
+COMMENT ON COLUMN "public"."screening_recipients"."search_ids" IS 'Buscas do e-mail diário (screening_searches.id). Vazio = todas. Sem FK (array): o save valida; o e-mail ignora id que não existe mais ou busca inativa.';
+
+
+
+COMMENT ON COLUMN "public"."screening_recipients"."send_days" IS 'Dias de envio do resumo (ISO: 1 = seg … 7 = dom), no fuso de Brasília. O aviso de falha sai todo dia.';
+
+
+
+COMMENT ON COLUMN "public"."screening_recipients"."last_digest_sent_at" IS 'Último resumo enviado (generated_at da digest). "Novos" contam a partir daqui; nulo = desde o início da execução.';
+
+
+
+COMMENT ON COLUMN "public"."screening_recipients"."is_active" IS 'Recebe o e-mail diário (false = desativado, mantém a configuração).';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."screening_runs" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "trigger_type" "text" NOT NULL,
+    "triggered_by" "text" NOT NULL,
+    "search_ids" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
+    "status" "text" DEFAULT 'running'::"text" NOT NULL,
+    "started_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "finished_at" timestamp with time zone,
+    "counts" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "error_message" "text",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "progress" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
+    "mode" "text" DEFAULT 'full'::"text" NOT NULL,
+    CONSTRAINT "screening_runs_error_message_check" CHECK ((("error_message" IS NULL) OR ("length"("error_message") <= 1000))),
+    CONSTRAINT "screening_runs_mode_check" CHECK (("mode" = ANY (ARRAY['incremental'::"text", 'full'::"text"]))),
+    CONSTRAINT "screening_runs_progress_check" CHECK (("jsonb_typeof"("progress") = 'object'::"text")),
+    CONSTRAINT "screening_runs_status_check" CHECK (("status" = ANY (ARRAY['running'::"text", 'success'::"text", 'failed'::"text"]))),
+    CONSTRAINT "screening_runs_trigger_type_check" CHECK (("trigger_type" = ANY (ARRAY['schedule'::"text", 'manual'::"text"])))
+);
+
+
+ALTER TABLE "public"."screening_runs" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."screening_runs" IS 'Screening: cada execução da busca. trigger_type: schedule (cron diário) ou manual (botão "Atualizar agora" no menu do módulo); triggered_by = e-mail de quem clicou ou "system"; search_ids vazio = todas as buscas ativas; counts = {found, preselected, excluded, enabled, hidden, errors}. Só uma execução "running" por vez (índice único parcial); a que passa de 15 min rodando é marcada como failed por start_screening_run e libera a próxima. "Atualizar agora" só para admin e manager do Screening. A tela mostra a última.';
+
+
+
+COMMENT ON COLUMN "public"."screening_runs"."progress" IS 'Screening: andamento da execução {search_index, searches_total, search_name, phase (keyword|list|closed), page, pages_total, keyword_ids[], chain}. Atualizado a cada página.';
+
+
+
+COMMENT ON COLUMN "public"."screening_runs"."mode" IS 'Screening: incremental (diária: lotes novos, habilitados e vencidos) ou full (completa: relê todos os lotes).';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."screening_searches" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "search_key" "text" NOT NULL,
+    "name" "text" NOT NULL,
+    "offer_filter" "text" NOT NULL,
+    "allowed_subcategory_ids" integer[] DEFAULT '{}'::integer[] NOT NULL,
+    "max_age_years" integer,
+    "max_mileage_km" integer,
+    "min_offer_value" numeric(14,2),
+    "fipe_vehicle_type" "text",
+    "min_fipe_percent" numeric(5,2),
+    "max_damaged_items" integer,
+    "exclude_bad_engine" boolean DEFAULT false NOT NULL,
+    "alert_terms" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "exclusion_terms" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "max_capital_distance_km" integer,
+    "is_active" boolean DEFAULT false NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_by" "text",
+    "allowed_channel_ids" integer[] DEFAULT '{}'::integer[] NOT NULL,
+    "allow_no_channel" boolean DEFAULT true NOT NULL,
+    CONSTRAINT "screening_searches_distance_check" CHECK ((("max_capital_distance_km" IS NULL) OR ("max_capital_distance_km" > 0))),
+    CONSTRAINT "screening_searches_fipe_vehicle_type_check" CHECK ((("fipe_vehicle_type" IS NULL) OR ("fipe_vehicle_type" = ANY (ARRAY['cars'::"text", 'trucks'::"text"])))),
+    CONSTRAINT "screening_searches_max_age_years_check" CHECK ((("max_age_years" IS NULL) OR (("max_age_years" >= 1) AND ("max_age_years" <= 100)))),
+    CONSTRAINT "screening_searches_max_damaged_items_check" CHECK ((("max_damaged_items" IS NULL) OR ("max_damaged_items" >= 0))),
+    CONSTRAINT "screening_searches_max_mileage_km_check" CHECK ((("max_mileage_km" IS NULL) OR ("max_mileage_km" > 0))),
+    CONSTRAINT "screening_searches_min_fipe_percent_check" CHECK ((("min_fipe_percent" IS NULL) OR (("min_fipe_percent" > (0)::numeric) AND ("min_fipe_percent" <= (100)::numeric)))),
+    CONSTRAINT "screening_searches_min_offer_value_check" CHECK ((("min_offer_value" IS NULL) OR ("min_offer_value" > (0)::numeric))),
+    CONSTRAINT "screening_searches_name_check" CHECK ((("length"("btrim"("name")) >= 1) AND ("length"("btrim"("name")) <= 80))),
+    CONSTRAINT "screening_searches_offer_filter_check" CHECK ((("length"("btrim"("offer_filter")) >= 1) AND ("length"("btrim"("offer_filter")) <= 500))),
+    CONSTRAINT "screening_searches_search_key_check" CHECK (("search_key" ~ '^[a-z0-9_]{1,40}$'::"text"))
+);
+
+
+ALTER TABLE "public"."screening_searches" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."screening_searches" IS 'Screening (pré-seleção): buscas de lotes na Superbid e seus filtros. offer_filter = filtro da API de ofertas; palavra de financiamento = a da rota (orchestrator_configs.offer_query_keyword); allowed_subcategory_ids vazio = todas; max_age_years = idade máxima (fabricação); max_mileage_km = quilometragem máxima (pelo texto); min_offer_value = valor mínimo; fipe_vehicle_type = tabela FIPE da busca (cars/trucks; vazio = sem FIPE); min_fipe_percent = corte em % da FIPE; max_damaged_items = máximo de itens avariados no laudo; exclude_bad_engine = tira motor ruim; alert_terms = termos que só alertam; exclusion_terms = termos que tiram da lista; max_capital_distance_km = alerta acima dessa distância. Busca inativa não roda.';
+
+
+
+COMMENT ON COLUMN "public"."screening_searches"."max_age_years" IS 'Idade máxima do veículo em anos, pelo ano de fabricação (ano corrente - ano de fabricação). Vazio = qualquer idade.';
+
+
+
+COMMENT ON COLUMN "public"."screening_searches"."max_mileage_km" IS 'Quilometragem máxima (tirada do título/descrição); acima dela o lote sai da lista. Sem km informada não exclui. Vazio = sem limite.';
+
+
+
+COMMENT ON COLUMN "public"."screening_searches"."min_offer_value" IS 'Valor mínimo (lance atual/valor de venda) para ficar na lista. Vazio = sem mínimo.';
+
+
+
+COMMENT ON COLUMN "public"."screening_searches"."fipe_vehicle_type" IS 'Tabela FIPE da busca: cars (carros e utilitários) ou trucks (caminhões). Preenchida: o motor e o botão consultam a FIPE e o lote só é aprovado com FIPE encontrada (fipe_required). Vazio = busca sem FIPE.';
+
+
+
+COMMENT ON COLUMN "public"."screening_searches"."min_fipe_percent" IS 'Valor mínimo do lote em % do valor FIPE (1 a 100). Abaixo disso o lote sai da lista (below_fipe): muito abaixo da FIPE costuma ser sinistro/destruído e não financiável. Sem FIPE encontrada não exclui. Vazio = sem corte.';
+
+
+
+COMMENT ON COLUMN "public"."screening_searches"."max_damaged_items" IS 'Máximo de itens "avariado/a" no laudo da descrição; acima disso o lote sai da lista. Vazio = sem limite.';
+
+
+
+COMMENT ON COLUMN "public"."screening_searches"."exclude_bad_engine" IS 'Tira da lista lote com motor desmontado, avariado, fundido, que não funciona ou não liga (laudo).';
+
+
+
+COMMENT ON COLUMN "public"."screening_searches"."exclusion_terms" IS 'Termos no título ou na descrição do lote (sem acento/maiúscula) que tiram o lote da lista (Fora dos filtros).';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."screening_users" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "email" "text" NOT NULL,
+    "name" "text",
+    "sbx_login" "text",
+    "role" "text" DEFAULT 'viewer'::"text" NOT NULL,
+    "email_enabled" boolean DEFAULT true NOT NULL,
+    "email_alerts" "jsonb" DEFAULT "public"."screening_default_email_alerts"() NOT NULL,
+    "search_ids" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
+    "send_days" smallint[] DEFAULT '{1,2,3,4,5,6,7}'::smallint[] NOT NULL,
+    "last_digest_sent_at" timestamp with time zone,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "granted_by" "text",
+    "granted_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_by" "text",
+    CONSTRAINT "screening_users_email_alerts_check" CHECK ("public"."screening_valid_email_alerts"("email_alerts")),
+    CONSTRAINT "screening_users_email_check" CHECK (("email" ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'::"text")),
+    CONSTRAINT "screening_users_role_check" CHECK (("role" = ANY (ARRAY['viewer'::"text", 'manager'::"text", 'admin'::"text"]))),
+    CONSTRAINT "screening_users_send_days_check" CHECK (((("cardinality"("send_days") >= 1) AND ("cardinality"("send_days") <= 7)) AND ("send_days" <@ ARRAY[(1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint, (7)::smallint])))
+);
+
+
+ALTER TABLE "public"."screening_users" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."screening_users" IS 'Screening: quem acessa o módulo /backoffice/screening e com que perfil, pelo e-mail da conta do SSO do backoffice. viewer = vê lista, alertas e configuração; manager = também aprova e nega; admin = também edita buscas, agentes e vendedores bloqueados. O acesso vale só por estar ativo aqui (independe de backoffice_users). A liberação é dada pelo admin no backoffice. sbx_login (opcional) = login da Superbid da pessoa: mostra o link do Screening no menu do avatar do site (has_screening_access). E-mail diário: email_enabled liga/desliga o envio (sem mexer no acesso nem na configuração); email_alerts, search_ids e send_days dizem o que, de quais buscas e em que dias recebe; last_digest_sent_at marca a janela dos "novos".';
+
+
+
+COMMENT ON COLUMN "public"."screening_users"."email_enabled" IS 'Recebe o e-mail diário (true/false). Independe de is_active (acesso ao módulo) e mantém a configuração de envio quando desligado.';
+
+
+
+COMMENT ON COLUMN "public"."screening_users"."email_alerts" IS 'Alertas do e-mail diário (jsonb, validado por screening_valid_email_alerts). Chave ausente = desligado; {} = não recebe.';
+
+
+
+COMMENT ON COLUMN "public"."screening_users"."search_ids" IS 'Buscas do e-mail diário (screening_searches.id). Vazio = todas. Sem FK (array): o save valida; o e-mail ignora id que não existe mais ou busca inativa.';
+
+
+
+COMMENT ON COLUMN "public"."screening_users"."send_days" IS 'Dias de envio do resumo (ISO: 1 = seg … 7 = dom), no fuso de Brasília. O aviso de falha sai todo dia.';
+
+
+
+COMMENT ON COLUMN "public"."screening_users"."last_digest_sent_at" IS 'Último resumo enviado (generated_at da digest). "Novos" contam a partir daqui; nulo = desde o início da execução.';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."simulation_collateral_home" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "simulation_id" "uuid" NOT NULL,
+    "real_estate_type" "text",
+    "estimated_value" numeric,
+    "is_debt_free" boolean,
+    "debt_amount" numeric DEFAULT 0,
+    "city" "text",
+    "state" "text",
+    "collateral_details" "jsonb" DEFAULT '{}'::"jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."simulation_collateral_home" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."simulation_collateral_vehicle" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "simulation_id" "uuid" NOT NULL,
+    "license_plate" "text",
+    "licensing_state" "text",
+    "brand" "text",
+    "model" "text",
+    "manufacture_year" integer,
+    "model_year" integer,
+    "doors" integer,
+    "fipe_code" "text",
+    "fipe_value" numeric,
+    "declared_value" numeric,
+    "is_debt_free" boolean,
+    "debt_amount" numeric DEFAULT 0,
+    "kinship_degree" "text",
+    "collateral_details" "jsonb" DEFAULT '{}'::"jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."simulation_collateral_vehicle" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."simulation_consents" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "simulation_id" "uuid" NOT NULL,
+    "consent_id" "text",
+    "accepted" boolean DEFAULT true,
+    "accepted_at" timestamp with time zone DEFAULT "now"(),
+    "partner_id" bigint,
+    "product_id" integer,
+    "entity_id" "text",
+    "document" "text",
+    "name" "text",
+    "phone" "text",
+    "email" "text",
+    "birth_date" "date",
+    "gender" "text",
+    "entity_details" "jsonb",
+    "ip_address" "text",
+    "country" "text",
+    "state" "text",
+    "city" "text",
+    "user_agent" "text",
+    "device_type" "text",
+    "operating_system" "text",
+    "origin_details" "jsonb",
+    "manager_details" "jsonb",
+    "seller_details" "jsonb",
+    "event_details" "jsonb",
+    "offer_details" "jsonb",
+    "page_snapshot" "jsonb" DEFAULT '{}'::"jsonb",
+    "raw_payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."simulation_consents" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."simulation_consults" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "simulation_id" "uuid" NOT NULL,
+    "financial_institution_id" integer,
+    "is_selected" boolean DEFAULT false,
+    "amortization_type" "text",
+    "installment_value" numeric,
+    "last_installment_value" numeric,
+    "requested_value" numeric,
+    "down_payment_amount" numeric,
+    "down_payment_percentage" numeric,
+    "financed_amount" numeric,
+    "installments" integer,
+    "cet_rate" numeric,
+    "external_operation_id" "text",
+    "status_id" integer,
+    "simulation_details" "jsonb",
+    "raw_payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."simulation_consults" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."simulation_consults"."is_selected" IS 'Condição exibida ao cliente (FlowCredi: uma por banco, com as parcelas)';
+
+
+
+COMMENT ON COLUMN "public"."simulation_consults"."amortization_type" IS 'Tabela de amortização: SAC | PRICE';
+
+
+
+COMMENT ON COLUMN "public"."simulation_consults"."installment_value" IS '1ª parcela (no PRICE, a parcela fixa)';
+
+
+
+COMMENT ON COLUMN "public"."simulation_consults"."last_installment_value" IS 'Última parcela';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."simulation_offers" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "simulation_id" "uuid" NOT NULL,
+    "manager_name" "text",
+    "manager_details" "jsonb",
+    "seller_id" "text",
+    "legal_name" "text",
+    "economic_group" "text",
+    "trade_name" "text",
+    "seller_details" "jsonb",
+    "event_id" "text",
+    "event_description" "text",
+    "event_start_date" timestamp with time zone,
+    "event_end_date" timestamp with time zone,
+    "event_details" "jsonb",
+    "offer_id" "text",
+    "offer_description" "text",
+    "offer_value" numeric,
+    "category_id" integer,
+    "subcategory_id" integer,
+    "subcategory" "text",
+    "offer_details" "jsonb",
+    "raw_payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."simulation_offers" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."simulation_updates" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "simulation_id" "uuid" NOT NULL,
+    "operation" "text" NOT NULL,
+    "stage_id" integer,
+    "status_id" integer,
+    "result_partner_id" character varying(8),
+    "simulation_details" "jsonb",
+    "ip_address" "text",
+    "country" "text",
+    "state" "text",
+    "city" "text",
+    "user_agent" "text",
+    "device_type" "text",
+    "operating_system" "text",
+    "origin_details" "jsonb",
+    "raw_payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "check_operation_type" CHECK (("operation" = ANY (ARRAY['INSERT'::"text", 'UPDATE'::"text"])))
+);
+
+
+ALTER TABLE "public"."simulation_updates" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."simulations" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "visit_id" "uuid" NOT NULL,
+    "is_integrated" boolean DEFAULT false,
+    "integration_method" "text",
+    "partner_id" bigint,
+    "product_id" integer,
+    "entity_id" "text",
+    "entity_type" "text",
+    "document" "text",
+    "name" "text",
+    "phone" "text",
+    "email" "text",
+    "birth_date" "date",
+    "gender" "text",
+    "entity_details" "jsonb",
+    "financial_institution_id" integer,
+    "amortization_type" "text",
+    "installment_value" numeric,
+    "last_installment_value" numeric,
+    "requested_value" numeric,
+    "down_payment_amount" numeric,
+    "down_payment_percentage" numeric,
+    "financed_amount" numeric,
+    "installments" integer,
+    "cet_rate" numeric,
+    "simulation_details" "jsonb",
+    "stage_id" integer,
+    "status_id" integer,
+    "result_partner_id" character varying,
+    "external_operation_id" "text",
+    "raw_payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "simulations_entity_type_check" CHECK (("entity_type" = ANY (ARRAY['F'::"text", 'J'::"text"]))),
+    CONSTRAINT "simulations_integration_method_check" CHECK (("integration_method" = ANY (ARRAY['API'::"text", 'EMAIL'::"text", 'FILE'::"text", 'MANUAL'::"text"])))
+);
+
+
+ALTER TABLE "public"."simulations" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."simulations"."amortization_type" IS 'Tabela de amortização: SAC | PRICE';
+
+
+
+COMMENT ON COLUMN "public"."simulations"."installment_value" IS '1ª parcela (no PRICE, a parcela fixa)';
+
+
+
+COMMENT ON COLUMN "public"."simulations"."last_installment_value" IS 'Última parcela';
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."stage_types" (
+    "id" integer NOT NULL,
+    "name" "text" NOT NULL,
+    "description" "text",
+    "position" integer,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."stage_types" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."status_types" (
+    "id" integer NOT NULL,
+    "name" "text" NOT NULL,
+    "description" "text",
+    "stage_id" integer,
+    "position" integer,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."status_types" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."visit_consents" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "visit_id" "uuid" NOT NULL,
+    "visit_update_id" "uuid",
+    "consent_id" "text",
+    "accepted" boolean DEFAULT true,
+    "accepted_at" timestamp with time zone DEFAULT "now"(),
+    "target_url" "text",
+    "entity_id" "text",
+    "document" "text",
+    "name" "text",
+    "phone" "text",
+    "email" "text",
+    "birth_date" "date",
+    "gender" "text",
+    "entity_details" "jsonb",
+    "ip_address" "text",
+    "country" "text",
+    "state" "text",
+    "city" "text",
+    "user_agent" "text",
+    "device_type" "text",
+    "operating_system" "text",
+    "origin_details" "jsonb",
+    "page_snapshot" "jsonb",
+    "raw_payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."visit_consents" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."visit_entities" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "visit_id" "uuid" NOT NULL,
+    "entity_id" "text",
+    "entity_type" "text",
+    "document" "text",
+    "name" "text",
+    "phone" "text",
+    "email" "text",
+    "birth_date" "date",
+    "gender" "text",
+    "entity_details" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "visit_entities_entity_type_check" CHECK (("entity_type" = ANY (ARRAY['F'::"text", 'J'::"text"])))
+);
+
+
+ALTER TABLE "public"."visit_entities" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."visit_offers" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "visit_id" "uuid" NOT NULL,
+    "visit_update_id" "uuid",
+    "manager_name" "text",
+    "manager_details" "jsonb",
+    "seller_id" "text",
+    "legal_name" "text",
+    "economic_group" "text",
+    "trade_name" "text",
+    "seller_details" "jsonb",
+    "event_id" "text",
+    "event_description" "text",
+    "event_start_date" timestamp with time zone,
+    "event_end_date" timestamp with time zone,
+    "event_details" "jsonb",
+    "offer_id" "text",
+    "offer_description" "text",
+    "offer_value" numeric,
+    "category_id" integer,
+    "subcategory_id" integer,
+    "subcategory" "text",
+    "offer_details" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."visit_offers" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."visit_orchestrator_configs" (
+    "visit_id" "uuid" NOT NULL,
+    "visit_update_id" "uuid" NOT NULL,
+    "orchestrator_config_id" integer NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL
+);
+
+
+ALTER TABLE "public"."visit_orchestrator_configs" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."visit_updates" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "visit_id" "uuid" NOT NULL,
+    "partner_id" integer,
+    "product_id" integer,
+    "utm_source" "text",
+    "utm_medium" "text",
+    "utm_campaign" "text",
+    "origin_url" "text",
+    "target_url" "text",
+    "action" "text" NOT NULL,
+    "action_description" "text",
+    "ip_address" "text",
+    "country" "text",
+    "state" "text",
+    "city" "text",
+    "user_agent" "text",
+    "device_type" "text",
+    "operating_system" "text",
+    "origin_details" "jsonb",
+    "raw_payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."visit_updates" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."visits" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "utm_source" "text",
+    "utm_medium" "text",
+    "utm_campaign" "text",
+    "origin_url" "text",
+    "target_url" "text",
+    "action" "text" NOT NULL,
+    "action_description" "text",
+    "ip_address" "text",
+    "country" "text",
+    "state" "text",
+    "city" "text",
+    "user_agent" "text",
+    "device_type" "text",
+    "operating_system" "text",
+    "origin_details" "jsonb",
+    "raw_payload" "jsonb",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+);
+
+
+ALTER TABLE "public"."visits" OWNER TO "postgres";
+
+
+ALTER TABLE ONLY "public"."allowed_email_domains"
+    ADD CONSTRAINT "allowed_email_domains_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."backoffice_access_requests"
+    ADD CONSTRAINT "backoffice_access_requests_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."backoffice_user_details"
+    ADD CONSTRAINT "backoffice_user_details_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."backoffice_users"
+    ADD CONSTRAINT "backoffice_users_email_key" UNIQUE ("email");
+
+
+
+ALTER TABLE ONLY "public"."backoffice_users"
+    ADD CONSTRAINT "backoffice_users_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."category_types"
+    ADD CONSTRAINT "category_types_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."edge_rate_limit_blocks"
+    ADD CONSTRAINT "edge_rate_limit_blocks_pkey" PRIMARY KEY ("bucket_key", "window_start");
+
+
+
+ALTER TABLE ONLY "public"."edge_rate_limits"
+    ADD CONSTRAINT "edge_rate_limits_pkey" PRIMARY KEY ("bucket_key");
+
+
+
+ALTER TABLE ONLY "public"."financial_institutions"
+    ADD CONSTRAINT "financial_institutions_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."login_history_details"
+    ADD CONSTRAINT "login_history_details_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."login_history"
+    ADD CONSTRAINT "login_history_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."notification_alert_recipients"
+    ADD CONSTRAINT "notification_alert_recipients_email_key" UNIQUE ("email");
+
+
+
+ALTER TABLE ONLY "public"."notification_alert_recipients"
+    ADD CONSTRAINT "notification_alert_recipients_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."notification_outbox"
+    ADD CONSTRAINT "notification_outbox_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."notifications"
+    ADD CONSTRAINT "notifications_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."orchestrator_configs"
+    ADD CONSTRAINT "orchestrator_configs_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."partners"
+    ADD CONSTRAINT "partners_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."product_types"
+    ADD CONSTRAINT "product_types_name_key" UNIQUE ("name");
+
+
+
+ALTER TABLE ONLY "public"."product_types"
+    ADD CONSTRAINT "product_types_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."result_partner_types"
+    ADD CONSTRAINT "result_partner_types_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."result_types"
+    ADD CONSTRAINT "result_types_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."screening_blocked_sellers"
+    ADD CONSTRAINT "screening_blocked_sellers_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."screening_blocked_sellers"
+    ADD CONSTRAINT "screening_blocked_sellers_search_seller_key" UNIQUE ("search_id", "seller_id");
+
+
+
+ALTER TABLE ONLY "public"."screening_managers"
+    ADD CONSTRAINT "screening_managers_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."screening_managers"
+    ADD CONSTRAINT "screening_managers_search_manager_key" UNIQUE ("search_id", "manager_id");
+
+
+
+ALTER TABLE ONLY "public"."screening_municipalities"
+    ADD CONSTRAINT "screening_municipalities_pkey" PRIMARY KEY ("ibge_code");
+
+
+
+ALTER TABLE ONLY "public"."screening_offer_updates"
+    ADD CONSTRAINT "screening_offer_updates_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."screening_offers"
+    ADD CONSTRAINT "screening_offers_offer_id_key" UNIQUE ("offer_id");
+
+
+
+ALTER TABLE ONLY "public"."screening_offers"
+    ADD CONSTRAINT "screening_offers_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."screening_recipients"
+    ADD CONSTRAINT "screening_recipients_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."screening_runs"
+    ADD CONSTRAINT "screening_runs_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."screening_searches"
+    ADD CONSTRAINT "screening_searches_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."screening_searches"
+    ADD CONSTRAINT "screening_searches_search_key_key" UNIQUE ("search_key");
+
+
+
+ALTER TABLE ONLY "public"."screening_users"
+    ADD CONSTRAINT "screening_users_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_collateral_home"
+    ADD CONSTRAINT "simulation_collateral_home_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_collateral_vehicle"
+    ADD CONSTRAINT "simulation_collateral_vehicle_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_consents"
+    ADD CONSTRAINT "simulation_consents_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_consults"
+    ADD CONSTRAINT "simulation_consults_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_offers"
+    ADD CONSTRAINT "simulation_offers_pkey1" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_updates"
+    ADD CONSTRAINT "simulation_updates_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."simulations"
+    ADD CONSTRAINT "simulations_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."stage_types"
+    ADD CONSTRAINT "stage_types_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."status_types"
+    ADD CONSTRAINT "status_types_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."result_partner_types"
+    ADD CONSTRAINT "unique_partner_message" UNIQUE ("partner_id", "description");
+
+
+
+ALTER TABLE ONLY "public"."visit_consents"
+    ADD CONSTRAINT "visit_consents_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."visit_consents"
+    ADD CONSTRAINT "visit_consents_update_consent_unique" UNIQUE ("visit_update_id", "consent_id");
+
+
+
+ALTER TABLE ONLY "public"."visit_entities"
+    ADD CONSTRAINT "visit_entities_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."visit_offers"
+    ADD CONSTRAINT "visit_offers_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."visit_orchestrator_configs"
+    ADD CONSTRAINT "visit_orchestrator_configs_pkey1" PRIMARY KEY ("visit_id", "visit_update_id", "orchestrator_config_id");
+
+
+
+ALTER TABLE ONLY "public"."visit_updates"
+    ADD CONSTRAINT "visit_updates_pkey1" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."visits"
+    ADD CONSTRAINT "visits_pkey1" PRIMARY KEY ("id");
+
+
+
+CREATE UNIQUE INDEX "allowed_email_domains_domain_key" ON "public"."allowed_email_domains" USING "btree" ("lower"("btrim"("domain")));
+
+
+
+COMMENT ON INDEX "public"."allowed_email_domains_domain_key" IS 'Um domínio só uma vez (sem maiúsculas e espaços). create_backoffice_domain devolve domain_in_use.';
+
+
+
+CREATE UNIQUE INDEX "backoffice_access_requests_pending_key" ON "public"."backoffice_access_requests" USING "btree" ("lower"("email")) WHERE ("status" = 'pending'::"text");
+
+
+
+CREATE INDEX "backoffice_user_details_user_idx" ON "public"."backoffice_user_details" USING "btree" ("backoffice_user_id", "created_at" DESC);
+
+
+
+CREATE UNIQUE INDEX "backoffice_users_sbx_login_key" ON "public"."backoffice_users" USING "btree" ("lower"("sbx_login")) WHERE ("sbx_login" IS NOT NULL);
+
+
+
+CREATE INDEX "idx_backoffice_access_requests_email" ON "public"."backoffice_access_requests" USING "btree" ("lower"("email"), "requested_at" DESC);
+
+
+
+CREATE INDEX "idx_backoffice_users_auth_lookup" ON "public"."backoffice_users" USING "btree" ("email", "is_active");
+
+
+
+CREATE INDEX "idx_backoffice_users_created_desc" ON "public"."backoffice_users" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_backoffice_users_lower_email" ON "public"."backoffice_users" USING "btree" ("lower"("email"));
+
+
+
+CREATE INDEX "idx_category_types_product_id" ON "public"."category_types" USING "btree" ("product_id");
+
+
+
+CREATE INDEX "idx_login_history_city_null" ON "public"."login_history" USING "btree" ("created_at" DESC) WHERE ("city" IS NULL);
+
+
+
+CREATE INDEX "idx_login_history_created_at" ON "public"."login_history" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_login_history_email" ON "public"."login_history" USING "btree" ("email");
+
+
+
+CREATE INDEX "idx_login_history_email_date" ON "public"."login_history" USING "btree" ("email", "created_at" DESC);
+
+
+
+CREATE INDEX "idx_login_history_email_trgm" ON "public"."login_history" USING "gin" ("email" "extensions"."gin_trgm_ops");
+
+
+
+CREATE INDEX "idx_login_history_event_date" ON "public"."login_history" USING "btree" ("event", "created_at" DESC);
+
+
+
+CREATE INDEX "idx_login_history_ip_trgm" ON "public"."login_history" USING "gin" ("ip_address" "extensions"."gin_trgm_ops");
+
+
+
+CREATE INDEX "idx_login_history_success_date" ON "public"."login_history" USING "btree" ("success", "created_at" DESC);
+
+
+
+CREATE INDEX "idx_login_history_success_failure" ON "public"."login_history" USING "btree" ("success", "failure_reason");
+
+
+
+CREATE INDEX "idx_notification_alert_recipients_active" ON "public"."notification_alert_recipients" USING "btree" ("is_active") WHERE ("is_active" = true);
+
+
+
+CREATE INDEX "idx_notification_alert_recipients_category" ON "public"."notification_alert_recipients" USING "btree" ("alert_category");
+
+
+
+CREATE INDEX "idx_notification_outbox_status" ON "public"."notification_outbox" USING "btree" ("status");
+
+
+
+CREATE INDEX "idx_notification_outbox_status_created" ON "public"."notification_outbox" USING "btree" ("status", "created_at") WHERE ("status" = 'pending'::"text");
+
+
+
+CREATE INDEX "idx_orchestrator_configs_lookup_composite" ON "public"."orchestrator_configs" USING "btree" ("partner_id", "config_type", "lookup_id");
+
+
+
+CREATE INDEX "idx_result_partner_types_result_id" ON "public"."result_partner_types" USING "btree" ("result_id");
+
+
+
+CREATE INDEX "idx_result_types_status_id" ON "public"."result_types" USING "btree" ("status_id");
+
+
+
+CREATE INDEX "idx_screening_blocked_sellers_search_id" ON "public"."screening_blocked_sellers" USING "btree" ("search_id");
+
+
+
+CREATE INDEX "idx_screening_managers_search_id" ON "public"."screening_managers" USING "btree" ("search_id");
+
+
+
+CREATE INDEX "idx_screening_municipalities_lookup" ON "public"."screening_municipalities" USING "btree" ("state", "normalized_name");
+
+
+
+CREATE INDEX "idx_screening_offer_updates_created_at_desc" ON "public"."screening_offer_updates" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_screening_offer_updates_screening_offer_id" ON "public"."screening_offer_updates" USING "btree" ("screening_offer_id", "created_at" DESC);
+
+
+
+CREATE INDEX "idx_screening_offers_created_at_desc" ON "public"."screening_offers" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_screening_offers_end_date" ON "public"."screening_offers" USING "btree" ("end_date") WHERE (("hidden_at" IS NULL) AND ("status" = 'preselected'::"text"));
+
+
+
+CREATE INDEX "idx_screening_offers_excluded_manager" ON "public"."screening_offers" USING "btree" ("search_id", "manager_id") WHERE ("status" = 'excluded'::"text");
+
+
+
+CREATE INDEX "idx_screening_offers_excluded_seller" ON "public"."screening_offers" USING "btree" ("search_id", "seller_id") WHERE ("status" = 'excluded'::"text");
+
+
+
+CREATE INDEX "idx_screening_offers_fipe_pending" ON "public"."screening_offers" USING "btree" ("first_seen_at" DESC) WHERE (("fipe_checked_at" IS NULL) AND ("status" = ANY (ARRAY['preselected'::"text", 'approved'::"text"])) AND ("hidden_at" IS NULL) AND ("closed_at" IS NULL));
+
+
+
+CREATE INDEX "idx_screening_offers_manager_id" ON "public"."screening_offers" USING "btree" ("manager_id");
+
+
+
+CREATE INDEX "idx_screening_offers_search_id" ON "public"."screening_offers" USING "btree" ("search_id");
+
+
+
+CREATE INDEX "idx_screening_offers_search_last_seen" ON "public"."screening_offers" USING "btree" ("search_id", "last_seen_at") WHERE (("hidden_at" IS NULL) AND ("closed_at" IS NULL));
+
+
+
+CREATE INDEX "idx_screening_offers_search_status" ON "public"."screening_offers" USING "btree" ("search_id", "status", "end_date") WHERE ("hidden_at" IS NULL);
+
+
+
+CREATE INDEX "idx_screening_runs_created_at_desc" ON "public"."screening_runs" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_simulation_collateral_home_sim_id" ON "public"."simulation_collateral_home" USING "btree" ("simulation_id");
+
+
+
+CREATE INDEX "idx_simulation_collateral_vehicle_sim_id" ON "public"."simulation_collateral_vehicle" USING "btree" ("simulation_id");
+
+
+
+CREATE INDEX "idx_simulation_consents_partner_id" ON "public"."simulation_consents" USING "btree" ("partner_id");
+
+
+
+CREATE INDEX "idx_simulation_consents_product_id" ON "public"."simulation_consents" USING "btree" ("product_id");
+
+
+
+CREATE INDEX "idx_simulation_consents_simulation_id" ON "public"."simulation_consents" USING "btree" ("simulation_id");
+
+
+
+CREATE INDEX "idx_simulation_consults_fi_id" ON "public"."simulation_consults" USING "btree" ("financial_institution_id");
+
+
+
+CREATE INDEX "idx_simulation_consults_simulation_id" ON "public"."simulation_consults" USING "btree" ("simulation_id");
+
+
+
+CREATE INDEX "idx_simulation_consults_status_id" ON "public"."simulation_consults" USING "btree" ("status_id");
+
+
+
+CREATE INDEX "idx_simulation_offers_category_id" ON "public"."simulation_offers" USING "btree" ("category_id");
+
+
+
+CREATE INDEX "idx_simulation_offers_simulation_id" ON "public"."simulation_offers" USING "btree" ("simulation_id");
+
+
+
+CREATE UNIQUE INDEX "idx_simulation_offers_unique_composite" ON "public"."simulation_offers" USING "btree" ("simulation_id", "offer_id");
+
+
+
+CREATE INDEX "idx_simulation_updates_created_at_desc" ON "public"."simulation_updates" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_simulation_updates_result_partner_id" ON "public"."simulation_updates" USING "btree" ("result_partner_id");
+
+
+
+CREATE INDEX "idx_simulation_updates_simulation_id" ON "public"."simulation_updates" USING "btree" ("simulation_id");
+
+
+
+CREATE INDEX "idx_simulation_updates_stage_id" ON "public"."simulation_updates" USING "btree" ("stage_id");
+
+
+
+CREATE INDEX "idx_simulation_updates_status_id" ON "public"."simulation_updates" USING "btree" ("status_id");
+
+
+
+CREATE INDEX "idx_simulations_created_at_desc" ON "public"."simulations" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_simulations_entity_product" ON "public"."simulations" USING "btree" ("entity_id", "product_id");
+
+
+
+CREATE INDEX "idx_simulations_feed_composite" ON "public"."simulations" USING "btree" ("created_at" DESC, "partner_id", "product_id");
+
+
+
+CREATE INDEX "idx_simulations_financial_institution_id" ON "public"."simulations" USING "btree" ("financial_institution_id");
+
+
+
+CREATE INDEX "idx_simulations_partner_id" ON "public"."simulations" USING "btree" ("partner_id");
+
+
+
+CREATE INDEX "idx_simulations_product_id" ON "public"."simulations" USING "btree" ("product_id");
+
+
+
+CREATE INDEX "idx_simulations_result_partner_id" ON "public"."simulations" USING "btree" ("result_partner_id");
+
+
+
+CREATE INDEX "idx_simulations_stage_id" ON "public"."simulations" USING "btree" ("stage_id");
+
+
+
+CREATE INDEX "idx_simulations_status_id" ON "public"."simulations" USING "btree" ("status_id");
+
+
+
+CREATE INDEX "idx_simulations_visit_id" ON "public"."simulations" USING "btree" ("visit_id");
+
+
+
+CREATE INDEX "idx_status_types_stage_id" ON "public"."status_types" USING "btree" ("stage_id");
+
+
+
+CREATE INDEX "idx_visit_consents_visit_id" ON "public"."visit_consents" USING "btree" ("visit_id");
+
+
+
+CREATE INDEX "idx_visit_consents_visit_update_id" ON "public"."visit_consents" USING "btree" ("visit_update_id");
+
+
+
+CREATE INDEX "idx_visit_entities_visit_id" ON "public"."visit_entities" USING "btree" ("visit_id");
+
+
+
+CREATE INDEX "idx_visit_offers_category_id" ON "public"."visit_offers" USING "btree" ("category_id");
+
+
+
+CREATE UNIQUE INDEX "idx_visit_offers_unique_composite" ON "public"."visit_offers" USING "btree" ("visit_id", "visit_update_id", "offer_id");
+
+
+
+CREATE INDEX "idx_visit_offers_visit_created" ON "public"."visit_offers" USING "btree" ("visit_id", "created_at" DESC);
+
+
+
+CREATE INDEX "idx_visit_offers_visit_id" ON "public"."visit_offers" USING "btree" ("visit_id");
+
+
+
+CREATE INDEX "idx_visit_offers_visit_offer" ON "public"."visit_offers" USING "btree" ("visit_id", "offer_id") WHERE ("offer_id" IS NOT NULL);
+
+
+
+CREATE INDEX "idx_visit_orch_configs_config_id" ON "public"."visit_orchestrator_configs" USING "btree" ("orchestrator_config_id");
+
+
+
+CREATE INDEX "idx_visit_orch_configs_visit_id" ON "public"."visit_orchestrator_configs" USING "btree" ("visit_id");
+
+
+
+CREATE INDEX "idx_visit_orch_configs_visit_update_id" ON "public"."visit_orchestrator_configs" USING "btree" ("visit_update_id");
+
+
+
+CREATE INDEX "idx_visit_updates_action" ON "public"."visit_updates" USING "btree" ("action");
+
+
+
+CREATE INDEX "idx_visit_updates_partner_id" ON "public"."visit_updates" USING "btree" ("partner_id");
+
+
+
+CREATE INDEX "idx_visit_updates_product_id" ON "public"."visit_updates" USING "btree" ("product_id");
+
+
+
+CREATE INDEX "idx_visit_updates_visit_id" ON "public"."visit_updates" USING "btree" ("visit_id");
+
+
+
+CREATE INDEX "idx_visits_created_at" ON "public"."visits" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "login_history_details_actor_idx" ON "public"."login_history_details" USING "btree" ("actor_email", "created_at" DESC);
+
+
+
+CREATE INDEX "login_history_details_login_history_id_idx" ON "public"."login_history_details" USING "btree" ("login_history_id");
+
+
+
+CREATE INDEX "login_history_details_record_idx" ON "public"."login_history_details" USING "btree" ("record_type", "record_id");
+
+
+
+CREATE INDEX "login_history_details_subject_idx" ON "public"."login_history_details" USING "btree" ("subject_document_hash", "created_at" DESC);
+
+
+
+CREATE UNIQUE INDEX "screening_municipalities_state_capital_key" ON "public"."screening_municipalities" USING "btree" ("state") WHERE "is_capital";
+
+
+
+CREATE UNIQUE INDEX "screening_recipients_email_key" ON "public"."screening_recipients" USING "btree" ("lower"("email"));
+
+
+
+CREATE UNIQUE INDEX "screening_runs_running_key" ON "public"."screening_runs" USING "btree" ((true)) WHERE ("status" = 'running'::"text");
+
+
+
+CREATE UNIQUE INDEX "screening_users_email_key" ON "public"."screening_users" USING "btree" ("lower"("email"));
+
+
+
+CREATE UNIQUE INDEX "screening_users_sbx_login_key" ON "public"."screening_users" USING "btree" ("lower"("sbx_login")) WHERE ("sbx_login" IS NOT NULL);
+
+
+
+CREATE UNIQUE INDEX "visit_entities_visit_id_key" ON "public"."visit_entities" USING "btree" ("visit_id");
+
+
+
+CREATE OR REPLACE TRIGGER "trg_backoffice_user_details" AFTER INSERT OR UPDATE ON "public"."backoffice_users" FOR EACH ROW EXECUTE FUNCTION "public"."log_backoffice_user_change"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_allowed_email_domains" BEFORE UPDATE ON "public"."allowed_email_domains" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_backoffice_users" BEFORE UPDATE ON "public"."backoffice_users" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_category_types" BEFORE UPDATE ON "public"."category_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_financial_institutions" BEFORE UPDATE ON "public"."financial_institutions" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_login_history" BEFORE UPDATE ON "public"."login_history" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_notification_alert_recipients" BEFORE UPDATE ON "public"."notification_alert_recipients" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_notifications" BEFORE UPDATE ON "public"."notifications" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_orchestrator_configs" BEFORE UPDATE ON "public"."orchestrator_configs" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_outbox" BEFORE UPDATE ON "public"."notification_outbox" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_partners" BEFORE UPDATE ON "public"."partners" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_product_types" BEFORE UPDATE ON "public"."product_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_result_partner_types" BEFORE UPDATE ON "public"."result_partner_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_result_types" BEFORE UPDATE ON "public"."result_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_screening_blocked_sellers" BEFORE UPDATE ON "public"."screening_blocked_sellers" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_screening_managers" BEFORE UPDATE ON "public"."screening_managers" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_screening_municipalities" BEFORE UPDATE ON "public"."screening_municipalities" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_screening_offer_updates" BEFORE UPDATE ON "public"."screening_offer_updates" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_screening_offers" BEFORE UPDATE ON "public"."screening_offers" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_screening_recipients" BEFORE UPDATE ON "public"."screening_recipients" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_screening_runs" BEFORE UPDATE ON "public"."screening_runs" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_screening_searches" BEFORE UPDATE ON "public"."screening_searches" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_screening_users" BEFORE UPDATE ON "public"."screening_users" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_simulation_collateral_home" BEFORE UPDATE ON "public"."simulation_collateral_home" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_simulation_collateral_vehicle" BEFORE UPDATE ON "public"."simulation_collateral_vehicle" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_simulation_consents" BEFORE UPDATE ON "public"."simulation_consents" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_simulation_consults" BEFORE UPDATE ON "public"."simulation_consults" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_simulation_offers" BEFORE UPDATE ON "public"."simulation_offers" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_simulation_updates" BEFORE UPDATE ON "public"."simulation_updates" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_simulations" BEFORE UPDATE ON "public"."simulations" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_stage_types" BEFORE UPDATE ON "public"."stage_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_status_types" BEFORE UPDATE ON "public"."status_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_visit_consents" BEFORE UPDATE ON "public"."visit_consents" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_visit_entities" BEFORE UPDATE ON "public"."visit_entities" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_visit_offers" BEFORE UPDATE ON "public"."visit_offers" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_visit_orchestrator_configs" BEFORE UPDATE ON "public"."visit_orchestrator_configs" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_visits" BEFORE UPDATE ON "public"."visits" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+ALTER TABLE ONLY "public"."backoffice_user_details"
+    ADD CONSTRAINT "backoffice_user_details_backoffice_user_id_fkey" FOREIGN KEY ("backoffice_user_id") REFERENCES "public"."backoffice_users"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."category_types"
+    ADD CONSTRAINT "category_types_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "public"."product_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."login_history_details"
+    ADD CONSTRAINT "login_history_details_login_history_id_fkey" FOREIGN KEY ("login_history_id") REFERENCES "public"."login_history"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."orchestrator_configs"
+    ADD CONSTRAINT "orchestrator_configs_partner_id_fkey" FOREIGN KEY ("partner_id") REFERENCES "public"."partners"("id");
+
+
+
+ALTER TABLE ONLY "public"."result_partner_types"
+    ADD CONSTRAINT "result_partner_types_result_id_fkey" FOREIGN KEY ("result_id") REFERENCES "public"."result_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."result_types"
+    ADD CONSTRAINT "result_types_status_id_fkey" FOREIGN KEY ("status_id") REFERENCES "public"."status_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."screening_blocked_sellers"
+    ADD CONSTRAINT "screening_blocked_sellers_search_id_fkey" FOREIGN KEY ("search_id") REFERENCES "public"."screening_searches"("id") ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."screening_managers"
+    ADD CONSTRAINT "screening_managers_search_id_fkey" FOREIGN KEY ("search_id") REFERENCES "public"."screening_searches"("id") ON UPDATE CASCADE ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."screening_offer_updates"
+    ADD CONSTRAINT "screening_offer_updates_screening_offer_id_fkey" FOREIGN KEY ("screening_offer_id") REFERENCES "public"."screening_offers"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."screening_offers"
+    ADD CONSTRAINT "screening_offers_search_id_fkey" FOREIGN KEY ("search_id") REFERENCES "public"."screening_searches"("id") ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+
+ALTER TABLE ONLY "public"."simulation_collateral_home"
+    ADD CONSTRAINT "simulation_collateral_home_simulation_id_fkey" FOREIGN KEY ("simulation_id") REFERENCES "public"."simulations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."simulation_collateral_vehicle"
+    ADD CONSTRAINT "simulation_collateral_vehicle_simulation_id_fkey" FOREIGN KEY ("simulation_id") REFERENCES "public"."simulations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."simulation_consents"
+    ADD CONSTRAINT "simulation_consents_partner_id_fkey" FOREIGN KEY ("partner_id") REFERENCES "public"."partners"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."simulation_consents"
+    ADD CONSTRAINT "simulation_consents_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "public"."product_types"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."simulation_consents"
+    ADD CONSTRAINT "simulation_consents_simulation_id_fkey" FOREIGN KEY ("simulation_id") REFERENCES "public"."simulations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."simulation_consults"
+    ADD CONSTRAINT "simulation_consults_financial_institution_id_fkey" FOREIGN KEY ("financial_institution_id") REFERENCES "public"."financial_institutions"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_consults"
+    ADD CONSTRAINT "simulation_consults_simulation_id_fkey" FOREIGN KEY ("simulation_id") REFERENCES "public"."simulations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."simulation_consults"
+    ADD CONSTRAINT "simulation_consults_status_id_fkey" FOREIGN KEY ("status_id") REFERENCES "public"."status_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_offers"
+    ADD CONSTRAINT "simulation_offers_category_id_fkey" FOREIGN KEY ("category_id") REFERENCES "public"."category_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_offers"
+    ADD CONSTRAINT "simulation_offers_simulation_id_fkey" FOREIGN KEY ("simulation_id") REFERENCES "public"."simulations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."simulation_updates"
+    ADD CONSTRAINT "simulation_updates_result_partner_id_fkey" FOREIGN KEY ("result_partner_id") REFERENCES "public"."result_partner_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_updates"
+    ADD CONSTRAINT "simulation_updates_simulation_id_fkey" FOREIGN KEY ("simulation_id") REFERENCES "public"."simulations"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."simulation_updates"
+    ADD CONSTRAINT "simulation_updates_stage_id_fkey" FOREIGN KEY ("stage_id") REFERENCES "public"."stage_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulation_updates"
+    ADD CONSTRAINT "simulation_updates_status_id_fkey" FOREIGN KEY ("status_id") REFERENCES "public"."status_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulations"
+    ADD CONSTRAINT "simulations_financial_institution_id_fkey" FOREIGN KEY ("financial_institution_id") REFERENCES "public"."financial_institutions"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulations"
+    ADD CONSTRAINT "simulations_partner_id_fkey" FOREIGN KEY ("partner_id") REFERENCES "public"."partners"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulations"
+    ADD CONSTRAINT "simulations_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "public"."product_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulations"
+    ADD CONSTRAINT "simulations_result_partner_id_fkey" FOREIGN KEY ("result_partner_id") REFERENCES "public"."result_partner_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulations"
+    ADD CONSTRAINT "simulations_stage_id_fkey" FOREIGN KEY ("stage_id") REFERENCES "public"."stage_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulations"
+    ADD CONSTRAINT "simulations_status_id_fkey" FOREIGN KEY ("status_id") REFERENCES "public"."status_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."simulations"
+    ADD CONSTRAINT "simulations_visit_id_fkey" FOREIGN KEY ("visit_id") REFERENCES "public"."visits"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."status_types"
+    ADD CONSTRAINT "status_types_stage_id_fkey" FOREIGN KEY ("stage_id") REFERENCES "public"."stage_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."visit_consents"
+    ADD CONSTRAINT "visit_consents_visit_id_fkey" FOREIGN KEY ("visit_id") REFERENCES "public"."visits"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."visit_consents"
+    ADD CONSTRAINT "visit_consents_visit_update_id_fkey" FOREIGN KEY ("visit_update_id") REFERENCES "public"."visit_updates"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."visit_entities"
+    ADD CONSTRAINT "visit_entities_visit_id_fkey" FOREIGN KEY ("visit_id") REFERENCES "public"."visits"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."visit_offers"
+    ADD CONSTRAINT "visit_offers_category_id_fkey" FOREIGN KEY ("category_id") REFERENCES "public"."category_types"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."visit_offers"
+    ADD CONSTRAINT "visit_offers_visit_id_fkey" FOREIGN KEY ("visit_id") REFERENCES "public"."visits"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."visit_orchestrator_configs"
+    ADD CONSTRAINT "visit_orch_configs_config_id_fkey" FOREIGN KEY ("orchestrator_config_id") REFERENCES "public"."orchestrator_configs"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."visit_orchestrator_configs"
+    ADD CONSTRAINT "visit_orch_configs_visit_update_id_fkey" FOREIGN KEY ("visit_update_id") REFERENCES "public"."visit_updates"("id") ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY "public"."visit_updates"
+    ADD CONSTRAINT "visit_updates_partner_id_fkey" FOREIGN KEY ("partner_id") REFERENCES "public"."partners"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."visit_updates"
+    ADD CONSTRAINT "visit_updates_product_id_fkey" FOREIGN KEY ("product_id") REFERENCES "public"."product_types"("id") ON DELETE SET NULL;
+
+
+
+ALTER TABLE ONLY "public"."visit_updates"
+    ADD CONSTRAINT "visit_updates_visit_id_fkey" FOREIGN KEY ("visit_id") REFERENCES "public"."visits"("id") ON DELETE CASCADE;
+
+
+
+CREATE POLICY "Acesso_Admin_Total" ON "public"."allowed_email_domains" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
+
+
+
+CREATE POLICY "Acesso_Admin_Total" ON "public"."backoffice_user_details" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
+
+
+
+CREATE POLICY "Acesso_Admin_Total" ON "public"."login_history" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
+
+
+
+CREATE POLICY "Acesso_Admin_Total" ON "public"."login_history_details" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."backoffice_users" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."category_types" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."financial_institutions" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."notification_alert_recipients" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."notifications" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."orchestrator_configs" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."partners" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."product_types" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."result_partner_types" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."result_types" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."simulation_collateral_home" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."simulation_collateral_vehicle" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."simulation_consents" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."simulation_consults" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."simulation_offers" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."simulation_updates" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."simulations" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."stage_types" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."status_types" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."visit_consents" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."visit_entities" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."visit_offers" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."visit_orchestrator_configs" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."visit_updates" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff" ON "public"."visits" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Leitura_Staff_Outbox" ON "public"."notification_outbox" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."backoffice_access_requests" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."edge_rate_limit_blocks" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."edge_rate_limits" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_blocked_sellers" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_managers" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_municipalities" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_offer_updates" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_offers" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_recipients" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_runs" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_searches" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_users" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+ALTER TABLE "public"."allowed_email_domains" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."backoffice_access_requests" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."backoffice_user_details" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."backoffice_users" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."category_types" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."edge_rate_limit_blocks" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."edge_rate_limits" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."financial_institutions" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."login_history" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."login_history_details" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."notification_alert_recipients" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."notification_outbox" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."notifications" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."orchestrator_configs" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."partners" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."product_types" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."result_partner_types" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."result_types" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."screening_blocked_sellers" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."screening_managers" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."screening_municipalities" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."screening_offer_updates" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."screening_offers" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."screening_recipients" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."screening_runs" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."screening_searches" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."screening_users" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."simulation_collateral_home" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."simulation_collateral_vehicle" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."simulation_consents" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."simulation_consults" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."simulation_offers" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."simulation_updates" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."simulations" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."stage_types" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."status_types" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."visit_consents" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."visit_entities" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."visit_offers" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."visit_orchestrator_configs" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."visit_updates" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."visits" ENABLE ROW LEVEL SECURITY;
+
+
+
+
+ALTER PUBLICATION "supabase_realtime" OWNER TO "postgres";
+
+
+
+
+
+
+
+
+REVOKE USAGE ON SCHEMA "public" FROM PUBLIC;
+GRANT USAGE ON SCHEMA "public" TO "anon";
+GRANT USAGE ON SCHEMA "public" TO "authenticated";
+GRANT USAGE ON SCHEMA "public" TO "service_role";
+GRANT USAGE ON SCHEMA "public" TO "db_edge_worker";
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+REVOKE ALL ON FUNCTION "public"."audit_login_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."audit_login_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."check_screening_runner"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."check_screening_runner"() TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."check_screening_runner"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."check_user_role"("required_roles" "text"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."check_user_role"("required_roles" "text"[]) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_backoffice_domain"("p_domain" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_domain"("p_domain" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."current_backoffice_actor"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."current_backoffice_actor"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."current_screening_actor"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."current_screening_actor"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."current_screening_actor"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."delete_backoffice_alert"("p_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."delete_backoffice_alert"("p_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."document_fingerprint"("p" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."document_sha256"("p" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_access_summary"("p_detail_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_access_summary"("p_detail_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_alerts"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_alerts"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_audit"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_audit"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_domains"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_domains"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_orchestrator_data"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_orchestrator_data"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_seller_id" "text", "p_product_id" "text", "p_category_id" "text", "p_entity_type" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_seller_id" "text", "p_product_id" "text", "p_category_id" "text", "p_entity_type" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_seller_id" "text", "p_product_id" "text", "p_category_id" "text", "p_entity_type" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_session"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_session"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_simulation_details"("p_simulation_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_simulation_details"("p_simulation_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_user_history"("p_user_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_user_history"("p_user_id" "uuid") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_users_data"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_users_data"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_dashboard_contact_count"("p_start" timestamp with time zone, "p_end" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_dashboard_contact_count"("p_start" timestamp with time zone, "p_end" timestamp with time zone) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_dashboard_simulations_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_dashboard_simulations_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[]) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_dashboard_visits_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_dashboard_visits_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_config"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_config"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_screening_config"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_enabled_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_skip_ids" bigint[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_enabled_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_skip_ids" bigint[]) TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."get_screening_enabled_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_skip_ids" bigint[]) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_exclusion_reasons"("p_search_id" "uuid", "p_manager_id" bigint, "p_seller_id" "text", "p_manufacture_year" integer, "p_model_year" integer, "p_subcategory_id" integer, "p_text" "text", "p_offer_value" numeric, "p_fipe_value" numeric, "p_channel" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_exclusion_reasons"("p_search_id" "uuid", "p_manager_id" bigint, "p_seller_id" "text", "p_manufacture_year" integer, "p_model_year" integer, "p_subcategory_id" integer, "p_text" "text", "p_offer_value" numeric, "p_fipe_value" numeric, "p_channel" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p_limit" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p_limit" integer) TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p_limit" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" "uuid", "p_days" integer, "p_expired" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" "uuid", "p_days" integer, "p_expired" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" "uuid", "p_days" integer, "p_expired" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer) TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_offer_detail"("p_screening_offer_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_offer_detail"("p_screening_offer_id" "uuid") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_screening_offer_detail"("p_screening_offer_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_offers"("p_search_id" "uuid", "p_status" "text", "p_expired" boolean, "p_page" integer, "p_page_size" integer, "p_order" "text", "p_terms" "text"[], "p_event_id" bigint, "p_manager_id" bigint, "p_seller_id" "text", "p_channel" "text", "p_origin" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_offers"("p_search_id" "uuid", "p_status" "text", "p_expired" boolean, "p_page" integer, "p_page_size" integer, "p_order" "text", "p_terms" "text"[], "p_event_id" bigint, "p_manager_id" bigint, "p_seller_id" "text", "p_channel" "text", "p_origin" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_screening_offers"("p_search_id" "uuid", "p_status" "text", "p_expired" boolean, "p_page" integer, "p_page_size" integer, "p_order" "text", "p_terms" "text"[], "p_event_id" bigint, "p_manager_id" bigint, "p_seller_id" "text", "p_channel" "text", "p_origin" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_recipients"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_recipients"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_screening_recipients"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_runs"("p_limit" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_runs"("p_limit" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_screening_runs"("p_limit" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_session"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_session"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_screening_session"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_user_role"("p_email" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_user_role"("p_email" "text") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."get_screening_user_role"("p_email" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_screening_users"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_users"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."get_screening_users"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."handle_updated_at"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."handle_updated_at"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."handle_updated_at"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."has_backoffice_access"("p_login" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."has_backoffice_access"("p_login" "text") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."is_current_user_backoffice"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."is_current_user_backoffice"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."is_current_user_backoffice_admin"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."is_current_user_backoffice_admin"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."locate_screening_city"("p_city" "text", "p_state" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."log_access_event"("p_event" "text", "p_success" boolean, "p_origin_page" "text", "p_origin_function" "text", "p_failure_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."log_access_event"("p_event" "text", "p_success" boolean, "p_origin_page" "text", "p_origin_function" "text", "p_failure_reason" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."log_backoffice_user_change"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."log_pii_view"("p_record_type" "text", "p_record_id" "uuid") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."log_simulation_status_change"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."log_simulation_status_change"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."log_simulation_status_change"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."mask_document"("p" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."mask_email"("p" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."mask_phone"("p" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."normalize_screening_name"("p_name" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."normalize_screening_text"("p_text" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid", "p_actor" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_blocked_seller"("p_search_id" "uuid", "p_seller_id" "text", "p_seller_name" "text", "p_reason" "text", "p_is_active" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_blocked_seller"("p_search_id" "uuid", "p_seller_id" "text", "p_seller_name" "text", "p_reason" "text", "p_is_active" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."save_screening_blocked_seller"("p_search_id" "uuid", "p_seller_id" "text", "p_seller_name" "text", "p_reason" "text", "p_is_active" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_event_review"("p_event_id" bigint, "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_event_review"("p_event_id" bigint, "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."save_screening_event_review"("p_event_id" bigint, "p_reason" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_manager_id" bigint, "p_manager_name" "text", "p_is_active" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_manager_id" bigint, "p_manager_name" "text", "p_is_active" boolean) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_manager_id" bigint, "p_manager_name" "text", "p_is_active" boolean) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_offer_review"("p_screening_offer_id" "uuid", "p_action" "text", "p_reason" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_offer_review"("p_screening_offer_id" "uuid", "p_action" "text", "p_reason" "text") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."save_screening_offer_review"("p_screening_offer_id" "uuid", "p_action" "text", "p_reason" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_recipient"("p_payload" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_recipient"("p_payload" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."save_screening_recipient"("p_payload" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_search"("p_payload" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_search"("p_payload" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."save_screening_search"("p_payload" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_default_email_alerts"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."screening_default_email_alerts"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."screening_default_email_alerts"() TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."screening_offers" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_digest_card"("o" "public"."screening_offers") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_laudo"("p_text" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_matched_terms"("p_alerts" "jsonb") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_mileage_from_text"("p_text" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_parse_search_ids"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."screening_parse_search_ids"("p" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_parse_send_days"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."screening_parse_send_days"("p" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_search_options"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_term_matches"("p_terms" "text"[], "p_text" "text", "p_type" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."screening_years_from_title"("p_title" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."simulation_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_partner_ids" bigint[], "p_product_ids" integer[], "p_search" "text", "p_status" "text"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."simulation_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_partner_ids" bigint[], "p_product_ids" integer[], "p_search" "text", "p_status" "text"[]) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[], "p_mode" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[], "p_mode" "text") TO "db_edge_worker";
+GRANT ALL ON FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[], "p_mode" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."toggle_backoffice_alert"("p_id" "uuid", "p_active" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."toggle_backoffice_alert"("p_id" "uuid", "p_active" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."toggle_backoffice_domain"("p_id" "uuid", "p_active" boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."toggle_backoffice_domain"("p_id" "uuid", "p_active" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."visit_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_partner_ids" bigint[], "p_product_ids" integer[], "p_search" "text", "p_status" "text"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."visit_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_partner_ids" bigint[], "p_product_ids" integer[], "p_search" "text", "p_status" "text"[]) TO "authenticated";
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."allowed_email_domains" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."backoffice_access_requests" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."backoffice_user_details" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."backoffice_users" TO "service_role";
+GRANT SELECT ON TABLE "public"."backoffice_users" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."category_types" TO "service_role";
+GRANT SELECT ON TABLE "public"."category_types" TO "anon";
+GRANT SELECT ON TABLE "public"."category_types" TO "authenticated";
+
+
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."edge_rate_limit_blocks" TO "service_role";
+
+
+
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."edge_rate_limits" TO "service_role";
+
+
+
+GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."financial_institutions" TO "service_role";
+GRANT SELECT ON TABLE "public"."financial_institutions" TO "db_edge_worker";
+GRANT SELECT ON TABLE "public"."financial_institutions" TO "anon";
+GRANT SELECT ON TABLE "public"."financial_institutions" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."login_history" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."login_history_details" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."notification_alert_recipients" TO "service_role";
+
+
+
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,UPDATE ON TABLE "public"."notification_outbox" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."notification_outbox" TO "db_edge_worker";
+
+
+
+GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,UPDATE ON TABLE "public"."notifications" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."orchestrator_configs" TO "service_role";
+
+
+
+GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."partners" TO "service_role";
+GRANT SELECT ON TABLE "public"."partners" TO "anon";
+GRANT SELECT ON TABLE "public"."partners" TO "authenticated";
+
+
+
+GRANT USAGE ON SEQUENCE "public"."partners_id_seq" TO "db_edge_worker";
+
+
+
+GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."product_types" TO "service_role";
+GRANT SELECT ON TABLE "public"."product_types" TO "anon";
+GRANT SELECT ON TABLE "public"."product_types" TO "authenticated";
+
+
+
+GRANT SELECT,USAGE ON SEQUENCE "public"."product_types_id_seq" TO "anon";
+GRANT SELECT,USAGE ON SEQUENCE "public"."product_types_id_seq" TO "authenticated";
+GRANT SELECT,USAGE ON SEQUENCE "public"."product_types_id_seq" TO "service_role";
+GRANT USAGE ON SEQUENCE "public"."product_types_id_seq" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."result_partner_types" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."result_partner_types" TO "db_edge_worker";
+GRANT SELECT ON TABLE "public"."result_partner_types" TO "anon";
+GRANT SELECT ON TABLE "public"."result_partner_types" TO "authenticated";
+
+
+
+GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."result_types" TO "service_role";
+GRANT SELECT ON TABLE "public"."result_types" TO "anon";
+GRANT SELECT ON TABLE "public"."result_types" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."screening_blocked_sellers" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."screening_managers" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."screening_municipalities" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."screening_offer_updates" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."screening_recipients" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."screening_runs" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."screening_searches" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."screening_users" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."simulation_collateral_home" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_collateral_home" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."simulation_collateral_vehicle" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_collateral_vehicle" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."simulation_consents" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_consents" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."simulation_consults" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_consults" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."simulation_offers" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_offers" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."simulation_updates" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_updates" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."simulations" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulations" TO "db_edge_worker";
+
+
+
+GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."stage_types" TO "service_role";
+GRANT SELECT ON TABLE "public"."stage_types" TO "anon";
+GRANT SELECT ON TABLE "public"."stage_types" TO "authenticated";
+
+
+
+GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."status_types" TO "service_role";
+GRANT SELECT ON TABLE "public"."status_types" TO "anon";
+GRANT SELECT ON TABLE "public"."status_types" TO "authenticated";
+
+
+
+GRANT ALL ON TABLE "public"."visit_consents" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_consents" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."visit_entities" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_entities" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."visit_offers" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_offers" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."visit_orchestrator_configs" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_orchestrator_configs" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."visit_updates" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_updates" TO "db_edge_worker";
+
+
+
+GRANT ALL ON TABLE "public"."visits" TO "service_role";
+GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visits" TO "db_edge_worker";
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
