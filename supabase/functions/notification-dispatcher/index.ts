@@ -124,6 +124,7 @@ type OutboxTask = { id: string | number; retry_count?: number | null; max_retrie
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
+import { signInternalCall } from "../_shared/internal-signature.ts";
 
 // Teto de itens processados por execução do cron (roda a cada minuto —
 // não faz sentido uma única chamada tentar drenar uma fila acumulada inteira).
@@ -205,17 +206,20 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
       }
 
       // 3.2. ACIONAMENTO DO GATEWAY:
+      // [2026-12-17]: a chamada vai assinada com o SIGNING_SECRET e o prefixo `notify:`
+      // (`_shared/internal-signature.ts`), cobrindo a hora e o corpo. Nenhum segredo vai no
+      // cabeçalho (nem a service role: o gateway roda com verify_jwt desligado).
       try {
+        const gatewayBody = JSON.stringify(task);
         const response = await fetch(
           `${Deno.env.get("SUPABASE_URL")}/functions/v1/notification-gateway`,
           {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              "Authorization": `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`,
-              "x-gateway-secret": Deno.env.get("NOTIFICATION_GATEWAY_SECRET") || ""
+              ...(await signInternalCall("notify", gatewayBody)),
             },
-            body: JSON.stringify(task),
+            body: gatewayBody,
           }
         );
 

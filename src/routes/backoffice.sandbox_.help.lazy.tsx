@@ -503,8 +503,8 @@ function SandboxHelpPage() {
                     a: <>Cada <Code>authMode.type</Code> cobre um caso real:</>,
                     bullets: [
                       <><Code>session</Code>: cliente logado, pelo token de sessão. Ex.: <Code>orchestrator</Code>, <Code>sbx-offer</Code>, <Code>sbx-offer-query</Code>.</>,
-                      <><Code>secret</Code>: outra função com segredo fixo no próprio ambiente. Ex.: <Code>notification-gateway</Code>.</>,
-                      <><Code>hmac</Code>: chamador que não pode guardar segredo em texto (job do <Code>pg_cron</Code>). Ex.: <Code>notification-dispatcher</Code>, <Code>log-access</Code>.</>,
+                      <><Code>secret</Code>: outra função com segredo fixo no próprio ambiente. Hoje nenhuma função usa.</>,
+                      <><Code>hmac</Code>: chamador que não pode guardar segredo em texto (job do <Code>pg_cron</Code>). Ex.: <Code>notification-dispatcher</Code>, <Code>log-access</Code>. Também a <Code>notification-gateway</Code>, chamada só pela <Code>notification-dispatcher</Code> com assinatura <Code>notify:</Code> do <Code>SIGNING_SECRET</Code> sobre a hora e o corpo, conferida no próprio handler.</>,
                       <><Code>sbx-access-token</Code>: recebe o token da Superbid e emite a nossa sessão. Ex.: <Code>sbx-auth</Code>, <Code>financial-gateway-gate</Code>.</>,
                       <><Code>staff-google-auth</Code>: funcionário do backoffice pelo Google. Ex.: <Code>manage-backoffice-users</Code>.</>,
                       <><Code>public</Code>: sem credencial, com o motivo (<Code>reason</Code>) escrito. Ex.: <Code>public-gateway</Code>.</>,
@@ -705,8 +705,7 @@ function SandboxHelpPage() {
                     a: <>Nome · para que serve · quem usa · cuidado:</>,
                     bullets: [
                       <><Code>DB_POOLER_URL</Code>: conexão pelo Transaction Pooler como <Code>db_edge_worker</Code> (não como postgres). Usado por <Code>_shared/db.ts</Code> (gravações da simulação, public-gateway, sbx-auth, screening). A senha é a do papel <Code>db_edge_worker</Code>; o comando de criação do papel está no topo de <Code>_shared/db.ts</Code>.</>,
-                      <><Code>SIGNING_SECRET</Code> (lido só em <Code>_shared/signing-secret.ts</Code>): assina a sessão do cliente (<Code>_shared/jwt.ts</Code>), o destino do login e o perfil entre funções (<Code>_shared/s2s.ts</Code>) e a visita anônima (<Code>_shared/visit-signature.ts</Code>, prefixo <Code>visit:</Code>) e o IP do usuário entre funções (<Code>_shared/client-ip.ts</Code>, prefixo <Code>client-ip:v1</Code>). Precisa estar cadastrado antes de publicar as funções. Trocar o valor desloga todo mundo e invalida as visitas anônimas em andamento: só com suspeita de vazamento.</>,
-                      <><Code>NOTIFICATION_GATEWAY_SECRET</Code>: a <Code>notification-dispatcher</Code> chama a <Code>notification-gateway</Code> com ele (comparado em tempo constante). Só nos Secrets; sem espelho.</>,
+                      <><Code>SIGNING_SECRET</Code> (lido só em <Code>_shared/signing-secret.ts</Code>): assina a sessão do cliente (<Code>_shared/jwt.ts</Code>), o destino do login e o perfil entre funções (<Code>_shared/s2s.ts</Code>) e a visita anônima (<Code>_shared/visit-signature.ts</Code>, prefixo <Code>visit:</Code>) e o IP do usuário entre funções (<Code>_shared/client-ip.ts</Code>, prefixo <Code>client-ip:v1</Code>) e a chamada da <Code>notification-dispatcher</Code> para a <Code>notification-gateway</Code> (<Code>_shared/internal-signature.ts</Code>, prefixo <Code>notify:</Code>: assina a hora e o corpo, vale 60 s). Precisa estar cadastrado antes de publicar as funções. Trocar o valor desloga todo mundo e invalida as visitas anônimas em andamento: só com suspeita de vazamento.</>,
                       <><Code>NOTIFICATION_DISPATCHER_SECRET</Code>: HMAC do cron de envio de e-mails. <b>Espelho no Vault:</b> <Code>notification_dispatcher_secret</Code>.</>,
                       <><Code>LOGIN_GEO_RESOLVER_SECRET</Code>: HMAC do cron que completa cidade e estado dos acessos (<Code>log-access</Code>). <b>Espelho no Vault:</b> <Code>login_geo_resolver_secret</Code>.</>,
                       <><Code>SCREENING_DAILY_SECRET</Code>: HMAC do cron da busca diária do Screening (<Code>screening-daily</Code>; também usado na continuação da busca em etapas). <b>Espelho no Vault:</b> <Code>screening_daily_secret</Code>.</>,
@@ -833,7 +832,7 @@ function SandboxHelpPage() {
                     q: "2. Secrets das Edge Functions",
                     a: <>Criar todos da lista acima (seção "Secrets das Edge Functions"), com valores próprios do ambiente:</>,
                     bullets: [
-                      <>Gerar os aleatórios (<Code>SIGNING_SECRET</Code>, <Code>NOTIFICATION_GATEWAY_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e os três HMAC) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
+                      <>Gerar os aleatórios (<Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e os três HMAC) com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> no SQL Editor.</>,
                       <>Os de parceiro (Fandi, FlowCredi) e o SMTP vêm de quem administra cada conta.</>,
                     ],
                   },

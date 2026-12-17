@@ -11,6 +11,7 @@ import nodemailer from "npm:nodemailer@6.9.13";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
+import { verifyInternalCall } from "../_shared/internal-signature.ts";
 
 /**
  * FUNÇÃO DE LOG PADRONIZADA
@@ -30,11 +31,17 @@ const isSafeAttachmentPath = (path: unknown): path is string =>
 
 serve(withSecurity('notification-gateway', async (req: Request) => {
   // 1. AUTENTICAÇÃO E SEGURANÇA
-  // [v2.0.0]: validado centralmente pelo wrapper (registry.ts: authMode.type
-  // === 'secret', enforcement: 'wrapper') via safeCompare() em tempo
-  // constante, ANTES do handler rodar — o handler nem chega a ser chamado
-  // se o header x-gateway-secret vier ausente ou inválido. A checagem
-  // manual que existia aqui (`!==`, não é tempo-constante) foi removida.
+  // [2026-12-17]: só aceita a chamada assinada pela `notification-dispatcher` com o
+  // SIGNING_SECRET e o prefixo `notify:` (`_shared/internal-signature.ts`: hora + corpo,
+  // validade de 60 s). A checagem fica aqui (registry: enforcement 'manual') porque precisa do
+  // corpo cru; o corpo é lido uma vez só, como texto, e depois convertido.
+  const rawBody = await req.text();
+  if (!(await verifyInternalCall(req, "notify", rawBody))) {
+    return new Response(JSON.stringify({ error: "Unauthorized: Acesso negado." }), {
+      status: 401,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
 
   // 2. INICIALIZAÇÃO DO SUPABASE
   // Utiliza a Service Role Key para ignorar RLS durante as operações de sistema (Outbox/Histórico)
@@ -48,7 +55,7 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
 
   try {
     // 3. CAPTURA E VALIDAÇÃO DA FILA QUENTE
-    const body = await req.json();
+    const body = JSON.parse(rawBody);
     targetId = body.id;
 
     if (!targetId) throw new Error("ID da notificação não fornecido no payload.");

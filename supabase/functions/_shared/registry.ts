@@ -77,10 +77,11 @@
  * comportamento em tempo de execução. O `server.ts` continua lendo
  * `requiresSecret`/`requiresSession`/`requiresHmac`/`origin` exatamente como
  * antes (mantidos abaixo, inalterados) para as funções que já os usavam. A
- * ÚNICA mudança funcional deste patch é `notification-gateway`, que ganha
- * `requiresSecret: 'NOTIFICATION_GATEWAY_SECRET'` de verdade (ver nota na
- * própria entrada) — todo o resto é só a foto precisa do que cada função já
- * fazia, agora impossível de deixar em branco por esquecimento.
+ * única mudança funcional daquele patch foi a `notification-gateway` passar a
+ * exigir credencial no perímetro; desde 2026-12-17 ela confere a assinatura
+ * interna `notify:` no próprio handler (ver a entrada dela) — todo o resto é
+ * só a foto precisa do que cada função já fazia, agora impossível de deixar
+ * em branco por esquecimento.
  *
  * ============================================================================
  * [COMO ESCOLHER O MECANISMO DE AUTENTICAÇÃO DE UMA NOVA FUNÇÃO]
@@ -336,17 +337,17 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
   'notification-gateway': {
     rateLimit: { maxRequests: 10, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 10 req/min por IP -- ver _shared/rate-limit.ts
     methods: ['POST'],
-    requiredHeaders: ['x-gateway-secret'],
-    // [v2.0.0 — MUDANÇA FUNCIONAL]: antes, o segredo era checado só na mão
-    // dentro do handler, com `!==` (não é tempo-constante). Agora o
-    // `withSecurity` valida via `safeCompare()` (tempo-constante) ANTES do
-    // handler rodar — a checagem manual que existia dentro do handler foi
-    // removida (`notification-gateway/index.ts`).
-    requiresSecret: 'NOTIFICATION_GATEWAY_SECRET',
+    requiredHeaders: ['x-internal-ts', 'x-internal-sig'],
+    // [2026-12-17]: chamada assinada pela `notification-dispatcher` com o SIGNING_SECRET e o
+    // prefixo `notify:` (`_shared/internal-signature.ts`: hora + corpo, 60 s), no lugar da senha
+    // fixa de antes. Checagem no próprio handler (`notification-gateway/index.ts`), que precisa
+    // do corpo cru.
     authMode: {
-      type: 'secret',
-      envVar: 'NOTIFICATION_GATEWAY_SECRET',
-      enforcement: 'wrapper',
+      type: 'hmac',
+      envVar: 'SIGNING_SECRET',
+      location: 'header',
+      enforcement: 'manual',
+      reason: "Assinatura HMAC com prefixo 'notify:' sobre hora + corpo (internal-signature.ts); verifyHmacSignature só assina a hora e não lê o corpo.",
     },
   },
   'notification-system-message': {
