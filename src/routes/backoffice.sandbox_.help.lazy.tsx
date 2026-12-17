@@ -16,7 +16,7 @@
  *   barra embaixo), cliques que esperam a visita da página e volta do login para o destino do clique de
  *   navegação (VISIT) com a sessão vencida; link direto sem visita com login de outra aba pede o
  *   login com volta para a mesma página; localização "N/A" nas Edge Functions (o `cf-ipcountry` só
- *   chega ao banco). Em 17/12/2026: localização de volta pelo ipgeolocation.io (só a faixa do IP),
+ *   chega ao banco). Em 17/12/2026: localização de volta pelo ipgeolocation.io,
  *   trava de envio dos e-mails e assinaturas internas.
  *
  * @author César Ismael Pereira da Costa
@@ -1076,9 +1076,8 @@ function SandboxHelpPage() {
                     q: "De onde vem a localização das visitas e simulações?",
                     a: <>Desde 17/12/2026, na própria gravação: a <Code>captureInfrastructure</Code> chama a <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>), que consulta o ipgeolocation.io (secret <Code>IP_GEOLOCATION_API_KEY</Code>):</>,
                     bullets: [
-                      <>Só a faixa do IP sai para o serviço (IPv4 com o último bloco zerado, IPv6 só os primeiros 48 bits), nunca o IP completo. O IP completo continua gravado no nosso banco.</>,
-                      <>A tela nunca fica presa: espera de no máximo 2 s; depois de uma falha (sem resposta, recusa, limite do dia) as consultas pausam por 60 s; respostas ficam 1 h na memória da função por faixa.</>,
-                      <>Sem resposta, sem cidade para a faixa, sem a chave ou IP local: grava "N/A" e segue.</>,
+                      <>A tela nunca fica presa: espera de no máximo 2 s; depois de uma falha (sem resposta, recusa, limite do dia) as consultas pausam por 60 s; respostas ficam 1 h na memória da função por IP.</>,
+                      <>Sem resposta, sem a chave ou IP local: grava "N/A" e segue. Se o serviço souber só o país, grava o país e "N/A" no estado e na cidade.</>,
                       <>Plano gratuito: 1.000 consultas por dia (zera 00:00 UTC). Passou disso, grava "N/A" até virar o dia.</>,
                       <>O <Code>cf-ipcountry</Code> só chega ao banco. Nas Edge Functions chegam só <Code>cf-connecting-ip</Code>, <Code>cf-ray</Code>, <Code>cf-visitor</Code>, <Code>cf-worker</Code>, <Code>cf-ew-via</Code> e <Code>x-forwarded-*</Code> (diagnóstico de 16/12).</>,
                       <>De 29/11/2026 às 18:39 até 17/12 as gravações ficaram com "N/A" (o serviço anterior não permitia uso comercial).</>,
@@ -1090,7 +1089,7 @@ function SandboxHelpPage() {
                     bullets: [
                       <>A <Code>log_access_event</Code> grava o acesso na hora; país, estado e cidade a partir do IP são preenchidos depois, em lote, para não atrasar o login.</>,
                       <>O job chama a Edge Function <Code>log-access</Code> com HMAC (chave única dos jobs, <Code>cron_signing_secret</Code> no Vault).</>,
-                      <>A cada execução pega até 30 linhas de <Code>login_history</Code> com cidade "N/A" e consulta cada IP pela <Code>resolveGeoFallback</Code> (ipgeolocation.io, só a faixa do IP). Sem resposta, a linha continua "N/A" e volta na próxima execução.</>,
+                      <>A cada execução pega até 30 linhas de <Code>login_history</Code> com cidade "N/A" e consulta cada IP pela <Code>resolveGeoFallback</Code> (ipgeolocation.io). Sem resposta, a linha continua "N/A" e volta na próxima execução.</>,
                       <>Religado em 17/12/2026; de 29/11 a 17/12 ficou desativado (o serviço anterior não permitia uso comercial).</>,
                       <>O país do login do backoffice continua certo: a <Code>log_access_event</Code> roda no banco e lá o <Code>cf-ipcountry</Code> chega.</>,
                       <>Para conferir: <Code>select * from cron.job;</Code> e <Code>select * from cron.job_run_details order by start_time desc;</Code>.</>,

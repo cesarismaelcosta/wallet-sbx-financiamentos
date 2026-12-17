@@ -13,10 +13,9 @@
  * 3. Geo [2026-12-17]: `resolveGeoFallback` consulta país, estado e cidade no ipgeolocation.io
  *    (secret `IP_GEOLOCATION_API_KEY`), chamada por `captureInfrastructure` na gravação de visitas,
  *    simulações e consentimentos, e pelo job `resolver-geo-login-history` (`log-access`) para o
- *    login do backoffice. Só a FAIXA do IP sai para o serviço (IPv4 com o último bloco zerado,
- *    IPv6 só os primeiros 48 bits), nunca o IP completo. Proteções: espera de no máximo 2 s, pausa
- *    de 60 s depois de uma falha e memória das respostas por faixa (1 h, até 500), para a tela
- *    nunca ficar presa e gastar menos do limite (plano gratuito: 1.000 consultas/dia).
+ *    login do backoffice. Proteções: espera de no máximo 2 s, pausa de 60 s depois de uma falha e
+ *    memória das respostas por IP (1 h, até 500), para a tela nunca ficar presa e gastar menos do
+ *    limite (plano gratuito: 1.000 consultas/dia).
  *    De 2026-11-29 a 2026-12-17 ficou desligada (o serviço anterior não permitia uso comercial).
  * 4. Nas Edge Functions o `cf-ipcountry` NÃO chega (diagnóstico de 2026-12-16 no orchestrator de
  *    homologação: só `cf-connecting-ip`, `cf-ray`, `cf-visitor`, `cf-worker`, `cf-ew-via` e
@@ -44,7 +43,7 @@ const GEO_TIMEOUT_MS = 2_000;
 const GEO_PAUSE_AFTER_FAILURE_MS = 60_000;
 let geoPausedUntil = 0;
 
-// Memória das respostas boas por faixa de IP (menos consultas ao limite diário)
+// Memória das respostas boas por IP (menos consultas ao limite diário)
 const GEO_CACHE_TTL_MS = 60 * 60 * 1000;
 const GEO_CACHE_MAX = 500;
 const geoCache = new Map<string, { value: GeoValue; expiresAt: number }>();
@@ -176,25 +175,6 @@ function getIpGeolocationKey(): string | null {
   return value && value.trim().length > 0 ? value.trim() : null;
 }
 
-/**
- * Faixa do IP que vai para o serviço: IPv4 com o último bloco zerado (189.40.12.87 -> 189.40.12.0);
- * IPv6 só com os primeiros 48 bits (3 primeiros grupos). Formato inválido vira `null` (não consulta).
- */
-export function anonymizeIp(ip: string): string | null {
-  const v4 = ip.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const parts = v4.slice(1, 4).map(Number);
-    if (parts.some((n) => n > 255) || Number(v4[4]) > 255) return null;
-    return `${parts.join(".")}.0`;
-  }
-  if (!/^[0-9a-fA-F:]+$/.test(ip) || !ip.includes(":")) return null;
-  const [head] = ip.split("::");
-  const groups = head ? head.split(":") : [];
-  if (groups.some((g) => g.length > 4)) return null;
-  while (groups.length < 3) groups.push("0");
-  return `${groups.slice(0, 3).map((g) => g.toLowerCase() || "0").join(":")}::`;
-}
-
 /** Texto limpo e curto vindo do serviço (nunca confiar no tamanho nem no conteúdo). */
 function cleanGeoText(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
@@ -204,7 +184,8 @@ function cleanGeoText(value: unknown, max: number): string {
 
 /**
  * Lê a resposta do ipgeolocation.io (separada da chamada para ser testada sem rede).
- * `null` = sem cidade para essa faixa (só esta consulta fica "N/A"); `"falha"` = recusa, limite ou
+ * Sem estado ou cidade, grava o país e "N/A" no que faltar. `null` = sem país para esse IP (só
+ * esta consulta fica "N/A"); `"falha"` = recusa, limite ou
  * erro do serviço (pausa as consultas).
  */
 export function parseGeoResponse(status: number, body: unknown): GeoValue | null | "falha" {
@@ -217,31 +198,31 @@ export function parseGeoResponse(status: number, body: unknown): GeoValue | null
   const state = cleanGeoText(location?.state_prov, 120);
   const city = cleanGeoText(location?.city, 120);
 
-  if (!/^[A-Z]{2}$/.test(country) || !city) return null;
-  return { country, state: state || "N/A", city };
+  if (!/^[A-Z]{2}$/.test(country)) return null;
+  return { country, state: state || "N/A", city: city || "N/A" };
 }
 
 /**
  * @function resolveGeoFallback
- * @description Consulta país, estado e cidade de um IP no ipgeolocation.io, mandando só a faixa
- * (`anonymizeIp`). Usada por `captureInfrastructure` e pelo job `log-access`. Nunca lança erro:
- * sem chave, sem resposta ou sem cidade, devolve `null` e quem chamou grava "N/A".
+ * @description Consulta país, estado e cidade de um IP no ipgeolocation.io. Usada por
+ * `captureInfrastructure` e pelo job `log-access`. Nunca lança erro:
+ * sem chave, sem resposta ou sem país, devolve `null` e quem chamou grava "N/A".
  * O serviço só aceita a chave na URL (`apiKey=`): a URL nunca vai para log.
  */
 export async function resolveGeoFallback(ip: string): Promise<GeoValue | null> {
-  const prefix = anonymizeIp(ip.trim());
+  const queryIp = ip.trim();
   const apiKey = getIpGeolocationKey();
-  if (!prefix || !apiKey) return null;
+  if (!queryIp || !apiKey) return null;
 
   const now = Date.now();
-  const cached = geoCache.get(prefix);
+  const cached = geoCache.get(queryIp);
   if (cached && cached.expiresAt > now) return cached.value;
   // Pausa depois de uma falha: segue sem cidade/estado, sem esperar
   if (now < geoPausedUntil) return null;
 
   const url = new URL(IP_GEOLOCATION_URL);
   url.searchParams.set("apiKey", apiKey);
-  url.searchParams.set("ip", prefix);
+  url.searchParams.set("ip", queryIp);
   url.searchParams.set("fields", "location.country_code2,location.state_prov,location.city");
 
   const controller = new AbortController();
@@ -260,7 +241,7 @@ export async function resolveGeoFallback(ip: string): Promise<GeoValue | null> {
     }
     if (result) {
       if (geoCache.size >= GEO_CACHE_MAX) geoCache.delete(geoCache.keys().next().value as string);
-      geoCache.set(prefix, { value: result, expiresAt: now + GEO_CACHE_TTL_MS });
+      geoCache.set(queryIp, { value: result, expiresAt: now + GEO_CACHE_TTL_MS });
     }
     return result;
   } catch (e) {

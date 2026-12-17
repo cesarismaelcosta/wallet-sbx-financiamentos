@@ -255,10 +255,9 @@ Regras:
   na própria Edge Function. País, estado e cidade vêm da `resolveGeoFallback` (`_shared/infrastructure.ts`,
   ipgeolocation.io, secret `IP_GEOLOCATION_API_KEY`, desde 2026-12-17): chamada pela
   `captureInfrastructure` na gravação de visitas, simulações e consentimentos e pelo job
-  `resolver-geo-login-history` (`log-access`) para o `login_history`. Só a FAIXA do IP sai para o
-  serviço (IPv4 com o último bloco zerado, IPv6 /48). Espera máxima de 2 s, pausa de 60 s depois de
-  falha e memória de 1 h por faixa; plano gratuito de 1.000 consultas/dia. Nunca mandar o IP completo
-  a terceiros, nunca logar a URL da consulta (leva a chave) e nunca segurar a tela esperando geo.
+  `resolver-geo-login-history` (`log-access`) para o `login_history`. Espera máxima de 2 s, pausa de
+  60 s depois de falha e memória de 1 h por IP; plano gratuito de 1.000 consultas/dia. Nunca logar a
+  URL da consulta (leva a chave) e nunca segurar a tela esperando geo.
 - **Funções do banco documentadas no código** (obrigatório): toda função, trigger ou tabela do banco
   usada pelo código tem o SQL no comentário de cabeçalho do arquivo que a usa (ex.:
   `backoffice.users.lazy.tsx`, `backoffice.consults.lazy.tsx`, `AuthContext.tsx`,

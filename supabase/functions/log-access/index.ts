@@ -37,7 +37,7 @@
  *
  * Este worker varre periodicamente as linhas com `city = 'N/A'`, resolve o
  * geo com `resolveGeoFallback` (`_shared/infrastructure.ts`, item 3: ipgeolocation.io,
- * secret `IP_GEOLOCATION_API_KEY`, só a faixa do IP sai para o serviço) e
+ * secret `IP_GEOLOCATION_API_KEY`) e
  * atualiza o banco — de forma DURÁVEL: se uma execução falhar ou a instância
  * for reciclada no meio do caminho, a linha continua "N/A" e é pega de novo na
  * próxima execução do cron. Visitas, simulações e consentimentos NÃO passam por
