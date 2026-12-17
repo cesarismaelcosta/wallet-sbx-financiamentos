@@ -56,7 +56,7 @@ export interface SessionValidationResult {
 }
 
 /**
- * Recupera e codifica a chave de assinatura (`SIGNING_SECRET`, antes `JWT_SECRET`; ver `signing-secret.ts`).
+ * Recupera e codifica a chave de assinatura (`SIGNING_SECRET`; ver `signing-secret.ts`).
  * @throws {Error} Interrompe a execução (Fail-Safe) se a chave não for encontrada no ambiente.
  */
 const getJwtSecret = (): Uint8Array => {

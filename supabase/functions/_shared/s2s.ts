@@ -30,7 +30,7 @@ import { debugLog } from "./logger.ts";
 import { getSigningSecret } from "./signing-secret.ts";
 
 // ============================================================================
-// 🔐 FAIL-CLOSED NO BOOT: sem SIGNING_SECRET (antes JWT_SECRET; ver `signing-secret.ts`)
+// 🔐 FAIL-CLOSED NO BOOT: sem SIGNING_SECRET (ver `signing-secret.ts`)
 // não existe cartório criptográfico.
 // Um fallback literal tornaria todo o Signed State / S2S forjável por terceiros,
 // portanto a função se recusa a inicializar (boot crash explícito e auditável).

@@ -13,7 +13,7 @@
  * aceita `x-client-ip` se a assinatura for válida e recente; sem assinatura,
  * vale a ordem normal dos headers de borda.
  *
- * Segredo: `SIGNING_SECRET` (antes `JWT_SECRET`; ver `signing-secret.ts`), com prefixo de
+ * Segredo: `SIGNING_SECRET` (ver `signing-secret.ts`), com prefixo de
  * domínio próprio para não colidir com outros usos da mesma chave.
  */
 

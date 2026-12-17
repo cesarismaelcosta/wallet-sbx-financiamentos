@@ -9,7 +9,7 @@
  * - virar dono dela no login (`sbx-auth`, que lê a assinatura no destino do `handoff_token`).
  * Um link com só o `visit_id` não serve para continuar nem para adotar a visita de outra pessoa.
  *
- * Chave: `SIGNING_SECRET` (antes `JWT_SECRET`; a mesma do token de sessão e do handoff, ver
+ * Chave: `SIGNING_SECRET` (a mesma do token de sessão e do handoff, ver
  * `signing-secret.ts`), com o prefixo fixo `visit:` na
  * mensagem, para a assinatura da visita nunca valer como outro tipo de assinatura.
  * Formato: HMAC-SHA256, primeiros 16 bytes em base64url (22 caracteres).
