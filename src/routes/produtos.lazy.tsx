@@ -41,6 +41,12 @@
  *    mesmo do "Entrar"), apaga a sessão e vai para o login: depois dele, a pessoa volta para a
  *    página que abriu. Se a chamada falhar, segue como antes (`fallback_url` do servidor).
  *    Enquanto vai para o login, a visita anônima da página pública não é gravada.
+ * 10. {Efeito rodando duas vezes}: no modo de desenvolvimento (StrictMode do React, usado no
+ *    `preview--` do Lovable e no DEV) o efeito de abertura roda duas vezes; a 1ª rodada pede a
+ *    visita e é descartada, a 2ª pula o pedido (trava). Para o 400 do item 9 não se perder, o
+ *    erro "logado sem visita" da rodada descartada também leva ao login, se a tela ainda existir
+ *    (`isComponentMounted`). Os outros erros da rodada descartada continuam ignorados. No site
+ *    publicado (produção) o efeito roda uma vez só.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -141,6 +147,16 @@ export function ProdutosLayOut() {
 
   // 🔒 [IDEMPOTENCY LOCK]
   const hasRunPhantomVisit = useRef(false);
+
+  // A tela existe (vale para todas as rodadas do efeito abaixo, ao contrário do `isMounted` de
+  // cada rodada). Ver item 10 do topo.
+  const isComponentMounted = useRef(false);
+  useEffect(() => {
+    isComponentMounted.current = true;
+    return () => {
+      isComponentMounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     logoutRef.current = logout;
@@ -343,48 +359,53 @@ export function ProdutosLayOut() {
       } catch (caught: unknown) {
         const err = caught as CaughtError;
         if (isRedirecting.current) return;
+
+        // Logado sem visita na URL (item 9 do topo).
+        const urlParams = new URLSearchParams(window.location.search);
+        const hadVisitInUrl = Boolean(urlParams.get("visit_id") && urlParams.get("visit_update_id"));
+        const isLoggedWithoutVisit = err?.code === "PROFILE_UNAVAILABLE" && !hadVisitInUrl;
+
+        // Rodada descartada (o efeito rodou de novo antes da resposta; item 10 do topo): só o caso
+        // "logado sem visita" segue, e só se a tela ainda existe. Os outros erros dela são ignorados.
+        if (!isMounted && !(isLoggedWithoutVisit && isComponentMounted.current)) return;
         isRedirecting.current = true;
 
-        if (isMounted) {
-          // Logado sem visita na URL (item 9 do topo): login com volta para esta página. O
-          // destino assinado é pedido antes de apagar a sessão (a `public-gateway` não usa sessão).
-          const urlParams = new URLSearchParams(window.location.search);
-          const hadVisitInUrl = Boolean(urlParams.get("visit_id") && urlParams.get("visit_update_id"));
-          if (err?.code === "PROFILE_UNAVAILABLE" && !hadVisitInUrl) {
-            try {
-              const signinUrl = new URL(
-                await callPublicSignin({ target_url: window.location.pathname + window.location.search }),
-                window.location.origin,
-              );
-              performLogout();
-              navigate({
-                to: signinUrl.pathname as any,
-                search: Object.fromEntries(signinUrl.searchParams.entries()) as any,
-                replace: true,
-              });
-              return;
-            } catch (signinErr: unknown) {
-              // Sem o destino assinado, segue o caminho de sempre (abaixo). Só o código do erro.
-              console.error("[Layout] Falha ao pedir o login com volta:", (signinErr as CaughtError)?.code || "sem código");
-            }
-          }
-
-          performLogout();
-
-          // 🛡️ Previne Open Redirect: Apenas rotas assinadas pelo Orquestrador são válidas.
-          const fallbackUrl = err?.fallback_url || err?.response?.data?.fallback_url || err?.data?.fallback_url;
-
-          if (fallbackUrl) {
-            // 🛡️ Extrai só pathname+search, igual ao resto do app (useOrchestrator/useSafeCall/PanelHeader).
-            const fallbackUrlObj = new URL(fallbackUrl, window.location.origin);
+        // Login com volta para esta página. O destino assinado é pedido antes de apagar a
+        // sessão (a `public-gateway` não usa sessão).
+        if (isLoggedWithoutVisit) {
+          try {
+            const signinUrl = new URL(
+              await callPublicSignin({ target_url: window.location.pathname + window.location.search }),
+              window.location.origin,
+            );
+            performLogout();
             navigate({
-              to: fallbackUrlObj.pathname as any,
-              search: Object.fromEntries(fallbackUrlObj.searchParams.entries()) as any,
+              to: signinUrl.pathname as any,
+              search: Object.fromEntries(signinUrl.searchParams.entries()) as any,
               replace: true,
             });
-          } else {
-            navigate({ to: SIGNIN_ROUTE, replace: true });
+            return;
+          } catch (signinErr: unknown) {
+            // Sem o destino assinado, segue o caminho de sempre (abaixo). Só o código do erro.
+            console.error("[Layout] Falha ao pedir o login com volta:", (signinErr as CaughtError)?.code || "sem código");
           }
+        }
+
+        performLogout();
+
+        // 🛡️ Previne Open Redirect: Apenas rotas assinadas pelo Orquestrador são válidas.
+        const fallbackUrl = err?.fallback_url || err?.response?.data?.fallback_url || err?.data?.fallback_url;
+
+        if (fallbackUrl) {
+          // 🛡️ Extrai só pathname+search, igual ao resto do app (useOrchestrator/useSafeCall/PanelHeader).
+          const fallbackUrlObj = new URL(fallbackUrl, window.location.origin);
+          navigate({
+            to: fallbackUrlObj.pathname as any,
+            search: Object.fromEntries(fallbackUrlObj.searchParams.entries()) as any,
+            replace: true,
+          });
+        } else {
+          navigate({ to: SIGNIN_ROUTE, replace: true });
         }
       }
     }
