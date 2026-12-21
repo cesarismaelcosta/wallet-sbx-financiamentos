@@ -18,6 +18,8 @@
  *  - consulta a FlowCredi no ambiente gravado na própria simulação
  *    (`raw_payload.partner_environment`, "staging" | "production"; sem o campo → produção).
  *    [2026-12-21] Antes lia orchestrator_configs, que o db_edge_worker não pode ler (500);
+ *  - etapa do status por STAGE_OF_STATUS (_shared/types.ts, espelho de status_types.stage_id);
+ *    o db_edge_worker só lê/grava simulations e simulation_updates aqui;
  *  - evento já processado (mesmo `id`, que não muda nas retentativas) é ignorado;
  *  - teto de MAX_CHECKS_PER_HOUR consultas por processo por hora;
  *  - grava só quando o quadro dos bancos muda (nova simulation_update + status da simulação).
@@ -31,7 +33,7 @@
 import { sql } from "../_shared/db.ts";
 import { debugLog } from "../_shared/logger.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
-import { STATUS, STAGE } from "../_shared/types.ts";
+import { STATUS, STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
 import { generateSignature } from "../_shared/crypto.ts";
 
 const FLOWCREDI_PARTNER_ID = 3;
@@ -205,9 +207,9 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   const changed = !last || JSON.stringify(last.banks) !== JSON.stringify(banks) || Number(sim.status_id) !== statusId;
 
   const infra = await captureInfrastructure(req);
-  // Etapa do status pela tabela status_types (sem etapa própria → Proposta)
-  const [st] = await sql`select stage_id from status_types where id = ${statusId}`;
-  const stageId = Number(st?.stage_id) || STAGE.PROPOSTA;
+  // Etapa do status (espelho de status_types.stage_id em STAGE_OF_STATUS; sem etapa própria →
+  // Proposta). [2026-12-21] Antes lia status_types, que o db_edge_worker não pode ler (500).
+  const stageId = STAGE_OF_STATUS[statusId] ?? STAGE.PROPOSTA;
   const details = { processId, env, banks };
   const rawPayload = {
     source: SOURCE,
