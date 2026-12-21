@@ -26,9 +26,11 @@
  *    (só leitura); o alerta usa o client com a chave secreta, como no webhook da Fandi;
  *  - evento já processado (mesmo `id`, que não muda nas retentativas) é ignorado;
  *  - teto de MAX_CHECKS_PER_HOUR consultas por processo por hora;
- *  - grava só quando o quadro dos bancos muda (nova simulation_update + status da simulação).
- * Responde sempre 200 (nada a fazer também é sucesso); 500 só em falha nossa, para a
- * FlowCredi tentar de novo.
+ *  - grava uma linha em simulation_updates a cada aviso, com a resposta INTEIRA de cada banco
+ *    (simulation_details.banks) e o aviso inteiro (raw_payload.event), como a FlowCredi mandou
+ *    [2026-12-21]; o status da simulação só é regravado quando o quadro dos bancos muda.
+ * Respostas: 200 (processado ou ignorado), 401 (assinatura), 405 (método), 503 (segredo
+ * ausente) e 500 em falha nossa, para a FlowCredi tentar de novo.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -94,7 +96,11 @@ const PRIORITY: number[] = [
   STATUS.RECUSADA, STATUS.NEGADO, STATUS.CANCELADA, STATUS.FALHA,
 ];
 
-/** Quadro dos bancos que gravamos (sem campos operacionais). */
+/**
+ * Resumo dos bancos usado só para comparar avisos (detectar mudança) e para o de-para.
+ * [2026-12-21] O que se GRAVA é a resposta inteira de cada banco (ver `fullBanks`); antes
+ * gravávamos só este resumo e o resto da resposta da Process Bank API era descartado.
+ */
 const snapshot = (banks: BankInProcess[]) =>
   banks
     .map((b) => ({
@@ -204,7 +210,11 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   }
   if (!res.ok) throw new Error(`FLOWCREDI_BANK_API_ERROR: HTTP ${res.status}`); // 500 → a FlowCredi reenvia
   const body = await res.json().catch(() => ({}));
-  const banks = snapshot(Array.isArray(body?.banks) ? body.banks : []);
+  // Resposta inteira de cada banco, como a FlowCredi mandou (é o que se grava; item 52)
+  const fullBanks = (Array.isArray(body?.banks) ? body.banks : [])
+    .filter((b: unknown) => b && typeof b === "object")
+    .sort((a: BankInProcess, b: BankInProcess) => String(a.bankCode).localeCompare(String(b.bankCode)));
+  const banks = snapshot(fullBanks);
 
   // 6) De-para (result_partner_types). Banco com código sem linha na tabela não conta para o
   // status; se nenhum banco tiver de-para, a simulação fica com o status que já tinha.
@@ -225,7 +235,8 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     select simulation_details->'banks' as banks from simulation_updates
     where simulation_id = ${sim.id} and raw_payload->>'source' = ${SOURCE}
     order by created_at desc limit 1`;
-  const changed = !last || JSON.stringify(last.banks) !== JSON.stringify(banks) || Number(sim.status_id) !== statusId;
+  const lastBanks = Array.isArray(last?.banks) ? snapshot(last.banks) : null;
+  const changed = !lastBanks || JSON.stringify(lastBanks) !== JSON.stringify(banks) || Number(sim.status_id) !== statusId;
 
   // Código sem de-para: alerta interno (só quando o quadro mudou, para não repetir a cada aviso)
   if (unknownCodes.length > 0 && changed) {
@@ -243,11 +254,13 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   // Etapa do status (espelho de status_types.stage_id em STAGE_OF_STATUS; sem etapa própria →
   // Proposta). [2026-12-21] Antes lia status_types, que o db_edge_worker não pode ler (500).
   const stageId = STAGE_OF_STATUS[statusId] ?? STAGE.PROPOSTA;
-  const details = { processId, env, banks };
+  const details = { processId, env, banks: fullBanks };
   const rawPayload = {
     source: SOURCE,
     changed,
-    event: { id: eventId || null, type: event.type ?? null, occurredAt: event.occurredAt ?? null, bankCode: data.bankCode ?? null, status: data.status ?? null },
+    // Aviso inteiro (envelope + data), como a FlowCredi mandou (item 50). `id` fica no topo:
+    // é por ele que um reenvio do mesmo aviso é reconhecido.
+    event: { ...event, id: eventId || null },
   };
 
   await sql.begin(async (t: typeof sql) => {

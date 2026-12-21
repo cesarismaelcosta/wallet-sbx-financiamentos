@@ -9,17 +9,22 @@
  * - Condições por banco: a condição selecionada de cada banco em destaque e as demais
  *   recolhidas (simulation_consults.simulation_details.details).
  * - Retorno dos bancos: a lista de bancos do último aviso do webhook FlowCredi
- *   (simulation_updates.simulation_details.banks, da Process Bank API). Status, etapa e
- *   motivo aparecem como a FlowCredi mandou, sem tradução nossa: o status usa
- *   `statusSummary` ("texto amigável do status no banco", da própria FlowCredi) e, se vier
- *   vazio, o `status`. Sem logo: a FlowCredi devolve bancos fora de financial_institutions.
+ *   (simulation_updates.simulation_details.banks, da Process Bank API). [2026-12-21] Mesmo
+ *   padrão da Fandi (PanelSimulation): "Status" é o NOSSO status, pelo de-para (código do
+ *   banco → result_partner_types do parceiro, description = código → status_types.name);
+ *   "Status/Etapa parceiro" é o que a FlowCredi mandou (ex. APROVADO/PRE_ANALISE); o motivo
+ *   vai na caixa "Retorno do Parceiro / Motivo", igual à Fandi. Código sem linha no de-para:
+ *   Status "Sem de-para". A tradução é feita na tela, então vale também para avisos gravados
+ *   antes do de-para. Sem logo: a FlowCredi devolve bancos fora de financial_institutions.
  * - Lead: envio à FlowCredi (consulta com status Enviado).
  * Dados vindos de get_backoffice_simulation_details.
  *
  * @author César Ismael Pereira da Costa
  */
 
+import { useEffect, useState } from "react";
 import { Building2 } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 import type { ConsultRow, SimulationRow } from "@/features/financial-hub/components/shared/types";
@@ -58,6 +63,13 @@ const dateTime = (v: unknown) => (v ? new Date(String(v)).toLocaleString("pt-BR"
 const text = (v: unknown) => (v === null || v === undefined || String(v).trim() === "" ? "—" : String(v));
 const percent = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : `${Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% a.m.`);
 
+/** Nosso status do banco pelo de-para; código sem linha na tabela: "Sem de-para". */
+function ourStatus(b: { status?: string | null }, depara: Map<string, string>): string {
+  const code = String(b.status ?? "").trim();
+  if (!code) return "—";
+  return depara.get(code) ?? (depara.size > 0 ? "Sem de-para" : "—");
+}
+
 /** Um banco no retorno da FlowCredi (Process Bank API), como o webhook gravou. */
 interface FlowBankReturn {
   bankCode?: string | null;
@@ -73,7 +85,36 @@ interface FlowBankReturn {
   updatedAt?: string | null;
 }
 
+/**
+ * De-para dos status do parceiro para os nossos: código do banco (result_partner_types.description
+ * do parceiro) → nome em status_types. Mesmas tabelas que o webhook usa para o status da simulação.
+ */
+function useStatusDepara(partnerId: number | null): Map<string, string> {
+  const [map, setMap] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    if (!partnerId) return;
+    let alive = true;
+    (async () => {
+      const [rpt, st] = await Promise.all([
+        supabase.from("result_partner_types").select("description, status_id").eq("partner_id", partnerId),
+        supabase.from("status_types").select("id, name"),
+      ]);
+      if (!alive || rpt.error || st.error) return; // sem leitura: Status fica "—"
+      const names = new Map((st.data ?? []).map((s) => [Number(s.id), String(s.name)]));
+      const next = new Map<string, string>();
+      for (const r of rpt.data ?? []) {
+        const name = names.get(Number(r.status_id));
+        if (r.description && name) next.set(String(r.description).trim(), name);
+      }
+      setMap(next);
+    })();
+    return () => { alive = false; };
+  }, [partnerId]);
+  return map;
+}
+
 export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | null | undefined }) {
+  const depara = useStatusDepara(simulation?.partner_id != null ? Number(simulation.partner_id) : null);
   if (!simulation) return null;
 
   const product: FlowProduct = PRODUCT_BY_ID[Number(simulation.product_id)] ?? "mortgage";
@@ -201,7 +242,7 @@ export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | nul
         </Box>
       )}
 
-      {/* Retorno dos bancos (valores como a FlowCredi mandou; sem logo) */}
+      {/* Retorno dos bancos (Status pelo nosso de-para, como na Fandi; sem logo) */}
       {returns.length > 0 && (
         <Box title={`Retorno dos bancos · ${returns.length} ${returns.length === 1 ? "banco" : "bancos"}`}>
           <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
@@ -212,8 +253,8 @@ export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | nul
               <div key={`${b.bankCode ?? b.bankName}-${i}`} className="border border-neutral-200 dark:border-neutral-800 p-3 space-y-2">
                 <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">{b.bankName || b.bankCode}</p>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                  <Field label="Status" value={text(b.statusSummary || b.status)} />
-                  <Field label="Etapa" value={text(b.stage)} />
+                  <Field label="Status" value={ourStatus(b, depara)} />
+                  <Field label="Status/Etapa parceiro" value={[b.status, b.stage].filter(Boolean).join("/") || "—"} />
                   <Field label="Valor aprovado" value={money(b.approvedCreditAmount)} />
                   <Field label="Prazo" value={b.termMonths != null ? `${b.termMonths} meses` : "—"} />
                   <Field label="Taxa" value={percent(b.monthlyNominalRate)} />
@@ -221,7 +262,12 @@ export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | nul
                   <Field label="Atualizado em" value={dateTime(b.updatedAt)} />
                 </div>
                 {b.rejectionReason && (
-                  <p className="text-[11px] text-red-600 dark:text-red-400 break-words">Motivo da recusa: {b.rejectionReason}</p>
+                  <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 text-xs space-y-1">
+                    <span className="text-neutral-400 dark:text-neutral-500 block font-medium uppercase tracking-wider text-[10px]">Retorno do Parceiro / Motivo:</span>
+                    <p className="text-neutral-700 dark:text-neutral-300 font-normal leading-relaxed bg-neutral-50 dark:bg-neutral-800 p-2.5 rounded-none border border-neutral-200 dark:border-neutral-800 break-words">
+                      {b.rejectionReason}
+                    </p>
+                  </div>
                 )}
               </div>
             ))}

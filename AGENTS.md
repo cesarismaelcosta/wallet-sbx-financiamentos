@@ -74,6 +74,9 @@ Edge Functions principais:
 - De-para de status de parceiro: `result_partner_types` (`partner_id` + `description` = resposta do
   parceiro → `status_id`). FlowCredi: o webhook lê o status de cada banco dali; código sem linha
   não muda o status e gera alerta (`sendSystemAlert`). Código novo = linha nova, nunca regra no código.
+  Na tela, o status mostrado é sempre o NOSSO (via esse de-para → `status_types`); o código do
+  parceiro só aparece como "Status/Etapa parceiro" ou "Retorno do Parceiro / Motivo" (padrão
+  PanelSimulation da Fandi, cores neutras, sem vermelho).
 - Cascata de configuração: **EVENT > SELLER > PRODUCT > SUBCATEGORY > CATEGORY**.
   Caso específico (ex.: banco fixo para um vendedor) = **nova linha** no nível certo, não chave nova.
 - Textos de página em `page_configs`, FAQs em `page_faqs`, aceites em `consent_configs`.
