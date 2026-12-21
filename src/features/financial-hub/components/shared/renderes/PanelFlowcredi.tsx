@@ -8,6 +8,11 @@
  * - Garantia: simulation_collateral_home / simulation_collateral_vehicle.
  * - Condições por banco: a condição selecionada de cada banco em destaque e as demais
  *   recolhidas (simulation_consults.simulation_details.details).
+ * - Retorno dos bancos: a lista de bancos do último aviso do webhook FlowCredi
+ *   (simulation_updates.simulation_details.banks, da Process Bank API). Status, etapa e
+ *   motivo aparecem como a FlowCredi mandou, sem tradução nossa: o status usa
+ *   `statusSummary` ("texto amigável do status no banco", da própria FlowCredi) e, se vier
+ *   vazio, o `status`. Sem logo: a FlowCredi devolve bancos fora de financial_institutions.
  * - Lead: envio à FlowCredi (consulta com status Enviado).
  * Dados vindos de get_backoffice_simulation_details.
  *
@@ -49,6 +54,24 @@ const Field = ({ label, value }: { label: string; value: React.ReactNode }) => (
 
 const yesNo = (v: unknown) => (v === true ? "Sim" : v === false ? "Não" : "—");
 const money = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : BRL(Number(v)));
+const dateTime = (v: unknown) => (v ? new Date(String(v)).toLocaleString("pt-BR") : "—");
+const text = (v: unknown) => (v === null || v === undefined || String(v).trim() === "" ? "—" : String(v));
+const percent = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : `${Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% a.m.`);
+
+/** Um banco no retorno da FlowCredi (Process Bank API), como o webhook gravou. */
+interface FlowBankReturn {
+  bankCode?: string | null;
+  bankName?: string | null;
+  status?: string | null;
+  stage?: string | null;
+  statusSummary?: string | null;
+  bankProposalNumber?: string | null;
+  rejectionReason?: string | null;
+  approvedCreditAmount?: number | null;
+  termMonths?: number | null;
+  monthlyNominalRate?: number | null;
+  updatedAt?: string | null;
+}
 
 export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | null | undefined }) {
   if (!simulation) return null;
@@ -67,6 +90,12 @@ export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | nul
     .map((c) => ({ c, d: c.simulation_details!.details as FlowCondition })); // filtrado acima
   const banks = Array.from(new Set(conditions.map((x) => x.d.banco)));
   const lead = consults.find((c) => c.status_id === STATUS.ENVIADO || (c.status_id === STATUS.PENDENTE_ENVIO && c.external_operation_id));
+
+  // Retorno dos bancos: último aviso do webhook que trouxe a lista de bancos
+  const lastReturn = [...(simulation.simulation_updates ?? [])]
+    .filter((u) => Array.isArray(u.simulation_details?.banks))
+    .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))[0];
+  const returns = ((lastReturn?.simulation_details?.banks ?? []) as FlowBankReturn[]).filter((b) => b && (b.bankName || b.bankCode));
 
   return (
     <div className="space-y-6">
@@ -168,6 +197,34 @@ export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | nul
                 </div>
               );
             })}
+          </div>
+        </Box>
+      )}
+
+      {/* Retorno dos bancos (valores como a FlowCredi mandou; sem logo) */}
+      {returns.length > 0 && (
+        <Box title={`Retorno dos bancos · ${returns.length} ${returns.length === 1 ? "banco" : "bancos"}`}>
+          <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+            Último aviso da FlowCredi: {dateTime(lastReturn?.created_at)}
+          </p>
+          <div className="space-y-3">
+            {returns.map((b, i) => (
+              <div key={`${b.bankCode ?? b.bankName}-${i}`} className="border border-neutral-200 dark:border-neutral-800 p-3 space-y-2">
+                <p className="text-xs font-semibold text-neutral-900 dark:text-neutral-100 truncate">{b.bankName || b.bankCode}</p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                  <Field label="Status" value={text(b.statusSummary || b.status)} />
+                  <Field label="Etapa" value={text(b.stage)} />
+                  <Field label="Valor aprovado" value={money(b.approvedCreditAmount)} />
+                  <Field label="Prazo" value={b.termMonths != null ? `${b.termMonths} meses` : "—"} />
+                  <Field label="Taxa" value={percent(b.monthlyNominalRate)} />
+                  <Field label="Nº da proposta no banco" value={text(b.bankProposalNumber)} />
+                  <Field label="Atualizado em" value={dateTime(b.updatedAt)} />
+                </div>
+                {b.rejectionReason && (
+                  <p className="text-[11px] text-red-600 dark:text-red-400 break-words">Motivo da recusa: {b.rejectionReason}</p>
+                )}
+              </div>
+            ))}
           </div>
         </Box>
       )}

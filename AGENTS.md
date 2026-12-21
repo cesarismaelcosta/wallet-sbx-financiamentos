@@ -67,6 +67,10 @@ Edge Functions principais:
 - Ambiente do parceiro: `integration_details.partner_environment` (`"staging"` ou `"production"`;
   ausente = produção). O gateway grava o valor usado em `raw_payload.partner_environment` da
   simulação; webhooks leem dali (o `db_edge_worker` não lê `orchestrator_configs`).
+- Histórico da simulação no backoffice: `get_backoffice_simulation_details` devolve cada linha de
+  `simulation_updates` com `status_id`, `stage_id` e `simulation_details` (genérico). O painel do
+  parceiro lê dali o que o webhook gravou (FlowCredi: lista de bancos em `simulation_details.banks`,
+  mostrada como veio, sem tradução nossa).
 - Cascata de configuração: **EVENT > SELLER > PRODUCT > SUBCATEGORY > CATEGORY**.
   Caso específico (ex.: banco fixo para um vendedor) = **nova linha** no nível certo, não chave nova.
 - Textos de página em `page_configs`, FAQs em `page_faqs`, aceites em `consent_configs`.

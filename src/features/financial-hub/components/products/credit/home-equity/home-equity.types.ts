@@ -3,8 +3,8 @@
  * @path src/features/financial-hub/components/products/credit/home-equity/home-equity.types.ts
  */
 
-/** Tipos aceitos pela FlowCredi (enum tipo_imovel do /cgi/lead). */
-export const PROPERTY_TYPES = ["Apartamento", "Casa", "Casa em condomínio", "Sala Comercial", "Loja", "Terreno", "Galpão", "Rural", "Outros"];
+/** Tipo do imóvel: lista TipoImovel da Process API da FlowCredi (igual ao servidor). */
+export const PROPERTY_TYPES = ["Apartamento", "Casa", "Casa Condomínio", "Casa não averbada", "Comercial", "Galpão", "Rural", "Terreno", "Outros"];
 
 export const UF_LIST = [
   "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",

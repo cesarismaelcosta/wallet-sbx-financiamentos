@@ -17,7 +17,7 @@
  * Nome, CPF, e-mail, telefone e nascimento vêm do cadastro (entity).
  *
  * --- LIMITES (confirmados pela FlowCredi, itens 3.3 e 3.4) ---
- * Crédito: até 60% do imóvel (casa/apto), 40% (sala comercial/loja), 30% (terreno), menos o
+ * Crédito: até 60% do imóvel (casa/apto), 40% (comercial), 30% (terreno), menos o
  * saldo devedor. Galpão e rural não aceitos. Prazo 12 a 240 meses (idade + prazo até 80a6m,
  * o simulador reduz). Imóvel mínimo R$ 50 mil; crédito mínimo R$ 10 mil. Valores em `rules`
  * (loan_percentage_by_type, blocked_property_types, min_loan_term_months, min_property_value,
@@ -47,8 +47,8 @@ const DEFAULTS: FlowRules = {
   max_term_months: 240,
 };
 
-/** Tipos aceitos no lead (enum tipo_imovel da Flow Preamble API). */
-export const PROPERTY_TYPES = ["Apartamento", "Casa", "Casa em condomínio", "Sala Comercial", "Loja", "Terreno", "Galpão", "Rural", "Outros"];
+/** Tipo do imóvel: lista TipoImovel da Process API (process-api.yaml), enviada como escolhida. */
+export const PROPERTY_TYPES = ["Apartamento", "Casa", "Casa Condomínio", "Casa não averbada", "Comercial", "Galpão", "Rural", "Terreno", "Outros"];
 
 const UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
 
@@ -117,13 +117,6 @@ export function buildHomeEquityInputs(payload: SimulationPayload, rules: FlowRul
   };
 }
 
-/** Nosso tipo de imóvel → lista da API de Processos (TipoImovel). */
-const PROCESS_PROPERTY_TYPE: Record<string, string> = {
-  "Casa em condomínio": "Casa Condomínio",
-  "Sala Comercial": "Comercial",
-  "Loja": "Comercial",
-};
-
 /** Monta o corpo de POST /processos (produto CGI). */
 export function buildHomeEquityProcess(payload: SimulationPayload, inp: HomeEquityInputs) {
   const home = entityAddress(payload);
@@ -137,7 +130,7 @@ export function buildHomeEquityProcess(payload: SimulationPayload, inp: HomeEqui
     // No CGI, cep/estado/cidade do PRINCIPAL são a residência do cliente (cadastro Superbid)
     participantes: [flowPrincipal(payload, PRODUCT_LABEL, Number(inp.req.renda), { cep: home.cep, estado: home.estado, cidade: home.cidade })],
     dados_imovel: {
-      tipo_imovel: PROCESS_PROPERTY_TYPE[inp.tipo] ?? inp.tipo,
+      tipo_imovel: inp.tipo,
       estado_imovel: inp.uf,
       cidade_imovel: inp.cidade,
       imovel_quitado: inp.quitado,

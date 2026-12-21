@@ -23,7 +23,7 @@
  *
  * --- PROCESSO (Process API, produto CGA) ---
  * Raiz: aceites, refId (= simulation_id), valor_credito, valor_garantia (veículo), prazo_meses, finalidade.
- * participantes[PRINCIPAL]: profissao, tipo_renda (lista da API), nome_mae e residência
+ * participantes[PRINCIPAL]: profissao, tipo_renda (lista TipoRenda, sem conversão), nome_mae e residência
  * (cep, estado, cidade, logradouro, numero, bairro) do cadastro Superbid; sem cadastro, o
  * CEP e o endereço digitados. dados_garantia: placa, tipo_veiculo "Carro", uf_licenciamento,
  * propriedade_objeto, ano_fabricacao, veiculo_quitado, saldo_devedor e banco_saldo_devedor.
@@ -44,7 +44,8 @@ const PRODUCT_LABEL = "O crédito com garantia de veículo";
 const UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
 const TERMS = ["12", "24", "30", "36", "42", "48", "54", "60", "66", "70"]; // parcelas aceitas pela API (CGA); corte em rules.max_term_months
 const PURPOSES = ["Pagamento de dívidas", "Refinanciamento de dívidas", "Reforma de casa", "Aquisição de Bens", "Outros"];
-const PROFESSIONAL_STATUS = ["Assalariado/Registrado", "Autônomo", "Profissional Liberal", "Empresário", "Funcionário Público", "Aposentado/Pensionista"];
+// Tipo de renda: lista TipoRenda da Process API (process-api.yaml), enviada como escolhida
+const PROFESSIONAL_STATUS = ["Aposentado", "Assalariado", "Autônomo", "Empresário", "Outros"];
 const PLATE_RE = /^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/;
 
 const money = (v: unknown) => Math.round(num(v) * 100) / 100;
@@ -53,16 +54,6 @@ const year = (v: unknown) => {
   const y = String(v ?? "").trim();
   const n = Number(y);
   return /^\d{4}$/.test(y) && n >= 1950 && n <= new Date().getFullYear() + 1 ? y : "";
-};
-
-/** Situação profissional da tela → lista da API de Processos (TipoRenda). */
-const PROCESS_INCOME_TYPE: Record<string, string> = {
-  "Assalariado/Registrado": "Assalariado",
-  "Funcionário Público": "Assalariado",
-  "Autônomo": "Autônomo",
-  "Profissional Liberal": "Autônomo",
-  "Empresário": "Empresário",
-  "Aposentado/Pensionista": "Aposentado",
 };
 
 /** Valida as entradas do cliente e monta o corpo de POST /processos (produto CGA). */
@@ -133,7 +124,7 @@ export function buildAutoEquityLead(payload: SimulationPayload, rules: FlowRules
 
   const principal = flowPrincipal(payload, PRODUCT_LABEL, renda, {
     profissao: profissao,
-    tipo_renda: PROCESS_INCOME_TYPE[situacao] ?? "Outros",
+    tipo_renda: situacao,
     nome_mae: home.nome_mae,
     // Residência: cadastro Superbid; sem ele, o CEP e o endereço digitados
     cep: fromProfile ? home.cep : fmtCep(cep),

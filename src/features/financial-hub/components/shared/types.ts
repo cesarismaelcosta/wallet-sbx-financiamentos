@@ -481,6 +481,19 @@ export interface SimulationRow {
   collateral_vehicle?: CollateralVehicleRow | null;
   status_types?: { name?: string | null; description?: string | null } | null;
   result_partner_types?: { description?: string | null } | null;
+  simulation_updates?: SimulationUpdateRow[] | null;
+}
+
+/** simulation_updates no detalhe do backoffice (histórico, em ordem de data). */
+export interface SimulationUpdateRow {
+  id?: string;
+  operation?: string | null;
+  created_at?: string | null;
+  status_id?: number | null;
+  stage_id?: number | null;
+  /** O que a atualização gravou (ex.: webhook do parceiro: lista de bancos em `banks`). */
+  simulation_details?: { banks?: unknown[]; [key: string]: unknown } | null;
+  [key: string]: unknown;
 }
 
 /** simulation_collateral_home */

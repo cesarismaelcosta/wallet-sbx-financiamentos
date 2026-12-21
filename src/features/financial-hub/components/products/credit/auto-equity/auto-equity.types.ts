@@ -51,14 +51,8 @@ export const PURPOSES = [
   "Aquisição de Bens",
   "Outros",
 ];
-export const PROFESSIONAL_STATUS = [
-  "Assalariado/Registrado",
-  "Autônomo",
-  "Profissional Liberal",
-  "Empresário",
-  "Funcionário Público",
-  "Aposentado/Pensionista",
-];
+/** Tipo de renda: lista TipoRenda da Process API da FlowCredi (igual ao servidor). */
+export const PROFESSIONAL_STATUS = ["Aposentado", "Assalariado", "Autônomo", "Empresário", "Outros"];
 
 export const inputClass =
   "h-10 rounded-none bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-brand-accent font-semibold disabled:bg-neutral-100 dark:disabled:bg-neutral-900 disabled:text-neutral-500";
