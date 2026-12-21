@@ -669,7 +669,7 @@ function SimulationsPage() {
             <thead>
               <tr className="border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
                 <th className="px-3 py-2.5 w-[75px]">Data</th>
-                <th className="px-3 py-2.5 w-[140px]">Cliente</th>
+                <th className="px-3 py-2.5 w-[120px] max-w-[120px]">Cliente</th>
                 <th className="px-3 py-2.5 w-[140px]">Estágio/Produto</th>
                 <th className="px-3 py-2.5 w-[190px]">Oferta</th>
                 <th className="px-3 py-2.5 w-[130px] text-right">Financiado</th>
@@ -696,11 +696,11 @@ function SimulationsPage() {
                 return (
                   <tr key={r.id} onClick={() => handleSelectSimulation(r)} className="border-b border-border hover:bg-muted cursor-pointer transition-colors">
                   <td className="px-3 py-2.5 w-[75px]"><div className="font-medium text-foreground">{created.d}</div><div className="text-[11px] text-muted-foreground">{created.h}</div></td>
-                  <td className="px-3 py-2.5 w-[140px]"><div className="font-medium text-foreground truncate" title={r.name || ""}>{r.name || "—"}</div><div className="text-[11px] text-muted-foreground">{doc}</div><div className="text-[11px] text-muted-foreground">{phone || "—"}</div></td>
+                  <td className="px-3 py-2.5 w-[120px] max-w-[120px]"><div className="font-medium text-foreground truncate" title={r.name || ""}>{r.name || "—"}</div><div className="text-[11px] text-muted-foreground">{doc}</div><div className="text-[11px] text-muted-foreground">{phone || "—"}</div></td>
                   <td className="px-3 py-2.5 w-[140px]"><div className="font-medium text-foreground">{stageName}</div><div className="text-[11px] text-muted-foreground">{productName}</div><div className="text-[10px] text-muted-foreground mt-0.5 uppercase tracking-tight">{r.partners?.name || "—"}</div></td>
                   <td className="px-3 py-2.5 max-w-[190px] sm:max-w-[220px]"><div className="font-medium text-foreground truncate">{String(offer?.offer_description || "—")}</div><div className="text-[11px] text-muted-foreground truncate mt-0.5">{String(offer?.event_id || "—")} - {String(offer?.event_description || "—")}</div><div className="text-[10px] text-muted-foreground mt-0.5">{BRL(Number(offer?.offer_value || 0))} {endEvent ? `(Fim: ${endEvent})` : ""}</div></td>
                   <td className="px-3 py-2.5 w-[130px] text-right"><div className="font-semibold text-foreground">{BRL(r.financed_amount)}</div><div className="text-[10px] text-muted-foreground">{r.down_payment_percentage === 0 ? "Sem entrada" : r.down_payment_percentage != null ? `Entrada: ${r.down_payment_percentage.toFixed(0)}%` : "—"}</div><div className="text-[10px] text-muted-foreground">{parcela}</div></td>
-                  <td className="px-3 py-2.5 w-[150px]"><div className="flex flex-col items-start gap-1"><span className={`inline-flex items-center rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${statusClass(statusName)}`}>{statusName}</span><span className="text-[11px] font-medium text-foreground">{stageName}</span><span className="text-[10px] text-muted-foreground">{updated.d} {updated.h}</span></div></td>
+                  <td className="px-3 py-2.5 w-[150px]"><div className="flex flex-col items-start gap-1"><span className={`inline-flex items-center whitespace-nowrap rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${statusClass(statusName)}`}>{statusName}</span><span className="text-[11px] font-medium text-foreground">{stageName}</span><span className="text-[10px] text-muted-foreground">{updated.d} {updated.h}</span></div></td>
                   <td className="px-3 py-2.5 w-[130px]">
                       <div className="flex items-center gap-1.5">
                         <div className="flex h-9 w-9 items-center justify-center bg-transparent shrink-0 rounded-[6px] overflow-hidden">
