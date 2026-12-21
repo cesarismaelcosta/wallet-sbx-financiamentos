@@ -71,6 +71,9 @@ Edge Functions principais:
   `simulation_updates` com `status_id`, `stage_id` e `simulation_details` (genérico). O painel do
   parceiro lê dali o que o webhook gravou (FlowCredi: lista de bancos em `simulation_details.banks`,
   mostrada como veio, sem tradução nossa).
+- De-para de status de parceiro: `result_partner_types` (`partner_id` + `description` = resposta do
+  parceiro → `status_id`). FlowCredi: o webhook lê o status de cada banco dali; código sem linha
+  não muda o status e gera alerta (`sendSystemAlert`). Código novo = linha nova, nunca regra no código.
 - Cascata de configuração: **EVENT > SELLER > PRODUCT > SUBCATEGORY > CATEGORY**.
   Caso específico (ex.: banco fixo para um vendedor) = **nova linha** no nível certo, não chave nova.
 - Textos de página em `page_configs`, FAQs em `page_faqs`, aceites em `consent_configs`.

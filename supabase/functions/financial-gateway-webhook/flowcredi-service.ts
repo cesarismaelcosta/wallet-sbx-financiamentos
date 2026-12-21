@@ -19,7 +19,11 @@
  *    (`raw_payload.partner_environment`, "staging" | "production"; sem o campo → produção).
  *    [2026-12-21] Antes lia orchestrator_configs, que o db_edge_worker não pode ler (500);
  *  - etapa do status por STAGE_OF_STATUS (_shared/types.ts, espelho de status_types.stage_id);
- *    o db_edge_worker só lê/grava simulations e simulation_updates aqui;
+ *  - status de cada banco pelo de-para em result_partner_types (partner_id 3, description =
+ *    código da FlowCredi). Código sem linha não conta para o status e gera alerta interno
+ *    (sendSystemAlert, igual à Fandi). O id da linha vencedora vai em result_partner_id;
+ *  - o db_edge_worker lê/grava aqui simulations, simulation_updates e result_partner_types
+ *    (só leitura); o alerta usa o client com a chave secreta, como no webhook da Fandi;
  *  - evento já processado (mesmo `id`, que não muda nas retentativas) é ignorado;
  *  - teto de MAX_CHECKS_PER_HOUR consultas por processo por hora;
  *  - grava só quando o quadro dos bancos muda (nova simulation_update + status da simulação).
@@ -30,8 +34,11 @@
  * @author Claude
  */
 
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sql } from "../_shared/db.ts";
 import { debugLog } from "../_shared/logger.ts";
+import { sendSystemAlert } from "../_shared/alert.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { STATUS, STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
 import { generateSignature } from "../_shared/crypto.ts";
@@ -62,29 +69,30 @@ type BankInProcess = {
 const ok = (body: Record<string, unknown> = {}) =>
   new Response(JSON.stringify({ ok: true, ...body }), { status: 200, headers: { "Content-Type": "application/json" } });
 
-/** Status canônico da FlowCredi → nosso status (status_types). */
-function toStatus(flowStatus: string): number {
-  const s = flowStatus.toUpperCase();
-  if (/^APROVAD/.test(s)) return STATUS.APROVADA;
-  if (/PRE_?APROVAD/.test(s)) return STATUS.PRE_APROVADO;
-  if (/REPROVAD|RECUSAD|NEGAD/.test(s)) return STATUS.RECUSADA;
-  if (/CANCELAD|DESISTEN|EXPIRAD/.test(s)) return STATUS.CANCELADA;
-  if (/DOCUMENT|PENDENC/.test(s)) return STATUS.PENDENTE_DOCUMENTOS;
-  if (/CONTRAT|ASSINAD|FORMALIZ/.test(s)) return STATUS.EM_FORMALIZACAO;
-  if (/PAG|LIBERAD|DESEMBOLS/.test(s)) return STATUS.PAGA;
-  return STATUS.EM_ANALISE;
+/**
+ * De-para do status de cada banco: tabela result_partner_types (partner_id = 3,
+ * description = código da FlowCredi, ex.: "APROVADO" → status_id 1). Nada fixo no código:
+ * código novo = nova linha na tabela. [2026-12-21] Antes era uma conversão por pedaço de
+ * palavra no código, e o que não reconhecia virava "Em análise".
+ */
+type StatusMapRow = { id: string; status_id: number };
+async function loadStatusMap(): Promise<Map<string, StatusMapRow>> {
+  const rows = await sql`
+    select id, status_id, description from result_partner_types where partner_id = ${FLOWCREDI_PARTNER_ID}`;
+  return new Map(rows.map((r: { id: string; status_id: number; description: string }) =>
+    [String(r.description).trim(), { id: r.id, status_id: Number(r.status_id) }]));
 }
 
-/** Status da simulação = o mais avançado entre os bancos; recusada/cancelada só se todos estiverem. */
+/**
+ * Status da simulação = o mais avançado entre os bancos com de-para (regra provisória, até a
+ * FlowCredi mandar a lista de status: item 55 da auditoria). Negado/recusado/cancelado/falha
+ * só quando nenhum banco estiver mais adiante.
+ */
 const PRIORITY: number[] = [
-  STATUS.PAGA, STATUS.EM_FORMALIZACAO, STATUS.APROVADA, STATUS.PRE_APROVADO,
-  STATUS.PENDENTE_DOCUMENTOS, STATUS.EM_ANALISE, STATUS.RECUSADA, STATUS.CANCELADA,
+  STATUS.PAGA, STATUS.CONTRATO_ASSINADO, STATUS.EM_FORMALIZACAO, STATUS.APROVADA, STATUS.PRE_APROVADO,
+  STATUS.PENDENTE_DOCUMENTOS, STATUS.EM_ANALISE, STATUS.ENVIADO,
+  STATUS.RECUSADA, STATUS.NEGADO, STATUS.CANCELADA, STATUS.FALHA,
 ];
-function overallStatus(banks: { status?: string | null }[]): number {
-  const statuses = banks.map((b) => toStatus(String(b.status ?? "")));
-  if (statuses.length === 0) return STATUS.EM_ANALISE;
-  return PRIORITY.find((p) => statuses.includes(p)) ?? STATUS.EM_ANALISE;
-}
 
 /** Quadro dos bancos que gravamos (sem campos operacionais). */
 const snapshot = (banks: BankInProcess[]) =>
@@ -155,7 +163,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   // 3) Só processos nossos (criados pela Wallet com a FlowCredi)
   // `env`: ambiente da FlowCredi usado no envio (gravado por financial-gateway/persist-data.ts)
   const [sim] = await sql`
-    select id, status_id, raw_payload->>'partner_environment' as env from simulations
+    select id, status_id, result_partner_id, raw_payload->>'partner_environment' as env from simulations
     where external_operation_id = ${processId} and partner_id = ${FLOWCREDI_PARTNER_ID}
     order by updated_at desc limit 1`;
   if (!sim) {
@@ -197,14 +205,39 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   if (!res.ok) throw new Error(`FLOWCREDI_BANK_API_ERROR: HTTP ${res.status}`); // 500 → a FlowCredi reenvia
   const body = await res.json().catch(() => ({}));
   const banks = snapshot(Array.isArray(body?.banks) ? body.banks : []);
-  const statusId = overallStatus(banks);
 
-  // 6) Grava só se o quadro mudou desde o último aviso
+  // 6) De-para (result_partner_types). Banco com código sem linha na tabela não conta para o
+  // status; se nenhum banco tiver de-para, a simulação fica com o status que já tinha.
+  const statusMap = await loadStatusMap();
+  const mapped = banks
+    .map((b) => statusMap.get(String(b.status ?? "").trim()))
+    .filter((m): m is StatusMapRow => !!m);
+  const unknownCodes = Array.from(new Set(
+    banks.map((b) => String(b.status ?? "").trim()).filter((c) => !statusMap.has(c)),
+  ));
+  const winner = PRIORITY.map((p) => mapped.find((m) => m.status_id === p)).find(Boolean)
+    ?? mapped[0] ?? null;
+  const statusId = winner ? winner.status_id : Number(sim.status_id);
+  const resultPartnerId = winner ? winner.id : sim.result_partner_id ?? null;
+
+  // 7) Grava só se o quadro mudou desde o último aviso
   const [last] = await sql`
     select simulation_details->'banks' as banks from simulation_updates
     where simulation_id = ${sim.id} and raw_payload->>'source' = ${SOURCE}
     order by created_at desc limit 1`;
   const changed = !last || JSON.stringify(last.banks) !== JSON.stringify(banks) || Number(sim.status_id) !== statusId;
+
+  // Código sem de-para: alerta interno (só quando o quadro mudou, para não repetir a cada aviso)
+  if (unknownCodes.length > 0 && changed) {
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
+    await sendSystemAlert(supabase, {
+      context: "flowcredi-webhook: STATUS_SEM_DEPARA",
+      subject: "Alerta FlowCredi: status de banco sem de-para ⚠️",
+      message: `Código(s) de status da FlowCredi sem linha em result_partner_types (partner_id 3): ${unknownCodes.join(", ")}. Cadastre o de-para para a simulação acompanhar esse banco.`,
+      simulationId: sim.id,
+      rawPayload: { processId, codigos: unknownCodes },
+    });
+  }
 
   const infra = await captureInfrastructure(req);
   // Etapa do status (espelho de status_types.stage_id em STAGE_OF_STATUS; sem etapa própria →
@@ -224,13 +257,13 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
         ip_address, country, state, city, user_agent, device_type, operating_system,
         origin_details, simulation_details, raw_payload
       ) values (
-        ${sim.id}, 'UPDATE', ${statusId}, ${stageId}, null,
+        ${sim.id}, 'UPDATE', ${statusId}, ${stageId}, ${resultPartnerId},
         ${infra.ip_address}, ${infra.country}, ${infra.state}, ${infra.city}, ${infra.user_agent},
         ${infra.device_type}, ${infra.operating_system},
         ${infra}::jsonb, ${details}::jsonb, ${rawPayload}::jsonb
       )`;
     if (changed) {
-      await t`update simulations set status_id = ${statusId}, stage_id = ${stageId}, updated_at = now() where id = ${sim.id}`;
+      await t`update simulations set status_id = ${statusId}, stage_id = ${stageId}, result_partner_id = ${resultPartnerId}, updated_at = now() where id = ${sim.id}`;
     }
   });
 
