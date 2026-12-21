@@ -1017,7 +1017,8 @@ function SandboxHelpPage() {
                       <>Assinatura HMAC-SHA256 de <Code>{"{timestamp}.{corpo}"}</Code> com <Code>FLOWCREDI_WEBHOOK_SECRET</Code>, validade de 5 minutos. Inválida: 401; segredo ausente: 503.</>,
                       <>Só aceita <Code>processId</Code> que existe no nosso banco (parceiro 3); ignora aviso repetido; no máximo 30 consultas por processo por hora.</>,
                       <>Não grava o status do aviso: confirma na Process Bank API e grava uma linha em <Code>simulation_updates</Code> (e o status da simulação, se mudou).</>,
-                      <>Pendente: o cadastro no Dispatcher depende de a FlowCredi liberar o acesso do token (hoje 403).</>,
+                      <>Consulta a Process Bank API no ambiente gravado na própria simulação (<Code>raw_payload.partner_environment</Code>, gravado no envio). Simulação anterior a 21/12/2026, sem o campo: produção. Até 21/12 o ambiente vinha de <Code>orchestrator_configs</Code>, que o <Code>db_edge_worker</Code> não pode ler: todo aviso respondia 500 e nenhum status era atualizado.</>,
+                      <>A FlowCredi manda o aviso a todos os webhooks cadastrados (dev e homologação). O ambiente onde a simulação não existe responde 200 e ignora.</>,
                     ],
                   },
                 ]}

@@ -15,6 +15,9 @@
  * (GET /processes/{processId}/banks) com o token do parceiro (FLOWCREDI_API_KEY), que só
  * devolve processos da Superbid. Um aviso falso não altera nada.
  *  - só processa `processId` que já existe em simulations.external_operation_id (FlowCredi);
+ *  - consulta a FlowCredi no ambiente gravado na própria simulação
+ *    (`raw_payload.partner_environment`, "staging" | "production"; sem o campo → produção).
+ *    [2026-12-21] Antes lia orchestrator_configs, que o db_edge_worker não pode ler (500);
  *  - evento já processado (mesmo `id`, que não muda nas retentativas) é ignorado;
  *  - teto de MAX_CHECKS_PER_HOUR consultas por processo por hora;
  *  - grava só quando o quadro dos bancos muda (nova simulation_update + status da simulação).
@@ -148,8 +151,9 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   if (!/^[\w-]{8,100}$/.test(processId)) return ok({ ignored: "processId" });
 
   // 3) Só processos nossos (criados pela Wallet com a FlowCredi)
+  // `env`: ambiente da FlowCredi usado no envio (gravado por financial-gateway/persist-data.ts)
   const [sim] = await sql`
-    select id, status_id from simulations
+    select id, status_id, raw_payload->>'partner_environment' as env from simulations
     where external_operation_id = ${processId} and partner_id = ${FLOWCREDI_PARTNER_ID}
     order by updated_at desc limit 1`;
   if (!sim) {
@@ -171,11 +175,12 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     return ok({ ignored: "throttled" });
   }
 
-  // 5) Fonte da verdade: Process Bank API, no ambiente configurado para a FlowCredi
-  const [cfg] = await sql`
-    select integration_details->>'partner_environment' as env from orchestrator_configs
-    where partner_id = ${FLOWCREDI_PARTNER_ID} and integration_details ? 'partner_environment' limit 1`;
-  const env = cfg?.env === "staging" ? "staging" : "production";
+  // 5) Fonte da verdade: Process Bank API, no mesmo ambiente para onde a proposta foi.
+  // [2026-12-21] O ambiente vem da própria simulação (raw_payload.partner_environment), não mais
+  // de orchestrator_configs: o usuário de banco das funções (db_edge_worker) não lê essa tabela
+  // e a consulta dava 500. Simulação anterior a 21/12 (sem o campo) → produção, o mesmo padrão
+  // de `flowEnv` no envio.
+  const env = sim.env === "staging" ? "staging" : "production";
   const token = Deno.env.get("FLOWCREDI_API_KEY") ?? "";
   if (!token) throw new Error("FLOWCREDI_NOT_CONFIGURED: FLOWCREDI_API_KEY ausente.");
 

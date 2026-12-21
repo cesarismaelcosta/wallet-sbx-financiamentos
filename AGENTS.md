@@ -65,7 +65,8 @@ Edge Functions principais:
   UFs aceitas, ano mínimo…). Telas e servidor leem do `rules`; **nada fixo no código** além de padrões
   de segurança (defaults) documentados no próprio arquivo.
 - Ambiente do parceiro: `integration_details.partner_environment` (`"staging"` ou `"production"`;
-  ausente = produção).
+  ausente = produção). O gateway grava o valor usado em `raw_payload.partner_environment` da
+  simulação; webhooks leem dali (o `db_edge_worker` não lê `orchestrator_configs`).
 - Cascata de configuração: **EVENT > SELLER > PRODUCT > SUBCATEGORY > CATEGORY**.
   Caso específico (ex.: banco fixo para um vendedor) = **nova linha** no nível certo, não chave nova.
 - Textos de página em `page_configs`, FAQs em `page_faqs`, aceites em `consent_configs`.

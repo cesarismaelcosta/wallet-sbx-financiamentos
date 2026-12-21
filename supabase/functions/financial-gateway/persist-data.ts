@@ -37,6 +37,11 @@
  * 7. {Exceções deliberadas}: `simulation_consents` mantém PII (prova legal) e
  *    `notification_outbox` mantém o payload cheio no fallback, senão os e-mails
  *    do parceiro renderizariam sem dados do proponente.
+ * 8. {Ambiente do parceiro} [2026-12-21]: o audit payload grava também
+ *    `partner_environment` ("staging" | "production", de
+ *    `integration_details.partner_environment`). O webhook da FlowCredi
+ *    (`financial-gateway-webhook/flowcredi-service.ts`) lê esse campo de
+ *    `simulations.raw_payload` para consultar a FlowCredi no mesmo ambiente do envio.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
@@ -105,6 +110,12 @@ function buildAuditPayload(payload: SimulationPayload): Record<string, unknown> 
     // Roteamento resolvido server-side (sem PII).
     is_integrated: payload.is_integrated ?? false,
     integration_method: payload.integration_method ?? null,
+    // [2026-12-21] Ambiente do parceiro usado no envio (orchestrator_configs.integration_details
+    // .partner_environment: "staging" | "production"). O webhook da FlowCredi lê daqui para
+    // consultar o mesmo servidor para onde a proposta foi, sem ler orchestrator_configs.
+    partner_environment: typeof payload.integration_details?.partner_environment === "string"
+      ? payload.integration_details.partner_environment
+      : null,
 
     // Proveniência forense: de onde veio a oferta e qual config casou.
     hydration_source: payload.hydration_source ?? null,
