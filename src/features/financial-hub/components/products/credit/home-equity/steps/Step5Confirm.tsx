@@ -2,7 +2,7 @@
  * @fileoverview Tela final — Solicitação enviada (Home Equity · FlowCredi)
  * @path src/features/financial-hub/components/products/credit/home-equity/steps/Step5Confirm.tsx
  *
- * Mesma estrutura do Step5Confirm do Auto Equity: título, ilustração, frase com
+ * Mesma estrutura do Step6Confirm do Auto Equity: título, ilustração, frase com
  * o e-mail do cadastro e ações (Voltar ao início + WhatsApp, quando configurado).
  *
  * @author César Ismael Pereira da Costa

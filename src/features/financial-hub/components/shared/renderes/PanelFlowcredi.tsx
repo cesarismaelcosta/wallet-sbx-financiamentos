@@ -60,6 +60,11 @@ const Field = ({ label, value }: { label: string; value: React.ReactNode }) => (
 const yesNo = (v: unknown) => (v === true ? "Sim" : v === false ? "Não" : "—");
 const money = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : BRL(Number(v)));
 const dateTime = (v: unknown) => (v ? new Date(String(v)).toLocaleString("pt-BR") : "—");
+/** CEP gravado só com dígitos → 24020-000. */
+const cepText = (v: unknown) => {
+  const d = String(v ?? "").replace(/\D/g, "");
+  return d.length === 8 ? `${d.slice(0, 5)}-${d.slice(5)}` : "—";
+};
 const text = (v: unknown) => (v === null || v === undefined || String(v).trim() === "" ? "—" : String(v));
 const percent = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : `${Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% a.m.`);
 
@@ -158,7 +163,6 @@ export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | nul
               <Field label="Motivo" value={inp.loan_purpose} />
               <Field label="Situação profissional" value={inp.professional_status} />
               <Field label="Profissão" value={inp.profession} />
-              <Field label="Tempo na ocupação" value={inp.employment_years ? `${inp.employment_years} anos` : "—"} />
             </>
           )}
         </div>
@@ -171,6 +175,7 @@ export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | nul
             <Field label="Tipo" value={home.real_estate_type} />
             <Field label="Valor informado" value={money(home.estimated_value)} />
             <Field label="Cidade" value={[home.city, home.state].filter(Boolean).join("/") || "—"} />
+            <Field label="CEP" value={cepText(home.collateral_details?.zip_code)} />
             <Field label="Quitado" value={yesNo(home.is_debt_free)} />
             {home.is_debt_free === false && <Field label="Saldo devedor" value={money(home.debt_amount)} />}
           </div>
@@ -288,7 +293,7 @@ export function PanelFlowcredi({ simulation }: { simulation: SimulationRow | nul
               </div>
             )}
             <Field label="Registrado em" value={lead.created_at ? new Date(lead.created_at).toLocaleString("pt-BR") : "—"} />
-            <Field label="Referência (refId)" value={<span className="font-mono break-all">{lead.external_operation_id ?? "—"}</span>} />
+            <Field label="Processo FlowCredi" value={<span className="font-mono break-all">{lead.external_operation_id ?? "—"}</span>} />
           </div>
         </Box>
       )}

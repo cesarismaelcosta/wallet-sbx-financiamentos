@@ -3,7 +3,8 @@
  * @path src/features/financial-hub/components/products/credit/home-equity/steps/Step1Property.tsx
  *
  * Dados do imóvel em garantia, informados pelo cliente (não há oferta da Superbid):
- * tipo, estado, cidade, valor de mercado, se está quitado e o saldo devedor.
+ * tipo, valor de mercado, estado, cidade, CEP (obrigatório desde 21/12/2026: o banco Bari recusa
+ * sem ele), se está quitado e o saldo devedor.
  * Ficam em `data.flowInputs` (enviados inteiros nas chamadas ao gateway).
  */
 
@@ -16,7 +17,7 @@ import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
 import { FlowInputs, FlowWizardData } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import { CityInput } from "../CityInput";
-import { PROPERTY_TYPES, UF_LIST, inputClass, labelClass, digitsToMoney, maxCreditOf } from "../home-equity.types";
+import { PROPERTY_TYPES, UF_LIST, inputClass, labelClass, digitsToMoney, maxCreditOf, loanPctOf } from "../home-equity.types";
 
 const selectItemClass =
   "rounded-none data-[highlighted]:bg-neutral-100 dark:data-[highlighted]:bg-neutral-800 data-[highlighted]:text-neutral-900 dark:data-[highlighted]:text-neutral-100 cursor-pointer";
@@ -25,19 +26,22 @@ export function Step1Property() {
   const { state, update } = useWizard<FlowWizardData>();
   const data = state?.data ?? {};
   const rules = data.rules ?? {};
-  const maxPct = Number(rules.max_loan_percentage ?? 60);
+  // Limite pelo tipo (loan_percentage_by_type; senão o geral), como o servidor (item 72)
+  const blocked: string[] = rules.blocked_property_types ?? [];
   const saved: Partial<FlowInputs> = data.flowInputs ?? {};
 
   const [type, setType] = useState<string>(saved.property_type ?? "");
   const [uf, setUf] = useState<string>(saved.property_state ?? "");
   const [city, setCity] = useState<string>(saved.property_city ?? "");
+  const [zip, setZip] = useState<string>(saved.property_zip ?? ""); // só dígitos
   const [value, setValue] = useState<number>(saved.property_value ?? 0);
   const [paid, setPaid] = useState<boolean | null>(saved.property_paid ?? null);
   const [balance, setBalance] = useState<number>(saved.outstanding_balance ?? 0);
 
+  const maxPct = loanPctOf(type, rules);
   const maxCredit = maxCreditOf(value, paid ? 0 : balance, maxPct);
   const valid =
-    !!type && !!uf && city.trim().length >= 2 && value > 0 && paid !== null && (paid || balance >= 0) && maxCredit > 0;
+    !!type && !!uf && city.trim().length >= 2 && zip.length === 8 && value > 0 && paid !== null && (paid || balance >= 0) && maxCredit > 0;
 
   const handleContinue = () => {
     if (!valid) return;
@@ -51,6 +55,7 @@ export function Step1Property() {
           property_type: type,
           property_state: uf,
           property_city: city.trim().replace(/\s+/g, " "),
+          property_zip: zip,
           property_value: value,
           property_paid: paid === true,
           outstanding_balance: paid ? 0 : balance,
@@ -71,7 +76,7 @@ export function Step1Property() {
                 <SelectValue placeholder="Selecione o tipo" />
               </SelectTrigger>
               <SelectContent className="rounded-none border-neutral-200 dark:border-neutral-800">
-                {PROPERTY_TYPES.map((t) => (
+                {PROPERTY_TYPES.filter((t) => !blocked.includes(t)).map((t) => (
                   <SelectItem key={t} value={t} className={selectItemClass}>
                     {t}
                   </SelectItem>
@@ -119,6 +124,22 @@ export function Step1Property() {
               Cidade do imóvel
             </Label>
             <CityInput uf={uf} value={city} onChange={setCity} className={inputClass} />
+          </div>
+
+          {/* CEP (mesma máscara do CEP do Car Equity) */}
+          <div className="space-y-1">
+            <Label htmlFor="he-zip" className={labelClass}>
+              CEP do imóvel
+            </Label>
+            <Input
+              id="he-zip"
+              autoComplete="off"
+              inputMode="numeric"
+              placeholder="00000-000"
+              value={zip.length > 5 ? `${zip.slice(0, 5)}-${zip.slice(5)}` : zip}
+              onChange={(e) => setZip(e.target.value.replace(/\D/g, "").slice(0, 8))}
+              className={inputClass}
+            />
           </div>
 
           {/* Quitado */}

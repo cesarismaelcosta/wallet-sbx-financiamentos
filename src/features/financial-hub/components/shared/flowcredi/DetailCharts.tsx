@@ -1,6 +1,6 @@
 /**
  * @fileoverview Gráficos da gaveta de detalhes (Financiamento Imobiliário · FlowCredi)
- * @path src/features/financial-hub/components/products/financial/imoveis/DetailCharts.tsx
+ * @path src/features/financial-hub/components/shared/flowcredi/DetailCharts.tsx
  *
  * 1. Evolução do saldo devedor (área, uma série).
  * 2. Composição da parcela (áreas empilhadas: amortização, juros, seguros e tarifa).

@@ -7,8 +7,9 @@
 export const PROPERTY_TYPES = ["Apartamento", "Casa", "Casa Condomínio", "Casa não averbada", "Comercial", "Galpão", "Rural", "Terreno", "Outros"];
 
 export const UF_LIST = [
-  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
-  "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+  // ordem alfabética (AGENTS §8)
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA",
+  "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
 ];
 
 export const inputClass =

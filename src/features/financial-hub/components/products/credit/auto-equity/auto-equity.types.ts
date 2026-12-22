@@ -2,19 +2,21 @@
  * @fileoverview Constantes da jornada de Car Equity (FlowCredi)
  * @path src/features/financial-hub/components/products/credit/auto-equity/auto-equity.types.ts
  *
- * Listas fechadas do POST /auto/lead (Flow Preamble API, AutoLeadRequest).
+ * Listas da jornada (parcelas, motivos, tipo de renda) usadas no simulador e no processo CGA
+ * (POST /processos, Process API).
  */
 
 export const UF_LIST = [
-  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
-  "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
+  // ordem alfabética (AGENTS §8)
+  "AC", "AL", "AM", "AP", "BA", "CE", "DF", "ES", "GO", "MA", "MG", "MS", "MT", "PA",
+  "PB", "PE", "PI", "PR", "RJ", "RN", "RO", "RR", "RS", "SC", "SE", "SP", "TO",
 ];
 
 export const TERMS = [12, 24, 30, 36, 42, 48, 54, 60, 66, 70]; // parcelas aceitas pela API (CGA); corte em rules.max_term_months
 
 /** Limites do crédito, só pelo `rules` (sem a chave, vale o padrão): % do veículo, prazo e crédito mínimo. */
 export function creditLimits(rules: { max_loan_percentage?: number; max_term_months?: number; min_loan_amount?: number } | null | undefined) {
-  const maxTerm = rules?.max_term_months ? Number(rules.max_term_months) : 70;
+  const maxTerm = rules?.max_term_months ? Number(rules.max_term_months) : 60; // e-mail FlowCredi 26/11: até 60 meses
   return {
     maxPct: rules?.max_loan_percentage ? Number(rules.max_loan_percentage) : 100,
     minCredit: rules?.min_loan_amount ? Number(rules.min_loan_amount) : 1000,
@@ -44,11 +46,12 @@ export function vehicleEligibility(rules: { max_vehicle_age_years?: number; allo
 
 /** "Outros" na lista: o cliente digita o nome do banco. */
 export const OTHER_BANK = "Outros";
+// Valores da lista FinalidadeCGA da Process API; exibidos em ordem alfabética, "Outros" no fim
 export const PURPOSES = [
+  "Aquisição de Bens",
   "Pagamento de dívidas",
   "Refinanciamento de dívidas",
   "Reforma de casa",
-  "Aquisição de Bens",
   "Outros",
 ];
 /** Tipo de renda: lista TipoRenda da Process API da FlowCredi (igual ao servidor). */

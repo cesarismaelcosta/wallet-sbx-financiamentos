@@ -7,30 +7,34 @@
  *
  * Assinatura: cada aviso traz X-Flowcredi-Timestamp e X-Flowcredi-Signature
  * (`sha256=` + HMAC-SHA256 de `{timestamp}.{corpo cru}` com o segredo da assinatura, guardado
- * na secret FLOWCREDI_WEBHOOK_SECRET). Fora da janela de MAX_AGE_MS ou assinatura inválida → 401
- * (4xx encerra a entrega na FlowCredi). Secret ausente → 503 (5xx: a FlowCredi tenta de novo).
+ * na secret FLOWCREDI_WEBHOOK_SECRET). Sem prazo de validade do aviso: a doc não define e um
+ * reenvio da FlowCredi com o horário original seria perdido [21/12/2026: antes recusava com mais
+ * de 5 minutos]. Assinatura ausente/inválida → 401 (4xx encerra a entrega) e alerta interno.
  *
- * Além da assinatura, o aviso é só uma "campainha". Do corpo usamos apenas o
- * `data.processId`; o status gravado vem SEMPRE de uma consulta nossa à Process Bank API
+ * Além da assinatura, o aviso é só uma "campainha". Do corpo usamos `type` e `data.processId`;
+ * o status gravado vem SEMPRE de uma consulta nossa à Process Bank API
  * (GET /processes/{processId}/banks) com o token do parceiro (FLOWCREDI_API_KEY), que só
  * devolve processos da Superbid. Um aviso falso não altera nada.
+ *  - `type` diferente de `bank.status_changed` (o único que assinamos) → 200, ignorado;
  *  - só processa `processId` que já existe em simulations.external_operation_id (FlowCredi);
+ *    processo que não é nosso → 200 e log;
  *  - consulta a FlowCredi no ambiente gravado na própria simulação
- *    (`raw_payload.partner_environment`, "staging" | "production"; sem o campo → produção).
- *    [2026-12-21] Antes lia orchestrator_configs, que o db_edge_worker não pode ler (500);
+ *    (`raw_payload.partner_environment`, "staging" | "production"; sem o campo → produção);
  *  - etapa do status por STAGE_OF_STATUS (_shared/types.ts, espelho de status_types.stage_id);
  *  - status de cada banco pelo de-para em result_partner_types (partner_id 3, description =
- *    código da FlowCredi). Código sem linha não conta para o status e gera alerta interno
- *    (sendSystemAlert, igual à Fandi). O id da linha vencedora vai em result_partner_id;
- *  - o db_edge_worker lê/grava aqui simulations, simulation_updates e result_partner_types
- *    (só leitura); o alerta usa o client com a chave secreta, como no webhook da Fandi;
+ *    código da FlowCredi). Código sem linha não conta para o status e gera alerta interno;
+ *  - banco principal da simulação: o status mais avançado; empate (ex.: dois aprovados) → o de
+ *    maior prazo e, nele, a menor taxa de juros (provisório: o critério pedido é o CET, que a
+ *    FlowCredi não informa em nenhuma API). O id da linha do de-para vai em result_partner_id;
  *  - evento já processado (mesmo `id`, que não muda nas retentativas) é ignorado;
- *  - teto de MAX_CHECKS_PER_HOUR consultas por processo por hora;
- *  - grava uma linha em simulation_updates a cada aviso, com a resposta INTEIRA de cada banco
- *    (simulation_details.banks) e o aviso inteiro (raw_payload.event), como a FlowCredi mandou
- *    [2026-12-21]; o status da simulação só é regravado quando o quadro dos bancos muda.
- * Respostas: 200 (processado ou ignorado), 401 (assinatura), 405 (método), 503 (segredo
- * ausente) e 500 em falha nossa, para a FlowCredi tentar de novo.
+ *  - só grava quando o quadro dos bancos muda (status, etapa, valores, taxas, proposta; a hora
+ *    `updatedAt` sozinha não conta): uma linha em simulation_updates com a resposta INTEIRA de
+ *    cada banco (simulation_details.banks) e o aviso inteiro (raw_payload.event), e o status da
+ *    simulação. Avisos simultâneos do mesmo processo são feitos um de cada vez (lock por simulação).
+ * Respostas: 200 (processado ou ignorado), 400 (aviso com defeito: corpo grande, JSON inválido
+ * ou sem processId), 401 (assinatura), 405 (método), 503 (segredo ausente, ou nosso token
+ * recusado pela API de Bancos: 401/403, com alerta) e 500 em outra falha nossa (a FlowCredi
+ * tenta de novo). Erros no log com logError (sem dados pessoais).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -38,7 +42,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sql } from "../_shared/db.ts";
-import { debugLog } from "../_shared/logger.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
@@ -46,10 +50,9 @@ import { STATUS, STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
 import { generateSignature } from "../_shared/crypto.ts";
 
 const FLOWCREDI_PARTNER_ID = 3;
-const MAX_CHECKS_PER_HOUR = 30; // teto de consultas por processo (proteção contra avisos em massa)
 const MAX_BODY_BYTES = 64 * 1024;
 const SOURCE = "flowcredi_webhook";
-const MAX_AGE_MS = 5 * 60 * 1000; // janela de validade do aviso (contra reenvio de aviso antigo)
+const EVENT_TYPE = "bank.status_changed";
 
 const HOSTS = { staging: "https://api.staging.flowcredi.com.br", production: "https://api.flowcredi.com.br" } as const;
 
@@ -70,6 +73,25 @@ type BankInProcess = {
 
 const ok = (body: Record<string, unknown> = {}) =>
   new Response(JSON.stringify({ ok: true, ...body }), { status: 200, headers: { "Content-Type": "application/json" } });
+const fail = (status: number, error: string) =>
+  new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
+
+/**
+ * Alerta interno (e-mail da Outbox, igual à Fandi). Uma vez por hora por tipo em cada instância,
+ * para um ataque de avisos inválidos não virar uma enxurrada de e-mails. Falha no alerta não muda a resposta.
+ */
+const lastAlert = new Map<string, number>();
+async function alert(kind: string, subject: string, message: string, extra: { simulationId?: string | null; rawPayload?: unknown } = {}) {
+  const now = Date.now();
+  if (now - (lastAlert.get(kind) ?? 0) < 60 * 60 * 1000) return;
+  lastAlert.set(kind, now);
+  try {
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
+    await sendSystemAlert(supabase, { context: `flowcredi-webhook: ${kind}`, subject, message, simulationId: extra.simulationId ?? null, rawPayload: extra.rawPayload });
+  } catch (err: unknown) {
+    logError("flowcredi-webhook: alerta", err, { kind });
+  }
+}
 
 /**
  * De-para do status de cada banco: tabela result_partner_types (partner_id = 3,
@@ -88,7 +110,7 @@ async function loadStatusMap(): Promise<Map<string, StatusMapRow>> {
 /**
  * Status da simulação = o mais avançado entre os bancos com de-para (regra provisória, até a
  * FlowCredi mandar a lista de status: item 55 da auditoria). Negado/recusado/cancelado/falha
- * só quando nenhum banco estiver mais adiante.
+ * só quando nenhum banco estiver mais adiante. Empate no status: ver `pickWinner`.
  */
 const PRIORITY: number[] = [
   STATUS.PAGA, STATUS.CONTRATO_ASSINADO, STATUS.EM_FORMALIZACAO, STATUS.APROVADA, STATUS.PRE_APROVADO,
@@ -108,9 +130,26 @@ const snapshot = (banks: BankInProcess[]) =>
       statusSummary: b.statusSummary ?? null, bankProposalNumber: b.bankProposalNumber ?? null,
       rejectionReason: b.rejectionReason ?? null, approvedCreditAmount: b.approvedCreditAmount ?? null,
       termMonths: b.termMonths ?? null, annualNominalRate: b.annualNominalRate ?? null,
-      monthlyNominalRate: b.monthlyNominalRate ?? null, updatedAt: b.updatedAt ?? null,
+      monthlyNominalRate: b.monthlyNominalRate ?? null,
+      // updatedAt fica de fora: só a hora mudar não é mudança de status (item 56)
     }))
     .sort((a, b) => String(a.bankCode).localeCompare(String(b.bankCode)));
+
+/**
+ * Banco principal (item 62): o de status mais avançado (PRIORITY). Mais de um no mesmo status →
+ * o de maior prazo e, nele, a menor taxa de juros (annualNominalRate). Provisório: o critério
+ * pedido é o CET, que a FlowCredi não informa. Sem taxa/prazo informados → vai para o fim.
+ */
+export function pickWinner<T extends { status_id: number; termMonths: number | null; rate: number | null }>(mapped: T[]): T | null {
+  for (const p of PRIORITY) {
+    const same = mapped.filter((m) => m.status_id === p);
+    if (same.length === 0) continue;
+    return [...same].sort((a, b) =>
+      (b.termMonths ?? -1) - (a.termMonths ?? -1) ||
+      (a.rate ?? Number.POSITIVE_INFINITY) - (b.rate ?? Number.POSITIVE_INFINITY))[0];
+  }
+  return mapped[0] ?? null;
+}
 
 /** Compara em tempo constante (o tempo não varia conforme o ponto da diferença). */
 function safeCompare(a: string, b: string): boolean {
@@ -126,11 +165,10 @@ const hexToBase64 = (hex: string) =>
   btoa(String.fromCharCode(...(hex.match(/../g) ?? []).map((h) => parseInt(h, 16))));
 
 /** Valida X-Flowcredi-Timestamp + X-Flowcredi-Signature sobre o corpo cru. */
-async function signatureCheck(req: Request, raw: string, secret: string): Promise<"ok" | "missing" | "expired" | "invalid"> {
+async function signatureCheck(req: Request, raw: string, secret: string): Promise<"ok" | "missing" | "invalid"> {
   const timestamp = (req.headers.get("x-flowcredi-timestamp") ?? "").trim();
   const signature = (req.headers.get("x-flowcredi-signature") ?? "").trim().replace(/^sha256=/i, "");
   if (!/^\d{9,11}$/.test(timestamp) || !signature) return "missing";
-  if (Math.abs(Date.now() - Number(timestamp) * 1000) > MAX_AGE_MS) return "expired";
   const hex = await generateSignature(`${timestamp}.${raw}`, secret);
   // A documentação não diz o formato: aceita hexadecimal ou base64
   const valid = safeCompare(hex, signature.toLowerCase()) || safeCompare(hexToBase64(hex), signature);
@@ -138,33 +176,41 @@ async function signatureCheck(req: Request, raw: string, secret: string): Promis
 }
 
 export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
-  if (req.method !== "POST") return new Response(JSON.stringify({ error: "Método não permitido" }), { status: 405 });
+  if (req.method !== "POST") return fail(405, "Método não permitido");
 
   // 1) Assinatura sobre o corpo cru (antes de interpretar o JSON)
   const raw = await req.text();
-  if (raw.length > MAX_BODY_BYTES) return ok({ ignored: "body" });
+  if (raw.length > MAX_BODY_BYTES) return fail(400, "Aviso grande demais");
   const secret = Deno.env.get("FLOWCREDI_WEBHOOK_SECRET") ?? "";
   if (!secret) {
-    console.error("[FlowCredi Webhook] FLOWCREDI_WEBHOOK_SECRET ausente; aviso recusado.");
-    return new Response(JSON.stringify({ error: "Indisponível" }), { status: 503 });
+    logError("flowcredi-webhook", "FLOWCREDI_WEBHOOK_SECRET ausente; aviso recusado.");
+    return fail(503, "Indisponível");
   }
   const check = await signatureCheck(req, raw, secret);
   if (check !== "ok") {
     debugLog(`⛔ [FlowCredi Webhook] Assinatura recusada: ${check}`);
-    return new Response(JSON.stringify({ error: "Assinatura inválida" }), { status: 401 });
+    await alert("ASSINATURA_INVALIDA", "Alerta FlowCredi: aviso com assinatura inválida ⚠️",
+      `Aviso no webhook da FlowCredi recusado (assinatura ${check === "missing" ? "ausente" : "inválida"}). Se for a FlowCredi, confira o segredo em FLOWCREDI_WEBHOOK_SECRET.`);
+    return fail(401, "Assinatura inválida");
   }
   debugLog("✅ [FlowCredi Webhook] Assinatura válida.");
 
-  // 2) Corpo: só o processId interessa
+  // 2) Corpo: tipo do aviso e processId
   let event: Record<string, unknown> = {};
   try {
     event = JSON.parse(raw);
   } catch (_) {
-    return ok({ ignored: "json" });
+    return fail(400, "JSON inválido");
+  }
+  if (!event || typeof event !== "object" || Array.isArray(event)) return fail(400, "Aviso inválido");
+  if (String(event.type ?? "") !== EVENT_TYPE) {
+    debugLog(`🔕 [FlowCredi Webhook] Tipo de aviso ignorado: ${String(event.type ?? "").slice(0, 60)}`);
+    return ok({ ignored: "type" });
   }
   const data = (event?.data ?? {}) as Record<string, unknown>;
-  const processId = String(data.processId ?? "").trim();
-  if (!/^[\w-]{8,100}$/.test(processId)) return ok({ ignored: "processId" });
+  // A doc não define formato (o exemplo é "proc-1"): só não pode faltar
+  const processId = typeof data.processId === "string" || typeof data.processId === "number" ? String(data.processId).trim() : "";
+  if (!processId || processId.length > 200) return fail(400, "Aviso sem processId");
 
   // 3) Só processos nossos (criados pela Wallet com a FlowCredi)
   // `env`: ambiente da FlowCredi usado no envio (gravado por financial-gateway/persist-data.ts)
@@ -173,22 +219,18 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     where external_operation_id = ${processId} and partner_id = ${FLOWCREDI_PARTNER_ID}
     order by updated_at desc limit 1`;
   if (!sim) {
-    debugLog("🔕 [FlowCredi Webhook] processId desconhecido; ignorado.");
+    debugLog("🔕 [FlowCredi Webhook] Processo que não é nosso; recebido e ignorado.", { processId });
     return ok({ ignored: "unknown" });
   }
 
-  // 4) Retentativa do mesmo evento ou excesso de avisos → ignora
+  // 4) Retentativa do mesmo evento → ignora
   const eventId = String(event.id ?? "").slice(0, 100);
-  const [seen] = await sql`
-    select
-      count(*) filter (where raw_payload->'event'->>'id' = ${eventId}) as same_event,
-      count(*) filter (where created_at > now() - interval '1 hour') as last_hour
-    from simulation_updates
-    where simulation_id = ${sim.id} and raw_payload->>'source' = ${SOURCE}`;
-  if (eventId && Number(seen?.same_event) > 0) return ok({ ignored: "duplicate" });
-  if (Number(seen?.last_hour) >= MAX_CHECKS_PER_HOUR) {
-    debugLog("⚠️ [FlowCredi Webhook] Teto de consultas por hora atingido para o processo.");
-    return ok({ ignored: "throttled" });
+  if (eventId) {
+    const [seen] = await sql`
+      select 1 from simulation_updates
+      where simulation_id = ${sim.id} and raw_payload->>'source' = ${SOURCE} and raw_payload->'event'->>'id' = ${eventId}
+      limit 1`;
+    if (seen) return ok({ ignored: "duplicate" });
   }
 
   // 5) Fonte da verdade: Process Bank API, no mesmo ambiente para onde a proposta foi.
@@ -204,9 +246,17 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(15000),
   });
-  if (res.status === 403 || res.status === 404) {
-    debugLog(`🔕 [FlowCredi Webhook] Process Bank API ${res.status}; ignorado.`);
-    return ok({ ignored: `bank-api-${res.status}` });
+  if (res.status === 401 || res.status === 403) {
+    // Nosso token recusado: "deu erro" (a FlowCredi tenta de novo) e alerta para trocar o token
+    logError("flowcredi-webhook", `Process Bank API recusou o token (HTTP ${res.status}).`, { simulationId: sim.id, env });
+    await alert("TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Bancos ⚠️",
+      `A Process Bank API (${env}) respondeu HTTP ${res.status} com o token FLOWCREDI_API_KEY. Os status dos bancos não estão sendo atualizados até o token ser trocado.`,
+      { simulationId: sim.id });
+    return fail(503, "Indisponível");
+  }
+  if (res.status === 404) {
+    debugLog("🔕 [FlowCredi Webhook] Process Bank API 404 (processo não encontrado); ignorado.");
+    return ok({ ignored: "bank-api-404" });
   }
   if (!res.ok) throw new Error(`FLOWCREDI_BANK_API_ERROR: HTTP ${res.status}`); // 500 → a FlowCredi reenvia
   const body = await res.json().catch(() => ({}));
@@ -220,50 +270,40 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   // status; se nenhum banco tiver de-para, a simulação fica com o status que já tinha.
   const statusMap = await loadStatusMap();
   const mapped = banks
-    .map((b) => statusMap.get(String(b.status ?? "").trim()))
-    .filter((m): m is StatusMapRow => !!m);
+    .map((b) => {
+      const m = statusMap.get(String(b.status ?? "").trim());
+      return m ? { ...m, termMonths: b.termMonths ?? null, rate: b.annualNominalRate ?? null } : null;
+    })
+    .filter((m): m is StatusMapRow & { termMonths: number | null; rate: number | null } => !!m);
   const unknownCodes = Array.from(new Set(
     banks.map((b) => String(b.status ?? "").trim()).filter((c) => !statusMap.has(c)),
   ));
-  const winner = PRIORITY.map((p) => mapped.find((m) => m.status_id === p)).find(Boolean)
-    ?? mapped[0] ?? null;
+  const winner = pickWinner(mapped);
   const statusId = winner ? winner.status_id : Number(sim.status_id);
   const resultPartnerId = winner ? winner.id : sim.result_partner_id ?? null;
 
-  // 7) Grava só se o quadro mudou desde o último aviso
-  const [last] = await sql`
-    select simulation_details->'banks' as banks from simulation_updates
-    where simulation_id = ${sim.id} and raw_payload->>'source' = ${SOURCE}
-    order by created_at desc limit 1`;
-  const lastBanks = Array.isArray(last?.banks) ? snapshot(last.banks) : null;
-  const changed = !lastBanks || JSON.stringify(lastBanks) !== JSON.stringify(banks) || Number(sim.status_id) !== statusId;
-
-  // Código sem de-para: alerta interno (só quando o quadro mudou, para não repetir a cada aviso)
-  if (unknownCodes.length > 0 && changed) {
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
-    await sendSystemAlert(supabase, {
-      context: "flowcredi-webhook: STATUS_SEM_DEPARA",
-      subject: "Alerta FlowCredi: status de banco sem de-para ⚠️",
-      message: `Código(s) de status da FlowCredi sem linha em result_partner_types (partner_id 3): ${unknownCodes.join(", ")}. Cadastre o de-para para a simulação acompanhar esse banco.`,
-      simulationId: sim.id,
-      rawPayload: { processId, codigos: unknownCodes },
-    });
-  }
-
   const infra = await captureInfrastructure(req);
-  // Etapa do status (espelho de status_types.stage_id em STAGE_OF_STATUS; sem etapa própria →
-  // Proposta). [2026-12-21] Antes lia status_types, que o db_edge_worker não pode ler (500).
+  // Etapa do status (espelho de status_types.stage_id em STAGE_OF_STATUS; sem etapa própria → Proposta)
   const stageId = STAGE_OF_STATUS[statusId] ?? STAGE.PROPOSTA;
   const details = { processId, env, banks: fullBanks };
   const rawPayload = {
     source: SOURCE,
-    changed,
     // Aviso inteiro (envelope + data), como a FlowCredi mandou (item 50). `id` fica no topo:
     // é por ele que um reenvio do mesmo aviso é reconhecido.
     event: { ...event, id: eventId || null },
   };
 
-  await sql.begin(async (t: typeof sql) => {
+  // 7) Grava só se o quadro mudou. Lock por simulação: dois avisos ao mesmo tempo não gravam em dobro.
+  const changed: boolean = await sql.begin(async (t: typeof sql) => {
+    await t`select pg_advisory_xact_lock(hashtext(${"flowcredi-webhook:" + sim.id}))`;
+    const [last] = await t`
+      select simulation_details->'banks' as banks from simulation_updates
+      where simulation_id = ${sim.id} and raw_payload->>'source' = ${SOURCE}
+      order by created_at desc limit 1`;
+    const lastBanks = Array.isArray(last?.banks) ? snapshot(last.banks) : null;
+    const [cur] = await t`select status_id from simulations where id = ${sim.id}`;
+    const isChanged = !lastBanks || JSON.stringify(lastBanks) !== JSON.stringify(banks) || Number(cur?.status_id) !== statusId;
+    if (!isChanged) return false;
     await t`
       insert into simulation_updates (
         simulation_id, operation, status_id, stage_id, result_partner_id,
@@ -275,10 +315,16 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
         ${infra.device_type}, ${infra.operating_system},
         ${infra}::jsonb, ${details}::jsonb, ${rawPayload}::jsonb
       )`;
-    if (changed) {
-      await t`update simulations set status_id = ${statusId}, stage_id = ${stageId}, result_partner_id = ${resultPartnerId}, updated_at = now() where id = ${sim.id}`;
-    }
+    await t`update simulations set status_id = ${statusId}, stage_id = ${stageId}, result_partner_id = ${resultPartnerId}, updated_at = now() where id = ${sim.id}`;
+    return true;
   });
+
+  // Código sem de-para: alerta interno (só quando o quadro mudou, para não repetir a cada aviso)
+  if (unknownCodes.length > 0 && changed) {
+    await alert(`STATUS_SEM_DEPARA:${unknownCodes.join(",")}`, "Alerta FlowCredi: status de banco sem de-para ⚠️",
+      `Código(s) de status da FlowCredi sem linha em result_partner_types (partner_id 3): ${unknownCodes.join(", ")}. Cadastre o de-para para a simulação acompanhar esse banco.`,
+      { simulationId: sim.id, rawPayload: { processId, codigos: unknownCodes } });
+  }
 
   debugLog(`📬 [FlowCredi Webhook] ${changed ? "Status atualizado" : "Sem mudança"} (${banks.length} banco(s), status ${statusId}).`);
   return ok({ updated: changed });

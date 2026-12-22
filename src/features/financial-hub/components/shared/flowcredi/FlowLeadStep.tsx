@@ -1,10 +1,11 @@
 /**
  * @fileoverview Step 3 — Seus dados e aceites (Financiamento Imobiliário · FlowCredi)
- * @path src/features/financial-hub/components/products/flowcredi/FlowLeadStep.tsx
+ * @path src/features/financial-hub/components/shared/flowcredi/FlowLeadStep.tsx
  *
  * Tudo o que o lead da FlowCredi pede já está no cadastro (nome, CPF,
  * nascimento, celular, e-mail — somente leitura) ou veio da simulação (renda,
- * valor a financiar). Aqui o cliente revisa, marca os aceites da FlowCredi
+ * valor a financiar). A renda é opcional na simulação (item 21), mas a API de
+ * Processos exige `renda_mensal`: sem renda na simulação, ela é pedida aqui. Aqui o cliente revisa, marca os aceites da FlowCredi
  * (consent_configs) e envia a proposta (step SUBMIT_LEAD). O gateway recalcula
  * a condição escolhida e confere os aceites obrigatórios antes de enviar.
  */
@@ -12,6 +13,8 @@
 import { useMemo, useRef, useState } from "react";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
 import { DynamicConsents } from "@/features/financial-hub/components/layout/DynamicConsents";
@@ -42,6 +45,11 @@ const formatPhone = (v?: string) =>
     .replace(/^55(?=\d{10,11}$)/, "")
     .replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3");
 
+// Mesmas classes dos campos das jornadas FlowCredi (home-equity.types.ts)
+const inputClass =
+  "h-10 rounded-none bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-brand-accent font-semibold";
+const labelClass = "text-[11px] font-medium text-neutral-900 dark:text-neutral-100 uppercase tracking-wider font-sans";
+
 const Field = ({ label, value }: { label: string; value?: string }) => (
   <div className="min-w-0">
     <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
@@ -64,7 +72,9 @@ export function FlowLeadStep() {
 
   const [accepted, setAccepted] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(false);
+  const [income, setIncome] = useState<number>(0); // só quando a simulação foi feita sem renda
   const sending = useRef(false);
+  const needIncome = !(Number(inputs?.monthly_income) > 0);
 
   // Validação dos aceites (mesmo padrão de Veículos)
   const consentsValid = useMemo(() => {
@@ -90,7 +100,7 @@ export function FlowLeadStep() {
   }
 
   const handleSend = async () => {
-    if (!consentsValid || loading || sending.current) return;
+    if (!consentsValid || loading || sending.current || (needIncome && !(income > 0))) return;
     sending.current = true;
     setLoading(true);
     try {
@@ -116,7 +126,7 @@ export function FlowLeadStep() {
         partner_id: data.partner_id,
         step: "SUBMIT_LEAD",
         // mesmos inputs da simulação (imóveis: valor/prazo/renda; home equity: + dados do imóvel)
-        simulation_details: { ...inputs },
+        simulation_details: { ...inputs, ...(needIncome ? { monthly_income: income } : {}) },
         consents,
       };
       const result = await execute(() => callSimulation(payload, "SUBMIT_LEAD"));
@@ -164,6 +174,23 @@ export function FlowLeadStep() {
         <Field label="E-mail" value={entity?.email} />
       </div>
 
+      {needIncome && (
+        <div className="space-y-1 max-w-xs">
+          <Label htmlFor="flow-lead-income" className={labelClass}>
+            Renda bruta familiar
+          </Label>
+          <Input
+            id="flow-lead-income"
+            autoComplete="off"
+            inputMode="numeric"
+            placeholder="R$ 0,00"
+            value={income ? BRL(income) : ""}
+            onChange={(e) => setIncome(Number(e.target.value.replace(/\D/g, "") || "0") / 100)}
+            className={inputClass}
+          />
+        </div>
+      )}
+
       <div
         className={`transition-opacity duration-200 ${loading ? "pointer-events-none opacity-50" : "opacity-100"}`}
       >
@@ -184,7 +211,7 @@ export function FlowLeadStep() {
           type="button"
           size="lg"
           onClick={handleSend}
-          disabled={!consentsValid || loading}
+          disabled={!consentsValid || loading || (needIncome && !(income > 0))}
           className="h-12 w-full sm:w-auto sm:flex-1 rounded-none cta-gradient text-white font-bold shadow-xs transition-all active:scale-[0.98] disabled:opacity-50"
         >
           {loading ? (

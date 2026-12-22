@@ -27,7 +27,7 @@
  * 3. Regras — Valores, prazos e elegibilidade (LimitsRulesBuilder): min/max_property_value,
  *    min_vehicle_value, min_financed_amount, min_loan_amount, min_monthly_income,
  *    max_financing_percentage, max_loan_percentage, loan_percentage_by_type,
- *    min/max/default_term_months, term_step_months, min_loan_term_months,
+ *    min/max/default_term_months, term_step_months, min_loan_term_months, max_age_at_term_end_months,
  *    blocked_property_types, allowed_licensing_states, max_vehicle_age_years, fixed_bank,
  *    subcategory_limits, allow_private_events (aceita lote de evento privado; ausente = sim),
  *    visible_bank_conditions (condições exibidas por banco no financiamento imobiliário).
@@ -448,8 +448,8 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         {num("max_property_value", "Imóvel máximo", "Maior valor de imóvel aceito no financiamento imobiliário. Também limita os lotes mostrados na vitrine.")}
         {num("min_vehicle_value", "Veículo mínimo", "Crédito com carro (car equity): menor valor do carro dado em garantia.")}
         {num("min_financed_amount", "Financiado mínimo", "Financiamento imobiliário: menor valor que o cliente pode financiar. Vazio = R$ 10.000.")}
-        {num("min_loan_amount", "Crédito mínimo", "Home equity e car equity: menor valor de crédito que o cliente pode pedir. Vazio = R$ 1.000 no car equity.")}
-        {num("min_monthly_income", "Renda mínima", "Financiamento imobiliário: menor renda mensal aceita na simulação.")}
+        {num("min_loan_amount", "Crédito mínimo", "Home equity e car equity: menor valor de crédito que o cliente pode pedir. Vazio = R$ 1.000.")}
+        {num("min_monthly_income", "Renda mínima", "Financiamento imobiliário e home equity: menor renda mensal aceita. A renda é opcional; o mínimo vale quando o cliente informa.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Percentuais (%)</p>
       <div className="grid grid-cols-2 gap-2">
@@ -468,10 +468,11 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Prazos (meses)</p>
       <div className="grid grid-cols-3 gap-2">
         {num("min_term_months", "Mínimo", "Financiamento imobiliário: menor prazo, em meses. Vazio = 36.")}
-        {num("max_term_months", "Máximo", "Maior prazo, em meses (financiamento imobiliário, home equity e car equity; no car equity vazio = 70).")}
+        {num("max_term_months", "Máximo", "Maior prazo, em meses (financiamento imobiliário, home equity e car equity; no car equity vazio = 60).")}
         {num("default_term_months", "Padrão", "Prazo que já vem escolhido na simulação. Vazio = o prazo máximo.")}
         {num("term_step_months", "Passo", "De quantos em quantos meses o prazo muda no seletor. Vazio = 12.")}
         {num("min_loan_term_months", "Mínimo do crédito", "Home equity: menor prazo, em meses.")}
+        {num("max_age_at_term_end_months", "Idade no fim", "Imóveis e home equity: idade, em meses, em que o contrato precisa terminar (966 = 80 anos e 6 meses). Limita o prazo na tela e no servidor. Vazio = sem limite.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Elegibilidade</p>
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">

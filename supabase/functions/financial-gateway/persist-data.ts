@@ -177,7 +177,8 @@ async function persistCollateral(t: any, simulationId: string | number, payload:
       debt_amount: paid ? 0 : n(sim.outstanding_balance) ?? 0,
       city: str(sim.property_city),
       state: str(sim.property_state),
-      collateral_details: t.json({}),
+      // CEP do imóvel (sem coluna própria): fica no JSON de detalhes da garantia
+      collateral_details: t.json(str(sim.property_zip) ? { zip_code: str(sim.property_zip) } : {}),
     };
     const [existing] = await t`SELECT id FROM simulation_collateral_home WHERE simulation_id = ${simulationId} LIMIT 1`;
     if (existing) {

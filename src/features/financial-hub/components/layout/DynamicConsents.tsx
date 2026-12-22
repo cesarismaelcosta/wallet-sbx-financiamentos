@@ -1,7 +1,7 @@
 /**
  * @fileoverview Componente: DynamicConsents (Motor de Termos & Consentimentos LGPD)
  * @module components/financial
- * @path src/components/financial/DynamicConsents.tsx
+ * @path src/features/financial-hub/components/layout/DynamicConsents.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: COMPLIANCE, LGPD & NEUTRAL PURITY
@@ -25,7 +25,10 @@
  *    sublinhados técnicos offset para hyperlinks de conformidade legal.
  * 5. {Termos oficiais do parceiro}: link `type: "terms"` abre o texto oficial (API de termos
  *    em `terms_url`, termo `terms_type`) num modal. O texto é carregado ao montar e a versão
- *    exibida fica registrada (partner-terms.shownTermsVersion) para seguir junto com o aceite.
+ *    exibida fica registrada (partner-terms.shownTermsVersion) para seguir junto com o aceite
+ *    (obrigatória: sem ela o servidor não envia). Erro ao carregar → mostrado como veio
+ *    (ex.: "HTTP 500"). Texto do checkbox e do link: os oficiais do parceiro (checkboxLabel e
+ *    linkLabel da API), gravados em orchestrator_configs.consent_configs.
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -80,7 +83,7 @@ export function DynamicConsents({ configs, value, onChange }: DynamicConsentsPro
   // Termos oficiais por aceite (consent id → termo carregado)
   const [terms, setTerms] = useState<Record<string, PartnerTerm | null>>({});
   const [openTerm, setOpenTerm] = useState<{ title: string; consentId: string } | null>(null);
-  const [termsError, setTermsError] = useState(false);
+  const [termsError, setTermsError] = useState<string | null>(null); // erro da API de termos, como veio
 
   const termsKey = (configs ?? []).map((c) => `${c.id}:${c.terms_type ?? ""}:${termsUrlOf(c) ?? ""}`).join("|");
   useEffect(() => {
@@ -94,8 +97,8 @@ export function DynamicConsents({ configs, value, onChange }: DynamicConsentsPro
           if (term) rememberShownVersion(opt.id, term.version);
           if (alive) setTerms((prev) => ({ ...prev, [opt.id]: term }));
         })
-        .catch(() => {
-          if (alive) setTermsError(true);
+        .catch((err: unknown) => {
+          if (alive) setTermsError((err as Error | null)?.message || "erro desconhecido");
         });
     }
     return () => {
@@ -258,7 +261,11 @@ export function DynamicConsents({ configs, value, onChange }: DynamicConsentsPro
               <TermsMarkdown text={shownTerm.text} />
             ) : (
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                {termsError || shownTerm === null ? "Não foi possível carregar o texto agora. Tente novamente em instantes." : "Carregando..."}
+                {termsError
+                  ? `Não foi possível carregar o texto (${termsError}).`
+                  : shownTerm === null
+                    ? "Este termo não veio na API de termos da FlowCredi."
+                    : "Carregando..."}
               </p>
             )}
           </div>
@@ -269,7 +276,8 @@ export function DynamicConsents({ configs, value, onChange }: DynamicConsentsPro
 }
 
 // =========================================================================
-// [TEXTO DO TERMO]: Markdown simples (títulos #, listas -, **negrito**), sem HTML cru
+// [TEXTO DO TERMO]: Markdown simples (títulos #, listas -, **negrito**, linha --- e citação >),
+// sem HTML cru (o texto vem da API do parceiro e é renderizado só como texto React)
 // =========================================================================
 function inline(text: string): ReactNode[] {
   return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
@@ -278,12 +286,28 @@ function inline(text: string): ReactNode[] {
 }
 
 function TermsMarkdown({ text }: { text: string }) {
-  const blocks = text.replace(/\r\n/g, "\n").split(/\n{2,}/);
+  // Linha "---" vira um bloco próprio (separador), mesmo colada em outro parágrafo
+  const blocks = text.replace(/\r\n/g, "\n").replace(/^[ \t]*-{3,}[ \t]*$/gm, "\n\n---\n\n").split(/\n{2,}/);
   return (
     <div className="space-y-3 text-[13px] leading-relaxed text-neutral-700 dark:text-neutral-300">
       {blocks.map((block, i) => {
         const lines = block.split("\n").filter((l) => l.trim());
         if (lines.length === 0) return null;
+        if (lines.length === 1 && /^\s*-{3,}\s*$/.test(lines[0])) {
+          return <hr key={i} className="border-neutral-200 dark:border-neutral-800" />;
+        }
+        if (lines.every((l) => /^\s*>/.test(l))) {
+          return (
+            <blockquote key={i} className="border-l-2 border-neutral-300 dark:border-neutral-700 pl-3 text-neutral-600 dark:text-neutral-400">
+              {lines.map((l, j) => (
+                <Fragment key={j}>
+                  {j > 0 && <br />}
+                  {inline(l.replace(/^\s*>\s?/, ""))}
+                </Fragment>
+              ))}
+            </blockquote>
+          );
+        }
         const h = /^(#{1,6})\s+(.*)$/.exec(lines[0]);
         if (h && lines.length === 1) {
           const cls = h[1].length <= 1 ? "text-base" : h[1].length === 2 ? "text-[15px]" : "text-sm";

@@ -3,7 +3,7 @@
  * @path src/features/financial-hub/components/products/credit/home-equity/home-equity.manifest.ts
  *
  * 1. Seu imóvel · 2. Simulação · 3. Ofertas (Step3Offers) · 4. Seus dados e autorizações
- * (Step4PersonalData, envio do lead /cgi/lead) · 5. Proposta enviada (fora da régua).
+ * (Step4PersonalData, envio do processo CGI, POST /processos) · 5. Proposta enviada (fora da régua).
  */
 
 import { WizardManifest } from "@/features/financial-hub/components/shared/manifest.types";

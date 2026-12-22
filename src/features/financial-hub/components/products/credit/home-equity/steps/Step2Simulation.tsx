@@ -3,7 +3,8 @@
  * @path src/features/financial-hub/components/products/credit/home-equity/steps/Step2Simulation.tsx
  *
  * Valor do crédito (até 60% do imóvel menos o saldo devedor), prazo (até 240 meses,
- * limitado pela idade: o contrato termina até 80 anos e 6 meses) e renda bruta familiar.
+ * limitado pela idade: rules.max_age_at_term_end_months) e renda bruta familiar
+ * (opcional; sem ela, a tela de envio pede, porque a API de Processos exige).
  * Envia todos os inputs (imóvel + crédito) ao gateway (step EXECUTE_SIMULATION) e
  * avança para "Ofertas disponíveis" (FlowOffersStep), como em imóveis.
  */
@@ -39,7 +40,8 @@ export function Step2Simulation() {
   const maxCredit = Math.max(MIN_CREDIT, maxCreditOf(propertyValue, balance, maxPct));
   const termStep = Number(rules.term_step_months ?? 12);
   const ruleMaxTerm = Number(rules.max_term_months ?? 240);
-  // Prazo máximo pela idade: o contrato precisa terminar até 80 anos e 6 meses (966 meses).
+  // Prazo máximo pela idade: o contrato precisa terminar até rules.max_age_at_term_end_months
+  // (idade em meses; homol 966 = 80 anos e 6 meses). Sem a chave, sem limite. O servidor confere igual.
   const birth = data.birth_date ? new Date(`${String(data.birth_date).slice(0, 10)}T00:00:00Z`) : null;
   const today = new Date();
   const ageMonths =
@@ -48,7 +50,8 @@ export function Step2Simulation() {
         (today.getUTCMonth() - birth.getUTCMonth()) -
         (today.getUTCDate() < birth.getUTCDate() ? 1 : 0)
       : 0;
-  const ageMaxTerm = Math.floor((966 - ageMonths) / termStep) * termStep;
+  const ageLimit = Number(rules.max_age_at_term_end_months ?? 0);
+  const ageMaxTerm = ageLimit > 0 ? Math.floor((ageLimit - ageMonths) / termStep) * termStep : Infinity;
   const maxTerm = Math.max(termStep, Math.min(ruleMaxTerm, ageMaxTerm));
 
   const [credit, setCredit] = useState<number>(Math.min(saved.requested_value ?? maxCredit, maxCredit));
@@ -77,7 +80,7 @@ export function Step2Simulation() {
   }, [termStep, maxTerm]);
 
   const current: FlowInputs = { ...saved, requested_value: credit, installments: term, monthly_income: income };
-  const canSimulate = propertyValue > 0 && credit >= MIN_CREDIT && credit <= maxCredit && income > 0 && !loading;
+  const canSimulate = propertyValue > 0 && credit >= MIN_CREDIT && credit <= maxCredit && !loading; // renda opcional (item 21)
 
   const handleSimulate = async () => {
     if (!canSimulate || sending.current) return;

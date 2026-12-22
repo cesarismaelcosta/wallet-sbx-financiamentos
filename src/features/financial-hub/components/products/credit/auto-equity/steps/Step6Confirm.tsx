@@ -1,8 +1,8 @@
 /**
  * @fileoverview Tela final — Solicitação enviada (Car Equity · FlowCredi)
- * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step5Confirm.tsx
+ * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step6Confirm.tsx
  *
- * Mesma estrutura do Step5Confirm do Auto Equity: título, ilustração, frase com
+ * Tela de conclusão (padrão das jornadas): título, ilustração, frase com
  * o e-mail do cadastro e ações (Voltar ao início + WhatsApp, quando configurado).
  *
  * @author César Ismael Pereira da Costa
@@ -15,7 +15,7 @@ import { ArrowLeft } from "lucide-react";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import type { FlowWizardData } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 
-export function Step5Confirm() {
+export function Step6Confirm() {
   const { state, update, goTo } = useWizard<FlowWizardData>();
   const { resolvedTheme } = useTheme();
   const nightMode = resolvedTheme === "dark";

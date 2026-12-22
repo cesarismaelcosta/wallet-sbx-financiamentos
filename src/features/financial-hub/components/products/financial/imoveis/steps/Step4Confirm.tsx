@@ -2,7 +2,7 @@
  * @fileoverview Tela final — Solicitação enviada (Financiamento Imobiliário · FlowCredi)
  * @path src/features/financial-hub/components/products/financial/imoveis/steps/Step4Confirm.tsx
  *
- * Mesma estrutura do Step5Confirm do Auto Equity (título, ilustração, frase com
+ * Mesma estrutura do Step6Confirm do Auto Equity (título, ilustração, frase com
  * o e-mail do cadastro), com o lote e o link "Ver oferta original na Superbid"
  * como no Step2Confirm de Veículos. Ações: Voltar + WhatsApp (quando configurado).
  *

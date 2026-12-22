@@ -27,7 +27,7 @@ import { ThumbsUp, Sparkles, Calculator, Hourglass } from "lucide-react";
 const steps = [
   {
     t: "Informe o veículo",
-    d: "Cadastre os dados do veículo que vai ficar em garantia e quanto você precisa.",
+    d: "Cadastre o veículo que vai ficar em garantia, diga quanto você precisa e veja as condições.",
     i: <ThumbsUp className="h-6 w-6 text-neutral-400 shrink-0" strokeWidth={1.5} />,
   },
   {

@@ -2,16 +2,18 @@
  * @fileoverview Manifesto da Jornada de Car Equity (FlowCredi)
  * @path src/features/financial-hub/components/products/credit/auto-equity/auto-equity.manifest.ts
  *
- * 1. Seu veículo · 2. Seu crédito · 3. Sua renda · 4. Seus dados e autorizações (envio do lead)
- * · 5. Solicitação enviada. A FlowCredi não tem simulador de auto: os dados seguem no lead (/auto/lead).
+ * 1. Seu veículo · 2. Seu crédito (simulação CGA) · 3. Ofertas (FlowOffersStep) · 4. Sua renda
+ * · 5. Seus dados e autorizações (envio do processo CGA) · 6. Solicitação enviada (fora da régua).
+ * [21/12/2026] Antes não havia simulação: o simulador da FlowCredi aceita tipoCredito "CGA".
  */
 
 import { WizardManifest } from "@/features/financial-hub/components/shared/manifest.types";
 import { Step1Vehicle } from "./steps/Step1Vehicle";
 import { Step2Credit } from "./steps/Step2Credit";
-import { Step3Income } from "./steps/Step3Income";
-import { Step4PersonalData } from "./steps/Step4PersonalData";
-import { Step5Confirm } from "./steps/Step5Confirm";
+import { Step3Offers } from "./steps/Step3Offers";
+import { Step4Income } from "./steps/Step4Income";
+import { Step5PersonalData } from "./steps/Step5PersonalData";
+import { Step6Confirm } from "./steps/Step6Confirm";
 
 export const AutoEquityManifest: WizardManifest = {
   meta: {
@@ -31,16 +33,21 @@ export const AutoEquityManifest: WizardManifest = {
         description: "Escolha o valor, as parcelas e o motivo do crédito.",
       },
       3: {
+        label: "Ofertas",
+        title: "Ofertas disponíveis",
+        description: "", // frase com o valor e o prazo é montada no próprio FlowOffersStep
+      },
+      4: {
         label: "Sua renda",
         title: "Sua renda e ocupação",
         description: "Essas informações ajudam a buscar a melhor condição para você.",
       },
-      4: {
+      5: {
         label: "Seus dados",
         title: "Seus dados e autorizações",
         description: "Confira seus dados e autorize o envio da solicitação.",
       },
-      5: {
+      6: {
         // Passo de conclusão fora da régua (sem label)
         title: "Solicitação enviada",
         description: "",
@@ -50,8 +57,9 @@ export const AutoEquityManifest: WizardManifest = {
   steps: {
     1: Step1Vehicle,
     2: Step2Credit,
-    3: Step3Income,
-    4: Step4PersonalData,
-    5: Step5Confirm,
+    3: Step3Offers,
+    4: Step4Income,
+    5: Step5PersonalData,
+    6: Step6Confirm,
   },
 };

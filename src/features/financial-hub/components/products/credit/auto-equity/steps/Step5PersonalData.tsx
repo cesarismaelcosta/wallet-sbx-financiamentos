@@ -1,6 +1,6 @@
 /**
  * @fileoverview Dados pessoais — Car Equity · FlowCredi
- * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step4PersonalData.tsx
+ * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step5PersonalData.tsx
  *
  * Step da jornada. A tela é compartilhada entre os produtos FlowCredi
  * (shared/flowcredi/FlowLeadStep.tsx); o produto é resolvido por data.flowProduct.
@@ -10,6 +10,6 @@
 
 import { FlowLeadStep } from "@/features/financial-hub/components/shared/flowcredi/FlowLeadStep";
 
-export function Step4PersonalData() {
+export function Step5PersonalData() {
   return <FlowLeadStep />;
 }

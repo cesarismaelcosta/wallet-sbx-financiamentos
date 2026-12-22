@@ -286,7 +286,8 @@ export async function processSimulation(
 
       // 🏠🚗 FLOWCREDI — por produto: 1 Financiamento Imobiliário, 6 Home Equity, 7 Car Equity.
       // step EXECUTE_SIMULATION: simular (com as parcelas da melhor condição de cada banco) · SUBMIT_LEAD: enviar o lead.
-      // Car Equity não tem simulação: o lead é a primeira chamada, então o simulation_id nasce aqui (vai no refId).
+      // Todos simulam antes do envio (Car Equity desde 21/12/2026). Se o envio chegar sem simulação
+      // anterior, o simulation_id nasce aqui (vai no refId).
       {
         const FLOW_BY_PRODUCT: Record<number, typeof processFlowcrediMortgage> = {
           1: processFlowcrediMortgage,
@@ -303,7 +304,7 @@ export async function processSimulation(
           flow = await processFlow(payload, resolvedConfig.rules ?? {}, step, { ip: infra?.ip_address, userAgent: infra?.user_agent });
         } catch (err: unknown) {
           // Erro de validação (mensagem amigável) não vira registro; falha do parceiro sim.
-          // Envio sem simulação anterior (Car Equity): a falha cria o registro (como o cartão).
+          // Envio sem simulação anterior: a falha cria o registro (como o cartão).
           if (!isFlowBusinessError(err) && (!isNewSimulation || step === 'SUBMIT_LEAD')) {
             gatewayResult = buildFallbackResult(err);
             const detail = (err as { detail?: unknown } | null)?.detail;

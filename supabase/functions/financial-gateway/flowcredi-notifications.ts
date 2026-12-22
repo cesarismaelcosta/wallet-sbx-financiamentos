@@ -2,7 +2,8 @@
  * E-mails das simulações da FlowCredi (um módulo por parceiro, como fandi-notifications.ts).
  * @path supabase/functions/financial-gateway/flowcredi-notifications.ts
  *
- * Produtos: "mortgage" (Financiamento Imobiliário) e "home_equity" (Crédito com garantia de imóvel).
+ * Produtos: "mortgage" (Financiamento Imobiliário), "home_equity" (Crédito com garantia de imóvel) e
+ * "auto_equity" (Crédito com garantia de veículo, desde 21/12/2026: mesmo layout do home equity).
  * Enviados a cada simulação com condições. Mostram os mesmos cards do site (um por banco: logo,
  * tabela e taxa, 1ª e última parcela). Imóveis traz o botão "Consultar oferta" (oferta da Superbid);
  * home equity não tem oferta. Logos via CID (anexos do bucket `logos`).
@@ -31,7 +32,7 @@ function storagePathOf(url?: string | null): string | null {
  * @param payload payload hidratado (entity, offer, event, page_configs)
  * @param values valores da simulação (imóvel, financiado, prazo)
  */
-export type FlowEmailProduct = "mortgage" | "home_equity";
+export type FlowEmailProduct = "mortgage" | "home_equity" | "auto_equity";
 
 export function generateUserEmailNotificationHtml(
   product: FlowEmailProduct,
@@ -40,6 +41,8 @@ export function generateUserEmailNotificationHtml(
   values: { valorImovel: number; valorFinanciado: number; prazo: number; imovelTexto?: string },
 ): EmailTemplateResult {
   const isMortgage = product === "mortgage";
+  const isAuto = product === "auto_equity";
+  const bem = isAuto ? "veículo" : "imóvel"; // bem em garantia (ou o imóvel financiado)
   const fontStack = "'Inter', Arial, sans-serif";
   const ink = "#171717";
   const slate = "#525252";
@@ -59,7 +62,10 @@ export function generateUserEmailNotificationHtml(
   const loteTexto = esc(
     payload.offer?.offer_id ? `${payload.offer.offer_id} | ${payload.offer.offer_description || ""}` : payload.offer?.offer_description || "",
   );
-  const entrada = Math.max(0, values.valorImovel - values.valorFinanciado);
+  // Entrada = a que a FlowCredi devolveu (imóvel − subsídio − financiado), quando é a mesma em
+  // todas as condições do e-mail; se o subsídio muda por banco, o texto geral não mostra entrada.
+  const entradas = consults.map((c: FlowConsultation) => c.details?.valorEntrada);
+  const entrada = entradas.length > 0 && entradas.every((v) => typeof v === "number" && v === entradas[0]) ? (entradas[0] as number) : null;
 
   const attachments: EmailTemplateResult["attachments"] = [{ content_id: "logo-wallet", storage_path: "logos/wallet-sbx-header-email.png" }];
 
@@ -87,7 +93,7 @@ export function generateUserEmailNotificationHtml(
     const nome = !isMortgage
       ? `<div style="font-size:13px; font-weight:600; color:${ink};">${isPos(d) ? "Pós-fixado" : "Pré-fixado"} · ${d.tabela === "SAC" ? "SAC" : "Price"}</div>`
       : path ? "" : `<div style="font-size:13px; font-weight:600; color:${ink};">${esc(d.banco)}</div>`;
-    const sac = d.tabela === "SAC" || !isMortgage; // home equity: 1ª e última em todos (o seguro varia e o pós tem IPCA)
+    // 1ª e última parcela em todos os produtos: no Price o seguro varia e a parcela muda (item 27)
     return `
       <td class="col" width="50%" valign="top" style="padding:${i % 2 === 0 ? "0 5px 10px 0" : "0 0 10px 5px"};">
         <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background:${surfaceAlt}; border:1px solid ${borderCard};">
@@ -106,14 +112,13 @@ export function generateUserEmailNotificationHtml(
           <tr><td style="padding:10px 16px;">
             <table width="100%" border="0" cellspacing="0" cellpadding="0"><tr>
               <td width="50%" valign="top">
-                <div style="font-size:10px; font-weight:500; text-transform:uppercase; letter-spacing:0.8px; color:${muted};">${sac ? "1ª parcela" : "Parcela fixa"}</div>
+                <div style="font-size:10px; font-weight:500; text-transform:uppercase; letter-spacing:0.8px; color:${muted};">1ª parcela</div>
                 <div style="font-size:13px; font-weight:700; color:${blue}; margin-top:2px;">${BRL(d.primeiraParcela)}</div>
               </td>
-              ${sac ? `
               <td width="50%" valign="top">
                 <div style="font-size:10px; font-weight:500; text-transform:uppercase; letter-spacing:0.8px; color:${muted};">Última parcela</div>
                 <div style="font-size:13px; font-weight:500; color:${slate}; margin-top:2px;">${BRL(d.ultimaParcela)}</div>
-              </td>` : ""}
+              </td>
             </tr></table>
           </td></tr>
         </table>
@@ -173,13 +178,13 @@ export function generateUserEmailNotificationHtml(
         <img src="cid:logo-wallet" alt="Wallet SBX" width="640" height="76" style="display: block; border: 0; width: 100%; max-width: 640px; height: auto; font-family: Arial, Helvetica, sans-serif; font-size: 20px; font-weight: 700; line-height: 76px; color: #1d1d1b;" />
       </td></tr>
       <tr><td style="padding:36px 32px;">
-        <h3 style="font-size:16px; font-weight:700; color:${ink}; text-transform:uppercase; letter-spacing:-0.3px; margin:0 0 8px 0;">${isMortgage ? "Simulação de financiamento imobiliário" : "Simulação de crédito com garantia de imóvel"}</h3>
+        <h3 style="font-size:16px; font-weight:700; color:${ink}; text-transform:uppercase; letter-spacing:-0.3px; margin:0 0 8px 0;">${isMortgage ? "Simulação de financiamento imobiliário" : `Simulação de crédito com garantia de ${bem}`}</h3>
         <p style="font-size:13px; line-height:1.6; margin:0 0 20px 0; color:${slate};">
           Olá <b style="color:${ink}; font-weight:600;">${nomeCliente}</b>,<br>
           ${isMortgage
             ? `Aqui estão as condições dos principais bancos para o imóvel que você simulou na Superbid.<br>
           <span style="color:${ink}; font-weight:600;">Confira o imóvel e prepare seu lance.</span>`
-            : `Aqui estão as condições dos principais bancos para o crédito com garantia do seu imóvel.<br>
+            : `Aqui estão as condições dos principais bancos para o crédito com garantia do seu ${bem}.<br>
           <span style="color:${ink}; font-weight:600;">Vamos seguir com a análise de crédito?</span>`}
         </p>
 
@@ -187,14 +192,14 @@ export function generateUserEmailNotificationHtml(
           <tr><td style="padding:16px 20px;">
             ${isMortgage && eventoTexto ? `<div style="font-size:13px; color:${slate}; margin-bottom:4px;"><b style="color:${ink}; font-weight:600;">Evento:</b> ${eventoTexto}</div>` : ""}
             ${isMortgage ? `<div style="font-size:13px; color:${slate}; margin-bottom:4px;"><b style="color:${ink}; font-weight:600;">Lote:</b> ${loteTexto}</div>` : ""}
-            ${!isMortgage && values.imovelTexto ? `<div style="font-size:13px; color:${slate}; margin-bottom:4px;"><b style="color:${ink}; font-weight:600;">Imóvel:</b> ${esc(values.imovelTexto)}</div>` : ""}
-            <div style="font-size:13px; color:${slate};"><b style="color:${ink}; font-weight:600;">Valor do imóvel:</b> <b style="color:${ink};">${BRL(values.valorImovel)}</b></div>
+            ${!isMortgage && values.imovelTexto ? `<div style="font-size:13px; color:${slate}; margin-bottom:4px;"><b style="color:${ink}; font-weight:600;">${isAuto ? "Veículo" : "Imóvel"}:</b> ${esc(values.imovelTexto)}</div>` : ""}
+            <div style="font-size:13px; color:${slate};"><b style="color:${ink}; font-weight:600;">Valor do ${bem}:</b> <b style="color:${ink};">${BRL(values.valorImovel)}</b></div>
           </td></tr>
         </table>
 
         <p style="font-size:13px; color:${slate}; margin:0 0 10px 0;">
           ${isMortgage
-            ? `<b style="color:${ink};">${BRL(entrada)}</b> de entrada + <b style="color:${ink};">${BRL(values.valorFinanciado)}</b> financiados em <b style="color:${ink};">${values.prazo} meses</b>`
+            ? `${entrada !== null ? `<b style="color:${ink};">${BRL(entrada)}</b> de entrada + ` : ""}<b style="color:${ink};">${BRL(values.valorFinanciado)}</b> financiados em <b style="color:${ink};">${values.prazo} meses</b>`
             : `<b style="color:${ink};">${BRL(values.valorFinanciado)}</b> de crédito em <b style="color:${ink};">${values.prazo} meses</b>`}${tabelas ? `, tabela ${esc(tabelas)}` : ""}.
         </p>
 
@@ -204,7 +209,9 @@ export function generateUserEmailNotificationHtml(
         ${htmlParceria}
 
         <p style="margin-top:24px; font-size:12px; color:${muted}; line-height:1.6; text-align:left;">
-          * Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do imóvel pelo banco. Não são garantia de aprovação. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos a menor taxa de cada banco, que pode depender do seu relacionamento com ele. ${isMortgage ? "ITBI, registro e avaliação do imóvel não estão incluídos." : "No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."}
+          ${isAuto
+            ? "* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do veículo. Não são garantia de aprovação. As taxas podem mudar na análise."
+            : `* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do imóvel pelo banco. Não são garantia de aprovação. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos as condições de cada banco. As taxas podem mudar na análise do banco. ${isMortgage ? "ITBI, registro e avaliação do imóvel não estão incluídos." : "No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."}`}
         </p>
       </td></tr>
       <tr><td style="background-color:${surfaceAlt}; padding:20px 32px; border-top:1px solid ${line}; text-align:center;">

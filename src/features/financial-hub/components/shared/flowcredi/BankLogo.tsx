@@ -1,6 +1,6 @@
 /**
  * @fileoverview Logo do banco (Financiamento Imobiliário · FlowCredi)
- * @path src/features/financial-hub/components/products/flowcredi/BankLogo.tsx
+ * @path src/features/financial-hub/components/shared/flowcredi/BankLogo.tsx
  *
  * Usado nos blocos de ofertas (Step2Offers) e na gaveta de detalhes.
  */

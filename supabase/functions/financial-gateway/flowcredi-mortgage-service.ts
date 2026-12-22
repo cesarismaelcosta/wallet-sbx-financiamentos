@@ -29,7 +29,7 @@ import { SimulationResponse, SimulationPayload, SimulationFinancials, Entity, Of
 import { debugLog } from "../_shared/logger.ts";
 import {
   FlowAction, FlowSimRequest, FlowRules, FlowNotification, FlowClient,
-  businessError, num, resolveFlowAction, birthDateOf, assertPF, assertRequiredConsents,
+  businessError, num, optionalIncome, assertTermByAge, resolveFlowAction, birthDateOf, assertPF, assertRequiredConsents,
   flowEnv, flowPrincipal, flowRefId, consentFlags, compact,
   simulateConditions, detailCondition, sendLead, leadConsult, maskLead,
 } from "./flowcredi-service.ts";
@@ -37,7 +37,11 @@ import { generateUserEmailNotificationHtml } from "./flowcredi-notifications.ts"
 
 const PRODUCT_LABEL = "O financiamento imobiliário";
 
-/** Padrões da jornada quando `rules` não informa (mínimos a confirmar com a FlowCredi). */
+/**
+ * Padrões da jornada quando `rules` não informa. SEM FONTE: nem a doc nem os e-mails da FlowCredi
+ * trazem esses números (a doc só tem um exemplo de catálogo com 80% e 36 a 420 meses). A confirmar
+ * com a FlowCredi; o limite real por banco/produto está em GET /tipos-credito/{tipo}/bancos/{banco}/produtos.
+ */
 const DEFAULTS = {
   max_financing_percentage: 90, // LTV máximo do simulador (residencial)
   min_financed_amount: 10000,
@@ -46,8 +50,9 @@ const DEFAULTS = {
 };
 
 /**
- * Limites por subcategoria da oferta (rules.subcategory_limits), política da FlowCredi:
- * residencial 90% / 420 meses; sala comercial 70% / 120; terreno urbano 70% / 240.
+ * Limites por subcategoria da oferta (rules.subcategory_limits). Os valores da configuração
+ * (ex.: residencial 90% / 420 meses; sala comercial 70% / 120; terreno urbano 70% / 240) estão
+ * SEM FONTE escrita da FlowCredi; a confirmar.
  * Chave "*" = subcategoria não listada (limite conservador).
  */
 function subcategoryLimits(offer: Offer, rules: FlowRules): Partial<FlowRules> {
@@ -108,10 +113,11 @@ export function buildSimRequest(payload: SimulationPayload, rules: FlowRules): F
   if (!(prazo >= num(r.min_term_months) && prazo <= num(r.max_term_months))) {
     throw businessError(`O prazo deve ficar entre ${r.min_term_months} e ${r.max_term_months} meses.`);
   }
+  assertTermByAge(birth, prazo, r.max_age_at_term_end_months);
 
-  // Sem renda mínima fixa: cada condição traz `rendaMinima` (30% de comprometimento com a 1ª parcela)
-  const renda = num(sim.monthly_income);
-  if (!(renda > 0)) throw businessError("Informe sua renda mensal.");
+  // Renda opcional (doc do simulador; item 21). Cada condição traz a `rendaMinima` dela; a renda
+  // mínima configurada (rules.min_monthly_income) vale quando o cliente informa a renda (item 70).
+  const renda = optionalIncome(sim.monthly_income, r.min_monthly_income);
 
   const { uf: ufRaw } = offerCityUf(offer);
   const req: FlowSimRequest = { valorImovel, prazo, valorFinanciado, dataNascimento: birth, tipoCredito: "Financiamento", renda, env: flowEnv(payload) };
@@ -136,7 +142,7 @@ export function buildMortgageProcess(payload: SimulationPayload, req: FlowSimReq
     participantes: [flowPrincipal(payload, PRODUCT_LABEL, Number(req.renda))],
     dados_imovel: compact({
       estado_imovel: /^[A-Z]{2}$/.test(uf) ? uf : "",
-      cidade_imovel: cidade && !/n[aã]o informado/i.test(cidade) ? cidade : "",
+      cidade_imovel: cidade && cidade.length <= 100 && !/n[aã]o informado/i.test(cidade) ? cidade : "", // doc: até 100
     }),
   };
 }

@@ -1,6 +1,6 @@
 /**
  * @fileoverview Gaveta "Detalhar" (Financiamento Imobiliário · FlowCredi)
- * @path src/features/financial-hub/components/products/flowcredi/DetailSheet.tsx
+ * @path src/features/financial-hub/components/shared/flowcredi/DetailSheet.tsx
  *
  * Abre a partir de um bloco de ofertas, sem chamada ao gateway: as parcelas mês a mês
  * (`installment_schedule`) já vêm na resposta da simulação para a condição do card.
@@ -170,7 +170,9 @@ export function DetailSheet({
   propertyValue,
 }: DetailSheetProps) {
   const { execute } = useSafeCall();
-  const isHomeEquity = flowProductOf(data) === "home_equity";
+  const product = flowProductOf(data);
+  const isEquity = product !== "mortgage"; // home e car equity
+  const isAuto = product === "auto_equity";
   const keyOf = (x: FlowCondition) => `${x.idProduto}|${x.seguradora?.id ?? ""}`;
   const [current, setCurrent] = useState<FlowCondition | null>(null); // condição em exibição
   const [schedules, setSchedules] = useState<Record<string, FlowParcela[]>>({}); // parcelas já carregadas (só na tela)
@@ -183,7 +185,7 @@ export function DetailSheet({
   useEffect(() => {
     if (!open || !condition) return;
     setCurrent(condition);
-    // Tudo o que já veio na simulação (home equity: as 4 condições) abre sem nova chamada
+    // Tudo o que já veio na simulação (home equity: todas as condições devolvidas) abre sem nova chamada
     setSchedules({ ...(knownSchedules ?? {}), ...(schedule.length ? { [keyOf(condition)]: schedule } : {}) });
     setLoading(false);
     setError(null);
@@ -229,7 +231,10 @@ export function DetailSheet({
   };
 
   const parcelas: FlowParcela[] = c ? schedules[keyOf(c)] ?? [] : [];
-  const financed = inputs?.requested_value ?? 0;
+  // Valores que a FlowCredi devolveu para a condição; simulações antigas (sem os campos) → os pedidos
+  const financed = c?.valorFinanciado ?? inputs?.requested_value ?? 0;
+  const entrada = c?.valorEntrada ?? Math.max(0, propertyValue - financed);
+  const prazo = c?.prazo ?? inputs?.installments;
   const totalPago = parcelas.reduce((sum, p) => sum + p.parcelaTotal, 0);
   // Amortização, Juros, MIP, DFI, Tarifa: no computador sempre; no celular a composição
   // aparece numa linha extra ao tocar no mês.
@@ -266,14 +271,14 @@ export function DetailSheet({
       >
         <SheetHeader className="px-5 sm:px-7 py-5 border-b border-neutral-200 dark:border-neutral-800 text-left">
           <div className="flex items-center gap-3.5 pr-8">
-            {c && !isHomeEquity && <BankLogo src={c.logoUrl} alt={c.banco} size="lg" />}
+            {c && !isEquity && <BankLogo src={c.logoUrl} alt={c.banco} size="lg" />}
             <div className="min-w-0 flex-1">
               <SheetTitle className="text-lg font-bold text-neutral-900 dark:text-neutral-100 tracking-tight">
-                {c ? (isHomeEquity ? conditionLabel(c, "home_equity") : c.banco) : "Detalhes"}
+                {c ? (isEquity ? conditionLabel(c, "home_equity") : c.banco) : "Detalhes"}
               </SheetTitle>
               {/* Imóveis: o nome da condição já aparece na seleção (fica só para leitor de tela) */}
-              <SheetDescription className={isHomeEquity ? "text-xs text-neutral-500 dark:text-neutral-400 truncate" : "sr-only"}>
-                {c ? (isHomeEquity ? rateLabel(c, "home_equity") : conditionLabel(c, "mortgage")) : ""}
+              <SheetDescription className={isEquity ? "text-xs text-neutral-500 dark:text-neutral-400 truncate" : "sr-only"}>
+                {c ? (isEquity ? rateLabel(c, "home_equity") : conditionLabel(c, "mortgage")) : ""}
               </SheetDescription>
             </div>
             {c && (
@@ -288,7 +293,7 @@ export function DetailSheet({
           {c && options.length > 1 && (
             <div className="pt-5">
               <p className="text-[10px] uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-1.5">
-                {isHomeEquity ? "Outras condições" : `Condições do ${c.banco}`}
+                {isEquity ? "Outras condições" : `Condições do ${c.banco}`}
               </p>
               <DragStrip>
                 {options.map((o) => {
@@ -318,10 +323,10 @@ export function DetailSheet({
                         </>
                       )}
                       <span className="relative block text-xs font-semibold text-neutral-900 dark:text-neutral-100 whitespace-nowrap">
-                        {conditionLabel(o, isHomeEquity ? "home_equity" : "mortgage")}
+                        {conditionLabel(o, isEquity ? "home_equity" : "mortgage")}
                       </span>
                       <span className="relative block text-[11px] text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
-                        {isHomeEquity ? rateLabel(o, "home_equity") : `${pct(o.taxaJurosAnual)} a.a.`} · {BRL(o.primeiraParcela)}
+                        {isEquity ? rateLabel(o, "home_equity") : `${pct(o.taxaJurosAnual)} a.a.`} · {BRL(o.primeiraParcela)}
                       </span>
                     </button>
                   );
@@ -332,34 +337,34 @@ export function DetailSheet({
 
           {c && (
             <div className="pt-5 space-y-3">
-              <div className={`grid grid-cols-1 ${isHomeEquity ? "sm:grid-cols-[1.15fr_1.25fr_1fr]" : "sm:grid-cols-[1.3fr_1fr_1fr]"} gap-2.5`}>
-                <Tile main label="1ª parcela" value={BRL(c.primeiraParcela)} sub={isHomeEquity ? "com seguros (MIP e DFI) e tarifa" : "a maior do contrato · com MIP e DFI"} />
+              <div className={`grid grid-cols-1 ${isEquity ? "sm:grid-cols-[1.15fr_1.25fr_1fr]" : "sm:grid-cols-[1.3fr_1fr_1fr]"} gap-2.5`}>
+                <Tile main label="1ª parcela" value={BRL(c.primeiraParcela)} sub={isAuto ? undefined : isEquity ? "com seguros (MIP e DFI) e tarifa" : "a maior do contrato · com MIP e DFI"} />
                 <Tile
-                  label={c.tabela === "SAC" || isHomeEquity ? "Última parcela" : "Parcela fixa"}
-                  value={BRL(c.tabela === "SAC" || isHomeEquity ? c.ultimaParcela : c.primeiraParcela)}
+                  label="Última parcela"
+                  value={BRL(c.ultimaParcela)}
                   sub={
-                    isHomeEquity
+                    isEquity
                       ? c.tabela === "SAC"
                         ? "parcelas diminuem mês a mês"
                         : "juros e amortização iguais; o seguro varia"
                       : c.tabela === "SAC"
                         ? "a menor do contrato"
-                        : "todas iguais"
+                        : "juros e amortização iguais; o seguro varia"
                   }
                 />
-                {isHomeEquity ? (
+                {isEquity ? (
                   <Tile label="Juros" value={rateLabel(c, "home_equity")} sub={`${pct(c.taxaJurosAnual)} ao ano`} />
                 ) : (
                   <Tile label="Juros" value={`${pct(c.taxaJurosAnual)} a.a.`} sub={`${pct(c.taxaJurosMensal)} ao mês`} />
                 )}
               </div>
               <div
-                className={`grid grid-cols-2 ${isHomeEquity ? "sm:grid-cols-4" : "sm:grid-cols-5"} border border-neutral-200 dark:border-neutral-800 divide-x divide-y sm:divide-y-0 divide-neutral-200 dark:divide-neutral-800`}
+                className={`grid grid-cols-2 ${isEquity ? "sm:grid-cols-4" : "sm:grid-cols-5"} border border-neutral-200 dark:border-neutral-800 divide-x divide-y sm:divide-y-0 divide-neutral-200 dark:divide-neutral-800`}
               >
-                <Fact label="Imóvel" value={BRL(propertyValue)} />
-                {!isHomeEquity && <Fact label="Entrada" value={BRL(Math.max(0, propertyValue - financed))} />}
-                <Fact label={isHomeEquity ? "Crédito" : "Financiado"} value={BRL(financed)} />
-                <Fact label="Prazo" value={`${inputs?.installments ?? "—"} meses`} />
+                <Fact label={isAuto ? "Veículo" : "Imóvel"} value={BRL(propertyValue)} />
+                {!isEquity && <Fact label="Entrada" value={BRL(entrada)} />}
+                <Fact label={isEquity ? "Crédito" : "Financiado"} value={BRL(financed)} />
+                <Fact label="Prazo" value={`${prazo ?? "—"} meses`} />
                 <Fact label="Renda mínima" value={BRL(c.rendaMinima)} />
               </div>
             </div>
@@ -537,8 +542,14 @@ export function DetailSheet({
                 </table>
               </div>
               <p className="mt-3 text-[11px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
-                Valores de referência. MIP varia com a idade e o saldo devedor;{" "}
-                {isHomeEquity ? "registro e avaliação do imóvel não estão incluídos." : "ITBI, registro e avaliação do imóvel não estão incluídos."}
+                {isAuto ? (
+                  "Valores de referência, sujeitos à análise de crédito e do veículo."
+                ) : (
+                  <>
+                    Valores de referência. MIP varia com a idade e o saldo devedor;{" "}
+                    {isEquity ? "registro e avaliação do imóvel não estão incluídos." : "ITBI, registro e avaliação do imóvel não estão incluídos."}
+                  </>
+                )}
               </p>
             </div>
           )}

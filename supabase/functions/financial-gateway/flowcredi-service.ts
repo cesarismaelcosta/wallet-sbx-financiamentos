@@ -7,7 +7,8 @@
  * (inputs, validação e corpo do lead).
  *
  * --- SIMULADOR (OpenAPI "Calculadora de Financiamento Imobiliário", POST /simulador) ---
- * tipoCredito "Financiamento" (imóveis) ou "CGI" (home equity).
+ * tipoCredito "Financiamento" (imóveis), "CGI" (home equity) ou "CGA" (car equity; no CGA o
+ * valorImovel é o valor do veículo, como no exemplo "cga" da doc).
  * Request obrigatório: valorImovel, prazo (meses), valorFinanciado, dataNascimento
  * (yyyy-mm-dd), tipoCredito. Opcionais: banco, idProduto, idSeguradora,
  * retornarParcelas, renda, uf.
@@ -16,15 +17,25 @@
  *   - `parcelas` só volta com retornarParcelas=true E uma simulação no retorno
  * Response: array (404 = nenhuma simulação). Sempre a API real (simular não cria lead).
  *
- * --- PROCESSOS (Process API, substitui a Preamble API descontinuada) ---
+ * --- PROCESSOS (Process API) ---
  * POST {process-api}/processos · Bearer FLOWCREDI_API_KEY (token do Portal Parceiro).
  * produto FINANCIAMENTO | CGI | CGA; titular em participantes[] (um PRINCIPAL).
- * 201 → processo criado · 200 + existingProcessReturned → processo já existente (mesmo CPF e
- * produto em até 7 dias). Os dois são sucesso; o processoId vai em external_operation_id.
+ * 201 → processo criado; o processoId vai em external_operation_id. 400 (dados inválidos), 409
+ * (processo já existe ou CPF duplicado) e demais erros → "Falha" com a `message` da FlowCredi
+ * como veio (padrão Fandi) e `code`/`details` em raw.detail.process. [2026-12-21] Antes aceitava
+ * 200 + existingProcessReturned, que não existe na doc (em homol só houve 201).
  *
  * --- TERMOS (Terms Acceptance API) ---
- * POST {terms-service}/acceptances/batch com CPF, versões aceitas, IP e user-agent do cliente.
- * Falha aqui não impede o envio do processo (fica registrada no raw).
+ * POST {terms-service}/acceptances/batch com CPF, tipo e versão de cada termo aceito (versão
+ * obrigatória na doc: sem ela o envio para antes), IP e user-agent do cliente e metadata.refId
+ * (só quando há simulação). Sucesso: 201 (gravado) ou 200 (já existia; doc: idempotente); 207 só
+ * quando todos os itens vêm "ok"/"alreadyAccepted". Sem sucesso, o processo NÃO é criado e o
+ * cliente vê a `message` da FlowCredi como veio (padrão Fandi).
+ *
+ * --- ALERTAS (sendSystemAlert, e-mail interno, como a Fandi) [21/12/2026] ---
+ * Token recusado (401/403 na API de Termos ou de Processos) e proposta recusada por dado
+ * inválido (400 na API de Processos: mensagem e `code`; os `details` ficam só no raw). O webhook alerta
+ * assinatura inválida e token recusado na API de Bancos.
  *
  * --- AMBIENTE ---
  * orchestrator_configs.integration_details.partner_environment: "staging" | "production"
@@ -33,8 +44,11 @@
 
 import { Consultation, Entity, SimulationPayload, JourneyRules } from "../_shared/types.ts";
 import { STATUS } from "../_shared/types.ts";
-import { debugLog } from "../_shared/logger.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
 import { sql } from "../_shared/db.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendSystemAlert } from "../_shared/alert.ts";
+import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 // =========================================================================
 // CONFIGURAÇÃO
@@ -65,8 +79,8 @@ export function flowEnv(payload: SimulationPayload): FlowEnv {
 }
 
 /**
- * fetch com nova tentativa em 429 (limite de 120 chamadas/min por parceiro), com espera
- * progressiva (0,5s, 1s, 2s). Respeita Retry-After quando vier.
+ * fetch com nova tentativa em 429 (muitas chamadas), com espera progressiva (0,5s, 1s, 2s).
+ * Respeita Retry-After quando vier. A doc da FlowCredi não cita limite nem 429: é só proteção.
  */
 async function flowFetch(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   const waits = [500, 1000, 2000];
@@ -95,7 +109,7 @@ export const STATUS_LEAD_SENT = STATUS.ENVIADO; // Lead · Enviado
 // TIPOS
 // =========================================================================
 
-export type FlowTipoCredito = "Financiamento" | "CGI";
+export type FlowTipoCredito = "Financiamento" | "CGI" | "CGA";
 export type FlowTabela = "SAC" | "PRICE";
 export type FlowAction = "SIMULATE" | "DETAIL" | "LEAD";
 
@@ -168,6 +182,8 @@ export interface FlowRules extends JourneyRules {
   max_property_value?: number;
   min_loan_amount?: number;
   min_loan_term_months?: number;
+  /** Idade (em meses) em que o contrato precisa terminar (homol 966 = 80a6m). Sem a chave, sem limite. */
+  max_age_at_term_end_months?: number;
   /** Imóveis: limites por subcategoria da oferta ("*" = não listada). */
   subcategory_limits?: Record<string, Partial<Pick<FlowRules, "max_financing_percentage" | "max_term_months" | "min_term_months">>>;
   /** Home equity: % máximo do imóvel por tipo (sem chave: max_loan_percentage). */
@@ -205,6 +221,10 @@ export interface FlowConditionDetails {
   rendaMinima: number;
   rendaSuficiente?: boolean | null;
   valorSubsidio: number;
+  /** Valores devolvidos pela FlowCredi para esta condição (a tela mostra estes, não os pedidos). */
+  valorEntrada: number;
+  valorFinanciado: number;
+  prazo: number;
   uf: string;
   regiao: string;
   /** Exibida ao cliente (rules.visible_bank_conditions). false → só gravada. */
@@ -226,7 +246,6 @@ export interface FlowClient {
 /** Resultado do envio: processo criado (ou já existente) e o registro dos aceites. */
 export interface FlowLeadResult {
   processoId: string | null;
-  existing: boolean;
   status: number;
   terms: { ok: boolean; status?: number; error?: string; detail?: unknown };
 }
@@ -277,6 +296,34 @@ export const num = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) ? n : NaN;
 };
+
+/**
+ * Renda do cliente (opcional no simulador, doc): sem renda → undefined (não vai ao simulador).
+ * Informada e com renda mínima configurada (rules.min_monthly_income) → precisa atingir o mínimo.
+ */
+export function optionalIncome(value: unknown, minIncome: unknown): number | undefined {
+  const renda = Math.round(num(value) * 100) / 100;
+  if (!(renda > 0)) return undefined;
+  const min = num(minIncome);
+  if (min > 0 && renda < min) throw businessError(`A renda informada deve ser de pelo menos R$ ${min.toLocaleString("pt-BR")}.`);
+  return renda;
+}
+
+/**
+ * Prazo máximo pela idade (item 69): o contrato precisa terminar até rules.max_age_at_term_end_months
+ * (idade em meses). Mesma conta da tela. Sem a chave, sem limite.
+ */
+export function assertTermByAge(birthIso: string, prazo: number, limitMonths: unknown): void {
+  const limit = num(limitMonths);
+  if (!(limit > 0)) return;
+  const b = new Date(`${birthIso}T00:00:00Z`);
+  const t = new Date();
+  const age = (t.getUTCFullYear() - b.getUTCFullYear()) * 12 + (t.getUTCMonth() - b.getUTCMonth()) - (t.getUTCDate() < b.getUTCDate() ? 1 : 0);
+  const max = limit - age;
+  if (prazo > max) {
+    throw businessError(max > 0 ? `Pela sua idade, o prazo máximo é de ${max} meses.` : "Pela sua idade, não é possível contratar este crédito.");
+  }
+}
 
 export const toBRDate = (iso: string) => {
   const [y, m, d] = iso.slice(0, 10).split("-");
@@ -364,15 +411,20 @@ export function flowPrincipal(payload: SimulationPayload, productLabel: string, 
   const cpf = onlyDigits(entity.document);
   const telefone = onlyDigits(entity.phone).replace(/^55(?=\d{10,11}$)/, "");
   if (cpf.length !== 11) throw businessError(`${productLabel} está disponível apenas para pessoa física.`);
-  if (!entity.name || !entity.email || telefone.length < 10) {
+  // Limites da doc (Process API): nome 3 a 200, e-mail até 200, telefone (11) 99999-9999 (DDD + 8 ou 9 dígitos)
+  const nome = String(entity.name ?? "").trim();
+  const email = String(entity.email ?? "").trim();
+  if (nome.length < 3 || nome.length > 200 || !email || email.length > 200 || !/^\d{10,11}$/.test(telefone)) {
     throw businessError("Complete nome, e-mail e celular no seu cadastro para enviar a proposta.");
   }
+  // A renda é opcional no simulador, mas a API de Processos exige renda_mensal do titular (item 21)
+  if (!(renda > 0)) throw businessError("Informe sua renda bruta familiar para enviar a proposta.");
   return {
     tipo_participante: "PRINCIPAL",
     tipo_pessoa: "PF",
     documento: fmtCpf(cpf),
-    nome: String(entity.name).trim(),
-    email: String(entity.email).trim(),
+    nome,
+    email,
     telefone: fmtPhone(telefone),
     data_nascimento: toBRDate(birthDateOf(payload)),
     renda_mensal: renda,
@@ -389,7 +441,7 @@ type TermsConsentInput = ConsentInput & { terms_version?: unknown };
 /**
  * Aceites de termos do parceiro marcados pelo cliente. O tipo vem da configuração do servidor
  * (consent_configs[].terms_type) e a versão é a exibida na tela (terms_version, do texto
- * oficial carregado da API de termos). Sem versão exibida → vai sem versão (vale a ativa).
+ * oficial carregado da API de termos). Sem versão exibida → `version` ausente: sendLead não envia.
  */
 function acceptedTerms(payload: SimulationPayload): { type: string; version?: number }[] {
   const configs: { id?: string | number; terms_type?: string }[] = Array.isArray(payload.consent_configs) ? payload.consent_configs : [];
@@ -480,8 +532,9 @@ async function loadInstitutions(items: FlowSimItem[]): Promise<Map<string, Insti
 
 /** Converte uma simulação da FlowCredi em uma linha de consulta (simulation_consults). */
 /**
- * Parcela exibida = parcela cheia da tabela (com MIP, DFI e tarifa), não a da lista: a lista
- * pode vir com outra seguradora (orientação da FlowCredi, item 3.2).
+ * 1ª e última parcela = as da tabela mês a mês (parcelaTotal, com MIP, DFI e tarifa). Pela doc
+ * são os mesmos valores de primeiraParcela/ultimaParcela; a tabela é pedida com a mesma
+ * condição (banco + produto + seguradora), então não troca a condição.
  */
 function applySchedule(consult: FlowConsultation, schedule: FlowParcela[]) {
   consult.installment_schedule = schedule;
@@ -532,9 +585,12 @@ function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSel
       dfi: it.dfi,
       tac: it.tac,
       rendaMinima: it.rendaMinima,
-      // Renda informada atende a renda mínima desta condição (30% de comprometimento)?
+      // Renda informada atende a renda mínima desta condição (`rendaMinima` da FlowCredi)?
       rendaSuficiente: renda && it.rendaMinima ? renda >= it.rendaMinima : null,
       valorSubsidio: it.valorSubsidio,
+      valorEntrada: it.valorEntrada,
+      valorFinanciado: it.valorFinanciado,
+      prazo: it.prazo,
       uf: it.uf,
       regiao: it.regiao,
       visivel,
@@ -583,17 +639,22 @@ function bestByBank(items: FlowSimItem[]): FlowSimItem[] {
   return [...best.values()];
 }
 
+/** Mesma condição: banco + produto + seguradora (a seguradora só é comparada quando foi pedida). */
+const sameCondition = (it: FlowSimItem, want: { banco: string; idProduto: string; idSeguradora?: string }) =>
+  it.banco === want.banco && it.idProduto === want.idProduto && (!want.idSeguradora || it.seguradora?.id === want.idSeguradora);
+
 /**
  * Parcelas mês a mês das condições escolhidas, em paralelo. A FlowCredi só devolve
- * `parcelas` com retornarParcelas e um único resultado (banco + idProduto + idSeguradora).
- * Falha numa chamada → aquele banco fica sem parcelas (não derruba a simulação).
+ * `parcelas` com retornarParcelas e um único resultado: por isso vai banco + idProduto +
+ * idSeguradora (sem a seguradora, um produto com mais de uma seguradora volta em várias linhas).
+ * Falha numa chamada, ou retorno de outra condição → aquele banco fica sem parcelas
+ * (não derruba a simulação; a condição com outra seguradora/banco é descartada).
  */
 async function loadSchedules(req: FlowSimRequest, picks: FlowSimItem[]): Promise<Map<FlowSimItem, FlowParcela[]>> {
   const out = new Map<FlowSimItem, FlowParcela[]>();
   const results = await Promise.allSettled(
     picks.map((it) =>
-      // Sem idSeguradora: cada produto já tem a sua seguradora vinculada (orientação da FlowCredi)
-      flowSimulate({ ...req, banco: it.banco, idProduto: it.idProduto, retornarParcelas: true }),
+      flowSimulate({ ...req, banco: it.banco, idProduto: it.idProduto, idSeguradora: it.seguradora?.id || undefined, retornarParcelas: true }),
     ),
   );
   results.forEach((r, i) => {
@@ -607,11 +668,13 @@ async function loadSchedules(req: FlowSimRequest, picks: FlowSimItem[]): Promise
       debugLog("⚠️ [FlowCredi] Parcelas não vieram:", { banco: it.banco, idProduto: it.idProduto, itens: r.value.length });
       return;
     }
-    if (one.banco !== it.banco || one.idProduto !== it.idProduto) {
-      debugLog("⚠️ [FlowCredi] Parcelas: retorno não bate com a condição pedida:", {
-        pedido: { banco: it.banco, idProduto: it.idProduto },
-        retorno: { banco: one.banco, idProduto: one.idProduto },
+    if (!sameCondition(one, { banco: it.banco, idProduto: it.idProduto, idSeguradora: it.seguradora?.id })) {
+      // Outra condição no retorno: descarta (não mostra parcelas de outro banco/produto/seguradora)
+      debugLog("⚠️ [FlowCredi] Parcelas descartadas: retorno de outra condição:", {
+        pedido: { banco: it.banco, idProduto: it.idProduto, idSeguradora: it.seguradora?.id },
+        retorno: { banco: one.banco, idProduto: one.idProduto, idSeguradora: one.seguradora?.id },
       });
+      return;
     }
     out.set(it, one.parcelas);
   });
@@ -658,14 +721,26 @@ export async function simulateConditions(
     if (schedule) applySchedule(consult, schedule);
     return consult;
   });
+  // Condição principal (item 62) na frente: a simulação grava a primeira `is_selected`
+  // (persist-data). Entre as exibidas, a de maior prazo e, nele, a menor taxa de juros
+  // (provisório: o critério pedido é o CET, que a FlowCredi não informa).
+  const mainIdx = consults.reduce((best, c, i) => {
+    if (!c.is_selected) return best;
+    if (best < 0) return i;
+    const a = consults[best], b = c as FlowConsultation, aa = a as FlowConsultation;
+    const longer = Number(b.installments ?? 0) - Number(aa.installments ?? 0);
+    const cheaper = Number(aa.details?.taxaJurosAnual ?? Infinity) - Number(b.details?.taxaJurosAnual ?? Infinity);
+    return longer > 0 || (longer === 0 && cheaper > 0) ? i : best;
+  }, -1);
+  if (mainIdx > 0) consults.unshift(...consults.splice(mainIdx, 1));
   return { consults, count: items.length };
 }
 
-/** Condição pedida pela gaveta de detalhe (banco + produto + seguradora). */
-function readSelection(payload: SimulationPayload): { banco: string; idProduto: string } {
+/** Condição pedida pela gaveta de detalhe (banco + produto + seguradora, quando a tela manda). */
+function readSelection(payload: SimulationPayload): { banco: string; idProduto: string; idSeguradora?: string } {
   const s = payload?.simulation_details?.selected ?? {};
   const pick = (v: unknown) => (typeof v === "string" && v.trim().length > 0 && v.length <= 120 ? v.trim() : "");
-  const sel = { banco: pick(s.banco), idProduto: pick(s.idProduto) };
+  const sel = { banco: pick(s.banco), idProduto: pick(s.idProduto), idSeguradora: pick(s.idSeguradora) || undefined };
   if (!sel.banco || !sel.idProduto) throw businessError("Condição inválida.");
   return sel;
 }
@@ -674,15 +749,17 @@ function readSelection(payload: SimulationPayload): { banco: string; idProduto: 
 export async function detailCondition(payload: SimulationPayload, req: FlowSimRequest): Promise<Consultation> {
   const sel = readSelection(payload);
   if (req.banco && sel.banco !== req.banco) throw businessError("Condição indisponível.");
-  const items = await flowSimulate({ ...req, banco: sel.banco, idProduto: sel.idProduto, retornarParcelas: true });
-  const one: FlowSimItem | undefined = items.length === 1 ? items[0] : items.find((x) => x.banco === sel.banco && x.idProduto === sel.idProduto);
-  if (!one || !Array.isArray(one.parcelas) || one.parcelas.length === 0) {
+  const items = await flowSimulate({ ...req, banco: sel.banco, idProduto: sel.idProduto, idSeguradora: sel.idSeguradora, retornarParcelas: true });
+  // Só a condição pedida: retorno de outro banco/produto/seguradora é descartado (erro na tela)
+  const one: FlowSimItem | undefined = items.find((x) => sameCondition(x, sel));
+  if (!one) {
+    debugLog("⚠️ [FlowCredi] DETAIL descartado: retorno de outra condição:", {
+      pedido: sel, retorno: items.map((x) => ({ banco: x.banco, idProduto: x.idProduto, idSeguradora: x.seguradora?.id })),
+    });
     throw businessError("Não foi possível carregar as parcelas desta condição.");
   }
-  if (one.banco !== sel.banco || one.idProduto !== sel.idProduto) {
-    debugLog("⚠️ [FlowCredi] DETAIL: retorno não bate com a condição pedida:", {
-      pedido: sel, retorno: { banco: one.banco, idProduto: one.idProduto },
-    });
+  if (!Array.isArray(one.parcelas) || one.parcelas.length === 0) {
+    throw businessError("Não foi possível carregar as parcelas desta condição.");
   }
   const consult: FlowConsultation = toConsult(one, req.valorImovel, STATUS_OK, true, null, undefined, req.renda);
   applySchedule(consult, one.parcelas);
@@ -693,7 +770,7 @@ export async function detailCondition(payload: SimulationPayload, req: FlowSimRe
 // LEADS
 // =========================================================================
 
-/** Registra os aceites na API de Termos. Não lança: quem chama decide (sendLead exige 201). */
+/** Registra os aceites na API de Termos. Não lança: quem chama decide (sendLead exige ok). */
 async function registerTerms(env: FlowEnv, token: string, payload: SimulationPayload, client: FlowClient): Promise<FlowLeadResult["terms"]> {
   const items = acceptedTerms(payload);
   const cpf = onlyDigits((payload.entity as Entity)?.document);
@@ -710,17 +787,19 @@ async function registerTerms(env: FlowEnv, token: string, payload: SimulationPay
         ip: client.ip,
         userAgent: client.userAgent,
         channel: "wallet-sbx",
-        metadata: { refId: flowRefId(payload) ?? null },
+        // metadata: só textos (doc); sem simulação não vai refId
+        ...(flowRefId(payload) ? { metadata: { refId: flowRefId(payload) } } : {}),
       }),
       signal: AbortSignal.timeout(15000),
     });
     const body = await res.json().catch(() => ({}));
-    // 201: todos gravados · 207: gravação parcial (o retorno diz item a item o que falhou)
+    // 201: gravados · 200: já existiam (idempotente, doc) · 207: item a item ("ok"/"alreadyAccepted" = aceito)
     const detail = stripPersonal(body);
-    if (res.status === 201) return { ok: true, status: res.status, detail };
+    if (res.status === 201 || res.status === 200) return { ok: true, status: res.status, detail };
     if (res.status === 207) {
+      if (refusedTerms(detail).length === 0) return { ok: true, status: res.status, detail };
       debugLog("⚠️ [FlowCredi Termos] Aceites gravados parcialmente:", { enviados: items, retorno: detail });
-      return { ok: false, status: res.status, detail };
+      return { ok: false, status: res.status, error: String(body?.message ?? ""), detail };
     }
     debugLog("⚠️ [FlowCredi Termos] Aceites não registrados:", { status: res.status, retorno: detail });
     return { ok: false, status: res.status, error: String(body?.message ?? ""), detail };
@@ -739,11 +818,27 @@ function refusedTerms(detail: unknown): { type: unknown; status: unknown }[] {
     .map((r) => ({ type: r?.type ?? null, status: r?.status ?? null }));
 }
 
+/** Alerta interno da FlowCredi. Falha no alerta não muda o resultado do envio. */
+async function flowAlert(payload: SimulationPayload, kind: string, subject: string, message: string, rawPayload: unknown) {
+  try {
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
+    await sendSystemAlert(supabase, {
+      context: `flowcredi-service: ${kind}`, subject, message,
+      visitId: payload.visit_id || null, visitUpdateId: payload.visit_update_id || null,
+      simulationId: payload.simulation_id || null, simulationUpdateId: payload.simulation_update_id || null,
+      rawPayload,
+    });
+  } catch (err: unknown) {
+    logError("flowcredi-service: alerta", err, { kind });
+  }
+}
+
 /**
- * Registra os aceites na API de Termos e, só com 201, cria o processo (POST /processos).
- * Aceites não registrados (207, erro ou sem resposta) → lança sem criar o processo (vira
- * "Falha" com o retorno dos termos em `detail`). Processo: 201 e 200 (existingProcessReturned)
- * são sucesso; erro da API → lança (vira "Falha"); 400 traz os campos faltantes no log.
+ * Registra os aceites na API de Termos e, só com eles aceitos, cria o processo (POST /processos).
+ * Termo aceito sem a versão exibida → para antes (erro de validação). Aceites não registrados
+ * (207 com recusa, erro ou sem resposta) → lança sem criar o processo (vira "Falha" com o retorno
+ * dos termos em `detail`), com a `message` da FlowCredi como veio. Processo: só 201 é sucesso
+ * (doc); qualquer outro → lança com a `message` da FlowCredi e `code`/`details` em `detail.process`.
  */
 export async function sendLead(
   payload: SimulationPayload,
@@ -753,11 +848,27 @@ export async function sendLead(
   const env = flowEnv(payload);
   const token = flowToken();
 
+  // Versão é obrigatória na API de Termos: sem a versão exibida (texto não carregou), não envia
+  if (acceptedTerms(payload).some((t) => !t.version)) {
+    throw businessError("Os termos da FlowCredi não carregaram na tela. Recarregue a página e aceite de novo.");
+  }
+
   // Aceites antes do processo: sem a autorização registrada na FlowCredi, o processo não é criado
   const terms = await registerTerms(env, token, payload, client);
   debugLog(`📝 [FlowCredi Termos] ${terms.status ?? "sem resposta"}`, terms.ok ? "" : { recusados: refusedTerms(terms.detail), erro: terms.error ?? null });
   if (!terms.ok) {
-    const err = new Error("Não foi possível registrar seus aceites na FlowCredi. Tente novamente em instantes.") as Error & { detail?: unknown };
+    // Mensagem da FlowCredi como veio (padrão Fandi); sem mensagem, o que aconteceu
+    const msg = terms.error && terms.status
+      ? terms.error
+      : terms.status
+        ? `FlowCredi respondeu HTTP ${terms.status} ao registrar os aceites.`
+        : `Não foi possível registrar os aceites na FlowCredi${terms.error ? ` (${terms.error})` : ""}.`;
+    if (terms.status === 401 || terms.status === 403) {
+      await flowAlert(payload, "TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Termos ⚠️",
+        `A API de Termos (${env}) respondeu HTTP ${terms.status} com o token FLOWCREDI_API_KEY. Nenhuma proposta está sendo enviada.`,
+        { status: terms.status, env });
+    }
+    const err = new Error(msg) as Error & { detail?: unknown };
     err.detail = { terms: { status: terms.status ?? null, refused: refusedTerms(terms.detail), error: terms.error ?? null } };
     throw err;
   }
@@ -770,17 +881,26 @@ export async function sendLead(
     body: JSON.stringify(body),
   }, 20000);
   const resp = await res.json().catch(() => ({}));
-  if (res.status === 400) {
-    debugLog("⚠️ [FlowCredi Processos] Validação:", { message: resp?.message, missingFields: resp?.missingFields });
-    const missing = Array.isArray(resp?.missingFields) ? ` (${resp.missingFields.join(", ")})` : "";
-    throw new Error(`FLOWCREDI_PROCESS_VALIDATION: ${resp?.message ?? resp?.error ?? "dados inválidos"}${missing}`);
-  }
-  if (res.status !== 201 && res.status !== 200) {
-    throw new Error(`FLOWCREDI_PROCESS_ERROR: HTTP ${res.status} ${resp?.message ?? ""}`.trim());
+  if (res.status !== 201) {
+    // Erro da Process API (doc: { message, code, details }). Mensagem como veio, igual à Fandi
+    // (409 = processo já existe ou CPF duplicado); code e details vão para o raw (detail.process).
+    debugLog(`⚠️ [FlowCredi Processos] HTTP ${res.status}:`, { code: resp?.code ?? null, message: resp?.message ?? null });
+    if (res.status === 401 || res.status === 403) {
+      await flowAlert(payload, "TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Processos ⚠️",
+        `A API de Processos (${env}) respondeu HTTP ${res.status} com o token FLOWCREDI_API_KEY. Nenhuma proposta está sendo criada.`,
+        { status: res.status, env });
+    } else if (res.status === 400) {
+      await flowAlert(payload, "PROPOSTA_DADO_INVALIDO", "Alerta FlowCredi: proposta recusada por dado inválido ⚠️",
+        String(resp?.message || "A API de Processos respondeu HTTP 400."),
+        { status: 400, produto: body.produto ?? null, code: resp?.code ?? null }); // details ficam só no raw (podem ter dados do cliente)
+    }
+    const err = new Error(String(resp?.message || `FlowCredi respondeu HTTP ${res.status} ao criar o processo.`)) as Error & { detail?: unknown };
+    err.detail = { process: { status: res.status, code: resp?.code ?? null, details: resp?.details ?? null } };
+    throw err;
   }
 
-  const processoId = resp?.processoId ?? resp?.processo?.processoId ?? resp?.id ?? null;
-  return { processoId: processoId ? String(processoId) : null, existing: resp?.existingProcessReturned === true, status: res.status, terms };
+  const processoId = resp?.processoId ?? null; // a doc só tem processoId
+  return { processoId: processoId ? String(processoId) : null, status: res.status, terms };
 }
 
 /** Linha de consulta do lead enviado (Lead · Enviado, sem banco). `processoId` → external_operation_id. */

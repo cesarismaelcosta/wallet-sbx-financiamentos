@@ -1,6 +1,6 @@
 /**
  * @fileoverview Monitor de Simulações (Backoffice Otimizado)
- * @path src/routes/backoffice/simulations.lazy.tsx
+ * @path src/routes/backoffice.simulations.lazy.tsx
  *
  * ============================================================================
  * [ARQUITETURA, CLEAN ARCHITECTURE & PERFORMANCE]

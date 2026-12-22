@@ -2,10 +2,13 @@
  * FLOWCREDI · CRÉDITO COM GARANTIA DE VEÍCULO (CAR EQUITY / CGA)
  * @path supabase/functions/financial-gateway/flowcredi-auto-equity-service.ts
  *
- * @description Jornada de Car Equity com a FlowCredi (parceiro 3, produto 7). A FlowCredi não tem
- * simulador de auto: a jornada tem uma única ação.
+ * @description Jornada de Car Equity com a FlowCredi (parceiro 3, produto 7). Mesmas três ações de
+ * imóveis e home equity [21/12/2026: antes só havia o envio]:
  *
- *  LEAD (SUBMIT_LEAD): valida as entradas, confere os aceites e cria o processo CGA (POST /processos).
+ *  1. SIMULATE  (EXECUTE_SIMULATION): simulador com tipoCredito "CGA" (valorImovel = valor do veículo,
+ *               como no exemplo da doc); todas as condições exibidas, com as parcelas. Persiste e envia e-mail.
+ *  2. DETAIL    (EXECUTE_SIMULATION com `simulation_details.selected`): parcelas de outra condição (só leitura).
+ *  3. LEAD      (SUBMIT_LEAD): valida as entradas, confere os aceites e cria o processo CGA (POST /processos).
  *
  * --- ENTRADAS (simulation_details, digitadas pelo cliente; como no site da FlowCredi + mínimo do PDF) ---
  * vehicle_plate, vehicle_state (UF), vehicle_year (fabricação), vehicle_value, vehicle_owner (bool),
@@ -16,7 +19,7 @@
  *
  * --- LIMITES ---
  * Em `rules` (sem a chave, vale o padrão): crédito até max_loan_percentage % do veículo (padrão 100)
- * menos o saldo devedor; crédito mínimo min_loan_amount; prazo até max_term_months (padrão 70, nas
+ * menos o saldo devedor; crédito mínimo min_loan_amount; prazo até max_term_months (padrão 60, nas
  * parcelas da lista TERMS). Elegibilidade: max_vehicle_age_years, allowed_licensing_states,
  * min_vehicle_value. FlowCredi (26/11/2026): LTV até 120%, até 60 meses, todas as UFs (licenciamento),
  * veículo a partir de R$ 10 mil e crédito a partir de R$ 5 mil.
@@ -30,14 +33,15 @@
  * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
  */
 
-import { SimulationResponse, SimulationPayload, SimulationFinancials } from "../_shared/types.ts";
+import { SimulationResponse, SimulationPayload, SimulationFinancials, Entity } from "../_shared/types.ts";
 import { debugLog } from "../_shared/logger.ts";
 import {
-  FlowAction, FlowSimRequest, FlowRules, FlowClient,
-  businessError, num, resolveFlowAction, birthDateOf, assertPF, assertRequiredConsents,
-  flowPrincipal, flowRefId, consentFlags, entityAddress, fmtCep, compact,
-  sendLead, leadConsult, maskLead,
+  FlowAction, FlowSimRequest, FlowRules, FlowClient, FlowNotification,
+  businessError, num, optionalIncome, assertTermByAge, resolveFlowAction, birthDateOf, assertPF, assertRequiredConsents,
+  flowEnv, flowPrincipal, flowRefId, consentFlags, entityAddress, fmtCep, compact,
+  simulateConditions, detailCondition, sendLead, leadConsult, maskLead,
 } from "./flowcredi-service.ts";
+import { generateUserEmailNotificationHtml } from "./flowcredi-notifications.ts";
 
 const PRODUCT_LABEL = "O crédito com garantia de veículo";
 
@@ -69,15 +73,19 @@ function eligibility(rules: FlowRules | null | undefined) {
     minValue: r.min_vehicle_value ? Number(r.min_vehicle_value) : null,
     maxPct: r.max_loan_percentage ? Number(r.max_loan_percentage) : 100,
     minCredit: r.min_loan_amount ? Number(r.min_loan_amount) : 1,
-    maxTerm: r.max_term_months ? Number(r.max_term_months) : 70,
+    maxTerm: r.max_term_months ? Number(r.max_term_months) : 60, // e-mail FlowCredi 26/11: até 60 meses
   };
 }
 
-export function buildAutoEquityLead(payload: SimulationPayload, rules: FlowRules = {}) {
+/**
+ * Veículo e crédito (Steps 1 e 2): validados na simulação e de novo no envio. Devolve o pedido
+ * do simulador (CGA) e os dados do veículo usados no processo.
+ */
+export function buildAutoEquityInputs(payload: SimulationPayload, rules: FlowRules = {}) {
   const elig = eligibility(rules);
   const sim: SimulationFinancials = payload.simulation_details || ({} as SimulationFinancials);
   assertPF(payload, PRODUCT_LABEL);
-  birthDateOf(payload); // valida o nascimento do cadastro antes das demais entradas
+  const birth = birthDateOf(payload); // valida o nascimento do cadastro antes das demais entradas
 
   const placa = String(sim.vehicle_plate ?? "").trim().toUpperCase();
   if (!PLATE_RE.test(placa)) throw businessError("Informe a placa do veículo.");
@@ -102,8 +110,28 @@ export function buildAutoEquityLead(payload: SimulationPayload, rules: FlowRules
   }
   const parcelas = String(Math.trunc(num(sim.installments)));
   if (!TERMS.includes(parcelas) || Number(parcelas) > elig.maxTerm) throw businessError("Escolha o número de parcelas.");
+  assertTermByAge(birth, Number(parcelas), rules.max_age_at_term_end_months);
   const motivo = String(sim.loan_purpose ?? "");
   if (!PURPOSES.includes(motivo)) throw businessError("Escolha o motivo do crédito.");
+  const bancoSaldo = quitado ? "" : text(sim.outstanding_bank, 100);
+  if (!quitado && bancoSaldo.length < 2) throw businessError("Informe o banco do financiamento do veículo.");
+  // Renda: opcional no simulador (a tela pede depois, no Step 4 "Sua renda"); se informada, respeita a mínima
+  const renda = optionalIncome(sim.monthly_income, rules.min_monthly_income);
+
+  const req: FlowSimRequest = {
+    valorImovel: valorVeiculo, prazo: Number(parcelas), valorFinanciado: valorEmprestimo,
+    dataNascimento: birth, tipoCredito: "CGA", renda, env: flowEnv(payload),
+  };
+  return { req, placa, anoVeiculo, uf, quitado, saldoDevedor, bancoSaldo, motivo };
+}
+
+/** Valida as entradas do envio (veículo, crédito, renda e ocupação) e monta o corpo do processo CGA. */
+export function buildAutoEquityLead(payload: SimulationPayload, rules: FlowRules = {}) {
+  const sim: SimulationFinancials = payload.simulation_details || ({} as SimulationFinancials);
+  const { req, placa, anoVeiculo, uf, quitado, saldoDevedor, bancoSaldo, motivo } = buildAutoEquityInputs(payload, rules);
+  const valorVeiculo = req.valorImovel;
+  const valorEmprestimo = req.valorFinanciado;
+  const parcelas = String(req.prazo);
 
   const renda = money(sim.monthly_income);
   if (!(renda > 0)) throw businessError("Informe sua renda bruta familiar.");
@@ -112,8 +140,6 @@ export function buildAutoEquityLead(payload: SimulationPayload, rules: FlowRules
   const profissao = text(sim.profession, 80);
   if (profissao.length < 2) throw businessError("Informe sua profissão.");
   if (typeof sim.credit_restriction !== "boolean") throw businessError("Informe se há restrição no SPC/Serasa.");
-  const bancoSaldo = quitado ? "" : text(sim.outstanding_bank, 100);
-  if (!quitado && bancoSaldo.length < 2) throw businessError("Informe o banco do financiamento do veículo.");
 
   // Residência: cadastro Superbid; o CEP e o endereço digitados só valem quando o cadastro não tem
   const home = entityAddress(payload);
@@ -158,21 +184,72 @@ export function buildAutoEquityLead(payload: SimulationPayload, rules: FlowRules
     }),
   };
 
-  // Para o registro da consulta (mesmo formato dos outros produtos FlowCredi)
-  const req = { valorImovel: valorVeiculo, valorFinanciado: valorEmprestimo, prazo: Number(parcelas) } as FlowSimRequest;
   return { lead, req };
 }
 
-/** Executa a ação da jornada (só LEAD: não há simulador de auto na FlowCredi). */
+/** Executa a ação da jornada. Retorna `{ result, persist }`: `persist=false` no DETAIL (somente leitura). */
 export async function processFlowcrediAutoEquity(
   payload: SimulationPayload,
   rules: FlowRules,
-  step: string = "SUBMIT_LEAD",
+  step: string = "EXECUTE_SIMULATION",
   client: FlowClient = {},
 ): Promise<{ action: FlowAction; result: SimulationResponse; persist: boolean }> {
   const action = resolveFlowAction(payload, step);
-  if (action !== "LEAD") throw businessError("Ação inválida.");
 
+  // 1) SIMULATE — condições do CGA (todas exibidas, como no home equity)
+  if (action === "SIMULATE") {
+    const inp = buildAutoEquityInputs(payload, rules);
+    const req = inp.req;
+    const { consults, count } = await simulateConditions(req, { showAll: true });
+    // Crédito com garantia não tem entrada (o simulador devolve valor do veículo − crédito)
+    for (const c of consults) { c.down_payment_amount = null; c.down_payment_percentage = null; }
+    if (count === 0) {
+      return {
+        action,
+        persist: true,
+        result: { success: true, message: "Nenhuma condição encontrada.", consults, raw: { action, request: { ...req, dataNascimento: "***" }, count: 0 } },
+      };
+    }
+
+    const notifications: FlowNotification[] = [];
+    const recipient = (payload.entity as Entity)?.email;
+    if (recipient) {
+      const email = generateUserEmailNotificationHtml("auto_equity", consults.filter((c) => c.is_selected), payload, {
+        valorImovel: req.valorImovel,
+        valorFinanciado: req.valorFinanciado,
+        prazo: req.prazo,
+        imovelTexto: `${inp.placa} · ${inp.anoVeiculo} · ${inp.uf}`,
+      });
+      notifications.push({
+        channel: "email",
+        template_slug: "flowcredi-auto-equity-simulation-result",
+        recipient_type: "ENTITY",
+        recipient,
+        subject: "Sua simulação de crédito com garantia de veículo",
+        email_body: email.html,
+        attachments: email.attachments,
+      });
+    }
+    return {
+      action,
+      persist: true,
+      result: {
+        success: true,
+        message: `${count} condição(ões) encontrada(s).`,
+        consults,
+        raw: { action, request: { ...req, dataNascimento: "***" }, count, notifications },
+      },
+    };
+  }
+
+  // 2) DETAIL — parcelas de outra condição (somente leitura)
+  if (action === "DETAIL") {
+    const { req } = buildAutoEquityInputs(payload, rules);
+    const consult = await detailCondition(payload, req);
+    return { action, persist: false, result: { success: true, message: "Parcelas da condição.", consults: [consult], raw: { action } } };
+  }
+
+  // 3) LEAD — cria o processo CGA
   assertRequiredConsents(payload);
   const { lead, req } = buildAutoEquityLead(payload, rules);
   debugLog("🚗 [FlowCredi Car Equity] Criando processo (refId):", lead.refId);

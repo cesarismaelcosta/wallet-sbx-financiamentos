@@ -114,6 +114,9 @@ Edge Functions principais:
 - `requested_value` = valor do bem; `financed_amount` = valor do crédito.
 - Id do parceiro (processo/proposta) em `external_operation_id`.
 - Retorno completo do parceiro em `simulations.raw_payload.gateway_response` (sem dados pessoais).
+- Os dados que o cliente informa na simulação (`simulation_details`: renda, profissão, CEP,
+  endereço, dados do bem etc.) **são gravados**: são dados da simulação. "Sem dados pessoais" vale
+  para logs, alertas e o retorno do parceiro guardado em `raw_payload`.
 - **Status sempre de `status_types`** (não invente status nem textos de status):
   0 Pendente envio · 1 Aprovada · 2 Recusada · 3 Em análise · 4 Pendente documentos · 5 Contrato assinado ·
   6 Paga · 7 Cancelada · 8 Falha · 9 Com ofertas · 10 Sem ofertas · 11 Enviado · 12 Pré-aprovado ·
@@ -148,8 +151,9 @@ Edge Functions principais:
 - **Nenhuma secret em arquivo** (código, `.md`, zip, SQL). Secrets só no Supabase (`Deno.env.get`).
 - Nunca registre em log: tokens, secrets, CPF, nome, e-mail, telefone, endereço. Use as funções de
   mascaramento existentes (`maskLead`, `stripPersonal`, `[MASKED]`).
-- Webhooks: validar assinatura HMAC (tempo constante, janela de 5 min) **e** confirmar o dado na
-  origem com chamada autenticada; aceitar só ids que existem no nosso banco.
+- Webhooks: validar assinatura HMAC (tempo constante; janela de tempo só se o parceiro definir: a
+  FlowCredi não define, então não há) **e** confirmar o dado na origem com chamada autenticada;
+  aceitar só ids que existem no nosso banco (id desconhecido: 200 e log). Aviso com defeito: 400.
 - Valores do cliente (preço, regra, limite) são sempre revalidados no servidor com o `rules` do banco,
   nunca com o que veio do navegador.
 - Com login, toda navegação do hub leva `visit_id` e `visit_update_id` (visita pelo `orchestrator`).
@@ -375,8 +379,9 @@ Todo arquivo começa com um cabeçalho:
 - Antes de mudar uma integração, leia a documentação do parceiro (PDF/OpenAPI) e o que já foi
   validado no site dele. Não acesse sites de parceiros sem pedido.
 - Envio idempotente do lado do parceiro não é garantido: cada envio gera um novo registro.
-- FlowCredi: API de Processos (`POST /processos`), aceites na API de Termos **antes** do processo
-  (só segue com 201), simulador sem `idSeguradora`, webhook `bank.status_changed` confirmado na
+- FlowCredi: simulador em todos os produtos (Financiamento, CGI e CGA), API de Processos (`POST /processos`), aceites na API de Termos **antes** do processo
+  (só segue com 201), parcelas do simulador pedidas com banco + produto + `idSeguradora` (retorno de
+  outra condição é descartado), webhook `bank.status_changed` confirmado na
   Process Bank API.
 
 ## 11. Screening (pré-seleção de lotes)

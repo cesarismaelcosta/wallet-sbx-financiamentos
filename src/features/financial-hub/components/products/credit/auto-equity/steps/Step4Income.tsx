@@ -1,6 +1,6 @@
 /**
- * @fileoverview Step 3 — Sua renda (Car Equity · FlowCredi)
- * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step3Income.tsx
+ * @fileoverview Step 4 — Sua renda (Car Equity · FlowCredi)
+ * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step4Income.tsx
  *
  * Renda, situação profissional, profissão e restrição no SPC/Serasa (POST /processos,
  * produto CGA). CEP e endereço vêm do cadastro (data.address); só são pedidos se faltarem.
@@ -26,7 +26,7 @@ const addressLine = (a: FlowWizardData["address"] | undefined) =>
         .join(" · ")
     : "";
 
-export function Step3Income() {
+export function Step4Income() {
   const { state, update, back } = useWizard<FlowWizardData>();
   const data = state?.data ?? {};
   const saved: Partial<FlowInputs> = data.flowInputs ?? {};

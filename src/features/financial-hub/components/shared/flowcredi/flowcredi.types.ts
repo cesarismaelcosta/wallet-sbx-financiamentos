@@ -1,6 +1,6 @@
 /**
  * @fileoverview Tipos e helpers das jornadas da FlowCredi (Financiamento Imobiliário e Home Equity)
- * @path src/features/financial-hub/components/products/flowcredi/flowcredi.types.ts
+ * @path src/features/financial-hub/components/shared/flowcredi/flowcredi.types.ts
  *
  * Cada step chama o `financial-gateway` via `callSimulation` (core/services/gateway.ts)
  * enviando só os inputs do cliente em `simulation_details` e o `step`:
@@ -43,6 +43,10 @@ export interface FlowCondition {
   dfi: number;
   tac: number;
   rendaMinima: number;
+  /** Valores devolvidos pela FlowCredi para esta condição (simulações antigas: sem os campos). */
+  valorEntrada?: number;
+  valorFinanciado?: number;
+  prazo?: number;
   uf: string;
   regiao: string;
   /** false → condição gravada mas não exibida (rules.visible_bank_conditions). Antigas: sem o campo. */
@@ -74,6 +78,7 @@ export interface FlowInputs {
   property_type?: string;
   property_state?: string;
   property_city?: string;
+  property_zip?: string; // CEP do imóvel, só dígitos (8)
   property_value?: number;
   property_paid?: boolean;
   outstanding_balance?: number;
@@ -94,7 +99,6 @@ export interface FlowInputs {
   loan_purpose?: string;
   professional_status?: string;
   profession?: string;
-  employment_years?: number; // não é mais pedido (não existe na API de Processos)
   customer_zip?: string;
   customer_address?: string;
 }
@@ -111,13 +115,13 @@ export const isBalcao = (c: Pick<FlowCondition, "produto" | "idProduto">) => /ba
  * no banco fica o nome original). Home equity: "Pré-fixado · Price".
  */
 export const conditionLabel = (c: FlowCondition, product: FlowProduct) =>
-  product === "home_equity"
+  product !== "mortgage" // home e car equity: produtos da própria FlowCredi
     ? `${isPosIPCA(c) ? "Pós-fixado" : "Pré-fixado"} · ${c.tabela === "SAC" ? "SAC" : "Price"}`
     : isBalcao(c) ? "Padrão" : c.produto;
 
 /** Taxa para o cliente. Imóveis: ao ano. Home equity: ao mês (+ IPCA no pós-fixado). */
 export const rateLabel = (c: FlowCondition, product: FlowProduct) =>
-  product === "home_equity"
+  product !== "mortgage"
     ? `${pct(c.taxaJurosMensal)} a.m.${isPosIPCA(c) ? " + IPCA" : ""}`
     : `${pct(c.taxaJurosAnual)} a.a.`;
 
@@ -143,11 +147,16 @@ export interface FlowWizardData extends HubData {
   birth_date?: string;
   address?: BFFUserProfile["address"];
 }
-export const flowProductOf = (data: FlowWizardData | null | undefined): FlowProduct => (data?.flowProduct === "home_equity" ? "home_equity" : "mortgage");
+export const flowProductOf = (data: FlowWizardData | null | undefined): FlowProduct =>
+  data?.flowProduct === "home_equity" || data?.flowProduct === "auto_equity" ? data.flowProduct : "mortgage";
 
 /** Valor do imóvel: da oferta (imóveis) ou informado pelo cliente (home equity). */
+/** Valor do bem: imóvel (imóveis/home equity) ou veículo (car equity). */
 export const propertyValueOf = (data: FlowWizardData | null | undefined): number =>
-  Number(data?.flowInputs?.property_value ?? data?.flowSimulatedWith?.property_value ?? data?.offer?.offer_value ?? 0);
+  Number(
+    data?.flowInputs?.property_value ?? data?.flowSimulatedWith?.property_value ??
+    data?.flowInputs?.vehicle_value ?? data?.flowSimulatedWith?.vehicle_value ?? data?.offer?.offer_value ?? 0,
+  );
 
 export const sameInputs = (a?: FlowInputs | null, b?: FlowInputs | null) =>
   !!a &&
@@ -155,6 +164,15 @@ export const sameInputs = (a?: FlowInputs | null, b?: FlowInputs | null) =>
   a.requested_value === b.requested_value &&
   a.installments === b.installments &&
   a.monthly_income === b.monthly_income;
+
+/**
+ * Entrada devolvida pela FlowCredi, quando é a mesma em todas as condições exibidas
+ * (com subsídio diferente por banco, cada card tem a sua: o texto geral não mostra entrada).
+ */
+export const commonDownPayment = (conditions: FlowCondition[]): number | null => {
+  const values = [...new Set(conditions.map((c) => c.valorEntrada).filter((v): v is number => typeof v === "number" && Number.isFinite(v)))];
+  return values.length === 1 && conditions.every((c) => typeof c.valorEntrada === "number") ? values[0] : null;
+};
 
 export const selectionOf = (c: FlowCondition) => ({
   banco: c.banco,

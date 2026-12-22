@@ -6,7 +6,7 @@
  * valor a financiar, prazo, data de nascimento (do cadastro), renda e UF.
  *  - Valor do imóvel: da oferta (somente leitura).
  *  - Valor a financiar / prazo: sliders limitados por `rules`.
- *  - Renda mensal: digitada (também vai no lead do step 3).
+ *  - Renda mensal: digitada, opcional (vai no lead do step 3; sem ela, o step 3 pede).
  * Com o resultado, avança para o step 2 (FlowOffersStep), como em Veículos.
  * Inputs e resultados ficam no wizard para sobreviver ao "Voltar".
  */
@@ -62,7 +62,8 @@ export function Step1Simulation() {
   const minTerm = Number(subLimits?.min_term_months ?? rules.min_term_months ?? 36);
   const ruleMaxTerm = Number(subLimits?.max_term_months ?? rules.max_term_months ?? 420);
   const termStep = Number(rules.term_step_months ?? 12);
-  // Prazo máximo pela idade: o contrato precisa terminar até 80 anos e 6 meses (966 meses).
+  // Prazo máximo pela idade: o contrato precisa terminar até rules.max_age_at_term_end_months
+  // (idade em meses; homol 966 = 80 anos e 6 meses). Sem a chave, sem limite. O servidor confere igual.
   const birth = data.birth_date ? new Date(`${String(data.birth_date).slice(0, 10)}T00:00:00Z`) : null;
   const today = new Date();
   const ageMonths =
@@ -71,10 +72,12 @@ export function Step1Simulation() {
         (today.getUTCMonth() - birth.getUTCMonth()) -
         (today.getUTCDate() < birth.getUTCDate() ? 1 : 0)
       : 0;
-  const ageMaxTerm = Math.floor((966 - ageMonths) / termStep) * termStep;
+  const ageLimit = Number(rules.max_age_at_term_end_months ?? 0);
+  const ageMaxTerm = ageLimit > 0 ? Math.floor((ageLimit - ageMonths) / termStep) * termStep : Infinity;
   const maxTerm = Math.max(minTerm, Math.min(ruleMaxTerm, ageMaxTerm));
-  // Sem renda mínima fixa: cada condição traz a renda mínima dela (FlowCredi)
-  const minIncome = Math.max(0.01, Number(rules.min_monthly_income ?? 0));
+  // Renda opcional (item 21). Cada condição traz a renda mínima dela (FlowCredi); a renda mínima
+  // configurada vale quando o cliente informa a renda, igual ao servidor (optionalIncome).
+  const minIncome = Number(rules.min_monthly_income ?? 0);
 
   const saved = data.flowInputs as FlowInputs | undefined; // imóveis grava os inputs completos
   const [loan, setLoan] = useState<number>(saved?.requested_value ?? maxLoan);
@@ -129,7 +132,7 @@ export function Step1Simulation() {
   const current: FlowInputs = { requested_value: loan, installments: term, monthly_income: income };
 
   const canSimulate =
-    propertyValue > 0 && loan >= minLoan && loan <= maxLoan && income >= minIncome && !loading;
+    propertyValue > 0 && loan >= minLoan && loan <= maxLoan && (income === 0 || income >= minIncome) && !loading;
 
   const handleSimulate = async () => {
     if (!canSimulate || sending.current) return;

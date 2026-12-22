@@ -1,6 +1,6 @@
 /**
  * @fileoverview Step "Ofertas disponíveis" das jornadas FlowCredi (Financiamento Imobiliário e Home Equity)
- * @path src/features/financial-hub/components/products/flowcredi/FlowOffersStep.tsx
+ * @path src/features/financial-hub/components/shared/flowcredi/FlowOffersStep.tsx
  *
  * Mostra as condições devolvidas pela simulação (`consults`) no padrão de
  * blocos do Cartão: um bloco por banco (Taxa Balcão; sem Balcão, a menor taxa), com logo,
@@ -18,7 +18,7 @@ import { useWizard } from "@/features/financial-hub/components/shared/WizardProv
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { DetailSheet } from "./DetailSheet";
 import { BankLogo } from "./BankLogo";
-import { pct, termLabel, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosIPCA, isBalcao, conditionLabel, rateLabel, FlowWizardData, FlowParcela } from "./flowcredi.types";
+import { pct, termLabel, commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosIPCA, isBalcao, conditionLabel, rateLabel, FlowWizardData, FlowParcela } from "./flowcredi.types";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 
 export function FlowOffersStep() {
@@ -28,22 +28,26 @@ export function FlowOffersStep() {
   const [detailOf, setDetailOf] = useState<FlowCondition | null>(null);
 
   const data = state?.data ?? {};
-  const isHomeEquity = flowProductOf(data) === "home_equity";
+  const product = flowProductOf(data);
+  // Home e car equity: produtos da própria FlowCredi (todas as condições, sem logo de banco)
+  const isEquity = product !== "mortgage";
+  const isAuto = product === "auto_equity";
   const propertyValue = propertyValueOf(data);
   const inputs: FlowInputs | undefined = data.flowSimulatedWith;
   const results: FlowConsult[] = data.flowResults ?? [];
   // Um bloco por banco: a condição que o gateway marcou como exibida (is_selected:
   // Taxa Balcão do banco; sem Balcão → menor taxa), já com as parcelas mês a mês.
   const best = results.filter((r) => r.status_id === STATUS.COM_CONDICOES && r.is_selected && r.details);
-  // Imóveis: menor 1ª parcela primeiro. Home equity (4 condições da FlowCredi): Price em cima,
+  // Imóveis: menor 1ª parcela primeiro. Home equity (as condições que a FlowCredi devolver): Price em cima,
   // SAC embaixo; pré-fixado à esquerda, pós-fixado à direita.
   const conditions = best
     .map((r) => r.details as FlowCondition)
     .sort((a, b) =>
-      isHomeEquity
+      isEquity
         ? (a.tabela === "PRICE" ? 0 : 1) - (b.tabela === "PRICE" ? 0 : 1) || Number(isPosIPCA(a)) - Number(isPosIPCA(b))
         : a.primeiraParcela - b.primeiraParcela,
     );
+  const entradaFlow = commonDownPayment(conditions);
   const scheduleOf = (c: FlowCondition) => best.find((r) => r.details === c)?.installment_schedule ?? [];
   // Parcelas que já vieram na simulação, por condição (mesma chave da gaveta: idProduto|seguradora)
   const knownSchedules: Record<string, FlowParcela[]> = {};
@@ -94,7 +98,7 @@ export function FlowOffersStep() {
 
           <div className="bg-neutral-50 dark:bg-neutral-900 px-4 py-2 border border-neutral-200 dark:border-neutral-800 rounded-none">
             <p className="text-[10px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
-              {isHomeEquity ? "Sugestão: reduza o prazo ou o valor do crédito." : "Sugestão: reduza o prazo ou o valor a financiar."}
+              {isEquity ? "Sugestão: reduza o prazo ou o valor do crédito." : "Sugestão: reduza o prazo ou o valor a financiar."}
             </p>
           </div>
 
@@ -114,13 +118,14 @@ export function FlowOffersStep() {
     <div className="w-full space-y-4 animate-in fade-in duration-500">
       {/* Mesmo estilo da descrição do WizardHeader (a frase depende da simulação) */}
       <p className="-mt-4 text-[13px] leading-snug text-neutral-600 dark:text-neutral-400">
-        {isHomeEquity ? (
+        {isEquity ? (
           <>
             {BRL(inputs?.requested_value)} de crédito em {inputs?.installments} meses.
           </>
         ) : (
           <>
-            {BRL(Math.max(0, propertyValue - Number(inputs?.requested_value ?? 0)))} de entrada +{" "}
+            {/* Entrada = a que a FlowCredi devolveu (valor do imóvel − subsídio − financiado) */}
+            {entradaFlow !== null && <>{BRL(entradaFlow)} de entrada + </>}
             {BRL(inputs?.requested_value)} financiados em {inputs?.installments} meses.
           </>
         )}
@@ -138,9 +143,9 @@ export function FlowOffersStep() {
             >
               {/* Logo à esquerda (padrão do backoffice; cantos 10px por causa do logo do Inter) + tabela/taxa e "Ver detalhes" */}
               <div className="flex items-center gap-3">
-                {!isHomeEquity && <BankLogo src={c.logoUrl} alt={c.banco} />}
+                {!isEquity && <BankLogo src={c.logoUrl} alt={c.banco} />}
                 <div className="min-w-0">
-                  {isHomeEquity ? (
+                  {isEquity ? (
                     <>
                       <p className="text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">{conditionLabel(c, "home_equity")}</p>
                       <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">{rateLabel(c, "home_equity")}</p>
@@ -155,7 +160,7 @@ export function FlowOffersStep() {
               </div>
 
               <div className="w-full h-px bg-neutral-200/70 dark:bg-neutral-700/70 mt-2.5 mb-2.5" />
-              {c.tabela === "SAC" || isHomeEquity ? (
+              {/* 1ª e última parcela em todos (no Price o seguro varia; item 27) */}
                 <div className="grid grid-cols-2 gap-4 w-full">
                   <div className="min-w-0">
                     <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400 whitespace-nowrap leading-none mb-0.5">
@@ -174,16 +179,6 @@ export function FlowOffersStep() {
                     </p>
                   </div>
                 </div>
-              ) : (
-                <div>
-                  <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400 whitespace-nowrap leading-none mb-0.5">
-                    Parcela fixa
-                  </p>
-                  <p className="text-[13px] font-bold tracking-tight text-brand-accent leading-tight">
-                    {BRL(c.primeiraParcela)}
-                  </p>
-                </div>
-              )}
             </button>
           ))}
         </div>
@@ -211,7 +206,9 @@ export function FlowOffersStep() {
       </div>
 
       <p className="text-[12px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed">
-        {isHomeEquity
+        {isAuto
+          ? "* Valores de referência, sujeitos à análise de crédito e do veículo. As taxas podem mudar na análise."
+          : isEquity
           ? "* Valores de referência, sujeitos à análise de crédito e do imóvel. As parcelas já incluem seguros (MIP e DFI) e tarifa. No Price, juros e amortização ficam iguais e só o seguro varia; no SAC, as parcelas diminuem mês a mês. No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."
           : "* Valores de referência, sujeitos à análise de crédito e do imóvel pelo banco. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos a taxa Balcão de cada banco, a taxa base para quem não é cliente; condições especiais dependem do seu relacionamento com o banco. ITBI, registro e avaliação do imóvel não estão incluídos."}
       </p>

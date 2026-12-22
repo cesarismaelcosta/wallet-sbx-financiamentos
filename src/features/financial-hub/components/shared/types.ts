@@ -300,6 +300,8 @@ export interface ProductRules {
   max_property_value?: number;
   min_loan_amount?: number;
   min_loan_term_months?: number;
+  /** Idade (em meses) em que o contrato precisa terminar: limita o prazo (imóveis e home equity). */
+  max_age_at_term_end_months?: number;
   /** Car equity: elegibilidade do parceiro */
   max_vehicle_age_years?: number; // ano de fabricação mínimo = ano atual - N
   allowed_licensing_states?: string[]; // UFs de licenciamento aceitas

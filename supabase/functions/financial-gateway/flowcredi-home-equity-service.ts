@@ -12,29 +12,29 @@
  *  3. LEAD      (SUBMIT_LEAD): confere os aceites e cria o processo CGI (POST /processos).
  *
  * --- ENTRADAS (simulation_details, informadas pelo cliente: não há oferta da Superbid) ---
- * property_type, property_state (UF), property_city, property_value, property_paid (bool),
+ * property_type, property_state (UF), property_city, property_zip (CEP do imóvel, 8 dígitos;
+ * obrigatório desde 21/12/2026: o banco Bari recusa sem ele), property_value, property_paid (bool),
  * outstanding_balance (se não quitado), requested_value (crédito), installments, monthly_income.
  * Nome, CPF, e-mail, telefone e nascimento vêm do cadastro (entity).
  *
- * --- LIMITES (confirmados pela FlowCredi, itens 3.3 e 3.4) ---
- * Crédito: até 60% do imóvel (casa/apto), 40% (comercial), 30% (terreno), menos o
- * saldo devedor. Galpão e rural não aceitos. Prazo 12 a 240 meses (idade + prazo até 80a6m,
- * o simulador reduz). Imóvel mínimo R$ 50 mil; crédito mínimo R$ 10 mil. Valores em `rules`
- * (loan_percentage_by_type, blocked_property_types, min_loan_term_months, min_property_value,
- * min_loan_amount); sem a chave, a regra não se aplica.
+ * --- LIMITES (todos em `rules`, orchestrator_configs; sem a chave, a regra não se aplica) ---
+ * loan_percentage_by_type / max_loan_percentage (homol: 60% geral, Comercial 40%, Terreno 30%,
+ * menos o saldo devedor), blocked_property_types (homol: Rural), min_loan_term_months (12, mínimo
+ * da doc), max_term_months, min_property_value, min_loan_amount. E-mail da FlowCredi (26/11/2026):
+ * imóvel a partir de R$ 250 mil, crédito a partir de R$ 30 mil e "pode ser qualquer galpão".
  *
  * --- PROCESSO (Process API, produto CGI) ---
  * aceites, refId (= simulation_id), valor_credito, valor_garantia (imóvel), prazo_meses,
  * participantes[PRINCIPAL] com a residência do cadastro Superbid (cep, cidade, estado) e
- * dados_imovel: tipo_imovel (lista da API), cidade/UF do imóvel, imovel_quitado, saldo_devedor.
+ * dados_imovel: tipo_imovel (lista da API), cep/cidade/UF do imóvel, imovel_quitado, saldo_devedor.
  */
 
 import { SimulationResponse, SimulationPayload, SimulationFinancials, Entity } from "../_shared/types.ts";
 import { debugLog } from "../_shared/logger.ts";
 import {
   FlowAction, FlowSimRequest, FlowRules, FlowNotification, FlowClient,
-  businessError, num, resolveFlowAction, birthDateOf, assertPF, assertRequiredConsents,
-  flowEnv, flowPrincipal, flowRefId, consentFlags, entityAddress, compact,
+  businessError, num, optionalIncome, assertTermByAge, resolveFlowAction, birthDateOf, assertPF, assertRequiredConsents,
+  flowEnv, flowPrincipal, flowRefId, consentFlags, entityAddress, compact, fmtCep,
   simulateConditions, detailCondition, sendLead, leadConsult, maskLead,
 } from "./flowcredi-service.ts";
 import { generateUserEmailNotificationHtml } from "./flowcredi-notifications.ts";
@@ -57,6 +57,7 @@ type HomeEquityInputs = {
   tipo: string;
   uf: string;
   cidade: string;
+  cep: string; // 01310-100
   quitado: boolean;
   saldoDevedor: number;
 };
@@ -80,7 +81,11 @@ export function buildHomeEquityInputs(payload: SimulationPayload, rules: FlowRul
   if (!UFS.includes(uf)) throw businessError("Informe o estado do imóvel.");
 
   const cidade = String(sim.property_city ?? "").trim().replace(/\s+/g, " ");
-  if (cidade.length < 2 || cidade.length > 120) throw businessError("Informe a cidade do imóvel.");
+  if (cidade.length < 2 || cidade.length > 100) throw businessError("Informe a cidade do imóvel."); // doc: até 100
+
+  // CEP do imóvel: a doc não exige no CGI, mas o banco Bari recusa sem ele (aviso de 21/12/2026)
+  const cep = fmtCep(sim.property_zip);
+  if (!cep) throw businessError("Informe o CEP do imóvel.");
 
   const valorImovel = Math.round(num(sim.property_value) * 100) / 100;
   if (!(valorImovel > 0)) throw businessError("Informe o valor do imóvel.");
@@ -96,24 +101,25 @@ export function buildHomeEquityInputs(payload: SimulationPayload, rules: FlowRul
   if (!(maxCredito > 0)) throw businessError("O saldo devedor não permite crédito com este imóvel em garantia.");
 
   const valorFinanciado = Math.round(num(sim.requested_value) * 100) / 100;
-  const minCredito = num(r.min_loan_amount) || 1;
+  const minCredito = num(r.min_loan_amount) || 1000; // mesmo padrão da tela (item 71); homol: 30 mil
   if (maxCredito < minCredito) throw businessError("O saldo devedor não permite crédito com este imóvel em garantia.");
   if (!(valorFinanciado >= minCredito) || valorFinanciado > maxCredito) {
     throw businessError(`O valor do crédito deve ficar entre R$ ${minCredito.toLocaleString("pt-BR")} e R$ ${maxCredito.toLocaleString("pt-BR")}.`);
   }
 
   const prazo = Math.trunc(num(sim.installments));
-  const minPrazo = num(r.min_loan_term_months) || 1;
+  const minPrazo = num(r.min_loan_term_months) || 12; // sem configuração: 12, o mínimo da doc
   if (!(prazo >= minPrazo && prazo <= num(r.max_term_months))) {
     throw businessError(`O prazo deve ficar entre ${minPrazo} e ${r.max_term_months} meses.`);
   }
+  assertTermByAge(birth, prazo, r.max_age_at_term_end_months);
 
-  const renda = num(sim.monthly_income);
-  if (!(renda > 0)) throw businessError("Informe sua renda bruta familiar.");
+  // Renda opcional no simulador (item 21); no envio da proposta ela é exigida (flowPrincipal)
+  const renda = optionalIncome(sim.monthly_income, r.min_monthly_income);
 
   return {
     req: { valorImovel, prazo, valorFinanciado, dataNascimento: birth, tipoCredito: "CGI", renda, uf, env: flowEnv(payload) },
-    tipo, uf, cidade, quitado, saldoDevedor,
+    tipo, uf, cidade, cep, quitado, saldoDevedor,
   };
 }
 
@@ -131,6 +137,7 @@ export function buildHomeEquityProcess(payload: SimulationPayload, inp: HomeEqui
     participantes: [flowPrincipal(payload, PRODUCT_LABEL, Number(inp.req.renda), { cep: home.cep, estado: home.estado, cidade: home.cidade })],
     dados_imovel: {
       tipo_imovel: inp.tipo,
+      cep_imovel: inp.cep,
       estado_imovel: inp.uf,
       cidade_imovel: inp.cidade,
       imovel_quitado: inp.quitado,

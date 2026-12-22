@@ -49,5 +49,5 @@ export function loadPartnerTerms(url: string): Promise<PartnerTerm[]> {
 
 export const rememberShownVersion = (consentId: string, version: number) => shown.set(consentId, version);
 
-/** Versão do termo exibida para o aceite (undefined = não carregou; a FlowCredi usa a ativa). */
+/** Versão do termo exibida para o aceite (undefined = não carregou: o servidor não envia o aceite sem versão). */
 export const shownTermsVersion = (consentId: string) => shown.get(consentId);
