@@ -38,12 +38,13 @@ import { generateUserEmailNotificationHtml } from "./flowcredi-notifications.ts"
 const PRODUCT_LABEL = "O financiamento imobiliário";
 
 /**
- * Padrões da jornada quando `rules` não informa. SEM FONTE: nem a doc nem os e-mails da FlowCredi
- * trazem esses números (a doc só tem um exemplo de catálogo com 80% e 36 a 420 meses). A confirmar
- * com a FlowCredi; o limite real por banco/produto está em GET /tipos-credito/{tipo}/bancos/{banco}/produtos.
+ * Padrões da jornada quando `rules` não informa. 80% e 420 meses: site da FlowCredi
+ * (flowcredi.com.br, "Financiamento Imobiliário", lido em 22/12/2026), iguais ao exemplo de catálogo
+ * da doc. Os 36 meses só estão nesse exemplo e os R$ 10 mil estão SEM FONTE; a confirmar com a
+ * FlowCredi. O limite real por banco/produto está em GET /tipos-credito/{tipo}/bancos/{banco}/produtos.
  */
 const DEFAULTS = {
-  max_financing_percentage: 90, // LTV máximo do simulador (residencial)
+  max_financing_percentage: 80, // LTV máximo (site da FlowCredi)
   min_financed_amount: 10000,
   min_term_months: 36,
   max_term_months: 420,
@@ -51,8 +52,8 @@ const DEFAULTS = {
 
 /**
  * Limites por subcategoria da oferta (rules.subcategory_limits). Os valores da configuração
- * (ex.: residencial 90% / 420 meses; sala comercial 70% / 120; terreno urbano 70% / 240) estão
- * SEM FONTE escrita da FlowCredi; a confirmar.
+ * são residencial 80% / 420 meses (site da FlowCredi); sala comercial 70% / 120 e terreno urbano e
+ * demais 70% / 240, estes SEM FONTE escrita da FlowCredi; a confirmar.
  * Chave "*" = subcategoria não listada (limite conservador).
  */
 function subcategoryLimits(offer: Offer, rules: FlowRules): Partial<FlowRules> {

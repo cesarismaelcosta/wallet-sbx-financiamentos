@@ -56,7 +56,7 @@ export function Step1Simulation() {
   const subLimits = rules.subcategory_limits
     ? rules.subcategory_limits[String(offer?.subcategory_id ?? "").trim()] ?? rules.subcategory_limits["*"]
     : undefined;
-  const maxPct = Number(subLimits?.max_financing_percentage ?? rules.max_financing_percentage ?? 90);
+  const maxPct = Number(subLimits?.max_financing_percentage ?? rules.max_financing_percentage ?? 80);
   const minLoan = Number(rules.min_financed_amount ?? 10000);
   const maxLoan = Math.max(minLoan, Math.floor((propertyValue * maxPct) / 100 / 1000) * 1000);
   const minTerm = Number(subLimits?.min_term_months ?? rules.min_term_months ?? 36);

@@ -454,7 +454,7 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Percentuais (%)</p>
       <div className="grid grid-cols-2 gap-2">
-        {num("max_financing_percentage", "Máx. financiável do bem", "Financiamento imobiliário: quanto do valor do imóvel pode ser financiado. Vazio = 90%. Os limites por subcategoria têm prioridade.")}
+        {num("max_financing_percentage", "Máx. financiável do bem", "Financiamento imobiliário: quanto do valor do imóvel pode ser financiado. Vazio = 80%. Os limites por subcategoria têm prioridade.")}
         {num("max_loan_percentage", "Máx. do crédito sobre o bem", "Home equity: quanto do valor do imóvel pode virar crédito (vazio = 60%). Car equity: quanto do valor do carro, antes de descontar o saldo devedor (vazio = 100%).")}
       </div>
       <RowsBuilder<{ pct?: number }>
