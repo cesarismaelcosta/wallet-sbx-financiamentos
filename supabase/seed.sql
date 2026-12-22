@@ -97,7 +97,13 @@ select * from json_populate_recordset(null::public.result_partner_types, '[{"id"
  {"id":"03080001","partner_id":3,"status_id":8,"description":"ERRO","result_id":null,"created_at":"2026-12-21T21:20:12.61359+00:00","updated_at":"2026-12-21T21:20:12.61359+00:00"}, 
  {"id":"03110001","partner_id":3,"status_id":11,"description":"ENVIADO","result_id":null,"created_at":"2026-12-21T21:20:12.61359+00:00","updated_at":"2026-12-21T21:20:12.61359+00:00"}, 
  {"id":"03120001","partner_id":3,"status_id":12,"description":"PRE_APROVADO","result_id":null,"created_at":"2026-12-21T21:20:12.61359+00:00","updated_at":"2026-12-21T21:20:12.61359+00:00"}, 
- {"id":"03130001","partner_id":3,"status_id":13,"description":"REPROVADO","result_id":null,"created_at":"2026-12-21T21:20:12.61359+00:00","updated_at":"2026-12-21T21:20:12.61359+00:00"}]');
+ {"id":"03020001","partner_id":3,"status_id":2,"description":"REPROVADO","result_id":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
+ {"id":"03030002","partner_id":3,"status_id":3,"description":"PENDENTE","result_id":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
+ {"id":"03030003","partner_id":3,"status_id":3,"description":"APROVADO_CONDICIONAL","result_id":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
+ {"id":"03070001","partner_id":3,"status_id":7,"description":"CANCELADO","result_id":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
+ {"id":"03110002","partner_id":3,"status_id":11,"description":"NAO_ENVIADO","result_id":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
+ {"id":"03110003","partner_id":3,"status_id":11,"description":"ENVIANDO","result_id":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
+ {"id":"03110004","partner_id":3,"status_id":11,"description":"AGUARDANDO_RETORNO","result_id":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}]');
 insert into public.financial_institutions overriding system value
 select * from json_populate_recordset(null::public.financial_institutions, '[{"id":1,"name":"Banco do Brasil","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/banco_do_brasil_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:20.178558+00:00"}, 
  {"id":33,"name":"Santander","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/santander_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:23.508787+00:00"}, 

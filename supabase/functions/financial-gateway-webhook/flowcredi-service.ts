@@ -101,7 +101,8 @@ async function alert(kind: string, subject: string, message: string, extra: { si
 /**
  * De-para do status de cada banco: tabela result_partner_types (partner_id = 3,
  * description = código da FlowCredi, ex.: "APROVADO" → status_id 1). Nada fixo no código:
- * código novo = nova linha na tabela. [2026-12-21] Antes era uma conversão por pedaço de
+ * código novo = nova linha na tabela. Os 12 status que a FlowCredi informou em 21/12/2026 estão
+ * cadastrados. [2026-12-21] Antes era uma conversão por pedaço de
  * palavra no código, e o que não reconhecia virava "Em análise".
  */
 type StatusMapRow = { id: string; status_id: number };
@@ -113,9 +114,9 @@ async function loadStatusMap(): Promise<Map<string, StatusMapRow>> {
 }
 
 /**
- * Status da simulação = o mais avançado entre os bancos com de-para (regra provisória, até a
- * FlowCredi mandar a lista de status: item 55 da auditoria). Negado/recusado/cancelado/falha
- * só quando nenhum banco estiver mais adiante. Empate no status: ver `pickWinner`.
+ * Status da simulação = o mais avançado entre os bancos com de-para (regra nossa: a
+ * FlowCredi mandou a lista de status em 21/12/2026, mas não define qual banco prevalece).
+ * Negado/recusado/cancelado/falha só quando nenhum banco estiver mais adiante. Empate no status: ver `pickWinner`.
  */
 const PRIORITY: number[] = [
   STATUS.PAGA, STATUS.CONTRATO_ASSINADO, STATUS.EM_FORMALIZACAO, STATUS.APROVADA, STATUS.PRE_APROVADO,

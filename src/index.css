@@ -367,6 +367,10 @@
     -webkit-text-fill-color: hsl(var(--foreground)) !important;
     transition: background-color 5000s ease-in-out 0s !important;
   }
+  /* Campo com o texto azul do padrão continua azul quando o navegador preenche sozinho [22/12/2026] */
+  input.text-brand-accent:-webkit-autofill {
+    -webkit-text-fill-color: hsl(var(--brand-accent)) !important;
+  }
 
   * {
     border-color: hsl(var(--border));
