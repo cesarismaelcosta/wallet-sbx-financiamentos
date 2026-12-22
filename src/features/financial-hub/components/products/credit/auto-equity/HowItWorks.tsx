@@ -24,10 +24,12 @@ import { ThumbsUp, Sparkles, Calculator, Hourglass } from "lucide-react";
 // =========================================================================
 // [CONFIGURAÇÃO DOS PASSOS DA JORNADA]
 // =========================================================================
+// Passo 1 sem "veja as condições": a etapa de ofertas é opcional (rules.show_offers_step,
+// desligada por padrão); o texto vale com ela ligada ou desligada.
 const steps = [
   {
     t: "Informe o veículo",
-    d: "Cadastre o veículo que vai ficar em garantia, diga quanto você precisa e veja as condições.",
+    d: "Cadastre o veículo que vai ficar em garantia, diga quanto você precisa e envie sua solicitação.",
     i: <ThumbsUp className="h-6 w-6 text-neutral-400 shrink-0" strokeWidth={1.5} />,
   },
   {

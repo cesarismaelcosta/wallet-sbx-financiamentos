@@ -17,6 +17,8 @@
  * 3. {Dynamic Rendering}: Utiliza o `BaseWizardLayout` pareado com o 
  *    `AutoEquityManifest` (JSON-driven UX) para montar as telas dinamicamente,
  *    eliminando a necessidade de dezenas de componentes específicos no DOM.
+ *    Com rules.show_offers_step = true usa o `AutoEquityOffersManifest` (com a etapa
+ *    de ofertas); ausente ou false, o `AutoEquityManifest` (sem ofertas) [21/12/2026].
  * 4. {Anti-Shift Container}: O `StepLayout` isola a renderização em um palco
  *    estável, prevenindo Cumulative Layout Shift (CLS) durante a navegação.
  * 
@@ -40,7 +42,10 @@ import { BaseWizardLayout } from "@/features/financial-hub/components/layout/Bas
 
 // Domínio (Específico da jornada Auto-Equity)
 import { HowItWorks } from "@/features/financial-hub/components/products/credit/auto-equity/HowItWorks";
-import { AutoEquityManifest } from "@/features/financial-hub/components/products/credit/auto-equity/auto-equity.manifest";
+import { AutoEquityManifest, AutoEquityOffersManifest } from "@/features/financial-hub/components/products/credit/auto-equity/auto-equity.manifest";
+import { offersStepOn } from "@/features/financial-hub/components/products/credit/auto-equity/auto-equity.types";
+import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
+import type { FlowWizardData } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 
 // Hook de Contexto (Motor de Dados)
 import { useProductConsult } from "@/features/financial-hub/core/contexts/FinancialHubContext";
@@ -48,6 +53,13 @@ import { useProductConsult } from "@/features/financial-hub/core/contexts/Financ
 export const Route = createLazyFileRoute("/emprestimos/auto-equity")({
   component: AutoEquityConsultPage,
 });
+
+/** Manifesto pela etapa de ofertas (rules.show_offers_step; ausente = sem ofertas). */
+function AutoEquityWizard() {
+  const { state } = useWizard<FlowWizardData>();
+  const manifest = offersStepOn(state?.data?.rules) ? AutoEquityOffersManifest : AutoEquityManifest;
+  return <BaseWizardLayout manifest={manifest} />;
+}
 
 function AutoEquityConsultPage() {
   // 1. [RESGATE]: Consome os dados PII e do Carrinho providos pelo Guardião Pai
@@ -83,7 +95,7 @@ function AutoEquityConsultPage() {
             
               {/* 4. [RENDERIZAÇÃO]: Palco anti-CLS com Engine JSON-driven */}
               <StepLayout>
-                <BaseWizardLayout manifest={AutoEquityManifest} />
+                <AutoEquityWizard />
               </StepLayout>
 
             </FinancialHubDataInjector>

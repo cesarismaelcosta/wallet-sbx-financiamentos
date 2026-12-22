@@ -199,6 +199,8 @@ export interface FlowRules extends JourneyRules {
    * Banco fora da lista → todas. Só muda a tela: todas as condições continuam gravadas.
    */
   visible_bank_conditions?: Record<string, string[]>;
+  /** Car equity: mostra a etapa de ofertas (simulação no parceiro). Ausente = desligada. */
+  show_offers_step?: boolean;
 }
 
 /** Condições do banco gravadas em simulation_consults.simulation_details. */
@@ -645,16 +647,17 @@ const sameCondition = (it: FlowSimItem, want: { banco: string; idProduto: string
 
 /**
  * Parcelas mês a mês das condições escolhidas, em paralelo. A FlowCredi só devolve
- * `parcelas` com retornarParcelas e um único resultado: por isso vai banco + idProduto +
- * idSeguradora (sem a seguradora, um produto com mais de uma seguradora volta em várias linhas).
+ * `parcelas` com retornarParcelas e um único resultado: vai banco + idProduto, sem idSeguradora
+ * (cada produto já tem a sua seguradora vinculada, orientação da FlowCredi; com a seguradora o
+ * staging não devolveu a tabela em nenhuma condição, teste de 21/12/2026).
  * Falha numa chamada, ou retorno de outra condição → aquele banco fica sem parcelas
- * (não derruba a simulação; a condição com outra seguradora/banco é descartada).
+ * (não derruba a simulação; retorno com outra seguradora/banco/produto é descartado).
  */
 async function loadSchedules(req: FlowSimRequest, picks: FlowSimItem[]): Promise<Map<FlowSimItem, FlowParcela[]>> {
   const out = new Map<FlowSimItem, FlowParcela[]>();
   const results = await Promise.allSettled(
     picks.map((it) =>
-      flowSimulate({ ...req, banco: it.banco, idProduto: it.idProduto, idSeguradora: it.seguradora?.id || undefined, retornarParcelas: true }),
+      flowSimulate({ ...req, banco: it.banco, idProduto: it.idProduto, retornarParcelas: true }),
     ),
   );
   results.forEach((r, i) => {
@@ -749,7 +752,8 @@ function readSelection(payload: SimulationPayload): { banco: string; idProduto: 
 export async function detailCondition(payload: SimulationPayload, req: FlowSimRequest): Promise<Consultation> {
   const sel = readSelection(payload);
   if (req.banco && sel.banco !== req.banco) throw businessError("Condição indisponível.");
-  const items = await flowSimulate({ ...req, banco: sel.banco, idProduto: sel.idProduto, idSeguradora: sel.idSeguradora, retornarParcelas: true });
+  // Sem idSeguradora, como em loadSchedules; a seguradora da tela só confere o retorno
+  const items = await flowSimulate({ ...req, banco: sel.banco, idProduto: sel.idProduto, retornarParcelas: true });
   // Só a condição pedida: retorno de outro banco/produto/seguradora é descartado (erro na tela)
   const one: FlowSimItem | undefined = items.find((x) => sameCondition(x, sel));
   if (!one) {

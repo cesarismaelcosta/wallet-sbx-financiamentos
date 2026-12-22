@@ -286,8 +286,9 @@ export async function processSimulation(
 
       // 🏠🚗 FLOWCREDI — por produto: 1 Financiamento Imobiliário, 6 Home Equity, 7 Car Equity.
       // step EXECUTE_SIMULATION: simular (com as parcelas da melhor condição de cada banco) · SUBMIT_LEAD: enviar o lead.
-      // Todos simulam antes do envio (Car Equity desde 21/12/2026). Se o envio chegar sem simulação
-      // anterior, o simulation_id nasce aqui (vai no refId).
+      // Imóveis e Home Equity simulam antes do envio; Car Equity só com rules.show_offers_step = true
+      // (padrão: envio direto). Se o envio chegar sem simulação anterior, o simulation_id nasce aqui
+      // (vai no refId).
       {
         const FLOW_BY_PRODUCT: Record<number, typeof processFlowcrediMortgage> = {
           1: processFlowcrediMortgage,

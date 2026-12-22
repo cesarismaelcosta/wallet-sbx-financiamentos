@@ -5,9 +5,12 @@
  * Saldo devedor e banco do financiamento (veículo não quitado, informado no Step 1), valor do
  * crédito (até rules.max_loan_percentage % do veículo menos o saldo devedor, a partir de
  * rules.min_loan_amount), parcelas (até rules.max_term_months e, com rules.max_age_at_term_end_months,
- * pela idade) e motivo. "Simular crédito" chama o gateway (step EXECUTE_SIMULATION, simulador CGA da
- * FlowCredi) e avança para "Ofertas" (FlowOffersStep), como no home equity [21/12/2026].
- * Ficam em `data.flowInputs`.
+ * pela idade) e motivo. Ficam em `data.flowInputs`.
+ * Etapa de ofertas (rules.show_offers_step, offersStepOn) [21/12/2026]:
+ * - ligada: "Simular crédito" chama o gateway (step EXECUTE_SIMULATION, simulador CGA da FlowCredi)
+ *   e avança para "Ofertas" (FlowOffersStep), como no home equity;
+ * - desligada (padrão): "Continuar" guarda os dados e avança para "Sua renda", sem simulação
+ *   (os dados seguem no envio do processo).
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -23,7 +26,7 @@ import { setFastPathState } from "@/features/financial-hub/core/services/fastPat
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 import { FlowInputs, FlowWizardData, FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
-import { PURPOSES, OUTSTANDING_BANKS, OTHER_BANK, inputClass, labelClass, selectItemClass, digitsToMoney, maxCreditOf, creditLimits } from "../auto-equity.types";
+import { PURPOSES, OUTSTANDING_BANKS, OTHER_BANK, inputClass, labelClass, selectItemClass, digitsToMoney, maxCreditOf, creditLimits, offersStepOn } from "../auto-equity.types";
 
 export function Step2Credit() {
   const { state, update, back } = useWizard<FlowWizardData>();
@@ -84,6 +87,28 @@ export function Step2Credit() {
     !!term &&
     !!purpose &&
     !loading;
+
+  // Etapa de ofertas: ligada só com rules.show_offers_step = true
+  const withOffers = offersStepOn(data.rules);
+
+  /** Sem a etapa de ofertas: guarda os dados e avança (sem simulação). */
+  const handleContinue = () => {
+    if (!valid) return;
+    update({
+      meta: { ...state.meta, step: Number(state.meta?.step ?? 2) + 1 },
+      data: {
+        ...data,
+        flowInputs: {
+          ...saved,
+          outstanding_balance: balance,
+          outstanding_bank: paid ? undefined : bankName,
+          requested_value: credit,
+          installments: Number(term),
+          loan_purpose: purpose,
+        },
+      },
+    });
+  };
 
   /** Simula no gateway (CGA) e avança para as ofertas, como no home equity. */
   const handleSimulate = async () => {
@@ -283,7 +308,7 @@ export function Step2Credit() {
           </Button>
           <Button
             type="button"
-            onClick={handleSimulate}
+            onClick={withOffers ? handleSimulate : handleContinue}
             disabled={!valid}
             className="h-12 w-full sm:w-auto flex-1 rounded-none text-white shadow-xs transition-all active:scale-[0.98] cta-gradient disabled:opacity-50 flex items-center justify-center gap-2"
           >
@@ -291,8 +316,10 @@ export function Step2Credit() {
               <span className="flex items-center gap-2 animate-pulse">
                 <Loader2 className="h-4 w-4 animate-spin" /> {loadingMessage}
               </span>
-            ) : (
+            ) : withOffers ? (
               "Simular crédito"
+            ) : (
+              "Continuar"
             )}
           </Button>
         </div>

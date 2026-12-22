@@ -30,7 +30,8 @@
  *    min/max/default_term_months, term_step_months, min_loan_term_months, max_age_at_term_end_months,
  *    blocked_property_types, allowed_licensing_states, max_vehicle_age_years, fixed_bank,
  *    subcategory_limits, allow_private_events (aceita lote de evento privado; ausente = sim),
- *    visible_bank_conditions (condições exibidas por banco no financiamento imobiliário).
+ *    visible_bank_conditions (condições exibidas por banco no financiamento imobiliário),
+ *    show_offers_step (car equity: etapa de ofertas na jornada; ausente = desligada).
  * Chave nova em rules/integration_details: incluir aqui e em ProductRules/IntegrationDetails.
  *
  * [EXIBIÇÃO NA HOME] (aba Geral > "Exibição na Home"):
@@ -473,6 +474,11 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         {num("term_step_months", "Passo", "De quantos em quantos meses o prazo muda no seletor. Vazio = 12.")}
         {num("min_loan_term_months", "Mínimo do crédito", "Home equity: menor prazo, em meses.")}
         {num("max_age_at_term_end_months", "Idade no fim", "Imóveis e home equity: idade, em meses, em que o contrato precisa terminar (966 = 80 anos e 6 meses). Limita o prazo na tela e no servidor. Vazio = sem limite.")}
+      </div>
+      <p className={`${fieldLabel} pt-2 border-t border-border`}>Jornada</p>
+      <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">
+        <label className={fieldLabel}>Etapa de ofertas <HelpTip text="Car equity: ligado, o cliente simula no parceiro e vê as ofertas antes de enviar a solicitação. Desligado (padrão): sem simulação; os dados do crédito seguem direto na solicitação." /></label>
+        <Switch checked={rules.show_offers_step === true} onCheckedChange={(c) => set("show_offers_step", c)} />
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Elegibilidade</p>
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">

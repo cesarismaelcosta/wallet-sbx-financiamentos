@@ -310,6 +310,8 @@ export interface ProductRules {
   fixed_bank?: string;
   /** Imóveis: condições exibidas por banco (idProduto da FlowCredi). Banco sem lista → todas. */
   visible_bank_conditions?: Record<string, string[]>;
+  /** Car equity: mostra a etapa de ofertas (simulação no parceiro). Ausente = desligada. */
+  show_offers_step?: boolean;
 }
 
 // =========================================================================

@@ -44,6 +44,12 @@ export function vehicleEligibility(rules: { max_vehicle_age_years?: number; allo
   };
 }
 
+/**
+ * Etapa de ofertas, só pelo `rules`: ligada com show_offers_step = true (ausente = desligada).
+ * Desligada: sem simulação; os dados do crédito seguem direto no envio do processo.
+ */
+export const offersStepOn = (rules: { show_offers_step?: boolean } | null | undefined) => rules?.show_offers_step === true;
+
 /** "Outros" na lista: o cliente digita o nome do banco. */
 export const OTHER_BANK = "Outros";
 // Valores da lista FinalidadeCGA da Process API; exibidos em ordem alfabética, "Outros" no fim

@@ -379,7 +379,7 @@ Todo arquivo começa com um cabeçalho:
 - Antes de mudar uma integração, leia a documentação do parceiro (PDF/OpenAPI) e o que já foi
   validado no site dele. Não acesse sites de parceiros sem pedido.
 - Envio idempotente do lado do parceiro não é garantido: cada envio gera um novo registro.
-- FlowCredi: simulador em todos os produtos (Financiamento, CGI e CGA), API de Processos (`POST /processos`), aceites na API de Termos **antes** do processo
+- FlowCredi: simulador em todos os produtos (Financiamento, CGI e CGA; no CGA só com `rules.show_offers_step` = true, desligado por padrão), API de Processos (`POST /processos`), aceites na API de Termos **antes** do processo
   (só segue com 201), parcelas do simulador pedidas com banco + produto + `idSeguradora` (retorno de
   outra condição é descartado), webhook `bank.status_changed` confirmado na
   Process Bank API.

@@ -3,7 +3,8 @@
  * @path supabase/functions/financial-gateway/flowcredi-auto-equity-service.ts
  *
  * @description Jornada de Car Equity com a FlowCredi (parceiro 3, produto 7). Mesmas três ações de
- * imóveis e home equity [21/12/2026: antes só havia o envio]:
+ * imóveis e home equity [21/12/2026: antes só havia o envio]. SIMULATE e DETAIL só com a etapa de
+ * ofertas ligada (rules.show_offers_step = true); desligada (padrão), só o LEAD:
  *
  *  1. SIMULATE  (EXECUTE_SIMULATION): simulador com tipoCredito "CGA" (valorImovel = valor do veículo,
  *               como no exemplo da doc); todas as condições exibidas, com as parcelas. Persiste e envia e-mail.
@@ -195,6 +196,11 @@ export async function processFlowcrediAutoEquity(
   client: FlowClient = {},
 ): Promise<{ action: FlowAction; result: SimulationResponse; persist: boolean }> {
   const action = resolveFlowAction(payload, step);
+
+  // Etapa de ofertas desligada (rules.show_offers_step ausente ou false): só o envio do processo
+  if (action !== "LEAD" && rules.show_offers_step !== true) {
+    throw businessError("A simulação não está disponível para este produto.");
+  }
 
   // 1) SIMULATE — condições do CGA (todas exibidas, como no home equity)
   if (action === "SIMULATE") {
