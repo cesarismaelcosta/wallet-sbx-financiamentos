@@ -4,23 +4,35 @@
  *
  * Com a UF escolhida, carrega as cidades do IBGE (src/services/ibge.ts) e sugere
  * enquanto o cliente digita (sem acento/maiúsculas). Se o IBGE falhar, vira texto livre.
+ * Sem UF, fica desabilitado com o texto de `emptyPlaceholder`. `disabled` trava o campo (cidade
+ * já preenchida pelo CEP) e não busca a lista. `onPick` avisa que uma cidade da lista foi escolhida.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { fetchCitiesByUf, normalizeCity } from "@/services/ibge";
 
 export function CityInput({
+  id = "he-city",
   uf,
   value,
   onChange,
+  onPick,
+  inputRef,
   className,
+  disabled = false,
+  emptyPlaceholder = "Escolha o estado primeiro",
 }: {
+  id?: string;
   uf: string;
   value: string;
   onChange: (city: string) => void;
+  onPick?: () => void;
+  inputRef?: RefObject<HTMLInputElement | null>;
   className?: string;
+  disabled?: boolean;
+  emptyPlaceholder?: string;
 }) {
   const [cities, setCities] = useState<string[] | null>(null); // null = sem lista (texto livre)
   const [loading, setLoading] = useState(false);
@@ -32,7 +44,8 @@ export function CityInput({
   useEffect(() => {
     let alive = true;
     setCities(null);
-    if (!uf) return;
+    setLoading(false);
+    if (!uf || disabled) return;
     setLoading(true);
     fetchCitiesByUf(uf)
       .then((list) => alive && setCities(list.length ? list : null))
@@ -41,7 +54,7 @@ export function CityInput({
     return () => {
       alive = false;
     };
-  }, [uf]);
+  }, [uf, disabled]);
 
   // Fecha a lista ao clicar fora
   useEffect(() => {
@@ -64,15 +77,17 @@ export function CityInput({
   const pick = (city: string) => {
     onChange(city);
     setOpen(false);
+    onPick?.();
   };
 
   return (
     <div ref={boxRef} className="relative">
       <Input
-        id="he-city"
+        id={id}
+        ref={inputRef}
         autoComplete="off"
-        disabled={!uf}
-        placeholder={!uf ? "Escolha o estado primeiro" : cities ? "Digite para buscar" : "Nome completo da cidade"}
+        disabled={!uf || disabled}
+        placeholder={!uf ? emptyPlaceholder : cities ? "Digite para buscar" : "Nome completo da cidade"}
         maxLength={120}
         value={value}
         onChange={(e) => {
@@ -81,6 +96,7 @@ export function CityInput({
           setActive(0);
         }}
         onFocus={() => cities && setOpen(true)}
+        onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
           if (!open || suggestions.length === 0) return;
           if (e.key === "ArrowDown") {

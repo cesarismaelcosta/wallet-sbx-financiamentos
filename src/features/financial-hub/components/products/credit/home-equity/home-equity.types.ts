@@ -15,6 +15,8 @@ export const UF_LIST = [
 export const inputClass =
   "h-10 rounded-none bg-white dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-brand-accent font-semibold disabled:bg-neutral-100 dark:disabled:bg-neutral-900 disabled:text-neutral-500";
 export const labelClass = "text-[11px] font-medium text-neutral-900 dark:text-neutral-100 uppercase tracking-wider font-sans";
+export const selectItemClass =
+  "rounded-none data-[highlighted]:bg-neutral-100 dark:data-[highlighted]:bg-neutral-800 data-[highlighted]:text-neutral-900 dark:data-[highlighted]:text-neutral-100 cursor-pointer";
 export const digitsToMoney = (v: string) => Number(v.replace(/\D/g, "") || "0") / 100;
 
 /** % máximo do imóvel para o tipo (rules.loan_percentage_by_type; sem o tipo, rules.max_loan_percentage). */
