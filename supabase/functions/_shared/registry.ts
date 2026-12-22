@@ -275,7 +275,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     },
   },
   'financial-gateway-webhook': {
-    rateLimit: { maxRequests: 10, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 10 req/min por IP -- ver _shared/rate-limit.ts
+    rateLimit: { maxRequests: 20, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 20 req/min por IP -- ver _shared/rate-limit.ts
     methods: ['POST'],
     requiredHeaders: [],
     authMode: {

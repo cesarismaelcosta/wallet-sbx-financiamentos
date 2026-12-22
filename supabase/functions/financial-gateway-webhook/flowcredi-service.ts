@@ -7,9 +7,12 @@
  *
  * Assinatura: cada aviso traz X-Flowcredi-Timestamp e X-Flowcredi-Signature
  * (`sha256=` + HMAC-SHA256 de `{timestamp}.{corpo cru}` com o segredo da assinatura, guardado
- * na secret FLOWCREDI_WEBHOOK_SECRET). Sem prazo de validade do aviso: a doc não define e um
- * reenvio da FlowCredi com o horário original seria perdido [21/12/2026: antes recusava com mais
- * de 5 minutos]. Assinatura ausente/inválida → 401 (4xx encerra a entrega) e alerta interno.
+ * na secret FLOWCREDI_WEBHOOK_SECRET). Só o formato da doc: horário em segundos e prefixo
+ * `sha256=` obrigatório [22/12/2026]; a doc não diz se o HMAC vem em hexadecimal ou base64, então
+ * os dois valem. Sem prazo de validade do aviso: a doc não define nem diz por quanto tempo a
+ * FlowCredi reenvia, e um reenvio com o horário original seria perdido (um aviso repetido não
+ * altera nada, ver abaixo) [21/12/2026: antes recusava com mais de 5 minutos]. Assinatura
+ * ausente/inválida → 401 (4xx encerra a entrega) e alerta interno.
  *
  * Além da assinatura, o aviso é só uma "campainha". Do corpo usamos `type` e `data.processId`;
  * o status gravado vem SEMPRE de uma consulta nossa à Process Bank API
@@ -29,12 +32,13 @@
  *  - evento já processado (mesmo `id`, que não muda nas retentativas) é ignorado;
  *  - só grava quando o quadro dos bancos muda (status, etapa, valores, taxas, proposta; a hora
  *    `updatedAt` sozinha não conta): uma linha em simulation_updates com a resposta INTEIRA de
- *    cada banco (simulation_details.banks) e o aviso inteiro (raw_payload.event), e o status da
+ *    cada banco (simulation_details.banks) e o aviso inteiro, sem segredos (`stripSecrets`,
+ *    raw_payload.event), e o status da
  *    simulação. Avisos simultâneos do mesmo processo são feitos um de cada vez (lock por simulação).
  * Respostas: 200 (processado ou ignorado), 400 (aviso com defeito: corpo grande, JSON inválido
- * ou sem processId), 401 (assinatura), 405 (método), 503 (segredo ausente, ou nosso token
- * recusado pela API de Bancos: 401/403, com alerta) e 500 em outra falha nossa (a FlowCredi
- * tenta de novo). Erros no log com logError (sem dados pessoais).
+ * ou sem processId), 401 (assinatura), 405 (método), 503 (segredo ausente; FLOWCREDI_API_KEY
+ * ausente ou recusada pela API de Bancos, 401/403, as duas com alerta) e 500 em outra falha
+ * nossa (a FlowCredi tenta de novo). Erros no log com logError (sem dados pessoais).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -48,6 +52,7 @@ import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { STATUS, STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
 import { generateSignature } from "../_shared/crypto.ts";
+import { stripSecrets } from "../_shared/strip-secrets.ts";
 
 const FLOWCREDI_PARTNER_ID = 3;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -167,10 +172,13 @@ const hexToBase64 = (hex: string) =>
 /** Valida X-Flowcredi-Timestamp + X-Flowcredi-Signature sobre o corpo cru. */
 async function signatureCheck(req: Request, raw: string, secret: string): Promise<"ok" | "missing" | "invalid"> {
   const timestamp = (req.headers.get("x-flowcredi-timestamp") ?? "").trim();
-  const signature = (req.headers.get("x-flowcredi-signature") ?? "").trim().replace(/^sha256=/i, "");
-  if (!/^\d{9,11}$/.test(timestamp) || !signature) return "missing";
+  const header = (req.headers.get("x-flowcredi-signature") ?? "").trim();
+  if (!timestamp || !header) return "missing";
+  // Formato da doc: horário unix em segundos (10 dígitos) e assinatura com o prefixo "sha256="
+  if (!/^\d{10}$/.test(timestamp) || !header.startsWith("sha256=")) return "invalid";
+  const signature = header.slice("sha256=".length);
   const hex = await generateSignature(`${timestamp}.${raw}`, secret);
-  // A documentação não diz o formato: aceita hexadecimal ou base64
+  // A documentação não diz se o HMAC vem em hexadecimal ou base64: aceita os dois
   const valid = safeCompare(hex, signature.toLowerCase()) || safeCompare(hexToBase64(hex), signature);
   return valid ? "ok" : "invalid";
 }
@@ -236,11 +244,19 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   // 5) Fonte da verdade: Process Bank API, no mesmo ambiente para onde a proposta foi.
   // [2026-12-21] O ambiente vem da própria simulação (raw_payload.partner_environment), não mais
   // de orchestrator_configs: o usuário de banco das funções (db_edge_worker) não lê essa tabela
-  // e a consulta dava 500. Simulação anterior a 21/12 (sem o campo) → produção, o mesmo padrão
-  // de `flowEnv` no envio.
+  // e a consulta dava 500. Sem o campo → produção, o mesmo padrão de `flowEnv` no envio: desde 21/12
+  // todo envio grava o ambiente usado, e as simulações anteriores (todas no staging) recebem
+  // "staging" por SQL. A configuração atual não serve de reserva: pode ter mudado depois do envio.
   const env = sim.env === "staging" ? "staging" : "production";
   const token = Deno.env.get("FLOWCREDI_API_KEY") ?? "";
-  if (!token) throw new Error("FLOWCREDI_NOT_CONFIGURED: FLOWCREDI_API_KEY ausente.");
+  if (!token) {
+    // Mesmo tratamento do token recusado: a FlowCredi tenta de novo e o alerta avisa quem corrige
+    logError("flowcredi-webhook", "FLOWCREDI_API_KEY ausente; aviso não processado.", { simulationId: sim.id, env });
+    await alert("TOKEN_AUSENTE", "Alerta FlowCredi: token ausente no webhook ⚠️",
+      "A secret FLOWCREDI_API_KEY não está cadastrada. Os status dos bancos não estão sendo atualizados até ela ser criada.",
+      { simulationId: sim.id });
+    return fail(503, "Indisponível");
+  }
 
   const res = await fetch(`${HOSTS[env]}/process-bank/v1/processes/${encodeURIComponent(processId)}/banks`, {
     headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
@@ -288,9 +304,9 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   const details = { processId, env, banks: fullBanks };
   const rawPayload = {
     source: SOURCE,
-    // Aviso inteiro (envelope + data), como a FlowCredi mandou (item 50). `id` fica no topo:
-    // é por ele que um reenvio do mesmo aviso é reconhecido.
-    event: { ...event, id: eventId || null },
+    // Aviso inteiro (envelope + data), como a FlowCredi mandou (item 50), sem segredos (AGENTS.md).
+    // `id` fica no topo: é por ele que um reenvio do mesmo aviso é reconhecido.
+    event: stripSecrets({ ...event, id: eventId || null }),
   };
 
   // 7) Grava só se o quadro mudou. Lock por simulação: dois avisos ao mesmo tempo não gravam em dobro.

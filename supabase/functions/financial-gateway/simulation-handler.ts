@@ -305,8 +305,9 @@ export async function processSimulation(
           flow = await processFlow(payload, resolvedConfig.rules ?? {}, step, { ip: infra?.ip_address, userAgent: infra?.user_agent });
         } catch (err: unknown) {
           // Erro de validação (mensagem amigável) não vira registro; falha do parceiro sim.
-          // Envio sem simulação anterior: a falha cria o registro (como o cartão).
-          if (!isFlowBusinessError(err) && (!isNewSimulation || step === 'SUBMIT_LEAD')) {
+          // Sem simulação anterior (primeira simulação ou envio direto): a falha cria o registro,
+          // como no cartão e na Fandi [22/12/2026: antes a primeira simulação não era gravada].
+          if (!isFlowBusinessError(err)) {
             gatewayResult = buildFallbackResult(err);
             const detail = (err as { detail?: unknown } | null)?.detail;
             if (detail) gatewayResult.raw = { ...gatewayResult.raw, detail };

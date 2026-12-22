@@ -93,7 +93,9 @@ export function generateUserEmailNotificationHtml(
     const nome = !isMortgage
       ? `<div style="font-size:13px; font-weight:600; color:${ink};">${isPos(d) ? "Pós-fixado" : "Pré-fixado"} · ${d.tabela === "SAC" ? "SAC" : "Price"}</div>`
       : path ? "" : `<div style="font-size:13px; font-weight:600; color:${ink};">${esc(d.banco)}</div>`;
-    // 1ª e última parcela em todos os produtos: no Price o seguro varia e a parcela muda (item 27)
+    // 1ª e última parcela em todos os produtos: no Price o seguro varia e a parcela muda (item 27).
+    // Imóveis na tabela Price: o rótulo é "Parcela" [22/12/2026].
+    const parcelaLabel = isMortgage && d.tabela === "PRICE" ? "Parcela" : "1ª parcela";
     return `
       <td class="col" width="50%" valign="top" style="padding:${i % 2 === 0 ? "0 5px 10px 0" : "0 0 10px 5px"};">
         <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background:${surfaceAlt}; border:1px solid ${borderCard};">
@@ -112,7 +114,7 @@ export function generateUserEmailNotificationHtml(
           <tr><td style="padding:10px 16px;">
             <table width="100%" border="0" cellspacing="0" cellpadding="0"><tr>
               <td width="50%" valign="top">
-                <div style="font-size:10px; font-weight:500; text-transform:uppercase; letter-spacing:0.8px; color:${muted};">1ª parcela</div>
+                <div style="font-size:10px; font-weight:500; text-transform:uppercase; letter-spacing:0.8px; color:${muted};">${parcelaLabel}</div>
                 <div style="font-size:13px; font-weight:700; color:${blue}; margin-top:2px;">${BRL(d.primeiraParcela)}</div>
               </td>
               <td width="50%" valign="top">

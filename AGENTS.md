@@ -67,6 +67,9 @@ Edge Functions principais:
 - Ambiente do parceiro: `integration_details.partner_environment` (`"staging"` ou `"production"`;
   ausente = produção). O gateway grava o valor usado em `raw_payload.partner_environment` da
   simulação; webhooks leem dali (o `db_edge_worker` não lê `orchestrator_configs`).
+- `supabase/seed.sql`: só tabelas de parâmetros e igual em todos os ambientes. O que muda por
+  ambiente (ambiente e CNPJ no parceiro, endereços, domínios) entra com valor de exemplo, listado no
+  topo do arquivo; o valor real só no banco.
 - Histórico da simulação no backoffice: `get_backoffice_simulation_details` devolve cada linha de
   `simulation_updates` com `status_id`, `stage_id` e `simulation_details` (genérico). O painel do
   parceiro lê dali o que o webhook gravou (FlowCredi: lista de bancos em `simulation_details.banks`,
@@ -380,8 +383,9 @@ Todo arquivo começa com um cabeçalho:
   validado no site dele. Não acesse sites de parceiros sem pedido.
 - Envio idempotente do lado do parceiro não é garantido: cada envio gera um novo registro.
 - FlowCredi: simulador em todos os produtos (Financiamento, CGI e CGA; no CGA só com `rules.show_offers_step` = true, desligado por padrão), API de Processos (`POST /processos`), aceites na API de Termos **antes** do processo
-  (só segue com 201), parcelas do simulador pedidas com banco + produto + `idSeguradora` (retorno de
-  outra condição é descartado), webhook `bank.status_changed` confirmado na
+  (só segue com 201), processo só com 201 e `processoId` (sem ele, Falha e alerta), falha de envio com
+  texto fixo para o cliente (a mensagem original só em `raw.detail` e nos alertas), parcelas do simulador pedidas com banco + produto, sem `idSeguradora` (com ela o staging não devolve a
+  tabela; a seguradora só confere o retorno, e retorno de outra condição é descartado), webhook `bank.status_changed` confirmado na
   Process Bank API.
 
 ## 11. Screening (pré-seleção de lotes)

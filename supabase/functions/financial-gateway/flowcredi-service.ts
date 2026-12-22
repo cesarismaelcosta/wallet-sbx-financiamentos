@@ -21,8 +21,9 @@
  * POST {process-api}/processos · Bearer FLOWCREDI_API_KEY (token do Portal Parceiro).
  * produto FINANCIAMENTO | CGI | CGA; titular em participantes[] (um PRINCIPAL).
  * 201 → processo criado; o processoId vai em external_operation_id. 400 (dados inválidos), 409
- * (processo já existe ou CPF duplicado) e demais erros → "Falha" com a `message` da FlowCredi
- * como veio (padrão Fandi) e `code`/`details` em raw.detail.process. [2026-12-21] Antes aceitava
+ * (processo já existe ou CPF duplicado), 201 sem processoId e demais erros → "Falha". O cliente vê
+ * só LEAD_ERROR_MESSAGE; a `message` original fica em raw.detail.message e `code`/`details` em
+ * raw.detail.process [22/12/2026]. [2026-12-21] Antes aceitava
  * 200 + existingProcessReturned, que não existe na doc (em homol só houve 201).
  *
  * --- TERMOS (Terms Acceptance API) ---
@@ -30,12 +31,13 @@
  * obrigatória na doc: sem ela o envio para antes), IP e user-agent do cliente e metadata.refId
  * (só quando há simulação). Sucesso: 201 (gravado) ou 200 (já existia; doc: idempotente); 207 só
  * quando todos os itens vêm "ok"/"alreadyAccepted". Sem sucesso, o processo NÃO é criado e o
- * cliente vê a `message` da FlowCredi como veio (padrão Fandi).
+ * cliente vê só LEAD_ERROR_MESSAGE; a mensagem original fica em raw.detail.message.
  *
  * --- ALERTAS (sendSystemAlert, e-mail interno, como a Fandi) [21/12/2026] ---
- * Token recusado (401/403 na API de Termos ou de Processos) e proposta recusada por dado
+ * Token recusado (401/403 na API de Termos ou de Processos), processo criado sem processoId
+ * (PROPOSTA_SEM_PROCESSO) e proposta recusada por dado
  * inválido (400 na API de Processos: mensagem e `code`; os `details` ficam só no raw). O webhook alerta
- * assinatura inválida e token recusado na API de Bancos.
+ * assinatura inválida e token ausente ou recusado na API de Bancos.
  *
  * --- AMBIENTE ---
  * orchestrator_configs.integration_details.partner_environment: "staging" | "production"
@@ -837,17 +839,42 @@ async function flowAlert(payload: SimulationPayload, kind: string, subject: stri
   }
 }
 
+/** Texto mostrado ao cliente quando o envio falha por qualquer motivo que não seja validação. */
+const LEAD_ERROR_MESSAGE = "Não conseguimos enviar sua proposta agora. Tente novamente em instantes.";
+
 /**
  * Registra os aceites na API de Termos e, só com eles aceitos, cria o processo (POST /processos).
  * Termo aceito sem a versão exibida → para antes (erro de validação). Aceites não registrados
  * (207 com recusa, erro ou sem resposta) → lança sem criar o processo (vira "Falha" com o retorno
- * dos termos em `detail`), com a `message` da FlowCredi como veio. Processo: só 201 é sucesso
- * (doc); qualquer outro → lança com a `message` da FlowCredi e `code`/`details` em `detail.process`.
+ * dos termos em `detail`). Processo: só 201 com `processoId` é sucesso (doc); qualquer outro →
+ * lança com `code`/`details` em `detail.process`. 201 sem `processoId` → falha com alerta
+ * PROPOSTA_SEM_PROCESSO (sem o id, o webhook nunca acharia a simulação).
+ * [2026-12-22] Falha que não é de validação chega ao cliente sempre como LEAD_ERROR_MESSAGE; a
+ * mensagem original (FlowCredi, HTTP, rede, token ausente) fica só em `detail.message` (gravada em
+ * raw.detail) e nos alertas.
  */
 export async function sendLead(
   payload: SimulationPayload,
   body: Record<string, unknown>,
   client: FlowClient = {},
+): Promise<FlowLeadResult> {
+  try {
+    return await createLead(payload, body, client);
+  } catch (caught: unknown) {
+    if (isFlowBusinessError(caught)) throw caught; // validação: a mensagem já é para o cliente
+    const original = caught as Error & { detail?: Record<string, unknown> };
+    debugLog("⚠️ [FlowCredi Lead] Envio não concluído:", original?.message);
+    const err = new Error(LEAD_ERROR_MESSAGE) as Error & { detail?: unknown };
+    err.detail = { message: original?.message ?? String(caught), ...(original?.detail ?? {}) };
+    throw err;
+  }
+}
+
+/** Aceites + processo na FlowCredi (ver `sendLead`). Erros com a mensagem original. */
+async function createLead(
+  payload: SimulationPayload,
+  body: Record<string, unknown>,
+  client: FlowClient,
 ): Promise<FlowLeadResult> {
   const env = flowEnv(payload);
   const token = flowToken();
@@ -861,7 +888,7 @@ export async function sendLead(
   const terms = await registerTerms(env, token, payload, client);
   debugLog(`📝 [FlowCredi Termos] ${terms.status ?? "sem resposta"}`, terms.ok ? "" : { recusados: refusedTerms(terms.detail), erro: terms.error ?? null });
   if (!terms.ok) {
-    // Mensagem da FlowCredi como veio (padrão Fandi); sem mensagem, o que aconteceu
+    // Mensagem original (vai para detail.message); sem mensagem da FlowCredi, o que aconteceu
     const msg = terms.error && terms.status
       ? terms.error
       : terms.status
@@ -886,8 +913,8 @@ export async function sendLead(
   }, 20000);
   const resp = await res.json().catch(() => ({}));
   if (res.status !== 201) {
-    // Erro da Process API (doc: { message, code, details }). Mensagem como veio, igual à Fandi
-    // (409 = processo já existe ou CPF duplicado); code e details vão para o raw (detail.process).
+    // Erro da Process API (doc: { message, code, details }; 409 = processo já existe ou CPF
+    // duplicado). Tudo vai para o raw: mensagem em detail.message, code e details em detail.process.
     debugLog(`⚠️ [FlowCredi Processos] HTTP ${res.status}:`, { code: resp?.code ?? null, message: resp?.message ?? null });
     if (res.status === 401 || res.status === 403) {
       await flowAlert(payload, "TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Processos ⚠️",
@@ -903,8 +930,17 @@ export async function sendLead(
     throw err;
   }
 
-  const processoId = resp?.processoId ?? null; // a doc só tem processoId
-  return { processoId: processoId ? String(processoId) : null, status: res.status, terms };
+  // A doc traz processoId sempre (obrigatório no 201). Sem ele (ou corpo ilegível), não é sucesso.
+  const processoId = resp?.processoId ? String(resp.processoId) : "";
+  if (!processoId) {
+    await flowAlert(payload, "PROPOSTA_SEM_PROCESSO", "Alerta FlowCredi: proposta criada sem processoId ⚠️",
+      "A API de Processos respondeu HTTP 201 sem processoId. A proposta pode existir na FlowCredi: confira pelo refId antes de reenviar.",
+      { status: res.status, env, produto: body.produto ?? null, refId: body.refId ?? null });
+    const err = new Error("A API de Processos respondeu HTTP 201 sem processoId.") as Error & { detail?: unknown };
+    err.detail = { process: { status: res.status, code: "PROPOSTA_SEM_PROCESSO", details: null } };
+    throw err;
+  }
+  return { processoId, status: res.status, terms };
 }
 
 /** Linha de consulta do lead enviado (Lead · Enviado, sem banco). `processoId` → external_operation_id. */
