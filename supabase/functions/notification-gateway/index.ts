@@ -15,7 +15,7 @@
  */
 
 import { createClient } from 'jsr:@supabase/supabase-js@2'
-import nodemailer from "npm:nodemailer@6.9.13";
+import nodemailer from "npm:nodemailer@10.6.7";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";

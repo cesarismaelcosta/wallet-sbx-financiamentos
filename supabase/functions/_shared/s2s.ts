@@ -25,7 +25,7 @@
  * @version 1.1.0 (ação pedida antes do login)
  */
 
-import { SignJWT, jwtVerify } from "https://deno.land/x/jose@v4.14.4/index.ts";
+import { SignJWT, jwtVerify } from "https://deno.land/x/jose@v4.15.5/index.ts";
 import { debugLog } from "./logger.ts";
 import { getSigningSecret } from "./signing-secret.ts";
 

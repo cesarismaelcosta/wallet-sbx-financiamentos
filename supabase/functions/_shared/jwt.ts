@@ -23,7 +23,7 @@
  * @version 4.2.0 (Otimização para Arquitetura 100% Stateless + Fat Token Handoff)
  */
 
-import { jwtVerify, SignJWT } from "https://deno.land/x/jose@v4.14.4/index.ts";
+import { jwtVerify, SignJWT } from "https://deno.land/x/jose@v4.15.5/index.ts";
 import { getSigningSecret } from "./signing-secret.ts";
 import { debugLog } from "./logger.ts";
 
