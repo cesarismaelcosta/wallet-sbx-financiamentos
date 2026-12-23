@@ -10,7 +10,7 @@
  * -------------------------------------------------------------------------
  * [BANCO] funções usadas — migração 20261205160000 (SQL completo no arquivo da migração)
  * -------------------------------------------------------------------------
- * get_screening_session() (versão 2, 20261223190000)       -> { email, name, role } | { error }
+ * get_screening_session() (versão 2, no baseline)       -> { email, name, role } | { error }
  * get_screening_offers(p_search_id uuid, p_status text, p_expired bool, p_page int, p_page_size int, p_order text)
  *                                                          -> { ok, total, counts {open, expired}, offers[] }
  *   (migração 20261205190000: vencido = closed_at ou data de fim passada, na hora da consulta;
@@ -38,7 +38,7 @@
  *   save_screening_recipient(p_payload jsonb) -> { ok, id }
  *   (as telas Usuários e Alertas usam os tipos ScreeningEmailAlerts, ScreeningWeekday e o AlertSettingsEditor)
  *   get_screening_users()                     -> { ok, users[], searches[] }
- *   save_screening_user(p_payload jsonb)      -> { ok, id } (versão 2, 20261223190000: ativo só com cadastro ativo no
+ *   save_screening_user(p_payload jsonb)      -> { ok, id } (versão 2, no baseline: ativo só com cadastro ativo no
  *   backoffice, senão backoffice_user_required; SQL na tela backoffice.screening-users.lazy.tsx)
  * Todas: `security definer`, search_path fixo, sessão Google + ativo em screening_users e em backoffice_users
  * (current_screening_actor, versão 2; SQL em ScreeningAuthContext.tsx); execute só para authenticated.

@@ -22,7 +22,7 @@
  *
  * -------------------------------------------------------------------------
  * RPC save_screening_user — versão 2 (23/12/2026: exige cadastro ativo no backoffice)
- * Migration: 20261223190000_screening_requires_backoffice_user.sql
+ * Migration: 20261217210000_baseline.sql (incorporou a 20261223190000)
  * -------------------------------------------------------------------------
  * O que faz, na ordem:
  *   a) confere se quem chama é admin do backoffice;

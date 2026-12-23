@@ -82,7 +82,8 @@ Edge Functions principais:
   simulação; webhooks leem dali (o `db_edge_worker` não lê `orchestrator_configs`).
 - `supabase/seed.sql`: só tabelas de parâmetros e igual em todos os ambientes. O que muda por
   ambiente (ambiente e CNPJ no parceiro, endereços, domínios) entra com valor de exemplo, listado no
-  topo do arquivo; o valor real só no banco.
+  topo do arquivo; o valor real só no banco. Único usuário do seed: o primeiro administrador. As cidades
+  do IBGE ficam em `supabase/seed_municipalities.sql` e os jobs do banco em `supabase/crons.sql`.
 - Histórico da simulação no backoffice: `get_backoffice_simulation_details` devolve cada linha de
   `simulation_updates` com `status_id`, `stage_id` e `simulation_details` (genérico). O painel do
   parceiro lê dali o que o webhook gravou (FlowCredi: lista de bancos em `simulation_details.banks`,
@@ -150,7 +151,8 @@ Edge Functions principais:
   `supabase db push` roda o baseline inteiro (roteiro na Ajuda do Sandbox, "Roteiro de um ambiente
   novo"). Dev e homologação: o baseline NÃO roda, só é registrado
   (`supabase migration repair 20261217210000 --status applied`). Mudança nova no banco: arquivo
-  novo, com data depois do baseline; nunca editar o baseline.
+  novo, com data depois do baseline; não editar o baseline. Exceção: quando o Cesar pedir, as
+  migrations já aplicadas são incorporadas a ele e os arquivos soltos saem.
 - Toda tabela nova ou recriada declara: RLS ligado, políticas, permissões
   (`revoke all … from anon, authenticated` e depois só o necessário — o Supabase dá permissões
   amplas a tabelas novas por padrão), triggers, chaves estrangeiras e índices.

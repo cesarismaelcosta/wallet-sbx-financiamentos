@@ -20,7 +20,7 @@
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
- * Migration: 20261223170000_alert_recipient_groups.sql
+ * Migration: 20261217210000_baseline.sql (incorporou a 20261223170000)
  * =========================================================================
  * create table public.notification_alert_recipients (
  *   id uuid not null default gen_random_uuid(),

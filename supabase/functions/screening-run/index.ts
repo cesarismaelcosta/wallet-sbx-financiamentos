@@ -23,7 +23,7 @@
  *
  * -------------------------------------------------------------------------
  * [BANCO] get_screening_user_role — versão 2 (23/12/2026: exige cadastro ativo no backoffice)
- * Migration: 20261223190000_screening_requires_backoffice_user.sql
+ * Migration: 20261217210000_baseline.sql (incorporou a 20261223190000)
  * -------------------------------------------------------------------------
  * CREATE OR REPLACE FUNCTION public.get_screening_user_role(p_email text)
  *  RETURNS text

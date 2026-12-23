@@ -7,6 +7,11 @@
 -- simulações, digest do Screening e logs de acesso. Conferido contra o banco de DEV:
 -- 42 tabelas (mesmas colunas), 94 funções (corpos iguais), 42 políticas, 37 gatilhos.
 --
+-- 23/12/2026 (v65): incorporou as migrations 20261223120000, 20261223150000, 20261223151000,
+-- 20261223170000, 20261223180000 e 20261223190000 (telas Origem e Rate limit, alertas por grupo,
+-- Screening só com cadastro ativo no backoffice; login do Screening mantido no Google) e os
+-- privilégios padrão (logo depois de ALTER SCHEMA "public"), que impedem anon de chamar funções novas.
+--
 -- O que NÃO tem: dados, senhas, Secrets, Vault, jobs do cron e o bucket "logos".
 --
 -- Como usar:
@@ -61,6 +66,14 @@ CREATE EXTENSION IF NOT EXISTS "pg_net" WITH SCHEMA "extensions";
 
 
 ALTER SCHEMA "public" OWNER TO "postgres";
+
+
+-- Projeto novo do Supabase libera, por padrão, tudo o que é criado em "public" para anon e authenticated.
+-- Homologação não tem esse padrão, e as permissões deste arquivo contam com isso: sem estas linhas,
+-- funções internas ficariam chamáveis pelo navegador. Cada permissão necessária está nos GRANT do fim.
+ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON TABLES FROM "anon", "authenticated", "service_role";
+ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON SEQUENCES FROM "anon", "authenticated", "service_role";
+ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" REVOKE ALL ON FUNCTIONS FROM "anon", "authenticated", "service_role";
 
 
 CREATE EXTENSION IF NOT EXISTS "pg_stat_statements" WITH SCHEMA "extensions";
@@ -225,6 +238,22 @@ COMMENT ON FUNCTION "public"."check_user_role"("required_roles" "text"[]) IS 'Ob
 
 
 
+CREATE OR REPLACE FUNCTION "public"."claim_rate_limit_alert"("p_bucket_key" "text") RETURNS boolean
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+begin
+  insert into public.edge_rate_limits (bucket_key, window_start, request_count)
+  values ('alert:' || p_bucket_key, now(), 1)
+  on conflict (bucket_key) do update set window_start = now(), request_count = 1
+    where public.edge_rate_limits.window_start <= now() - interval '1 hour';
+  return found;
+end;
+$$;
+
+
+ALTER FUNCTION "public"."claim_rate_limit_alert"("p_bucket_key" "text") OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -267,29 +296,38 @@ COMMENT ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid",
 
 
 
-CREATE OR REPLACE FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text") RETURNS "void"
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text", "p_categories" "text"[]) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
-    AS $$
+    AS $_$
 declare
   v_actor record;
+  v_name text := btrim(coalesce(p_name, ''));
+  v_email text := lower(btrim(coalesce(p_email, '')));
 begin
   select * into v_actor from public.current_backoffice_actor();
   if v_actor.role is null or v_actor.role != 'admin' then
     raise exception 'forbidden';
   end if;
+  if length(v_name) not between 1 and 120 then
+    raise exception 'invalid_name';
+  end if;
+  if v_email !~ '^[^@\s;,]+@[^@\s;,]+\.[^@\s;,]+$' or length(v_email) > 200 then
+    raise exception 'invalid_email';
+  end if;
 
   begin
-    insert into public.notification_alert_recipients (name, email, alert_category, is_active)
-    values (p_name, p_email, 'ALL', true);
-  exception when unique_violation then
-    raise exception 'email_in_use';
+    insert into public.notification_alert_recipients (name, email, alert_categories, is_active)
+    values (v_name, v_email, array(select distinct c from unnest(p_categories) c order by c), true);
+  exception
+    when unique_violation then raise exception 'email_in_use';
+    when check_violation then raise exception 'invalid_categories';
   end;
 end;
-$$;
+$_$;
 
 
-ALTER FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text", "p_categories" "text"[]) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."create_backoffice_domain"("p_domain" "text") RETURNS "void"
@@ -342,12 +380,10 @@ $function$;
 ALTER FUNCTION "public"."current_backoffice_actor"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION public.current_screening_actor()
- RETURNS TABLE(email text, name text, role text)
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+CREATE OR REPLACE FUNCTION "public"."current_screening_actor"() RETURNS TABLE("email" "text", "name" "text", "role" "text")
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
 declare
   v_email text := auth.jwt() ->> 'email';
 begin
@@ -360,32 +396,40 @@ begin
   select lower(u.email), u.name, u.role
     from public.screening_users u
    where lower(u.email) = lower(v_email)
-     and u.is_active = true;
+     and u.is_active = true
+     and public.has_active_backoffice_user(u.email);
 end;
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."current_screening_actor"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."current_screening_actor"() IS 'Screening: e-mail, nome e perfil de quem chama (sessão Google + ativo em screening_users). Vazio = sem acesso.';
+COMMENT ON FUNCTION "public"."current_screening_actor"() IS 'Screening: e-mail, nome e perfil de quem chama (sessão Google + ativo em screening_users + ativo em backoffice_users). Vazio = sem acesso.';
 
 
 
 CREATE OR REPLACE FUNCTION "public"."delete_backoffice_alert"("p_id" "uuid") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
-DECLARE
-  v_actor RECORD;
-BEGIN
-  SELECT * INTO v_actor FROM public.current_backoffice_actor();
-  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
-      RAISE EXCEPTION 'forbidden';
-  END IF;
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
 
-  DELETE FROM notification_alert_recipients WHERE id = p_id;
-END;
+  lock table public.notification_alert_recipients in share row exclusive mode;
+  if not exists (
+    select 1 from public.notification_alert_recipients where is_active and id <> p_id
+  ) then
+    raise exception 'last_active_recipient';
+  end if;
+
+  delete from public.notification_alert_recipients where id = p_id;
+end;
 $$;
 
 
@@ -824,6 +868,52 @@ $$;
 ALTER FUNCTION "public"."get_backoffice_domains"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_ip_transactions"("p_ip_address" "text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_actor RECORD;
+  v_result JSONB;
+BEGIN
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+    RETURN NULL;
+  END IF;
+
+  p_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
+  p_offset := GREATEST(COALESCE(p_offset, 0), 0);
+
+  WITH transactions AS (
+    -- Endereço sem o que vem depois de "?" (pode ter identificadores da sessão).
+    SELECT v.id, 'visit' AS source, v.created_at, v.action AS event, NULL::boolean AS success,
+      split_part(v.target_url, '?', 1) AS page, NULL::text AS email,
+      v.country, v.state, v.city, v.device_type, v.operating_system
+    FROM visits v
+    WHERE v.ip_address = p_ip_address
+    UNION ALL
+    SELECT lh.id, 'backoffice', lh.created_at, lh.event, lh.success,
+      split_part(lh.origin_page, '?', 1), lh.email,
+      lh.country, lh.state, lh.city, lh.device_type, lh.operating_system
+    FROM login_history lh
+    WHERE lh.ip_address = p_ip_address
+  ), paged AS (
+    SELECT * FROM transactions t
+    ORDER BY t.created_at DESC, t.id
+    LIMIT p_limit OFFSET p_offset
+  )
+  SELECT jsonb_build_object(
+    'total', (SELECT count(*) FROM transactions),
+    'rows', COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.created_at DESC, p.id) FROM paged p), '[]'::jsonb)
+  ) INTO v_result;
+
+  RETURN v_result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_ip_transactions"("p_ip_address" "text", "p_limit" integer, "p_offset" integer) OWNER TO "postgres";
+
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_orchestrator_data"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -851,6 +941,57 @@ $$;
 
 ALTER FUNCTION "public"."get_backoffice_orchestrator_data"() OWNER TO "postgres";
 
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_actor RECORD;
+  v_pattern TEXT;
+  v_result JSONB;
+BEGIN
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+    RETURN NULL;
+  END IF;
+
+  p_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
+  p_offset := GREATEST(COALESCE(p_offset, 0), 0);
+  -- % e _ digitados na busca valem como texto, não como curinga.
+  v_pattern := '%' || replace(replace(replace(NULLIF(btrim(p_search), ''), '\', '\\'), '%', '\%'), '_', '\_') || '%';
+
+  WITH blocks AS (
+    -- bucket_key = "função:IP". Corta só no primeiro ":", porque IPv6 também tem ":".
+    SELECT
+      split_part(b.bucket_key, ':', 1) AS function_name,
+      substr(b.bucket_key, strpos(b.bucket_key, ':') + 1) AS ip_address,
+      b.window_start, b.blocked_count, b.max_requests, b.window_seconds, b.last_blocked_at
+    FROM edge_rate_limit_blocks b
+    WHERE (p_date_from IS NULL OR b.last_blocked_at >= p_date_from)
+      AND (p_date_to IS NULL OR b.last_blocked_at <= p_date_to)
+  ), filtered AS (
+    SELECT * FROM blocks k
+    WHERE v_pattern IS NULL OR k.function_name ILIKE v_pattern OR k.ip_address ILIKE v_pattern
+  ), paged AS (
+    SELECT * FROM filtered f
+    ORDER BY f.last_blocked_at DESC, f.function_name, f.ip_address
+    LIMIT p_limit OFFSET p_offset
+  )
+  SELECT jsonb_build_object(
+    'total', (SELECT count(*) FROM filtered),
+    'blocked_calls', (SELECT COALESCE(sum(f.blocked_count), 0) FROM filtered f),
+    'unique_functions', (SELECT count(DISTINCT f.function_name) FROM filtered f),
+    'unique_ips', (SELECT count(DISTINCT f.ip_address) FROM filtered f),
+    'rows', COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.last_blocked_at DESC, p.function_name, p.ip_address) FROM paged p), '[]'::jsonb)
+  ) INTO v_result;
+
+  RETURN v_result;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text" DEFAULT NULL::"text", "p_seller_id" "text" DEFAULT NULL::"text", "p_product_id" "text" DEFAULT NULL::"text", "p_category_id" "text" DEFAULT NULL::"text", "p_entity_type" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
@@ -1141,6 +1282,94 @@ $$;
 
 ALTER FUNCTION "public"."get_backoffice_users_data"() OWNER TO "postgres";
 
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date" DEFAULT NULL::"date") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_actor RECORD;
+  v_today DATE := (now() AT TIME ZONE 'America/Sao_Paulo')::date;
+  v_current_month DATE := date_trunc('month', v_today)::date;
+  v_first_month DATE;
+  v_month DATE;
+  v_table_start DATE;
+  v_chart_start DATE;
+  v_chart_end DATE;
+  v_rows JSONB;
+BEGIN
+  SELECT * INTO v_actor FROM public.current_backoffice_actor();
+  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT date_trunc('month', min(v.created_at) AT TIME ZONE 'America/Sao_Paulo')::date INTO v_first_month FROM visits v;
+  v_first_month := COALESCE(v_first_month, v_current_month);
+
+  -- Mês pedido, sempre entre a primeira visita e o mês atual.
+  v_month := date_trunc('month', COALESCE(p_reference_month, v_current_month))::date;
+  v_month := GREATEST(LEAST(v_month, v_current_month), v_first_month);
+  v_table_start := (v_month - INTERVAL '5 months')::date;
+
+  -- Gráficos: mês inteiro; mês em andamento = últimos 31 dias, contando hoje.
+  IF v_month = v_current_month THEN
+    v_chart_start := v_today - 30;
+    v_chart_end := v_today;
+  ELSE
+    v_chart_start := v_month;
+    v_chart_end := (v_month + INTERVAL '1 month' - INTERVAL '1 day')::date;
+  END IF;
+
+  WITH located AS (
+    -- "N/A", vazio e IP local = sem localização (null; a tela mostra "Não identificado").
+    SELECT
+      CASE WHEN v.country IN ('', 'N/A', 'LOCAL') THEN NULL ELSE v.country END AS country,
+      CASE WHEN v.state IN ('', 'N/A', 'Ambiente Local') THEN NULL ELSE v.state END AS state,
+      CASE WHEN v.city IN ('', 'N/A', 'Localhost') THEN NULL ELSE v.city END AS city,
+      (v.created_at AT TIME ZONE 'America/Sao_Paulo')::date AS visit_day
+    FROM visits v
+    WHERE v.created_at >= (LEAST(v_table_start, v_chart_start)::timestamp AT TIME ZONE 'America/Sao_Paulo')
+      AND v.created_at < ((v_month + INTERVAL '1 month')::timestamp AT TIME ZONE 'America/Sao_Paulo')
+  ), daily AS (
+    SELECT l.country, l.state, l.city, l.visit_day,
+      date_trunc('month', l.visit_day)::date AS visit_month, count(*) AS visit_count
+    FROM located l
+    GROUP BY l.country, l.state, l.city, l.visit_day
+  ), grouped AS (
+    SELECT d.country, d.state, d.city,
+      -- Gráficos: {"AAAA-MM-DD": visitas}, só os dias com visita.
+      COALESCE(jsonb_object_agg(d.visit_day, d.visit_count)
+        FILTER (WHERE d.visit_day BETWEEN v_chart_start AND v_chart_end), '{}'::jsonb) AS day_counts,
+      -- Tabelas: lista de 6 meses, do mais antigo para o mês de referência.
+      jsonb_build_array(
+        COALESCE(sum(d.visit_count) FILTER (WHERE d.visit_month = v_table_start), 0),
+        COALESCE(sum(d.visit_count) FILTER (WHERE d.visit_month = (v_table_start + INTERVAL '1 month')::date), 0),
+        COALESCE(sum(d.visit_count) FILTER (WHERE d.visit_month = (v_table_start + INTERVAL '2 months')::date), 0),
+        COALESCE(sum(d.visit_count) FILTER (WHERE d.visit_month = (v_table_start + INTERVAL '3 months')::date), 0),
+        COALESCE(sum(d.visit_count) FILTER (WHERE d.visit_month = (v_table_start + INTERVAL '4 months')::date), 0),
+        COALESCE(sum(d.visit_count) FILTER (WHERE d.visit_month = v_month), 0)
+      ) AS month_counts
+    FROM daily d
+    GROUP BY d.country, d.state, d.city
+  )
+  SELECT jsonb_agg(jsonb_build_object(
+    'country', g.country, 'state', g.state, 'city', g.city,
+    'day_counts', g.day_counts, 'month_counts', g.month_counts
+  )) INTO v_rows FROM grouped g;
+
+  RETURN jsonb_build_object(
+    'first_month', v_first_month,
+    'current_month', v_current_month,
+    'reference_month', v_month,
+    'chart_start', v_chart_start,
+    'chart_end', v_chart_end,
+    'rows', COALESCE(v_rows, '[]'::jsonb)
+  );
+END;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."get_dashboard_contact_count"("p_start" timestamp with time zone, "p_end" timestamp with time zone) RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -2110,12 +2339,10 @@ COMMENT ON FUNCTION "public"."get_screening_runs"("p_limit" integer) IS 'Screeni
 
 
 
-CREATE OR REPLACE FUNCTION public.get_screening_session()
- RETURNS jsonb
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+CREATE OR REPLACE FUNCTION "public"."get_screening_session"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
 declare
   v_email text := auth.jwt() ->> 'email';
   v_user public.screening_users%rowtype;
@@ -2132,16 +2359,18 @@ begin
     return jsonb_build_object('error', 'user_does_not_exist');
   elsif not v_user.is_active then
     return jsonb_build_object('error', 'user_inactive');
+  elsif not public.has_active_backoffice_user(v_email) then
+    return jsonb_build_object('error', 'backoffice_user_required');
   end if;
   return jsonb_build_object('email', lower(v_user.email), 'name', v_user.name, 'role', v_user.role);
 end;
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."get_screening_session"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_screening_session"() IS 'Screening: sessão do módulo /screening (mesmo molde de get_backoffice_session).';
+COMMENT ON FUNCTION "public"."get_screening_session"() IS 'Screening: sessão do módulo /backoffice/screening. Exige login Google, ativo em screening_users e ativo em backoffice_users.';
 
 
 
@@ -2154,6 +2383,7 @@ CREATE OR REPLACE FUNCTION "public"."get_screening_user_role"("p_email" "text") 
     and length(btrim(p_email)) between 3 and 200
     and lower(email) = lower(btrim(p_email))
     and is_active = true
+    and public.has_active_backoffice_user(email)
   limit 1;
 $$;
 
@@ -2161,7 +2391,7 @@ $$;
 ALTER FUNCTION "public"."get_screening_user_role"("p_email" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_screening_user_role"("p_email" "text") IS 'Screening: perfil ativo (viewer, manager, admin) do e-mail em screening_users, ou null. Só o perfil; usado pelo screening-run.';
+COMMENT ON FUNCTION "public"."get_screening_user_role"("p_email" "text") IS 'Screening: perfil ativo (viewer, manager, admin) do e-mail em screening_users, ou null. Exige também cadastro ativo em backoffice_users. Usado por screening-run, screening-financing e fipe-lookup.';
 
 
 
@@ -2206,6 +2436,23 @@ $$;
 ALTER FUNCTION "public"."handle_updated_at"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."has_active_backoffice_user"("p_email" "text") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select exists (
+    select 1 from public.backoffice_users b
+     where lower(b.email) = lower(btrim(p_email))
+       and b.is_active = true
+  );
+$$;
+
+
+ALTER FUNCTION "public"."has_active_backoffice_user"("p_email" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."has_active_backoffice_user"("p_email" "text") IS 'O e-mail tem cadastro ativo em backoffice_users. Uso interno das funções do Screening.';
+
 CREATE OR REPLACE FUNCTION "public"."has_backoffice_access"("p_login" "text") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -2233,6 +2480,7 @@ CREATE OR REPLACE FUNCTION "public"."has_screening_access"("p_login" "text") RET
       and length(btrim(p_login)) between 2 and 100
       and lower(sbx_login) = lower(btrim(p_login))
       and is_active = true
+      and public.has_active_backoffice_user(email)
   );
 $$;
 
@@ -2240,7 +2488,7 @@ $$;
 ALTER FUNCTION "public"."has_screening_access"("p_login" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."has_screening_access"("p_login" "text") IS 'Screening: o login da Superbid tem acesso ativo ao módulo (screening_users.sbx_login). Só true/false; usado no login do site para mostrar o link do Screening no menu do avatar.';
+COMMENT ON FUNCTION "public"."has_screening_access"("p_login" "text") IS 'Screening: o login da Superbid tem acesso ativo ao módulo (screening_users.sbx_login, com cadastro ativo em backoffice_users). Só true/false.';
 
 
 
@@ -2343,17 +2591,13 @@ COMMENT ON FUNCTION "public"."locate_screening_city"("p_city" "text", "p_state" 
 
 
 
-CREATE OR REPLACE FUNCTION public.log_access_event(p_event text, p_success boolean DEFAULT true, p_origin_page text DEFAULT NULL::text, p_origin_function text DEFAULT NULL::text, p_failure_reason text DEFAULT NULL::text)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+CREATE OR REPLACE FUNCTION "public"."log_access_event"("p_event" "text", "p_success" boolean DEFAULT true, "p_origin_page" "text" DEFAULT NULL::"text", "p_origin_function" "text" DEFAULT NULL::"text", "p_failure_reason" "text" DEFAULT NULL::"text") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
 declare
   v_email text := auth.email();
   v_headers jsonb := current_setting('request.headers', true)::jsonb;
-  -- IP: mesma regra das Edge Functions (SBXW-17). cf-connecting-ip é definido pela Cloudflare
-  -- (não forjável); os demais cabeçalhos podem ser enviados pelo cliente e só valem como reserva.
   v_ip text := coalesce(
     nullif(v_headers->>'cf-connecting-ip', ''),
     nullif(split_part(v_headers->>'x-forwarded-for', ',', 1), ''),
@@ -2370,18 +2614,14 @@ declare
   v_is_staff boolean;
   v_recent_count int;
 begin
-  -- Zero-Trust Identity: sem e-mail verificado via JWT, não grava nada.
   if v_email is null then
     return;
   end if;
 
-  -- Filtro Ofensivo contra Log Flooding: evento fora da allowlist é
-  -- descartado silenciosamente (mesmo comportamento neutro de sempre).
   if p_event not in ('page_view','ui_error','blocked','login','refresh','logout','failed_attempt') then
     return;
   end if;
 
-  -- Rate limit: 20 eventos / 60s por e-mail.
   select count(*) into v_recent_count
   from public.login_history
   where email = v_email and created_at >= now() - interval '60 seconds';
@@ -2390,10 +2630,6 @@ begin
     return;
   end if;
 
-  -- Staff-check: eventos que representam uma SESSÃO válida de backoffice
-  -- (login/logout/refresh com success != false) exigem e-mail cadastrado e
-  -- ativo em backoffice_users. "blocked"/"failed_attempt"/"page_view"/
-  -- "ui_error" continuam liberados para qualquer JWT autenticado.
   if p_event in ('login','logout','refresh') and v_effective_success is distinct from false then
     select exists(
       select 1 from public.backoffice_users
@@ -2405,12 +2641,13 @@ begin
     end if;
   end if;
 
-  -- Sanitização Anti-XSS (fallback de rotas invasivas).
   v_safe_page := case when p_origin_page in (
     '/backoffice','/backoffice/login','/backoffice/simulations','/backoffice/consults',
     '/backoffice/users','/backoffice/audit','/backoffice/reports','/backoffice/configs',
     '/backoffice/domains','/backoffice/alerts','/backoffice/routes',
-    '/backoffice/sandbox','/backoffice/sandbox/help'
+    '/backoffice/sandbox','/backoffice/sandbox/help',
+    '/backoffice/origin','/backoffice/rate-limit',
+    '/backoffice/screening-alerts','/backoffice/screening-users'
   ) then p_origin_page else '/backoffice/unknown_route' end;
 
   v_safe_function := coalesce(left(p_origin_function, 100), 'validateUserAccess');
@@ -2441,7 +2678,7 @@ begin
     )
   );
 end;
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."log_access_event"("p_event" "text", "p_success" boolean, "p_origin_page" "text", "p_origin_function" "text", "p_failure_reason" "text") OWNER TO "postgres";
@@ -3855,6 +4092,15 @@ begin
   end if;
 
   begin
+    -- Fica ativo no Screening só quem tem cadastro ativo no backoffice (inativar continua permitido)
+    if coalesce(
+         (p_payload->>'is_active')::boolean,
+         (select u.is_active from public.screening_users u where u.id = (p_payload->>'id')::uuid),
+         true
+       ) and not public.has_active_backoffice_user(v_email) then
+      return jsonb_build_object('ok', false, 'error', 'backoffice_user_required');
+    end if;
+
     if p_payload ? 'id' then
       update public.screening_users set
         email = v_email,
@@ -3900,7 +4146,7 @@ $_$;
 ALTER FUNCTION "public"."save_screening_user"("p_payload" "jsonb") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") IS 'Screening › Usuários (só admin do backoffice): cria (sem id) ou edita. Payload: { id?, email, name?, sbx_login?, role, email_enabled?, email_alerts?, search_ids?, send_days?, is_active? }; chave ausente mantém o valor (edição) ou usa o padrão (cadastro). Erros: forbidden, invalid_payload, invalid_email, invalid_role, invalid_sbx_login, invalid_alerts, invalid_days, invalid_searches, email_in_use, sbx_login_in_use, not_found.';
+COMMENT ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") IS 'Screening › Usuários (só admin do backoffice): cria (sem id) ou edita. Payload: { id?, email, name?, sbx_login?, role, email_enabled?, email_alerts?, search_ids?, send_days?, is_active? }; chave ausente mantém o valor (edição) ou usa o padrão (cadastro). Erros: forbidden, invalid_payload, invalid_email, invalid_role, invalid_sbx_login, invalid_alerts, invalid_days, invalid_searches, email_in_use, sbx_login_in_use, not_found, backoffice_user_required (só fica ativo quem tem cadastro ativo em backoffice_users).';
 
 
 
@@ -4456,18 +4702,26 @@ COMMENT ON FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_t
 
 CREATE OR REPLACE FUNCTION "public"."toggle_backoffice_alert"("p_id" "uuid", "p_active" boolean) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public'
+    SET "search_path" TO 'public', 'pg_temp'
     AS $$
-DECLARE
-  v_actor RECORD;
-BEGIN
-  SELECT * INTO v_actor FROM public.current_backoffice_actor();
-  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
-      RAISE EXCEPTION 'forbidden';
-  END IF;
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
 
-  UPDATE notification_alert_recipients SET is_active = p_active WHERE id = p_id;
-END;
+  -- Uma alteração por vez, para duas pessoas não inativarem os dois últimos juntas
+  lock table public.notification_alert_recipients in share row exclusive mode;
+  if p_active is not true and not exists (
+    select 1 from public.notification_alert_recipients where is_active and id <> p_id
+  ) then
+    raise exception 'last_active_recipient';
+  end if;
+
+  update public.notification_alert_recipients set is_active = coalesce(p_active, false) where id = p_id;
+end;
 $$;
 
 
@@ -4493,6 +4747,45 @@ $$;
 
 ALTER FUNCTION "public"."toggle_backoffice_domain"("p_id" "uuid", "p_active" boolean) OWNER TO "postgres";
 
+
+CREATE OR REPLACE FUNCTION "public"."update_backoffice_alert"("p_id" "uuid", "p_name" "text", "p_email" "text", "p_categories" "text"[]) RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+declare
+  v_actor record;
+  v_name text := btrim(coalesce(p_name, ''));
+  v_email text := lower(btrim(coalesce(p_email, '')));
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_name) not between 1 and 120 then
+    raise exception 'invalid_name';
+  end if;
+  if v_email !~ '^[^@\s;,]+@[^@\s;,]+\.[^@\s;,]+$' or length(v_email) > 200 then
+    raise exception 'invalid_email';
+  end if;
+
+  begin
+    update public.notification_alert_recipients
+       set name = v_name,
+           email = v_email,
+           alert_categories = array(select distinct c from unnest(p_categories) c order by c)
+     where id = p_id;
+    if not found then
+      raise exception 'not_found';
+    end if;
+  exception
+    when unique_violation then raise exception 'email_in_use';
+    when check_violation then raise exception 'invalid_categories';
+  end;
+end;
+$_$;
+
+
+ALTER FUNCTION "public"."update_backoffice_alert"("p_id" "uuid", "p_name" "text", "p_email" "text", "p_categories" "text"[]) OWNER TO "postgres";
 
 CREATE OR REPLACE FUNCTION "public"."visit_stats"("p_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_partner_ids" bigint[] DEFAULT NULL::bigint[], "p_product_ids" integer[] DEFAULT NULL::integer[], "p_search" "text" DEFAULT NULL::"text", "p_status" "text"[] DEFAULT NULL::"text"[]) RETURNS TABLE("total" bigint, "consultas" bigint, "sites_parceiros" bigint, "simulacoes" bigint)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
@@ -4746,14 +5039,18 @@ CREATE TABLE IF NOT EXISTS "public"."notification_alert_recipients" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "name" "text" NOT NULL,
     "email" "text" NOT NULL,
-    "alert_category" "text" DEFAULT 'ALL'::"text" NOT NULL,
+    "alert_categories" "text"[] NOT NULL,
     "is_active" boolean DEFAULT true NOT NULL,
     "created_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL
+    "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    CONSTRAINT "notification_alert_recipients_categories_check" CHECK ((("cardinality"("alert_categories") > 0) AND ("alert_categories" <@ ARRAY['ACCESS'::"text", 'INTEGRATION'::"text", 'OPERATION'::"text", 'SECURITY'::"text"])))
 );
 
 
 ALTER TABLE "public"."notification_alert_recipients" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."notification_alert_recipients" IS 'Destinatários dos alertas de sistema. alert_categories: grupos que a pessoa recebe (ACCESS, INTEGRATION, OPERATION, SECURITY).';
 
 
 CREATE TABLE IF NOT EXISTS "public"."notification_outbox" (
@@ -6046,9 +6343,6 @@ CREATE INDEX "idx_notification_alert_recipients_active" ON "public"."notificatio
 
 
 
-CREATE INDEX "idx_notification_alert_recipients_category" ON "public"."notification_alert_recipients" USING "btree" ("alert_category");
-
-
 
 CREATE INDEX "idx_notification_outbox_status" ON "public"."notification_outbox" USING "btree" ("status");
 
@@ -7202,14 +7496,20 @@ GRANT ALL ON FUNCTION "public"."check_user_role"("required_roles" "text"[]) TO "
 
 
 
+REVOKE ALL ON FUNCTION "public"."claim_rate_limit_alert"("p_bucket_key" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."claim_rate_limit_alert"("p_bucket_key" "text") TO "service_role";
+
+
+
+
 REVOKE ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") TO "db_edge_worker";
 GRANT ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") TO "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text", "p_categories" "text"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text", "p_categories" "text"[]) TO "authenticated";
 
 
 
@@ -7285,8 +7585,20 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_domains"() TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "public"."get_backoffice_ip_transactions"("p_ip_address" "text", "p_limit" integer, "p_offset" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_ip_transactions"("p_ip_address" "text", "p_limit" integer, "p_offset" integer) TO "authenticated";
+
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_backoffice_orchestrator_data"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_orchestrator_data"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") TO "authenticated";
+
 
 
 
@@ -7318,6 +7630,12 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_user_history"("p_user_id" "uuid")
 
 REVOKE ALL ON FUNCTION "public"."get_backoffice_users_data"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_users_data"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") TO "authenticated";
+
 
 
 
@@ -7440,6 +7758,11 @@ GRANT ALL ON FUNCTION "public"."get_screening_users"() TO "service_role";
 REVOKE ALL ON FUNCTION "public"."handle_updated_at"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."handle_updated_at"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."handle_updated_at"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."has_active_backoffice_user"("p_email" "text") FROM PUBLIC;
+
 
 
 
@@ -7671,6 +7994,12 @@ GRANT ALL ON FUNCTION "public"."toggle_backoffice_alert"("p_id" "uuid", "p_activ
 
 REVOKE ALL ON FUNCTION "public"."toggle_backoffice_domain"("p_id" "uuid", "p_active" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."toggle_backoffice_domain"("p_id" "uuid", "p_active" boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."update_backoffice_alert"("p_id" "uuid", "p_name" "text", "p_email" "text", "p_categories" "text"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_backoffice_alert"("p_id" "uuid", "p_name" "text", "p_email" "text", "p_categories" "text"[]) TO "authenticated";
+
 
 
 

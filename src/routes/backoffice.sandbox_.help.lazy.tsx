@@ -574,6 +574,17 @@ const GATE_FIELD_ROWS: [string, string, string][] = [
 // CRONS
 // ============================================================================
 
+/** Os 7 jobs do banco (abas Crons e Ambiente novo). Mesma lista de supabase/crons.sql. */
+const CRON_JOB_ROWS = [
+  [<Code>processar-notificacoes-pendentes</Code>, <Code>* * * * *</Code>, "A cada minuto", "Envia os e-mails da fila"],
+  [<Code>resolver-geo-login-history</Code>, <Code>*/5 * * * *</Code>, "A cada 5 minutos", "Completa a cidade dos acessos ao backoffice"],
+  [<Code>screening-daily</Code>, <Code>0 23 * * *</Code>, "Todo dia, 20:00", "Busca diária do Screening e e-mail de resumo"],
+  [<Code>edge_rate_limits_cleanup</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga contadores e bloqueios antigos do rate limit"],
+  [<Code>limpar-net-http-response</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga respostas antigas das chamadas dos crons"],
+  [<Code>purge-cron-job-details</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga o histórico de execução com mais de 7 dias"],
+  [<Code>limpar-logs-cron-diario</Code>, <Code>30 3 * * *</Code>, "Todo dia, 00:30", "Libera o espaço do histórico apagado"],
+];
+
 const CRON_HISTORY_SQL = `select j.jobname, d.status, d.return_message, d.start_time
 from cron.job_run_details d
 join cron.job j using (jobid)
@@ -1094,15 +1105,7 @@ PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
                     extra: (
                       <HelpTable
                         head={["Job", "Cron (UTC)", "Em Brasília", "O que faz"]}
-                        rows={[
-                          [<Code>processar-notificacoes-pendentes</Code>, <Code>* * * * *</Code>, "A cada minuto", "Envia os e-mails da fila"],
-                          [<Code>resolver-geo-login-history</Code>, <Code>*/5 * * * *</Code>, "A cada 5 minutos", "Completa a cidade dos acessos ao backoffice"],
-                          [<Code>screening-daily</Code>, <Code>0 23 * * *</Code>, "Todo dia, 20:00", "Busca diária do Screening e e-mail de resumo"],
-                          [<Code>edge_rate_limits_cleanup</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga contadores e bloqueios antigos do rate limit"],
-                          [<Code>limpar-net-http-response</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga respostas antigas das chamadas dos crons"],
-                          [<Code>purge-cron-job-details</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga o histórico de execução com mais de 7 dias"],
-                          [<Code>limpar-logs-cron-diario</Code>, <Code>30 3 * * *</Code>, "Todo dia, 00:30", "Libera o espaço do histórico apagado"],
-                        ]}
+                        rows={CRON_JOB_ROWS}
                       />
                     ),
                   },
@@ -1159,8 +1162,8 @@ PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
                     bullets: [
                       <>Criar: <Code>cron.schedule(nome, horário, comando)</Code>. Com um nome que já existe, substitui o job.</>,
                       <>Mudar só o horário: <Code>{"select cron.alter_job(job_id := <id>, schedule := '0 23 * * *');"}</Code> O horário é em UTC: some 3 horas ao de Brasília.</>,
-                      <>Cron que chama função: copie o comando do cabeçalho do arquivo da função (seção SETUP). Nunca escreva o endereço nem o segredo no comando.</>,
-                      <>Mudou aqui, mude também no roteiro (aba Ambiente novo, item 4) e nos outros ambientes.</>,
+                      <>Os comandos dos 7 jobs estão em <Code>supabase/crons.sql</Code>. Nunca escreva o endereço nem o segredo no comando.</>,
+                      <>Mudou um job? Mude também no <Code>supabase/crons.sql</Code>, no cabeçalho da função que ele chama, nesta aba e nos outros ambientes.</>,
                     ],
                   },
                 ]}
@@ -1419,6 +1422,7 @@ $$);`} />,
                     bullets: [
                       <><b>Grupo Wallet Produtos:</b> criado pela Segurança da Informação para liberar o acesso. A inclusão é pedida pelo <b>formulário de CDA</b> (Controle de Acesso da SBX). O login é pelo Google (SAML).</>,
                       <><b>Cadastro no app:</b> menu Segurança › Usuários (<Code>/backoffice/users</Code>), com perfil e permissões. Para o Screening, também o cadastro em Screening › Usuários.</>,
+                      <><b>Primeiro administrador:</b> num ambiente novo, o <Code>supabase/seed.sql</Code> já cria Cesar Costa como administrador do backoffice (todos os parceiros e produtos) e do Screening. É essa pessoa que cadastra as demais, e o login dela também depende do grupo Wallet Produtos.</>,
                       <><b>Só no grupo:</b> a pessoa passa pelo Google, mas o app recusa. <b>Só no cadastro:</b> o acesso não é liberado.</>,
                       <>As telas de usuários e os e-mails de acesso já trazem esse aviso.</>,
                     ],
@@ -2429,7 +2433,10 @@ $$);`} />,
                       <>1.2. Gerar a senha: <Code>{"select encode(gen_random_bytes(24), 'hex') as senha;"}</Code> e copiar o resultado (48 letras e números, sem símbolo: não precisa tratar nada na URL).</>,
                       <>1.3. Dar a senha ao usuário: <Code>{"alter role db_edge_worker with password '<senha>';"}</Code></>,
                       <>1.4. Conferir: <Code>{"select rolcanlogin, rolbypassrls from pg_roles where rolname = 'db_edge_worker';"}</Code> mostra os dois <Code>true</Code>. O BYPASSRLS é obrigatório: sem ele as funções não gravam visitas nem simulações. Se vier <Code>false</Code>: <Code>{"alter role db_edge_worker bypassrls;"}</Code></>,
-                      <>1.5. Dados das tabelas de parâmetros: rodar <Code>supabase/seed.sql</Code> (só em banco vazio). O arquivo é igual em todos os ambientes: ambiente do parceiro, CNPJ da loja, endereços, logos e domínio do backoffice vêm com valor de exemplo. Preencher os valores reais no banco com o SQL do topo do arquivo. O seed não traz <Code>screening_municipalities</Code> (cidades do IBGE): sem ela, a distância até a capital fica vazia no Screening.</>,
+                      <>1.5. Dados das tabelas de parâmetros: rodar <Code>supabase/seed.sql</Code> (só em banco vazio). O arquivo é igual em todos os ambientes: ambiente do parceiro, CNPJ da loja, endereços, logos e domínio do backoffice vêm com valor de exemplo. Preencher os valores reais no banco com o SQL do topo do arquivo.</>,
+                      <>1.6. Cidades do Screening: rodar <Code>supabase/seed_municipalities.sql</Code> logo depois (5.571 cidades do IBGE em <Code>screening_municipalities</Code>). Se o SQL Editor recusar pelo tamanho, rode pelo <Code>psql</Code>. Sem elas, a distância até a capital fica vazia.</>,
+                      <>1.7. Primeiro administrador: o seed já cria <b>Cesar Costa</b> como administrador do backoffice, com todos os parceiros e produtos, e do Screening, com o e-mail diário desligado. É essa pessoa que cadastra as demais. O login dela também depende do grupo <b>Wallet Produtos</b> e do domínio ativo em <Code>allowed_email_domains</Code>.</>,
+                      <>1.8. Cadastrar à mão, pelas telas: os demais usuários (Usuários e Screening → Usuários), os destinatários dos alertas (Alertas; sem nenhum, o alerta não chega a ninguém) e, no Screening, buscas, gestores, destinatários e vendedores bloqueados.</>,
                       <>Chaves do Supabase: não criar nada. Todo projeto já traz <Code>SUPABASE_SECRET_KEYS</Code> e <Code>SUPABASE_PUBLISHABLE_KEYS</Code> (chaves novas, que as funções usam). Conferir: painel → Project Settings → API Keys mostra uma chave publishable e uma secret chamadas <Code>default</Code>, e <Code>{"supabase secrets list --project-ref <ref>"}</Code> mostra os dois nomes. Sem elas as funções param com erro claro (não voltam para as chaves antigas).</>,
                       <>Conferir no <Code>supabase/config.toml</Code> o <Code>verify_jwt = false</Code> de <Code>financial-gateway-gate</Code>, <Code>financial-gateway-webhook</Code>, <Code>manage-backoffice-users</Code> e <Code>screening-daily</Code>.</>,
                     ],
@@ -2517,20 +2524,26 @@ $$);`} />,
                   },
                   {
                     q: "4. Crons do banco",
-                    a: <>O que cada um faz e como conferir: aba Crons. O comando de cada job está no cabeçalho da função que ele chama (seção SETUP):</>,
+                    a: <>São 7. Um script só cria todos: <Code>supabase/crons.sql</Code>. O que cada um faz e como conferir: aba Crons.</>,
                     bullets: [
-                      <><Code>processar-notificacoes-pendentes</Code> (a cada minuto): <Code>notification-dispatcher/index.ts</Code>.</>,
-                      <><Code>resolver-geo-login-history</Code> (a cada 5 min): <Code>log-access/index.ts</Code>.</>,
-                      <><Code>screening-daily</Code> (20h de Brasília = <Code>0 23 * * *</Code> UTC): <Code>screening-daily/index.ts</Code>.</>,
-                      <>Limpezas diárias (<Code>edge_rate_limits_cleanup</Code>, <Code>limpar-net-http-response</Code>, <Code>purge-cron-job-details</Code> e <Code>limpar-logs-cron-diario</Code>): os comandos estão prontos na aba Crons.</>,
-                      <>Testar cada um: <Code>{"do $$ begin execute (select command from cron.job where jobname = '<nome>'); end $$;"}</Code> e ver a resposta em <Code>net._http_response</Code> (401 = segredo diferente nos dois cofres).</>,
+                      <>4.1. Antes: publicar as Edge Functions e criar o Vault (item 3). Sem os dois valores do Vault, o script para e não cria nenhum job.</>,
+                      <>4.2. Colar o arquivo inteiro no SQL Editor e rodar. No fim ele lista os jobs: devem aparecer 7, todos com <Code>active</Code> = true. Pode rodar de novo: job com o mesmo nome é substituído.</>,
+                      <>4.3. Testar um por vez: <Code>{"do $$ begin execute (select command from cron.job where jobname = '<nome>'); end $$;"}</Code> Nos três que chamam função, ver a resposta em <Code>net._http_response</Code>: 200 ou 202 = certo; 401 = segredo diferente nos dois cofres.</>,
+                      <>O teste do <Code>screening-daily</Code> dispara a busca completa e o e-mail de resumo.</>,
+                      <>O <Code>limpar-logs-cron-diario</Code> não aceita esse comando de teste (é um <Code>VACUUM</Code>). Rode sozinho: <Code>vacuum cron.job_run_details;</Code></>,
                     ],
+                    extra: (
+                      <HelpTable
+                        head={["Job", "Cron (UTC)", "Em Brasília", "O que faz"]}
+                        rows={CRON_JOB_ROWS}
+                      />
+                    ),
                   },
                   {
                     q: "5. Login, Storage e painel",
                     a: <>Configurações do Supabase fora do SQL:</>,
                     bullets: [
-                      <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção, card "Domínios e rotas cadastrados", item "Login SAML": provedor na CLI, Entity ID e ACS do projeto cadastrados no provedor da empresa, funções do banco na versão SAML), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code>.</>,
+                      <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção, card "Domínios e rotas cadastrados", item "Login SAML": provedor na CLI, Entity ID e ACS do projeto cadastrados no provedor da empresa, funções do banco na versão SAML), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code> (o seed já cria o primeiro, item 1.7).</>,
                       <>Acesso das pessoas: além do cadastro no app, cada uma precisa estar no grupo <b>Wallet Produtos</b>, pedido pelo formulário de CDA. Vale também para o Screening.</>,
                       <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails).</>,
                       <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code> (card "Domínios e rotas cadastrados").</>,

@@ -163,7 +163,7 @@
  * RPC abaixo, que vale para todas as instâncias; usa uma linha de `edge_rate_limits` com a chave
  * `alert:<função>:<ip>` (a limpeza diária já a apaga) e não grava em `edge_rate_limit_blocks`:
  *
- * -- versão 1, migração 20261223180000
+ * -- versão 1, no baseline (incorporou a 20261223180000)
  * create or replace function public.claim_rate_limit_alert(p_bucket_key text) returns boolean ...
  *   insert into public.edge_rate_limits (bucket_key, window_start, request_count)
  *   values ('alert:' || p_bucket_key, now(), 1)

@@ -36,7 +36,7 @@
  *   grava fipe_code, fipe_model, fipe_value, fipe_reference, fipe_status, fipe_candidates, fipe_checked_at;
  *   pré-selecionado com offer_value < fipe_value × min_fipe_percent/100 → excluded (below_fipe, histórico EXCLUDE).
  *   (ambas security definer; só db_edge_worker e service_role)
- * get_screening_user_role(p_email text) — versão 2, migração 20261223190000 (perfil ativo ou null; exige também
+ * get_screening_user_role(p_email text) — versão 2, no baseline (perfil ativo ou null; exige também
  *   cadastro ativo em backoffice_users; SQL no topo de screening-run/index.ts)
  *
  * @author César Ismael Pereira da Costa

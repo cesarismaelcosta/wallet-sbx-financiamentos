@@ -14,7 +14,7 @@
  * renovada (`startSuperbidKeepAlive`); "Sair" sai da Superbid também (`superbidLogout`).
  *
  * -------------------------------------------------------------------------
- * [BANCO] Migration: 20261223190000_screening_requires_backoffice_user.sql
+ * [BANCO] Migration: 20261217210000_baseline.sql (incorporou a 20261223190000)
  * -------------------------------------------------------------------------
  * RPC get_screening_session — versão 2 (23/12/2026: exige cadastro ativo no backoffice)
  * Confere, na ordem: sessão, login Google, cadastro em screening_users, cadastro ativo no Screening e

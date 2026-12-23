@@ -33,7 +33,7 @@
  * -------------------------------------------------------------------------
  * RPC:       get_backoffice_visit_origins(p_reference_month date)
  * Versão:    1 (23/12/2026)
- * Migration: 20261223120000_get_backoffice_visit_origins.sql
+ * Migration: 20261217210000_baseline.sql (incorporou a 20261223120000)
  *
  * O que faz, na ordem:
  *   a) confere quem chama (current_backoffice_actor); quem não é admin recebe null;

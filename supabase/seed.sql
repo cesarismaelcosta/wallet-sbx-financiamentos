@@ -1,11 +1,24 @@
 -- =============================================================================
 -- SEED — dados das tabelas de parâmetros, igual em todos os ambientes
 -- Rodar DEPOIS da baseline, num banco vazio. Não rodar em dev nem em homol (já têm os dados).
--- Sem dados de clientes ou de movimento (simulações, visitas, logs, outbox) e sem usuários.
+-- Sem dados de clientes ou de movimento (simulações, visitas, logs, outbox).
 --
 -- Tabelas: product_types, partners, stage_types, status_types, result_types,
 -- result_partner_types, financial_institutions, category_types, orchestrator_configs,
--- allowed_email_domains.
+-- allowed_email_domains. As cidades do IBGE (screening_municipalities) ficam num arquivo próprio,
+-- supabase/seed_municipalities.sql: rodar logo depois deste.
+--
+-- PRIMEIRO ADMINISTRADOR (fim do arquivo): único usuário do seed. É o ponto de partida do ambiente:
+-- sem nenhum admin, ninguém entra no backoffice para cadastrar os outros. Entra como admin no
+-- backoffice, com todos os parceiros e produtos ("*"), e como admin no Screening, com o e-mail diário
+-- desligado. Se já existir, nada muda (o bloco dele pode rodar de novo, sozinho). O login ainda
+-- depende do grupo Wallet Produtos (SAML; no DEV, login Google) e do domínio de e-mail ativo (item 6 abaixo).
+--
+-- CADASTRAR À MÃO num ambiente novo (é de cada ambiente, não entra no seed):
+--  - demais usuários do backoffice e do Screening: telas Usuários, pelo primeiro administrador;
+--  - destinatários dos alertas do sistema: tela Alertas. Sem nenhum, os alertas não chegam a ninguém;
+--  - Screening: buscas, gestores, destinatários do e-mail e vendedores bloqueados, nas telas dele;
+--  - Vault e crons: itens 3 e 4 do "Roteiro de um ambiente novo" (supabase/crons.sql).
 --
 -- VALORES DE EXEMPLO: mudam por ambiente. Preencher no banco depois de rodar, nunca neste arquivo:
 --  1. orchestrator_configs.integration_details.partner_environment = "staging" (exemplo seguro:
@@ -161,4 +174,17 @@ do $s$ declare r record; begin
   end loop;
 end $s$;
 
+commit;
+
+-- -----------------------------------------------------------------------------
+-- Primeiro administrador (explicação no topo). Pode rodar de novo, sozinho.
+-- -----------------------------------------------------------------------------
+begin;
+insert into public.backoffice_users (name, email, role, is_active, allowed_partners, allowed_products, updated_by)
+select 'Cesar Costa', 'cesar.costa@superbid.net', 'admin', true, '["*"]', '["*"]', 'seed'
+ where not exists (select 1 from public.backoffice_users where lower(email) = 'cesar.costa@superbid.net');
+
+insert into public.screening_users (email, name, role, email_enabled, is_active, granted_by, updated_by)
+select 'cesar.costa@superbid.net', 'Cesar Costa', 'admin', false, true, 'seed', 'seed'
+ where not exists (select 1 from public.screening_users where lower(email) = 'cesar.costa@superbid.net');
 commit;

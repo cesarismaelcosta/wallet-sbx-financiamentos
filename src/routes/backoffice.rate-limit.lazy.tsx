@@ -28,7 +28,7 @@
  * -------------------------------------------------------------------------
  * RPC:       get_backoffice_rate_limit_blocks(p_limit, p_offset, p_date_from, p_date_to, p_search)
  * Versão:    1 (23/12/2026)
- * Migration: 20261223150000_get_backoffice_rate_limit_blocks.sql
+ * Migration: 20261217210000_baseline.sql (incorporou a 20261223150000)
  *
  * O que faz, na ordem:
  *   a) confere quem chama (current_backoffice_actor); quem não é admin recebe null;
@@ -92,7 +92,7 @@
  * -------------------------------------------------------------------------
  * RPC:       get_backoffice_ip_transactions(p_ip_address, p_limit, p_offset)
  * Versão:    1 (23/12/2026)
- * Migration: 20261223150000_get_backoffice_rate_limit_blocks.sql
+ * Migration: 20261217210000_baseline.sql (incorporou a 20261223150000)
  *
  * O que faz, na ordem:
  *   a) confere quem chama, como na Procedure 1;
