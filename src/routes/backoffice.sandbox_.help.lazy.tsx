@@ -10,6 +10,11 @@
  *
  * - Texto no padrão do app: frases curtas, nomes reais de arquivos, funções e tabelas.
  * - Visual: tons neutros e cantos retos (`rounded-none`), como o resto do backoffice.
+ * - Abas em carrossel (`HelpTabsCarousel`): ícone em cima e nome embaixo; arrasta com o mouse ou o dedo, e as
+ *   setas só aparecem quando há mais abas naquele lado. Mesmo funcionamento do `DragStrip` (DetailSheet da FlowCredi).
+ * - "PDF" em cada bloco (`HelpCard`; ícone e texto, sem moldura de botão): imprime só aquele bloco, com todas as respostas abertas, o
+ *   nome do app e a data. Mesmo `handlePrintSheet` de Simulações, Consultas e Rotas (iframe escondido; a
+ *   pessoa salva como PDF na impressão do navegador). Bloco novo já nasce com ele.
  * - Conteúdo revisado em 05/12/2026 (inclui home e ofertas sem login, `public-gateway`,
  *   assinatura da visita anônima, simulação retomada depois do login e o módulo Screening). Em 16/12/2026:
  *   prévia da home enquanto os botões carregam, cabeçalho do celular (logo no alto que some ao rolar e
@@ -18,16 +23,21 @@
  *   login com volta para a mesma página; localização "N/A" nas Edge Functions (o `cf-ipcountry` só
  *   chega ao banco). Em 17/12/2026: localização de volta pelo ipgeolocation.io,
  *   trava de envio dos e-mails e assinaturas internas. Em 23/12/2026: tela Origem
- *   (/backoffice/origin), tela Rate limit (/backoffice/rate-limit) e telas novas na log_access_event.
+ *   (/backoffice/origin), tela Rate limit (/backoffice/rate-limit) e telas novas na log_access_event,
+ *   PDF em cada bloco e abas em carrossel.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
  */
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { createLazyFileRoute } from "@tanstack/react-router";
 import {
+  ChevronLeft,
+  ChevronRight,
   Database,
+  FileDown,
   Filter,
   Globe,
   KeyRound,
@@ -67,6 +77,25 @@ function Code({ children }: { children: ReactNode }) {
   return <code className={codeBadge}>{children}</code>;
 }
 
+/** Resposta de uma pergunta, com a lista de detalhes: a mesma na tela e no PDF. */
+function HelpAnswer({ item }: { item: HelpItem }) {
+  return (
+    <>
+      <div className="mb-2 text-neutral-600 dark:text-neutral-400">{item.a}</div>
+      {item.bullets && item.bullets.length > 0 && (
+        <div className="space-y-2 mt-3">
+          {item.bullets.map((bullet, idx) => (
+            <div key={idx} className="flex gap-2 items-start">
+              <span className="text-neutral-900 dark:text-neutral-100 font-bold mt-0.5">•</span>
+              <span className="text-neutral-600 dark:text-neutral-400 flex-1">{bullet}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** Lista de perguntas que abrem e fecham (várias abertas ao mesmo tempo). */
 function HelpAccordion({ items }: { items: HelpItem[] }) {
   if (!items || items.length === 0) return null;
@@ -83,17 +112,7 @@ function HelpAccordion({ items }: { items: HelpItem[] }) {
             {item.q}
           </AccordionTrigger>
           <AccordionContent className="text-neutral-500 dark:text-neutral-400 text-xs leading-relaxed pb-4 border-t border-neutral-200 dark:border-neutral-800 pt-3">
-            <div className="mb-2 text-neutral-600 dark:text-neutral-400">{item.a}</div>
-            {item.bullets && item.bullets.length > 0 && (
-              <div className="space-y-2 mt-3">
-                {item.bullets.map((bullet, idx) => (
-                  <div key={idx} className="flex gap-2 items-start">
-                    <span className="text-neutral-900 dark:text-neutral-100 font-bold mt-0.5">•</span>
-                    <span className="text-neutral-600 dark:text-neutral-400 flex-1">{bullet}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <HelpAnswer item={item} />
           </AccordionContent>
         </AccordionItem>
       ))}
@@ -101,17 +120,79 @@ function HelpAccordion({ items }: { items: HelpItem[] }) {
   );
 }
 
-/** Card de um assunto: título, uma linha de resumo e as perguntas. */
-function HelpCard({ title, description, items }: { title: string; description: ReactNode; items: HelpItem[] }) {
+/** Conteúdo do PDF de um bloco: nome do app, título, data e todas as respostas abertas. */
+function HelpPrintSheet({ title, description, items, printedAt }: HelpCardProps & { printedAt: string }) {
+  return (
+    <div className="space-y-6">
+      <div className="flex items-start justify-between gap-6 border-b border-neutral-200 pb-4 mb-4">
+        <div>
+          <span className="text-xs font-semibold text-neutral-900 uppercase">Wallet SBX Serviços Financeiros</span>
+          <h1 className="text-2xl font-bold text-neutral-950">{title}</h1>
+          <p className="text-xs text-neutral-500 mt-1">{description}</p>
+        </div>
+        <div className="shrink-0 text-right text-xs text-neutral-500">
+          Ajuda do Sandbox
+          <br />
+          {printedAt}
+        </div>
+      </div>
+      {items.map((item, i) => (
+        <div key={i} className="border-b border-neutral-200 pb-4 text-xs leading-relaxed">
+          <h2 className="text-sm font-bold text-neutral-900 mb-2 break-after-avoid">{item.q}</h2>
+          <HelpAnswer item={item} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface HelpCardProps {
+  title: string;
+  description: ReactNode;
+  items: HelpItem[];
+}
+
+/** Card de um assunto: título, "PDF" no canto, uma linha de resumo e as perguntas. */
+function HelpCard({ title, description, items }: HelpCardProps) {
+  const printRef = useRef<HTMLDivElement>(null);
+  /** Data do PDF. Só tem valor durante o clique: fora dele, o conteúdo do PDF não fica na página. */
+  const [printedAt, setPrintedAt] = useState<string | null>(null);
+
+  const handlePrintSheet = () => {
+    flushSync(() => setPrintedAt(new Date().toLocaleDateString("pt-BR")));
+    const reportHTML = printRef.current?.innerHTML;
+    setPrintedAt(null);
+    if (!reportHTML) return;
+    const iframe = document.createElement("iframe");
+    iframe.style.position = "fixed"; iframe.style.right = "0"; iframe.style.bottom = "0"; iframe.style.width = "0"; iframe.style.height = "0"; iframe.style.border = "0";
+    document.body.appendChild(iframe);
+    const iframeDoc = iframe.contentWindow?.document;
+    if (!iframeDoc) { document.body.removeChild(iframe); return; }
+    iframeDoc.open();
+    iframeDoc.write(`<!DOCTYPE html><html lang="pt-BR"><head>${document.head.innerHTML}<style>@page { margin: 15mm; } body { background-color: white !important; color: #0f172a !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }</style></head><body>${reportHTML}</body></html>`);
+    iframeDoc.close();
+    setTimeout(() => { if (iframe.contentWindow) { iframe.contentWindow.focus(); iframe.contentWindow.print(); } setTimeout(() => { document.body.removeChild(iframe); }, 1000); }, 500);
+  };
+
   return (
     <Card className="border-neutral-200 dark:border-neutral-800 shadow-sm rounded-none">
       <CardHeader className="bg-white dark:bg-neutral-950 rounded-none border-b border-neutral-200 dark:border-neutral-800 pb-5">
-        <CardTitle className="text-lg text-neutral-800 dark:text-neutral-200">{title}</CardTitle>
+        <div className="flex items-start justify-between gap-4">
+          <CardTitle className="text-lg text-neutral-800 dark:text-neutral-200">{title}</CardTitle>
+          <button type="button" onClick={handlePrintSheet} aria-label={`PDF: ${title}`} className="shrink-0 flex items-center gap-1.5 py-1 text-xs font-medium text-[#2246A7] hover:opacity-70 transition-opacity"><FileDown className="h-4 w-4 shrink-0" /> PDF</button>
+        </div>
         <CardDescription className="text-neutral-500 dark:text-neutral-400">{description}</CardDescription>
       </CardHeader>
       <CardContent className="pt-6 bg-neutral-50 dark:bg-neutral-900">
         <HelpAccordion items={items} />
       </CardContent>
+      {printedAt && (
+        <div className="hidden">
+          <div ref={printRef}>
+            <HelpPrintSheet title={title} description={description} items={items} printedAt={printedAt} />
+          </div>
+        </div>
+      )}
     </Card>
   );
 }
@@ -133,9 +214,113 @@ const TABS = [
   { value: "screening", label: "Screening", icon: Filter },
 ] as const;
 
-/** Classe dos botões das abas. */
+type TabValue = (typeof TABS)[number]["value"];
+
+/** Classe dos botões das abas: ícone em cima, nome embaixo. */
 const tabTriggerClass =
-  "rounded-none data-[state=active]:bg-neutral-100 data-[state=active]:text-neutral-900 px-4 font-semibold text-xs";
+  "shrink-0 w-36 h-20 flex-col gap-2 whitespace-normal text-center leading-tight rounded-none px-2 font-semibold text-xs cursor-[inherit] data-[state=active]:bg-neutral-100 data-[state=active]:text-neutral-900";
+
+/** Classe das setas do carrossel (como as do DragStrip, no DetailSheet da FlowCredi). */
+const tabArrowClass =
+  "absolute top-1/2 -translate-y-1/2 z-10 h-8 w-8 rounded-full bg-[#2246A7]/70 backdrop-blur-sm text-white shadow-md flex items-center justify-center hover:bg-[#2246A7]/90 transition-colors";
+
+/** Menu das abas em carrossel: arrasta com o mouse ou o dedo, sem barra de rolagem, com setas nas pontas. */
+function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef({ active: false, moved: false, startX: 0, startLeft: 0 });
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+
+  const update = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    setCanLeft(el.scrollLeft > 2);
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  }, []);
+
+  useEffect(() => {
+    update();
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [update]);
+
+  const scrollByPage = (direction: 1 | -1) => {
+    const el = ref.current;
+    if (el) el.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: "smooth" });
+  };
+
+  // Arrastar com o mouse (no toque o navegador já rola sozinho)
+  const onPointerDown = (e: PointerEvent) => {
+    if (e.pointerType !== "mouse" || !ref.current) return;
+    drag.current = { active: true, moved: false, startX: e.clientX, startLeft: ref.current.scrollLeft };
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d.active || !ref.current) return;
+    const dx = e.clientX - d.startX;
+    if (Math.abs(dx) > 4) d.moved = true;
+    ref.current.scrollLeft = d.startLeft - dx;
+  };
+  const endDrag = () => {
+    drag.current.active = false;
+  };
+  // Depois de arrastar, o clique não troca de aba
+  const onClickCapture = (e: MouseEvent) => {
+    if (!drag.current.moved) return;
+    e.stopPropagation();
+    e.preventDefault();
+    drag.current.moved = false;
+  };
+
+  // Com mais abas do que cabe na tela, as setas ganham espaço próprio e não cobrem os nomes
+  const hasArrows = canLeft || canRight;
+
+  return (
+    <div className={`relative bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 shadow-sm ${hasArrows ? "px-10" : ""}`}>
+      <div
+        ref={ref}
+        onScroll={update}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={endDrag}
+        onPointerLeave={endDrag}
+        onClickCapture={onClickCapture}
+        className="overflow-x-auto select-none cursor-grab active:cursor-grabbing scrollbar-none"
+      >
+        <TabsList className="w-max min-w-full h-auto flex justify-start gap-1 bg-transparent p-1 rounded-none">
+          {TABS.map(({ value, label, icon: Icon }) => (
+            <TabsTrigger
+              key={value}
+              value={value}
+              // A aba troca no clique, e não ao apertar o mouse: senão, arrastar trocaria de aba
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                onSelect(value);
+                e.currentTarget.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+              }}
+              className={tabTriggerClass}
+            >
+              <Icon className="w-5 h-5 shrink-0" /> {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </div>
+      {canLeft && (
+        <button type="button" aria-label="Abas anteriores" onClick={() => scrollByPage(-1)} className={`${tabArrowClass} left-1`}>
+          <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />
+        </button>
+      )}
+      {canRight && (
+        <button type="button" aria-label="Próximas abas" onClick={() => scrollByPage(1)} className={`${tabArrowClass} right-1`}>
+          <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Classe do conteúdo de cada aba. */
 const tabContentClass = "space-y-6 animate-in fade-in duration-300";
@@ -145,6 +330,8 @@ const tabContentClass = "space-y-6 animate-in fade-in duration-300";
 // ============================================================================
 
 function SandboxHelpPage() {
+  const [tab, setTab] = useState<TabValue>("frontend");
+
   return (
     <div className="bg-neutral-50 dark:bg-neutral-900 min-h-screen pt-12 pb-24 px-6 md:px-12">
       <div className="max-w-6xl mx-auto space-y-6 font-sans">
@@ -165,19 +352,15 @@ function SandboxHelpPage() {
             As regras oficiais do repositório (padrões de código, segurança, migrations, telas) estão no{" "}
             <Code>AGENTS.md</Code>, na raiz. Esta página foi revisada em 05/12/2026.
           </p>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400 max-w-4xl leading-relaxed">
+            O PDF no canto de cada bloco abre a impressão só daquele bloco, com todas as respostas abertas: escolha
+            "Salvar como PDF".
+          </p>
         </div>
 
         {/* MENU DAS ABAS */}
-        <Tabs defaultValue="frontend" className="flex flex-col w-full">
-          <div className="overflow-x-auto pb-2">
-            <TabsList className="w-auto inline-flex justify-start h-12 bg-white dark:bg-neutral-950 p-1 rounded-none border border-neutral-200 dark:border-neutral-800 shadow-sm">
-              {TABS.map(({ value, label, icon: Icon }) => (
-                <TabsTrigger key={value} value={value} className={tabTriggerClass}>
-                  <Icon className="w-4 h-4 mr-2" /> {label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </div>
+        <Tabs value={tab} onValueChange={(value) => setTab(value as TabValue)} className="flex flex-col w-full">
+          <HelpTabsCarousel onSelect={setTab} />
 
           <div className="mt-4">
             {/* ================================================================ */}
