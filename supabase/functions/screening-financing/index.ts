@@ -44,7 +44,8 @@
  *   | reject (enabled→rejected, REJECT, payload.reason); na 20261206170000 enable parte também de
  *   enabled_error e reject também de enabled_error; histórico em screening_offer_updates
  *   (details: action, product_id, environment).
- * get_screening_user_role(p_email text) — migração 20261205150000 (perfil ativo ou null)
+ * get_screening_user_role(p_email text) — versão 2, migração 20261223190000 (perfil ativo ou null; exige também
+ *   cadastro ativo em backoffice_users; SQL no topo de screening-run/index.ts)
  *
  * @author César Ismael Pereira da Costa
  * @author Claude

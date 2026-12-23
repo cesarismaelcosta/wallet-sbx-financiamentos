@@ -503,7 +503,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     authMode: {
       type: 'staff-google-auth',
       enforcement: 'manual',
-      reason: 'Funcionário com login Google (JWT do Supabase Auth, isGoogleSession) e perfil admin ou manager ativo em screening_users (get_screening_user_role) — checado no handler (ensureRunner).',
+      reason: 'Funcionário com login Google (JWT do Supabase Auth, isGoogleSession) e perfil admin ou manager ativo em screening_users e no backoffice (get_screening_user_role) — checado no handler (ensureRunner).',
     },
   },
   // Código Fipe de um lote (busca assistida do Screening).
@@ -514,7 +514,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     authMode: {
       type: 'staff-google-auth',
       enforcement: 'manual',
-      reason: 'Funcionário com login Google (JWT do Supabase Auth, isGoogleSession) e perfil admin ou manager ativo em screening_users (get_screening_user_role) — checado no handler (ensureReviewer).',
+      reason: 'Funcionário com login Google (JWT do Supabase Auth, isGoogleSession) e perfil admin ou manager ativo em screening_users e no backoffice (get_screening_user_role) — checado no handler (ensureReviewer).',
     },
   },  // Botão "Habilitar financiamento" do Screening (grava o produto na Superbid em nome da pessoa).
   'screening-financing': {
@@ -524,7 +524,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     authMode: {
       type: 'staff-google-auth',
       enforcement: 'manual',
-      reason: 'Funcionário com login Google (JWT do Supabase Auth, isGoogleSession) e perfil admin ou manager ativo em screening_users (get_screening_user_role) — checado no handler (ensureReviewer). A Superbid recebe o token da própria pessoa (Keycloak).',
+      reason: 'Funcionário com login Google (JWT do Supabase Auth, isGoogleSession) e perfil admin ou manager ativo em screening_users e no backoffice (get_screening_user_role) — checado no handler (ensureReviewer). A Superbid recebe o token da própria pessoa (Keycloak).',
     },
   },
 };

@@ -50,6 +50,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import { sql } from "../_shared/db.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendSystemAlert } from "../_shared/alert.ts";
+import type { AlertKey } from "../_shared/alert-catalog.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 // =========================================================================
@@ -825,11 +826,11 @@ function refusedTerms(detail: unknown): { type: unknown; status: unknown }[] {
 }
 
 /** Alerta interno da FlowCredi. Falha no alerta não muda o resultado do envio. */
-async function flowAlert(payload: SimulationPayload, kind: string, subject: string, message: string, rawPayload: unknown) {
+async function flowAlert(payload: SimulationPayload, alert: AlertKey, kind: string, subject: string, message: string, rawPayload: unknown) {
   try {
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
     await sendSystemAlert(supabase, {
-      context: `flowcredi-service: ${kind}`, subject, message,
+      alert, context: `flowcredi-service: ${kind}`, subject, message,
       visitId: payload.visit_id || null, visitUpdateId: payload.visit_update_id || null,
       simulationId: payload.simulation_id || null, simulationUpdateId: payload.simulation_update_id || null,
       rawPayload,
@@ -895,7 +896,7 @@ async function createLead(
         ? `FlowCredi respondeu HTTP ${terms.status} ao registrar os aceites.`
         : `Não foi possível registrar os aceites na FlowCredi${terms.error ? ` (${terms.error})` : ""}.`;
     if (terms.status === 401 || terms.status === 403) {
-      await flowAlert(payload, "TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Termos ⚠️",
+      await flowAlert(payload, "terms_token_refused", "TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Termos ⚠️",
         `A API de Termos (${env}) respondeu HTTP ${terms.status} com o token FLOWCREDI_API_KEY. Nenhuma proposta está sendo enviada.`,
         { status: terms.status, env });
     }
@@ -917,11 +918,11 @@ async function createLead(
     // duplicado). Tudo vai para o raw: mensagem em detail.message, code e details em detail.process.
     debugLog(`⚠️ [FlowCredi Processos] HTTP ${res.status}:`, { code: resp?.code ?? null, message: resp?.message ?? null });
     if (res.status === 401 || res.status === 403) {
-      await flowAlert(payload, "TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Processos ⚠️",
+      await flowAlert(payload, "process_token_refused", "TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Processos ⚠️",
         `A API de Processos (${env}) respondeu HTTP ${res.status} com o token FLOWCREDI_API_KEY. Nenhuma proposta está sendo criada.`,
         { status: res.status, env });
     } else if (res.status === 400) {
-      await flowAlert(payload, "PROPOSTA_DADO_INVALIDO", "Alerta FlowCredi: proposta recusada por dado inválido ⚠️",
+      await flowAlert(payload, "proposal_invalid_data", "PROPOSTA_DADO_INVALIDO", "Alerta FlowCredi: proposta recusada por dado inválido ⚠️",
         String(resp?.message || "A API de Processos respondeu HTTP 400."),
         { status: 400, produto: body.produto ?? null, code: resp?.code ?? null }); // details ficam só no raw (podem ter dados do cliente)
     }
@@ -933,7 +934,7 @@ async function createLead(
   // A doc traz processoId sempre (obrigatório no 201). Sem ele (ou corpo ilegível), não é sucesso.
   const processoId = resp?.processoId ? String(resp.processoId) : "";
   if (!processoId) {
-    await flowAlert(payload, "PROPOSTA_SEM_PROCESSO", "Alerta FlowCredi: proposta criada sem processoId ⚠️",
+    await flowAlert(payload, "proposal_without_process", "PROPOSTA_SEM_PROCESSO", "Alerta FlowCredi: proposta criada sem processoId ⚠️",
       "A API de Processos respondeu HTTP 201 sem processoId. A proposta pode existir na FlowCredi: confira pelo refId antes de reenviar.",
       { status: res.status, env, produto: body.produto ?? null, refId: body.refId ?? null });
     const err = new Error("A API de Processos respondeu HTTP 201 sem processoId.") as Error & { detail?: unknown };

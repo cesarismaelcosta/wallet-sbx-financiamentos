@@ -1,9 +1,10 @@
 /**
- * @fileoverview Login do módulo Screening (sessão Google + acesso em screening_users)
+ * @fileoverview Login do módulo Screening (sessão Google + acesso em screening_users e backoffice_users)
  * @path src/integrations/auth/ScreeningAuthContext.tsx
  *
  * Mesmo login Google do backoffice (mesma sessão do Supabase Auth), com o acesso decidido por
- * `screening_users` (RPC `get_screening_session`), sem depender de `backoffice_users`.
+ * `screening_users` e `backoffice_users` (RPC `get_screening_session`): precisa estar ativo nos dois
+ * [23/12/2026; antes, só em screening_users]. Inativar no backoffice tira o acesso ao Screening.
  *
  * Diferença do `AuthContext` do backoffice: sem acesso ao Screening, a sessão do Supabase NÃO é
  * encerrada (ela é a mesma do backoffice; encerrar derrubaria o backoffice junto). A tela de login
@@ -13,29 +14,84 @@
  * renovada (`startSuperbidKeepAlive`); "Sair" sai da Superbid também (`superbidLogout`).
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_session — migração 20261205160000
+ * [BANCO] Migration: 20261223190000_screening_requires_backoffice_user.sql
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION public.get_screening_session() RETURNS jsonb
- *   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
- * AS $$
- * DECLARE
+ * RPC get_screening_session — versão 2 (23/12/2026: exige cadastro ativo no backoffice)
+ * Confere, na ordem: sessão, login Google, cadastro em screening_users, cadastro ativo no Screening e
+ * cadastro ativo no backoffice. Devolve e-mail, nome e perfil, ou { error: código }.
+ *
+ * CREATE OR REPLACE FUNCTION public.get_screening_session()
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
  *   v_email text := auth.jwt() ->> 'email';
  *   v_user public.screening_users%rowtype;
- * BEGIN
- *   IF v_email IS NULL THEN RETURN jsonb_build_object('error', 'token_ausente_ou_invalido'); END IF;
- *   IF NOT coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
- *      OR NOT coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) THEN
- *     RETURN jsonb_build_object('error', 'login_google_obrigatorio');
- *   END IF;
- *   SELECT * INTO v_user FROM public.screening_users WHERE lower(email) = lower(v_email);
- *   IF NOT FOUND THEN RETURN jsonb_build_object('error', 'user_does_not_exist');
- *   ELSIF NOT v_user.is_active THEN RETURN jsonb_build_object('error', 'user_inactive');
- *   END IF;
- *   RETURN jsonb_build_object('email', lower(v_user.email), 'name', v_user.name, 'role', v_user.role);
- * END;
- * $$;
+ * begin
+ *   if v_email is null then
+ *     return jsonb_build_object('error', 'token_ausente_ou_invalido');
+ *   end if;
+ *   if not coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+ *      or not coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) then
+ *     return jsonb_build_object('error', 'login_google_obrigatorio');
+ *   end if;
+ *   select * into v_user from public.screening_users where lower(email) = lower(v_email);
+ *   if not found then
+ *     return jsonb_build_object('error', 'user_does_not_exist');
+ *   elsif not v_user.is_active then
+ *     return jsonb_build_object('error', 'user_inactive');
+ *   elsif not public.has_active_backoffice_user(v_email) then
+ *     return jsonb_build_object('error', 'backoffice_user_required');
+ *   end if;
+ *   return jsonb_build_object('email', lower(v_user.email), 'name', v_user.name, 'role', v_user.role);
+ * end;
+ * $function$;
  * REVOKE EXECUTE ON FUNCTION public.get_screening_session() FROM public, anon;
  * GRANT EXECUTE ON FUNCTION public.get_screening_session() TO authenticated, service_role;
+ *
+ * Função current_screening_actor — versão 2 (23/12/2026: exige cadastro ativo no backoffice)
+ * Quem chama, para as demais RPCs do módulo (get/save_screening_*). Vazio = sem acesso.
+ *
+ * CREATE OR REPLACE FUNCTION public.current_screening_actor()
+ *  RETURNS TABLE(email text, name text, role text)
+ *  LANGUAGE plpgsql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_email text := auth.jwt() ->> 'email';
+ * begin
+ *   if v_email is null
+ *      or not coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+ *      or not coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) then
+ *     return;
+ *   end if;
+ *   return query
+ *   select lower(u.email), u.name, u.role
+ *     from public.screening_users u
+ *    where lower(u.email) = lower(v_email)
+ *      and u.is_active = true
+ *      and public.has_active_backoffice_user(u.email);
+ * end;
+ * $function$;
+ *
+ * Função has_active_backoffice_user — versão 1 (23/12/2026)
+ * A regra num lugar só; usada pelas funções de acesso do Screening. Sem execute para o navegador.
+ *
+ * CREATE OR REPLACE FUNCTION public.has_active_backoffice_user(p_email text)
+ *  RETURNS boolean
+ *  LANGUAGE sql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ *   select exists (
+ *     select 1 from public.backoffice_users b
+ *      where lower(b.email) = lower(btrim(p_email))
+ *        and b.is_active = true
+ *   );
+ * $function$;
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -58,7 +114,7 @@ type ScreeningAuthValue = {
   screeningUser: ScreeningUser | null;
   /** Primeira checagem (sessão + acesso) ainda em andamento. */
   loading: boolean;
-  /** Mensagem de acesso negado (sem cadastro, inativo, login não Google). */
+  /** Mensagem de acesso negado (sem cadastro, inativo, sem backoffice, login não Google). */
   accessError: string | null;
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -70,6 +126,7 @@ const ScreeningAuthContext = createContext<ScreeningAuthValue | undefined>(undef
 const ACCESS_ERRORS: Record<string, string> = {
   user_does_not_exist: "Seu e-mail não tem acesso ao Screening. Peça a liberação a um administrador do backoffice.",
   user_inactive: "Seu acesso ao Screening está desativado.",
+  backoffice_user_required: "Seu cadastro no backoffice não existe ou está inativo. Peça a liberação a um administrador do backoffice.",
   login_google_obrigatorio: "Entre com a conta Google corporativa.",
   token_ausente_ou_invalido: "Sua sessão expirou. Entre de novo.",
 };

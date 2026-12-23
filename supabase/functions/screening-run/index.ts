@@ -13,7 +13,7 @@
  * Segurança (checada aqui, `authMode: staff-google-auth` / `enforcement: 'manual'` em `registry.ts`):
  * 1. JWT do Supabase Auth válido (`auth.getUser`) e sessão de login GOOGLE (`isGoogleSession`, mesma
  *    regra do `manage-backoffice-users` e das funções do banco, migração 20261123140000).
- * 2. Pessoa ATIVA em `screening_users` com perfil `admin` ou `manager` (`get_screening_user_role`,
+ * 2. Pessoa ATIVA em `screening_users` e em `backoffice_users`, com perfil `admin` ou `manager` (`get_screening_user_role`,
  *    só o perfil volta; o db_edge_worker não lê a tabela).
  * O e-mail não vai para o log.
  *
@@ -22,21 +22,23 @@
  * 422 `search_not_active` / `no_active_search` · 500 `start_failed`.
  *
  * -------------------------------------------------------------------------
- * [BANCO] get_screening_user_role — migração 20261205150000
+ * [BANCO] get_screening_user_role — versão 2 (23/12/2026: exige cadastro ativo no backoffice)
+ * Migration: 20261223190000_screening_requires_backoffice_user.sql
  * -------------------------------------------------------------------------
- * create or replace function public.get_screening_user_role(p_email text)
- * returns text
- * language sql
- * stable security definer
- * set search_path to 'public', 'pg_temp'
- * as $$
+ * CREATE OR REPLACE FUNCTION public.get_screening_user_role(p_email text)
+ *  RETURNS text
+ *  LANGUAGE sql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  *   select role from public.screening_users
  *   where p_email is not null
  *     and length(btrim(p_email)) between 3 and 200
  *     and lower(email) = lower(btrim(p_email))
  *     and is_active = true
+ *     and public.has_active_backoffice_user(email)
  *   limit 1;
- * $$;
+ * $function$;
  * revoke execute on function public.get_screening_user_role(text) from public, anon, authenticated;
  * grant execute on function public.get_screening_user_role(text) to db_edge_worker, service_role;
  *

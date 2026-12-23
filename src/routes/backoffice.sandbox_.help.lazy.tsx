@@ -1183,6 +1183,19 @@ function SandboxHelpPage() {
                       <>Enviado mas sem conseguir arquivar: fica em <Code>sending</Code> com "Enviada; falha ao arquivar" em <Code>error_message</Code> e não é reenviado.</>,
                     ],
                   },
+                  {
+                    q: "Quem recebe os alertas do sistema?",
+                    a: <>Desde 23/12/2026, cada alerta vai só para os destinatários ativos do grupo dele. Cadastro em <Code>/backoffice/alerts</Code> (só admin); "Ver grupos" lista os alertas de cada um. Catálogo único: <Code>supabase/functions/_shared/alert-catalog.ts</Code>.</>,
+                    bullets: [
+                      <><b>Acesso:</b> usuário do backoffice ou do Screening criado ou alterado. Diz quem fez e o que mudou, com os e-mails mascarados.</>,
+                      <><b>Integração:</b> token recusado ou ausente, e-mail em <Code>dead_letter</Code>, erro na busca de ofertas e falhas do gate (<Code>SBX_LOADER_FAIL_*</Code>, <Code>ORCHESTRATOR_FAIL_*</Code>, <Code>CONFIG_ERROR</Code>, <Code>GENERIC_ERROR</Code>).</>,
+                      <><b>Operação:</b> código FIPE ou Molicar inválido, vendedor não cadastrado, proposta recusada por dado inválido ou sem número de processo, status de banco sem de-para e gate com <Code>OFFER_NOT_FOUND</Code>, <Code>OFFER_NOT_AVAILABLE</Code> ou <Code>BAD_REQUEST</Code>.</>,
+                      <><b>Segurança:</b> gate com <Code>SESSION_EXPIRED</Code> ou <Code>GATE_ORIGIN_NOT_ALLOWED</Code>, webhook com assinatura inválida e limite de chamadas ultrapassado (no máximo um por hora para cada função e IP; a tela Rate limit mostra todos).</>,
+                      <>Grupo sem destinatário ativo: o alerta vai para todos os ativos, com um aviso no e-mail. O último destinatário ativo não pode ser inativado nem excluído.</>,
+                      <>Para conferir: <Code>raw_payload</Code> de <Code>notification_outbox</Code> e <Code>notifications</Code> traz <Code>alert_key</Code> e <Code>alert_group</Code>.</>,
+                      <><b>Grupo Wallet Produtos:</b> para entrar no backoffice, a pessoa precisa estar cadastrada e incluída nesse grupo (login pelo Google SAML). A inclusão é pedida pelo formulário de CDA (Controle de Acesso da SBX). Para entrar no Screening, precisa também estar cadastrada no backoffice.</>,
+                    ],
+                  },
                 ]}
               />
             </TabsContent>
@@ -1194,7 +1207,7 @@ function SandboxHelpPage() {
                 items={[
                   {
                     q: "Quem entra no Screening?",
-                    a: <>Mesmo login do backoffice (Google; em homol, SAML), mas só quem está ativo em <Code>screening_users</Code>. A sessão vem de <Code>get_screening_session()</Code>.</>,
+                    a: <>Mesmo login do backoffice (Google; em homol, SAML), e só quem está ativo em <Code>screening_users</Code> e em <Code>backoffice_users</Code> (desde 23/12/2026). Inativar a pessoa no backoffice tira também o acesso ao Screening. A sessão vem de <Code>get_screening_session()</Code>.</>,
                     bullets: [
                       <><b>Visualizador</b> (<Code>viewer</Code>): só consulta.</>,
                       <><b>Gerente</b> (<Code>manager</Code>): aprova, retira e dispara a busca diária.</>,
@@ -1203,7 +1216,7 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Onde cadastro os usuários?",
-                    a: <>No backoffice, menu Screening → Usuários (<Code>/backoffice/screening-users</Code>), só admin do backoffice. RPCs <Code>get_screening_users</Code> e <Code>save_screening_user</Code>; o mesmo diálogo configura o e-mail diário da pessoa. Quem só recebe o e-mail fica em Screening → Alertas. O item "Abrir" do menu abre o Screening (<Code>/backoffice/screening</Code>) em outra aba para quem tem perfil.</>,
+                    a: <>No backoffice, menu Screening → Usuários (<Code>/backoffice/screening-users</Code>), só admin do backoffice. RPCs <Code>get_screening_users</Code> e <Code>save_screening_user</Code> (a gravação passa pela Edge Function <Code>manage-backoffice-users</Code>, que manda o alerta do grupo Acesso). Só fica ativo quem já tem cadastro ativo em Usuários do backoffice. O mesmo diálogo configura o e-mail diário da pessoa. Quem só recebe o e-mail fica em Screening → Alertas. O item "Abrir" do menu abre o Screening (<Code>/backoffice/screening</Code>) em outra aba para quem tem perfil.</>,
                   },
                   {
                     q: "Como a tela lê e grava os dados?",

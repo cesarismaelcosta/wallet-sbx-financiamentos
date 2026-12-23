@@ -27,6 +27,8 @@
  * - Login Superbid (`sbx_login`): no cadastro e pelo botão "Login Superbid" (ação
  *   `set_sbx_login`; vazio remove). Faz aparecer o link "Backoffice" no menu do avatar
  *   do hub para esse login, a partir do próximo login dele. Único por usuário.
+ * - Aviso do grupo Wallet Produtos (AccessGroupNotice) no cadastro e na edição de permissões; criar ou
+ *   alterar um usuário manda o alerta do grupo Acesso, no servidor [23/12/2026].
  * 
  * [ENTERPRISE ZERO-TRUST - OBFUSCATION V3]:
  * - As 4 consultas originais de LEITURA (`backoffice_users`, `domains`, `partners`, 
@@ -130,6 +132,7 @@ import { Button } from "@/components/ui/button";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AccessGroupNotice } from "@/components/backoffice/AccessGroupNotice";
 import { FormSheet, FormSheetSection } from "@/components/backoffice/FormSheet";
 import {
   Sheet,
@@ -918,6 +921,7 @@ function UsuariosPage() {
         submitLabel={approvingRequest ? "Liberar acesso" : "Cadastrar"}
         onSubmit={() => void handleRegister()}
       >
+        <AccessGroupNotice area="backoffice" />
         {renderRegisterContent()}
       </FormSheet>
 
@@ -931,6 +935,7 @@ function UsuariosPage() {
         submitLabel="Salvar permissões"
         onSubmit={() => void handleUpdatePermissions()}
       >
+        <AccessGroupNotice area="backoffice" />
         {renderEditContent()}
       </FormSheet>
 

@@ -158,8 +158,22 @@
  * a própria requisição também depende do banco -- liberar não ganhava
  * disponibilidade e tirava a proteção justamente na instabilidade.
  *
+ * [ALERTA - 2026-12-23]: chamada barrada gera o alerta `rate_limit_exceeded` (grupo Segurança), no
+ * máximo um por hora para cada função e IP (`alertRateLimitExceeded`). A vez é reservada no banco pela
+ * RPC abaixo, que vale para todas as instâncias; usa uma linha de `edge_rate_limits` com a chave
+ * `alert:<função>:<ip>` (a limpeza diária já a apaga) e não grava em `edge_rate_limit_blocks`:
+ *
+ * -- versão 1, migração 20261223180000
+ * create or replace function public.claim_rate_limit_alert(p_bucket_key text) returns boolean ...
+ *   insert into public.edge_rate_limits (bucket_key, window_start, request_count)
+ *   values ('alert:' || p_bucket_key, now(), 1)
+ *   on conflict (bucket_key) do update set window_start = now(), request_count = 1
+ *     where public.edge_rate_limits.window_start <= now() - interval '1 hour';
+ *   return found;   -- true = pode mandar; false = já houve alerta na última hora
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 // [FIX 2026-09-29 v2]: a checagem agora vai pela API REST (PostgREST, via
@@ -188,6 +202,8 @@
 //
 // RATE_LIMIT_TIMEOUT_MS: quanto esperamos o banco antes de considerar a checagem indisponível (503).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { sendSystemAlert } from "./alert.ts";
+import { debugLog } from "./logger.ts";
 import { getSupabaseSecretKey } from "./supabase-keys.ts";
 
 const RATE_LIMIT_TIMEOUT_MS = 10000;
@@ -247,5 +263,52 @@ export async function checkRateLimit(
     return null;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+/** Última tentativa de alerta por chave nesta instância: evita ir ao banco a cada chamada barrada. */
+const lastAlertAttempt = new Map<string, number>();
+const ALERT_INTERVAL_MS = 60 * 60 * 1000;
+
+/**
+ * Alerta de limite ultrapassado (grupo Segurança), no máximo um por hora para cada função e IP.
+ * Não lança: falha no alerta não muda a resposta 429.
+ */
+export async function alertRateLimitExceeded(
+  functionName: string,
+  clientIp: string,
+  maxRequests: number,
+  windowSeconds: number,
+): Promise<void> {
+  if (!rateLimitClient) return;
+  const bucketKey = `${functionName}:${clientIp}`;
+  const now = Date.now();
+  if (now - (lastAlertAttempt.get(bucketKey) ?? 0) < ALERT_INTERVAL_MS) return;
+  if (lastAlertAttempt.size > 1000) lastAlertAttempt.clear(); // muitos IPs: não deixa a memória crescer
+  lastAlertAttempt.set(bucketKey, now);
+  try {
+    const { data: claimed, error } = await rateLimitClient
+      .rpc("claim_rate_limit_alert", { p_bucket_key: bucketKey })
+      .abortSignal(AbortSignal.timeout(RATE_LIMIT_TIMEOUT_MS));
+    if (error) {
+      console.error("[rate-limit] Falha ao reservar o alerta:", error.message);
+      return;
+    }
+    if (claimed !== true) return;
+    await sendSystemAlert(rateLimitClient, {
+      alert: "rate_limit_exceeded",
+      context: `rate-limit: ${functionName}`,
+      subject: `Alerta de Segurança: limite de chamadas ultrapassado (${functionName}) ⚠️`,
+      message: `Um IP passou do limite da função ${functionName} (${maxRequests} chamadas em ${windowSeconds} s) e foi barrado. Veja todos os bloqueios em Backoffice › Segurança › Rate limit.`,
+      rawPayload: {
+        function_name: functionName,
+        client_ip: clientIp,
+        max_requests: maxRequests,
+        window_seconds: windowSeconds,
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (caught: unknown) {
+    debugLog("[rate-limit] Falha ao disparar alerta:", (caught as Error)?.message);
   }
 }

@@ -5,7 +5,7 @@
  * Módulo separado do backoffice: pré-seleção de lotes da Superbid com perfil de financiamento.
  *
  * [ACESSO] `ScreeningAuthProvider`: mesmo login Google do backoffice; entra quem está ATIVO em
- * `screening_users` (get_screening_session). Sem acesso: vai para /backoffice/screening/login.
+ * `screening_users` e em `backoffice_users` (get_screening_session, versão 2). Sem acesso: vai para /backoffice/screening/login.
  *
  * [MENU] Grupos em sanfona: o primeiro abre aberto, os demais fechados; abrir um fecha os outros.
  * O grupo da tela atual abre ao entrar por link direto.

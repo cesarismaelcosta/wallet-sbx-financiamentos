@@ -48,6 +48,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sql } from "../_shared/db.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
+import type { AlertKey } from "../_shared/alert-catalog.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { STATUS, STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
@@ -86,13 +87,13 @@ const fail = (status: number, error: string) =>
  * para um ataque de avisos inválidos não virar uma enxurrada de e-mails. Falha no alerta não muda a resposta.
  */
 const lastAlert = new Map<string, number>();
-async function alert(kind: string, subject: string, message: string, extra: { simulationId?: string | null; rawPayload?: unknown } = {}) {
+async function alert(key: AlertKey, kind: string, subject: string, message: string, extra: { simulationId?: string | null; rawPayload?: unknown } = {}) {
   const now = Date.now();
   if (now - (lastAlert.get(kind) ?? 0) < 60 * 60 * 1000) return;
   lastAlert.set(kind, now);
   try {
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
-    await sendSystemAlert(supabase, { context: `flowcredi-webhook: ${kind}`, subject, message, simulationId: extra.simulationId ?? null, rawPayload: extra.rawPayload });
+    await sendSystemAlert(supabase, { alert: key, context: `flowcredi-webhook: ${kind}`, subject, message, simulationId: extra.simulationId ?? null, rawPayload: extra.rawPayload });
   } catch (err: unknown) {
     logError("flowcredi-webhook: alerta", err, { kind });
   }
@@ -198,7 +199,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   const check = await signatureCheck(req, raw, secret);
   if (check !== "ok") {
     debugLog(`⛔ [FlowCredi Webhook] Assinatura recusada: ${check}`);
-    await alert("ASSINATURA_INVALIDA", "Alerta FlowCredi: aviso com assinatura inválida ⚠️",
+    await alert("webhook_signature_invalid", "ASSINATURA_INVALIDA", "Alerta FlowCredi: aviso com assinatura inválida ⚠️",
       `Aviso no webhook da FlowCredi recusado (assinatura ${check === "missing" ? "ausente" : "inválida"}). Se for a FlowCredi, confira o segredo em FLOWCREDI_WEBHOOK_SECRET.`);
     return fail(401, "Assinatura inválida");
   }
@@ -253,7 +254,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   if (!token) {
     // Mesmo tratamento do token recusado: a FlowCredi tenta de novo e o alerta avisa quem corrige
     logError("flowcredi-webhook", "FLOWCREDI_API_KEY ausente; aviso não processado.", { simulationId: sim.id, env });
-    await alert("TOKEN_AUSENTE", "Alerta FlowCredi: token ausente no webhook ⚠️",
+    await alert("webhook_token_missing", "TOKEN_AUSENTE", "Alerta FlowCredi: token ausente no webhook ⚠️",
       "A secret FLOWCREDI_API_KEY não está cadastrada. Os status dos bancos não estão sendo atualizados até ela ser criada.",
       { simulationId: sim.id });
     return fail(503, "Indisponível");
@@ -266,7 +267,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   if (res.status === 401 || res.status === 403) {
     // Nosso token recusado: "deu erro" (a FlowCredi tenta de novo) e alerta para trocar o token
     logError("flowcredi-webhook", `Process Bank API recusou o token (HTTP ${res.status}).`, { simulationId: sim.id, env });
-    await alert("TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Bancos ⚠️",
+    await alert("webhook_token_refused", "TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Bancos ⚠️",
       `A Process Bank API (${env}) respondeu HTTP ${res.status} com o token FLOWCREDI_API_KEY. Os status dos bancos não estão sendo atualizados até o token ser trocado.`,
       { simulationId: sim.id });
     return fail(503, "Indisponível");
@@ -338,7 +339,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
 
   // Código sem de-para: alerta interno (só quando o quadro mudou, para não repetir a cada aviso)
   if (unknownCodes.length > 0 && changed) {
-    await alert(`STATUS_SEM_DEPARA:${unknownCodes.join(",")}`, "Alerta FlowCredi: status de banco sem de-para ⚠️",
+    await alert("bank_status_unmapped", `STATUS_SEM_DEPARA:${unknownCodes.join(",")}`, "Alerta FlowCredi: status de banco sem de-para ⚠️",
       `Código(s) de status da FlowCredi sem linha em result_partner_types (partner_id 3): ${unknownCodes.join(", ")}. Cadastre o de-para para a simulação acompanhar esse banco.`,
       { simulationId: sim.id, rawPayload: { processId, codigos: unknownCodes } });
   }

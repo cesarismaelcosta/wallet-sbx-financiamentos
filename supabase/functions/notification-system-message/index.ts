@@ -63,8 +63,9 @@ serve(withSecurity('notification-system-message', async (req: Request, ctx?: Req
     // handoff token em caso de sessão expirada) e repassado em `ctx.rawBody`
     // — não podemos ler `req.json()` de novo aqui (stream já consumido).
     const rawBody = JSON.parse(ctx?.rawBody || "");
+    // O grupo é fixo aqui (só a busca de ofertas usa esta porta): o navegador não escolhe quem recebe.
     // Alerta vindo do navegador: texto não confiável (o e-mail avisa a equipe)
-    const result = await dispatchSystemAlert(supabase, rawBody, { untrusted: true });
+    const result = await dispatchSystemAlert(supabase, "offer_search_error", rawBody, { untrusted: true });
     return { status: 200, data: result };
   } catch (caught: unknown) {
     const err = caught as Error;

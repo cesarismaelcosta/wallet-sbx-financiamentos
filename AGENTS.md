@@ -337,6 +337,14 @@ Regras:
   HTML e grava na `notification_outbox`. Erro que acontece **antes de existir sessão sbX** (ex.:
   `financial-gateway-gate`) dispara o alerta no servidor; a tela não envia, porque
   `notification-system-message` exige sessão sbX e recusaria (401).
+- **Grupos de alerta** (`_shared/alert-catalog.ts`): Acesso, Integração, Operação e Segurança. Todo alerta novo
+  entra nesse catálogo com o seu grupo; o envio e a tela `/backoffice/alerts` leem dele, e a chave é obrigatória em
+  `sendSystemAlert`. Vai só para os destinatários ativos do grupo (`notification_alert_recipients.alert_categories`);
+  grupo sem ninguém ativo → todos os ativos, com aviso no e-mail. Quem define o grupo é o servidor, nunca o navegador.
+- Alerta de rate limit: no máximo um por hora para cada função e IP (RPC `claim_rate_limit_alert`).
+- Entrar no Screening exige cadastro no backoffice, e entrar no backoffice exige o grupo **Wallet Produtos** (Google
+  SAML), pedido pelo formulário de CDA (Controle de Acesso da SBX). Os avisos ficam em `ACCESS_GROUP_NOTICE`
+  (`alert-catalog.ts`); não colocar link nem passo a passo.
 - `dispatchSystemAlert` escapa **todo** campo (inclusive ids) e limita tamanho; alerta vindo do
   navegador (`notification-system-message`) sai marcado como texto não confiável.
 - Todo erro do gate gera alerta (inclusive `SESSION_EXPIRED`), sem token e sem dados pessoais além
@@ -393,7 +401,8 @@ Todo arquivo começa com um cabeçalho:
 ## 11. Screening (pré-seleção de lotes)
 
 - Módulo `/screening` (`src/routes/screening*.tsx`, `src/features/screening/`): mesmo login do
-  backoffice (Google; em homol, SAML), mas só entra quem está em `screening_users` ativo. Perfis:
+  backoffice (Google; em homol, SAML), e só entra quem está ativo em `screening_users` **e** em `backoffice_users` (regra única:
+  `has_active_backoffice_user`). Perfis:
   `viewer` (consulta), `manager` (aprova, retira, busca) e `admin` (também altera buscas e filtros).
   Os usuários são cadastrados no backoffice (`/backoffice/screening-users`, só admin do backoffice).
 - Dados só por RPC `security definer` (`get_screening_*`, `save_screening_*`), com erro em código

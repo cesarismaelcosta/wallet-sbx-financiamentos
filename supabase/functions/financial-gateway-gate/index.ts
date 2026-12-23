@@ -45,6 +45,7 @@
  * aqui, no servidor (`sendSystemAlert`, `_shared/alert.ts`), antes de responder. A tela
  * `/financialGatewayGate` não envia mais alerta: sem sessão ainda criada, a chamada dela
  * ao `notification-system-message` voltava 401 e o alerta se perdia.
+ * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -58,6 +59,7 @@ import { getEdgeClientIp, signedClientIpHeaders } from "../_shared/client-ip.ts"
 import { withSecurity } from "../_shared/server.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
+import { gateAlertKey } from "../_shared/alert-catalog.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getSafeRedirectUrl, getSafeCorsOrigin } from "../_shared/security.ts";
 import type { BFFUserProfile, UpstreamDocument, UpstreamPhone } from "../_shared/types.ts";
@@ -618,6 +620,7 @@ async function alertGateError(
       auth: { persistSession: false },
     });
     await sendSystemAlert(supabase, {
+      alert: gateAlertKey(code),
       context: "financial-gateway-gate",
       subject: `Erro de Jornada no Gate: ${code}`,
       message: message || `Erro de jornada no gate (código ${code}).`,

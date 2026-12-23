@@ -73,7 +73,7 @@ import { type AuthContext } from "./auth.ts";
 import { verifyHmacSignature } from "./hmac.ts";
 import { resolveSessionPerimeter } from "./session-guard.ts";
 import { debugLog, logError } from "./logger.ts";
-import { checkRateLimit } from "./rate-limit.ts";
+import { alertRateLimitExceeded, checkRateLimit } from "./rate-limit.ts";
 import { verifySignedClientIp } from "./client-ip.ts";
 
 export interface StandardResponse {
@@ -265,6 +265,7 @@ export const withSecurity = (
       }
 
       if (!allowed) {
+        await alertRateLimitExceeded(functionName, clientIp, config.rateLimit.maxRequests, config.rateLimit.windowSeconds);
         return new Response(
           JSON.stringify({
             success: false,

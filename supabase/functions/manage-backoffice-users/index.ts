@@ -26,6 +26,12 @@
  *      category_types.product_id) para os produtos pedidos; a tela de liberação já os marca. Liberar cria o usuário
  *      (mesma regra do `register`, e-mail do pedido) e avisa a pessoa; recusar exige motivo e avisa.
  *    E-mails: `_shared/backoffice-access-email.ts` (notification_outbox, context_type BACKOFFICE_ACCESS).
+ * 6. Alertas do grupo Acesso [23/12/2026] (`_shared/alert.ts`): usuário do backoffice criado ou alterado
+ *    (register, approve_request, set_active, set_role, update_permissions) e usuário do Screening criado ou
+ *    alterado. Dizem quem fez, em quem e o que mudou, com os e-mails mascarados, e lembram do grupo Wallet
+ *    Produtos. Gravação que não muda nada não gera alerta.
+ * 7. `save_screening_user` [23/12/2026]: grava pela RPC de mesmo nome com a sessão de quem chamou (a RPC, versão 2,
+ *    confere o admin de novo, exige cadastro ativo no backoffice e registra o autor) e dispara o alerta aqui, no servidor. Antes a tela chamava a RPC direto.
  *
  * -------------------------------------------------------------------------
  * [BANCO] backoffice_access_requests — migração 20261123100000
@@ -62,6 +68,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
+import { sendSystemAlert } from "../_shared/alert.ts";
+import { ACCESS_GROUP_NOTICE, type AlertKey } from "../_shared/alert-catalog.ts";
 import { queueAccessEmail } from "../_shared/backoffice-access-email.ts";
 import { getSupabasePublishableKey, getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
@@ -128,9 +136,10 @@ interface ApproveRequestPayload {
   sbx_login?: string | null;
 }
 interface RejectRequestPayload { action: "reject_request"; id: string; reason: string; }
+interface SaveScreeningUserPayload { action: "save_screening_user"; user: Record<string, unknown>; }
 
 type Payload = RegisterPayload | SetActivePayload | SetRolePayload | UpdatePermissionsPayload | SetSbxLoginPayload | ListPayload
-  | MyAccessRequestPayload | RequestAccessPayload | ListRequestsPayload | ApproveRequestPayload | RejectRequestPayload;
+  | MyAccessRequestPayload | RequestAccessPayload | ListRequestsPayload | ApproveRequestPayload | RejectRequestPayload | SaveScreeningUserPayload;
 
 /** Ações de quem ainda não é usuário do backoffice (pedido de acesso). */
 const REQUESTER_ACTIONS = new Set(["my_access_request", "request_access"]);
@@ -190,6 +199,59 @@ async function findAuthUserByEmail(email: string): Promise<{ id: string } | null
     if (data.users.length < 200) return null;
   }
   return null;
+}
+
+const ROLE_LABELS: Record<string, string> = { admin: "Administrador", manager: "Gerente", viewer: "Visualizador" };
+const roleLabel = (role: unknown) => ROLE_LABELS[String(role)] || String(role);
+
+/** E-mail mascarado para o alerta: c***@dominio.com. O caractere invisível antes do ponto evita que o Gmail vire o domínio em link. */
+function maskEmail(email: unknown): string {
+  const [user, domain] = String(email || "").split("@");
+  return domain ? `${user.slice(0, 1)}***@${domain.replaceAll(".", "\u200B.")}` : "***";
+}
+
+type UserState = { email: string; role: string; is_active: boolean; allowed_partners?: unknown; allowed_products?: unknown };
+const USER_STATE = "email, role, is_active, allowed_partners, allowed_products";
+
+const sameList = (a: unknown, b: unknown) =>
+  JSON.stringify([...(Array.isArray(a) ? a : [])].map(String).sort()) === JSON.stringify([...(Array.isArray(b) ? b : [])].map(String).sort());
+
+/** O que mudou, em texto. Sem `before` = cadastro. Vazio = nada mudou. */
+function describeChanges(before: UserState | null, after: UserState): string[] {
+  if (!before) return [`Cadastro com perfil ${roleLabel(after.role)}`];
+  const changes: string[] = [];
+  if (before.email !== after.email) changes.push(`E-mail: ${maskEmail(before.email)} → ${maskEmail(after.email)}`);
+  if (before.role !== after.role) changes.push(`Perfil: ${roleLabel(before.role)} → ${roleLabel(after.role)}`);
+  if (before.is_active !== after.is_active) changes.push(after.is_active ? "Usuário ativado" : "Usuário inativado");
+  if (!sameList(before.allowed_partners, after.allowed_partners)) changes.push("Parceiros permitidos alterados");
+  if (!sameList(before.allowed_products, after.allowed_products)) changes.push("Produtos permitidos alterados");
+  return changes;
+}
+
+/** Alerta do grupo Acesso. Não lança e não muda a resposta (`sendSystemAlert`). */
+async function alertUserChange(alert: Extract<AlertKey, "backoffice_user_changed" | "screening_user_changed">, actorEmail: string, before: UserState | null, after: UserState) {
+  const changes = describeChanges(before, after);
+  if (!changes.length) return;
+  const where = alert === "backoffice_user_changed" ? "backoffice" : "Screening";
+  await sendSystemAlert(adminClient, {
+    alert,
+    context: `usuários do ${where}`,
+    subject: `Alerta de Acesso: usuário do ${where} ${before ? "alterado" : "criado"}`,
+    message: [
+      `Usuário: ${maskEmail(after.email)}`,
+      `Feito por: ${maskEmail(actorEmail)}`,
+      ...changes,
+      "",
+      alert === "backoffice_user_changed" ? ACCESS_GROUP_NOTICE.backoffice : ACCESS_GROUP_NOTICE.screening,
+    ].join("\n"),
+    rawPayload: { operation: before ? "UPDATE" : "CREATE", timestamp: new Date().toISOString() },
+  });
+}
+
+/** Situação atual de um usuário do backoffice, para comparar no alerta. */
+async function backofficeUserState(id: string): Promise<UserState | null> {
+  const { data } = await adminClient.from("backoffice_users").select(USER_STATE).eq("id", id).maybeSingle();
+  return (data as UserState | null) ?? null;
 }
 
 /** E-mails dos admins ativos (destinatários do pedido). */
@@ -425,6 +487,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
         .ilike("email", likeExact(email))
         .eq("status", "pending");
 
+      await alertUserChange("backoffice_user_changed", adminCheck.email, null, data as UserState);
       return { status: 200, data: { user: data } };
     }
 
@@ -446,7 +509,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
     case "set_active": {
       const { data: userRecord, error: fetchErr } = await adminClient
         .from("backoffice_users")
-        .select("email")
+        .select(USER_STATE)
         .eq("id", payload.id)
         .single();
 
@@ -476,6 +539,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
         logError("manage-backoffice-users: falha ao (des)bloquear login", e);
       }
 
+      await alertUserChange("backoffice_user_changed", adminCheck.email, userRecord as UserState, data as UserState);
       return { status: 200, data: { user: data } };
     }
 
@@ -491,6 +555,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
       if (payload.allowed_partners) updateData.allowed_partners = payload.allowed_partners;
       if (payload.allowed_products) updateData.allowed_products = payload.allowed_products;
 
+      const before = await backofficeUserState(payload.id);
       const { data, error } = await adminClient
         .from("backoffice_users")
         .update(updateData)
@@ -498,11 +563,13 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
         .select().single();
         
       if (error) return writeError(error);
+      if (before) await alertUserChange("backoffice_user_changed", adminCheck.email, before, data as UserState);
       return { status: 200, data: { user: data } };
     }
 
     // NOVA AÇÃO: Atualizar diretamente as permissões JSONB na tabela
     case "update_permissions": {
+      const before = await backofficeUserState(payload.id);
       const { data, error } = await adminClient
         .from("backoffice_users")
         .update({ 
@@ -514,6 +581,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
         .select().single();
         
       if (error) return writeError(error);
+      if (before) await alertUserChange("backoffice_user_changed", adminCheck.email, before, data as UserState);
       return { status: 200, data: { user: data } };
     }
 
@@ -587,6 +655,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
         partners: namesOf(allowed_partners, catalog.partners),
         products: namesOf(allowed_products, catalog.products),
       });
+      await alertUserChange("backoffice_user_changed", adminCheck.email, null, user as UserState);
       return { status: 200, data: { user } };
     }
 
@@ -615,6 +684,34 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
         reason,
       });
       return { status: 200, data: { ok: true } };
+    }
+
+    // Usuário do Screening: grava pela RPC, com a sessão do admin, e avisa o grupo Acesso
+    case "save_screening_user": {
+      const input = payload.user;
+      if (!input || typeof input !== "object" || Array.isArray(input)) return { status: 400, data: { ok: false, error: "invalid_payload" } };
+      const state = async (id: string): Promise<UserState | null> => {
+        const { data } = await adminClient.from("screening_users").select("email, role, is_active").eq("id", id).maybeSingle();
+        return (data as UserState | null) ?? null;
+      };
+      const isEdit = input.id !== undefined;
+      const before = isEdit ? await state(String(input.id)) : null;
+
+      const callerClient = createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
+      });
+      const { data, error } = await callerClient.rpc("save_screening_user", { p_payload: input });
+      if (error) {
+        debugLog("[manage-backoffice-users] Erro na save_screening_user:", error.message);
+        return { status: 500, data: { ok: false, error: "request_failed" } };
+      }
+      const result = data as { ok?: boolean; id?: string; error?: string } | null;
+      if (result?.ok === true && result.id) {
+        const after = await state(result.id);
+        if (after && (before || !isEdit)) await alertUserChange("screening_user_changed", adminCheck.email, before, after);
+      }
+      return { status: 200, data: result };
     }
 
     default:

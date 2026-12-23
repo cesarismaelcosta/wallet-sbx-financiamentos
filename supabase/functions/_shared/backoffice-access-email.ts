@@ -8,6 +8,7 @@
  *  - pedido   → admins ativos do backoffice (role admin)
  *  - liberado → a pessoa, com papel, parceiros e produtos liberados
  *  - recusado → a pessoa, com o motivo
+ * Desde 23/12/2026, pedido e liberado levam o aviso do grupo Wallet Produtos (`alert-catalog.ts`).
  * Link do botão: FRONTEND_URL (sem ela, o e-mail sai sem botão).
  *
  * -------------------------------------------------------------------------
@@ -21,6 +22,7 @@
  *   CHECK (context_type = ANY (ARRAY['SIMULATION','VISIT','SYSTEM_ERROR','BACKOFFICE_ACCESS']));
  */
 
+import { ACCESS_GROUP_NOTICE, ACCESS_GROUP_NOTICE_TO_USER } from "./alert-catalog.ts";
 import { debugLog } from "./logger.ts";
 
 type OutboxClient = {
@@ -59,7 +61,7 @@ function row(label: string, value: string) {
     `<td style="padding:6px 0;color:#171717;font-size:13px">${value}</td></tr>`;
 }
 
-function build(data: AccessEmailData): { subject: string; title: string; intro: string; rows: string; path: string; button: string } {
+function build(data: AccessEmailData): { subject: string; title: string; intro: string; rows: string; path: string; button: string; notice?: string } {
   const who = esc(data.name || data.email);
   if (data.kind === "pedido") {
     return {
@@ -69,6 +71,7 @@ function build(data: AccessEmailData): { subject: string; title: string; intro: 
       rows: row("E-mail", esc(data.email)) + row("Produtos", list(data.products)) + row("Motivo", esc(data.reason)),
       path: "/backoffice/users",
       button: "Abrir usuários",
+      notice: ACCESS_GROUP_NOTICE.backoffice,
     };
   }
   if (data.kind === "liberado") {
@@ -81,6 +84,7 @@ function build(data: AccessEmailData): { subject: string; title: string; intro: 
         row("Produtos", data.role === "viewer" ? list(data.products) : "Todos"),
       path: "/backoffice/login",
       button: "Entrar no backoffice",
+      notice: ACCESS_GROUP_NOTICE_TO_USER,
     };
   }
   return {
@@ -99,6 +103,9 @@ function render(data: AccessEmailData) {
   const button = base
     ? `<p style="margin:28px 0 0"><a href="${esc(base + b.path)}" style="background:#171717;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:600;font-size:14px;display:inline-block">${b.button}</a></p>`
     : "";
+  const notice = b.notice
+    ? `<p style="margin:20px 0 0;padding:12px 14px;background:#fafafa;border:1px solid #e5e5e5;border-left:4px solid #171717;font-size:13px;line-height:1.5;color:#171717;">${esc(b.notice)}</p>`
+    : "";
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"></head>
 <body style="margin:0;padding:0;background-color:#f5f5f5;font-family:'Inter',Arial,sans-serif;">
 <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color:#f5f5f5;padding:20px 10px;"><tr><td align="center">
@@ -108,6 +115,7 @@ function render(data: AccessEmailData) {
 <h2 style="margin:0 0 12px;color:#171717;font-size:20px;">${b.title}</h2>
 <p style="font-size:15px;line-height:1.6;color:#525252;margin:0 0 20px;">${b.intro}</p>
 <table border="0" cellspacing="0" cellpadding="0">${b.rows}</table>
+${notice}
 ${button}
 </td></tr>
 <tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do backoffice Wallet SBX.</p></td></tr>

@@ -10,7 +10,7 @@
  * -------------------------------------------------------------------------
  * [BANCO] funções usadas — migração 20261205160000 (SQL completo no arquivo da migração)
  * -------------------------------------------------------------------------
- * get_screening_session()                                  -> { email, name, role } | { error }
+ * get_screening_session() (versão 2, 20261223190000)       -> { email, name, role } | { error }
  * get_screening_offers(p_search_id uuid, p_status text, p_expired bool, p_page int, p_page_size int, p_order text)
  *                                                          -> { ok, total, counts {open, expired}, offers[] }
  *   (migração 20261205190000: vencido = closed_at ou data de fim passada, na hora da consulta;
@@ -37,8 +37,11 @@
  *   get_screening_recipients()                -> { ok, recipients[], searches[] }
  *   save_screening_recipient(p_payload jsonb) -> { ok, id }
  *   (as telas Usuários e Alertas usam os tipos ScreeningEmailAlerts, ScreeningWeekday e o AlertSettingsEditor)
- * Todas: `security definer`, search_path fixo, sessão Google + ativo em screening_users
- * (current_screening_actor); execute só para authenticated.
+ *   get_screening_users()                     -> { ok, users[], searches[] }
+ *   save_screening_user(p_payload jsonb)      -> { ok, id } (versão 2, 20261223190000: ativo só com cadastro ativo no
+ *   backoffice, senão backoffice_user_required; SQL na tela backoffice.screening-users.lazy.tsx)
+ * Todas: `security definer`, search_path fixo, sessão Google + ativo em screening_users e em backoffice_users
+ * (current_screening_actor, versão 2; SQL em ScreeningAuthContext.tsx); execute só para authenticated.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -403,6 +406,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_manager_id: "Informe o código do agente (número).",
   invalid_seller_id: "Informe o código do vendedor.",
   email_in_use: "Este e-mail já está cadastrado.",
+  backoffice_user_required: "Esta pessoa não tem cadastro ativo no backoffice. Cadastre-a primeiro em Usuários do backoffice.",
   invalid_email: "Informe um e-mail válido.",
   invalid_role: "Perfil inválido.",
   invalid_sbx_login: "Login da Superbid inválido (2 a 100 caracteres, sem espaço).",
@@ -707,9 +711,14 @@ export async function getScreeningUsers(): Promise<{ users: ScreeningUser[]; sea
   return { users: r.users ?? [], searches: r.searches ?? [] };
 }
 
-/** Cadastra (sem id) ou edita um usuário do Screening; devolve o id. */
+/**
+ * Cadastra (sem id) ou edita um usuário do Screening; devolve o id. Vai pela Edge Function
+ * `manage-backoffice-users`, que grava pela RPC `save_screening_user` e avisa o grupo Acesso.
+ */
 export async function saveScreeningUser(payload: Partial<ScreeningUser>): Promise<string> {
-  const { data, error } = await untypedRpc("save_screening_user", { p_payload: payload });
+  const { data, error } = await supabase.functions.invoke("manage-backoffice-users", {
+    body: { action: "save_screening_user", user: payload },
+  });
   return unwrap<{ id: string }>(data, error).id;
 }
 

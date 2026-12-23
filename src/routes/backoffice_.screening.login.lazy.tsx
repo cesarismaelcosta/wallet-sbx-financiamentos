@@ -3,7 +3,7 @@
  * @path src/routes/backoffice_.screening.login.lazy.tsx
  *
  * Mesmo login Google do backoffice (mesmo visual da tela /backoffice/login). Entra quem está ativo
- * em `screening_users` (ver `ScreeningAuthContext`). Sem acesso: mostra o motivo e "Sair desta
+ * em `screening_users` e em `backoffice_users` (ver `ScreeningAuthContext`). Sem acesso: mostra o motivo e "Sair desta
  * conta"; a liberação é feita por um administrador do backoffice.
  *
  * @author César Ismael Pereira da Costa

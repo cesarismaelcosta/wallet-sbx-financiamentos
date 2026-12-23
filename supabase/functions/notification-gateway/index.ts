@@ -223,6 +223,7 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
         // notificação vira dead_letter de verdade (não a cada retry).
         if (isDead) {
           await sendSystemAlert(supabase, {
+            alert: "email_dead_letter",
             context: "notification-gateway (Dead Letter Queue)",
             subject: `⚠️ Notificação ${targetId} caiu em Dead Letter após ${nextRetry} tentativas`,
             message: `A notificação ${targetId} (destinatário: ${current.recipient ?? "desconhecido"}, template: ${current.template_slug ?? "desconhecido"}) esgotou o limite de tentativas (${current.max_retries || 3}) e não será mais reprocessada automaticamente. Erro final: ${err.message}`,

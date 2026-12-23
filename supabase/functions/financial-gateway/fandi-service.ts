@@ -182,6 +182,7 @@ export async function processSimulationFandi(
 
     const errorTitle = isVendedorErro ? "Vendedor não cadastrado na Fandi" : "Código do modelo Fipe ou Molicar inválido";
     await sendSystemAlert(supabase, {
+      alert: isVendedorErro ? "seller_not_registered" : "vehicle_code_invalid",
       context: isVendedorErro ? "fandi-service: SELLER_NOT_FOUND" : "fandi-service: INVALID_FIPE_OR_MOLICAR",
       subject: `Alerta Fandi: ${errorTitle} ⚠️`,
       message: apiMessage,

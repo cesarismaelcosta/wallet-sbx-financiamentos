@@ -1,91 +1,213 @@
 /**
  * ============================================================================
- * @fileoverview Monitor de Destinatários de Alertas (Backoffice)
- * @path src/routes/backoffice/alerts.lazy.tsx
- * 
- * ============================================================================
- * [ARQUITETURA & CLEAN ARCHITECTURE]
- * ============================================================================
- * Tela de gerenciamento dos destinatários que receberão notificações de erro
- * do sistema (Outbox/System Message).
- * 
- * @architecture
- * - Data Fetching: 100% ofuscado via RPCs (Zero-Trust).
- * - Access Control: Apenas usuários com role 'admin' conseguem inserir/alterar.
- * - State Management: Gerenciamento local reativo para otimizar UX (Loading/Saving).
- * 
- * [ENTERPRISE ZERO-TRUST - OBFUSCATION V3]:
- * - Para garantir a consistência absoluta da arquitetura, até mesmo operações 
- *   simples de CRUD administrativo foram blindadas em RPCs (`get_backoffice_alerts`, 
- *   `create_backoffice_alert`, `toggle_backoffice_alert`, `delete_backoffice_alert`).
- *   Nenhuma tabela física é exposta na API.
- * 
+ * @fileoverview Destinatários dos alertas de sistema, por grupo (Backoffice)
+ * @path src/routes/backoffice.alerts.lazy.tsx
+ *
+ * Quem recebe por e-mail os alertas do sistema e de quais grupos: Acesso, Integração, Operação e
+ * Segurança. Só admin do backoffice.
+ * - Cadastro e edição no painel lateral: nome, e-mail e um ou mais grupos.
+ * - "Ver grupos": painel com os alertas de cada grupo (nome, arquivo de origem e quando dispara).
+ * - O último destinatário ativo não pode ser inativado nem excluído (o banco também barra).
+ *
+ * [CATÁLOGO]: grupos e alertas vêm de `supabase/functions/_shared/alert-catalog.ts`, o mesmo arquivo
+ * que o envio usa (`_shared/alert.ts`). Alerta novo entra lá e aparece aqui sozinho.
+ * [ENVIO]: cada alerta vai para os destinatários ativos do grupo dele; grupo sem ninguém ativo manda
+ * para todos os ativos, com um aviso no e-mail.
+ *
+ * [HISTÓRICO]
+ * - 2026-12-23: alertas por grupo (coluna alert_categories), edição e painel dos grupos. Antes, a
+ *   coluna alert_category era sempre 'ALL' e todos recebiam tudo.
+ *
  * =========================================================================
- * ⚙️ DEPENDÊNCIA DE INFRAESTRUTURA (POSTGRESQL RPCs)
+ * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
+ * Migration: 20261223170000_alert_recipient_groups.sql
  * =========================================================================
- * Para ofuscar este CRUD, as seguintes Procedures DEVEM existir:
- * 
+ * create table public.notification_alert_recipients (
+ *   id uuid not null default gen_random_uuid(),
+ *   name text not null,
+ *   email text not null,
+ *   alert_categories text[] not null,
+ *   is_active boolean not null default true,
+ *   created_at timestamptz not null default timezone('utc'::text, now()),
+ *   updated_at timestamptz not null default timezone('utc'::text, now()),
+ *   constraint notification_alert_recipients_pkey primary key (id),
+ *   constraint notification_alert_recipients_email_key unique (email),
+ *   constraint notification_alert_recipients_categories_check check (
+ *     cardinality(alert_categories) > 0
+ *     and alert_categories <@ array['ACCESS', 'INTEGRATION', 'OPERATION', 'SECURITY']
+ *   )
+ * );
+ *
+ * Grupos: ACCESS = Acesso, INTEGRATION = Integração, OPERATION = Operação, SECURITY = Segurança.
+ *
  * -------------------------------------------------------------------------
- * PROCEDURE 1: Listagem
+ * RPC 1: get_backoffice_alerts — versão 1 (não mudou; a coluna nova sai no resultado)
+ * Lista os destinatários, do mais novo ao mais antigo. Quem não é admin recebe [].
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION get_backoffice_alerts() 
- * RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER AS $$ 
- * BEGIN 
- *   RETURN COALESCE(
- *     (SELECT jsonb_agg(row_to_json(a)) 
- *      FROM (SELECT * FROM notification_alert_recipients ORDER BY created_at DESC) a), 
- *     '[]'::jsonb
- *   ); 
- * END; 
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_alerts() RETURNS jsonb
+ *     LANGUAGE plpgsql SECURITY DEFINER
+ *     SET search_path TO 'public', 'pg_temp'
+ *     AS $$
+ * DECLARE
+ *     v_actor RECORD;
+ * BEGIN
+ *     SELECT * INTO v_actor FROM public.current_backoffice_actor();
+ *     IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+ *         RETURN '[]'::jsonb;
+ *     END IF;
+ *
+ *     RETURN COALESCE((SELECT jsonb_agg(row_to_json(a)) FROM (SELECT * FROM notification_alert_recipients ORDER BY created_at DESC) a), '[]'::jsonb);
+ * END;
  * $$;
- * 
+ *
  * -------------------------------------------------------------------------
- * PROCEDURE 2: Criação
+ * RPC 2: create_backoffice_alert — versão 2 (23/12/2026: recebe os grupos)
+ * Confere o admin, valida nome, e-mail (um só) e grupos e cadastra ativo.
+ * Erros: forbidden, invalid_name, invalid_email, invalid_categories, email_in_use.
  * -------------------------------------------------------------------------
- * [20261123140000]: create_backoffice_alert passou a: exigir admin (current_backoffice_actor, só
- *   sessão Google), SET search_path TO 'public','pg_temp' e devolver só 'email_in_use' para e-mail
- *   repetido (antes vazava o nome da constraint):
- *     BEGIN INSERT ... ; EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'email_in_use'; END;
- * CREATE OR REPLACE FUNCTION create_backoffice_alert(p_name TEXT, p_email TEXT) 
- * RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER AS $$ 
- * BEGIN 
- *   INSERT INTO notification_alert_recipients (name, email, alert_category, is_active) 
- *   VALUES (p_name, p_email, 'ALL', true); 
- * END; 
+ * create function public.create_backoffice_alert(p_name text, p_email text, p_categories text[])
+ * returns void
+ * language plpgsql security definer
+ * set search_path to 'public', 'pg_temp'
+ * as $$
+ * declare
+ *   v_actor record;
+ *   v_name text := btrim(coalesce(p_name, ''));
+ *   v_email text := lower(btrim(coalesce(p_email, '')));
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role != 'admin' then
+ *     raise exception 'forbidden';
+ *   end if;
+ *   if length(v_name) not between 1 and 120 then
+ *     raise exception 'invalid_name';
+ *   end if;
+ *   if v_email !~ '^[^@\s;,]+@[^@\s;,]+\.[^@\s;,]+$' or length(v_email) > 200 then
+ *     raise exception 'invalid_email';
+ *   end if;
+ *
+ *   begin
+ *     insert into public.notification_alert_recipients (name, email, alert_categories, is_active)
+ *     values (v_name, v_email, array(select distinct c from unnest(p_categories) c order by c), true);
+ *   exception
+ *     when unique_violation then raise exception 'email_in_use';
+ *     when check_violation then raise exception 'invalid_categories';
+ *   end;
+ * end;
  * $$;
- * 
+ *
  * -------------------------------------------------------------------------
- * PROCEDURE 3: Ativação/Desativação
+ * RPC 3: update_backoffice_alert — versão 1 (23/12/2026)
+ * Edita nome, e-mail e grupos, com as mesmas regras do cadastro. Erro a mais: not_found.
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION toggle_backoffice_alert(p_id UUID, p_active BOOLEAN) 
- * RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER AS $$ 
- * BEGIN 
- *   UPDATE notification_alert_recipients 
- *   SET is_active = p_active 
- *   WHERE id = p_id; 
- * END; 
+ * create function public.update_backoffice_alert(p_id uuid, p_name text, p_email text, p_categories text[])
+ * returns void
+ * language plpgsql security definer
+ * set search_path to 'public', 'pg_temp'
+ * as $$
+ * declare
+ *   v_actor record;
+ *   v_name text := btrim(coalesce(p_name, ''));
+ *   v_email text := lower(btrim(coalesce(p_email, '')));
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role != 'admin' then
+ *     raise exception 'forbidden';
+ *   end if;
+ *   if length(v_name) not between 1 and 120 then
+ *     raise exception 'invalid_name';
+ *   end if;
+ *   if v_email !~ '^[^@\s;,]+@[^@\s;,]+\.[^@\s;,]+$' or length(v_email) > 200 then
+ *     raise exception 'invalid_email';
+ *   end if;
+ *
+ *   begin
+ *     update public.notification_alert_recipients
+ *        set name = v_name,
+ *            email = v_email,
+ *            alert_categories = array(select distinct c from unnest(p_categories) c order by c)
+ *      where id = p_id;
+ *     if not found then
+ *       raise exception 'not_found';
+ *     end if;
+ *   exception
+ *     when unique_violation then raise exception 'email_in_use';
+ *     when check_violation then raise exception 'invalid_categories';
+ *   end;
+ * end;
  * $$;
- * 
+ *
  * -------------------------------------------------------------------------
- * PROCEDURE 4: Deleção
+ * RPC 4: toggle_backoffice_alert — versão 2 (23/12/2026: não inativa o último ativo)
+ * Erros: forbidden, last_active_recipient.
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION delete_backoffice_alert(p_id UUID) 
- * RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER AS $$ 
- * BEGIN 
- *   DELETE FROM notification_alert_recipients WHERE id = p_id; 
- * END; 
+ * create or replace function public.toggle_backoffice_alert(p_id uuid, p_active boolean)
+ * returns void
+ * language plpgsql security definer
+ * set search_path to 'public', 'pg_temp'
+ * as $$
+ * declare
+ *   v_actor record;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role != 'admin' then
+ *     raise exception 'forbidden';
+ *   end if;
+ *
+ *   -- Uma alteração por vez, para duas pessoas não inativarem os dois últimos juntas
+ *   lock table public.notification_alert_recipients in share row exclusive mode;
+ *   if p_active is not true and not exists (
+ *     select 1 from public.notification_alert_recipients where is_active and id <> p_id
+ *   ) then
+ *     raise exception 'last_active_recipient';
+ *   end if;
+ *
+ *   update public.notification_alert_recipients set is_active = coalesce(p_active, false) where id = p_id;
+ * end;
  * $$;
+ *
+ * -------------------------------------------------------------------------
+ * RPC 5: delete_backoffice_alert — versão 2 (23/12/2026: não exclui o último ativo)
+ * Erros: forbidden, last_active_recipient.
+ * -------------------------------------------------------------------------
+ * create or replace function public.delete_backoffice_alert(p_id uuid)
+ * returns void
+ * language plpgsql security definer
+ * set search_path to 'public', 'pg_temp'
+ * as $$
+ * declare
+ *   v_actor record;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role != 'admin' then
+ *     raise exception 'forbidden';
+ *   end if;
+ *
+ *   lock table public.notification_alert_recipients in share row exclusive mode;
+ *   if not exists (
+ *     select 1 from public.notification_alert_recipients where is_active and id <> p_id
+ *   ) then
+ *     raise exception 'last_active_recipient';
+ *   end if;
+ *
+ *   delete from public.notification_alert_recipients where id = p_id;
+ * end;
+ * $$;
+ *
+ * Permissão das RPCs: EXECUTE só para authenticated (sem public e sem anon).
  * ============================================================================
- * 
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ * @author Claude
  */
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Plus, RefreshCw, ToggleLeft, ToggleRight, Trash2, UserCheck, UserRound, UserX } from "lucide-react";
+import { Bell, ListChecks, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight, Trash2, UserCheck, UserRound, UserX } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormSheet, FormSheetSection } from "@/components/backoffice/FormSheet";
@@ -93,6 +215,7 @@ import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/integrations/auth/AuthContext";
+import { ALERT_GROUP_CODES, ALERT_GROUPS, alertsOfGroup, type AlertGroup } from "../../supabase/functions/_shared/alert-catalog";
 
 export const Route = createLazyFileRoute("/backoffice/alerts")({ 
   component: AlertsPage 
@@ -102,10 +225,48 @@ type AlertRecipientRow = {
   id: string;
   name: string;
   email: string;
-  alert_category: string;
+  alert_categories: string[];
   is_active: boolean;
   created_at: string;
 };
+
+/** Formulário do painel. Com id = edição. */
+type Draft = { id?: string; name: string; email: string; categories: AlertGroup[] };
+
+/** Códigos de erro das RPCs → texto. */
+const ALERT_ERRORS: Record<string, string> = {
+  forbidden: "Só administradores podem alterar os destinatários.",
+  invalid_name: "Preencha o nome.",
+  invalid_email: "Insira um e-mail válido.",
+  invalid_categories: "Escolha pelo menos um grupo.",
+  email_in_use: "Este e-mail já está cadastrado.",
+  not_found: "Este destinatário não existe mais. Atualize a lista.",
+  last_active_recipient: "Este é o último destinatário ativo. Ative ou cadastre outro antes.",
+};
+
+/** RPC da tela; lança com o texto do erro (a mensagem do banco não aparece). */
+async function callRpc(name: string, args: Record<string, unknown>, fallback: string): Promise<void> {
+  const rpc = supabase.rpc.bind(supabase) as unknown as (
+    fn: string, args: Record<string, unknown>,
+  ) => PromiseLike<{ error: { message: string } | null }>;
+  const { error } = await rpc(name, args);
+  if (error) throw new Error(ALERT_ERRORS[error.message] || fallback);
+}
+
+/** Alertas de um grupo: nome, quando dispara e arquivo. */
+function GroupAlerts({ group }: { group: AlertGroup }) {
+  return (
+    <ul className="divide-y divide-border border border-border">
+      {alertsOfGroup(group).map((a) => (
+        <li key={a.key} className="space-y-1 p-3">
+          <p className="text-xs font-medium text-foreground">{a.name}</p>
+          <p className="text-[11px] text-muted-foreground">{a.when}</p>
+          <p className="break-all font-mono text-[10px] text-muted-foreground">{a.source}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function AlertsPage() {
   const { backofficeUser } = useAuth();
@@ -114,12 +275,9 @@ function AlertsPage() {
   const [loading, setLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   
-  const [registerOpen, setRegisterOpen] = useState(false);
-  const [registerError, setRegisterError] = useState<string | null>(null);
-  const [registerData, setRegisterData] = useState({ 
-    name: "", 
-    email: "" 
-  });
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [groupsOpen, setGroupsOpen] = useState(false);
 
   const isAdmin = backofficeUser?.role === "admin";
 
@@ -132,52 +290,39 @@ function AlertsPage() {
       console.error("Erro ao carregar destinatários:", error);
       toast.error("Não foi possível carregar a lista de alertas.");
     } else {
-      setRecipients((data || []) as AlertRecipientRow[]);
+      setRecipients((data || []) as unknown as AlertRecipientRow[]);
     }
     setLoading(false);
   }
 
-  function openRegister() {
-    setRegisterData({ name: "", email: "" });
-    setRegisterError(null);
-    setRegisterOpen(true);
+  function openDraft(next: Draft) {
+    setDraftError(null);
+    setDraft(next);
   }
 
-  /** Cadastra. Os erros ficam no painel (acima do rodapé) e o painel não fecha. */
-  async function handleRegister() {
-    if (!registerData.name.trim() || !registerData.email.trim()) {
-      setRegisterError("Preencha o nome e o e-mail.");
-      return;
-    }
+  function toggleCategory(group: AlertGroup, checked: boolean) {
+    setDraft((d) => d && { ...d, categories: ALERT_GROUP_CODES.filter((g) => (g === group ? checked : d.categories.includes(g))) });
+  }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(registerData.email.trim())) {
-      setRegisterError("Insira um e-mail válido.");
-      return;
-    }
+  /** Cadastra ou edita. Os erros ficam no painel (acima do rodapé) e o painel não fecha. */
+  async function handleSave(d: Draft) {
+    const name = d.name.trim();
+    const email = d.email.toLowerCase().trim();
+    if (!name || !email) return setDraftError("Preencha o nome e o e-mail.");
+    if (!/^[^\s@;,]+@[^\s@;,]+\.[^\s@;,]+$/.test(email)) return setDraftError(ALERT_ERRORS.invalid_email);
+    if (!d.categories.length) return setDraftError(ALERT_ERRORS.invalid_categories);
 
-    setRegisterError(null);
+    setDraftError(null);
     setIsSaving(true);
     try {
-      // ✨ [ZERO-TRUST]: Criação via RPC
-      const { error } = await supabase.rpc('create_backoffice_alert', {
-        p_name: registerData.name.trim(),
-        p_email: registerData.email.toLowerCase().trim()
-      });
-
-      if (error) throw error;
-
-      toast.success("Destinatário cadastrado com sucesso!");
-      setRegisterOpen(false);
-      setRegisterData({ name: "", email: "" });
+      const args = { p_name: name, p_email: email, p_categories: d.categories };
+      if (d.id) await callRpc("update_backoffice_alert", { p_id: d.id, ...args }, "Erro ao salvar destinatário.");
+      else await callRpc("create_backoffice_alert", args, "Erro ao cadastrar destinatário.");
+      toast.success(d.id ? "Destinatário atualizado." : "Destinatário cadastrado com sucesso!");
+      setDraft(null);
       load();
     } catch (caught: unknown) {
-      const e = caught as Error & { code?: string }; // erro do Postgres traz code (23505 = duplicado)
-      if (e.message === 'email_in_use' || e.message?.includes('duplicate key') || e.code === '23505') {
-        setRegisterError("Este e-mail já está cadastrado.");
-      } else {
-        setRegisterError("Erro ao cadastrar destinatário.");
-      }
+      setDraftError((caught as Error).message);
     } finally {
       setIsSaving(false);
     }
@@ -185,38 +330,22 @@ function AlertsPage() {
 
   async function toggleActive(r: AlertRecipientRow) {
     try {
-      // ✨ [ZERO-TRUST]: Atualização via RPC
-      const { error } = await supabase.rpc('toggle_backoffice_alert', {
-        p_id: r.id,
-        p_active: !r.is_active
-      });
-
-      if (error) throw error;
-      
+      await callRpc("toggle_backoffice_alert", { p_id: r.id, p_active: !r.is_active }, "Erro ao atualizar status.");
       toast.success(`Destinatário ${!r.is_active ? 'ativado' : 'inativado'}: ${r.name}.`);
       load();
     } catch (caught: unknown) {
-      const e = caught as Error; // erros do Supabase/edge trazem message 
-      toast.error(e.message || "Erro ao atualizar status"); 
+      toast.error((caught as Error).message);
     }
   }
 
   async function handleDelete(id: string) {
     if (!confirm("Tem certeza que deseja excluir este destinatário?")) return;
-    
     try {
-      // ✨ [ZERO-TRUST]: Deleção via RPC
-      const { error } = await supabase.rpc('delete_backoffice_alert', {
-        p_id: id
-      });
-
-      if (error) throw error;
-      
+      await callRpc("delete_backoffice_alert", { p_id: id }, "Erro ao remover destinatário.");
       toast.success("Destinatário removido com sucesso.");
       load();
     } catch (caught: unknown) {
-      const e = caught as Error; // erros do Supabase/edge trazem message
-      toast.error(e.message || "Erro ao remover destinatário.");
+      toast.error((caught as Error).message);
     }
   }
 
@@ -230,12 +359,15 @@ function AlertsPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-header-title">Alertas do Sistema</h1>
-          <p className="text-sm text-muted-foreground">Gerencie quem recebe notificações de erros e infraestrutura.</p>
+          <p className="text-sm text-muted-foreground">Quem recebe cada grupo de alertas por e-mail.</p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setGroupsOpen(true)} className="rounded-none border-border text-foreground shadow-xs text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">
+            <ListChecks className="mr-2 h-4 w-4" /> Ver grupos
+          </Button>
           {isAdmin && (
-            <Button variant="outline" size="sm" onClick={openRegister} className="rounded-none border-border text-foreground shadow-xs text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">
+            <Button variant="outline" size="sm" onClick={() => openDraft({ name: "", email: "", categories: [] })} className="rounded-none border-border text-foreground shadow-xs text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary">
               <Plus className="mr-2 h-4 w-4" /> Cadastrar E-mail
             </Button>
           )}
@@ -252,7 +384,7 @@ function AlertsPage() {
             <thead>
               <tr className="border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
                 <th className="px-4 py-2.5 w-[300px]">Destinatário</th>
-                <th className="px-4 py-2.5 w-[200px]">Categoria</th>
+                <th className="px-4 py-2.5 w-[280px]">Grupos</th>
                 <th className="px-4 py-2.5 w-[150px]">Status</th>
                 <th className="px-4 py-2.5 text-right">Ações</th>
               </tr>
@@ -275,9 +407,13 @@ function AlertsPage() {
                     </td>
                     
                     <td className="px-4 py-2.5 whitespace-nowrap">
-                      <span className="inline-flex items-center rounded-none bg-accent px-2 py-0.5 text-[10px] font-medium text-foreground uppercase tracking-wider">
-                        Todos os Erros
-                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {ALERT_GROUP_CODES.filter((g) => r.alert_categories?.includes(g)).map((g) => (
+                          <span key={g} className="inline-flex items-center rounded-none bg-accent px-2 py-0.5 text-[10px] font-medium text-foreground uppercase tracking-wider">
+                            {ALERT_GROUPS[g].label}
+                          </span>
+                        ))}
+                      </div>
                     </td>
                     
                     <td className="px-4 py-2.5 whitespace-nowrap">
@@ -294,6 +430,9 @@ function AlertsPage() {
                     <td className="px-4 py-2.5 text-right whitespace-nowrap">
                       {isAdmin && (
                         <div className="flex justify-end gap-1">
+                          <Button variant="ghost" size="sm" onClick={() => openDraft({ id: r.id, name: r.name, email: r.email, categories: ALERT_GROUP_CODES.filter((g) => r.alert_categories?.includes(g)) })} className="h-8 px-2 text-xs rounded-none hover:bg-accent text-foreground font-medium">
+                            <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
+                          </Button>
                           <Button variant="ghost" size="sm" onClick={() => toggleActive(r)} className="h-8 px-2 text-xs rounded-none hover:bg-accent text-foreground font-medium">
                             {r.is_active ? <><ToggleLeft className="mr-1 h-4 w-4 text-destructive" /> Inativar</> : <><ToggleRight className="mr-1 h-4 w-4 text-success" /> Ativar</>}
                           </Button>
@@ -310,41 +449,86 @@ function AlertsPage() {
           </table>
         </div>
       </div>
-      {/* Cadastro: painel lateral do backoffice (FormSheet) */}
+      {/* Cadastro e edição: painel lateral do backoffice (FormSheet) */}
       <FormSheet
-        open={registerOpen}
-        onClose={() => setRegisterOpen(false)}
+        open={!!draft}
+        onClose={() => setDraft(null)}
         section="Configuração"
-        title="Novo destinatário"
-        description="Membro da equipe técnica que recebe os avisos de falha do sistema."
-        error={registerError}
+        title={draft?.id ? "Editar destinatário" : "Novo destinatário"}
+        description="Membro da equipe técnica que recebe os alertas dos grupos escolhidos."
+        error={draftError}
         saving={isSaving}
-        submitLabel="Cadastrar"
-        onSubmit={() => void handleRegister()}
+        submitLabel={draft?.id ? "Salvar" : "Cadastrar"}
+        submitDisabled={!draft}
+        onSubmit={() => draft && void handleSave(draft)}
       >
-        <FormSheetSection title="Destinatário" icon={<UserRound className="h-3.5 w-3.5" />}>
-          <div className="space-y-1">
-            <Label className="text-foreground text-xs">Nome ou setor *</Label>
-            <Input
-              value={registerData.name}
-              placeholder="Ex.: Squad DevOps"
-              maxLength={120}
-              onChange={(e) => setRegisterData({ ...registerData, name: e.target.value })}
-              className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
-            />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-foreground text-xs">E-mail *</Label>
-            <Input
-              type="email"
-              placeholder="devops@suaempresa.com"
-              maxLength={200}
-              value={registerData.email}
-              onChange={(e) => setRegisterData({ ...registerData, email: e.target.value })}
-              className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
-            />
-          </div>
-        </FormSheetSection>
+        {draft && (
+          <>
+            <FormSheetSection title="Destinatário" icon={<UserRound className="h-3.5 w-3.5" />}>
+              <div className="space-y-1">
+                <Label htmlFor="alert-name" className="text-foreground text-xs">Nome ou setor *</Label>
+                <Input
+                  id="alert-name"
+                  value={draft.name}
+                  placeholder="Ex.: Squad DevOps"
+                  maxLength={120}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="alert-email" className="text-foreground text-xs">E-mail *</Label>
+                <Input
+                  id="alert-email"
+                  type="email"
+                  placeholder="devops@suaempresa.com"
+                  maxLength={200}
+                  value={draft.email}
+                  onChange={(e) => setDraft({ ...draft, email: e.target.value })}
+                  className="rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground text-foreground placeholder:text-muted-foreground text-xs"
+                />
+              </div>
+            </FormSheetSection>
+            <FormSheetSection title="Grupos de alerta *" icon={<Bell className="h-3.5 w-3.5" />}>
+              {ALERT_GROUP_CODES.map((g) => (
+                <div key={g} className="space-y-2">
+                  <div className="flex items-start gap-2.5">
+                    <Checkbox
+                      id={`alert-group-${g}`}
+                      checked={draft.categories.includes(g)}
+                      onCheckedChange={(checked) => toggleCategory(g, checked === true)}
+                      className={`mt-0.5 rounded-none border ${draft.categories.includes(g) ? "border-transparent fill-gradient" : "border-neutral-300 dark:border-neutral-600"}`}
+                    />
+                    <Label htmlFor={`alert-group-${g}`} className="cursor-pointer space-y-0.5 text-xs font-normal">
+                      <span className="block font-medium text-foreground">{ALERT_GROUPS[g].label}</span>
+                      <span className="block text-[11px] text-muted-foreground">{ALERT_GROUPS[g].description}</span>
+                    </Label>
+                  </div>
+                  <details className="pl-6">
+                    <summary className="cursor-pointer text-[11px] text-foreground underline">Ver os {alertsOfGroup(g).length} alertas</summary>
+                    <div className="pt-2"><GroupAlerts group={g} /></div>
+                  </details>
+                </div>
+              ))}
+            </FormSheetSection>
+          </>
+        )}
+      </FormSheet>
+
+      {/* O que cada grupo recebe (só leitura) */}
+      <FormSheet
+        open={groupsOpen}
+        onClose={() => setGroupsOpen(false)}
+        section="Configuração"
+        title="Grupos de alerta"
+        description="O que cada grupo recebe, de onde vem e quando dispara."
+      >
+        {ALERT_GROUP_CODES.map((g) => (
+          <FormSheetSection key={g} title={ALERT_GROUPS[g].label} icon={<Bell className="h-3.5 w-3.5" />}>
+            <p className="text-[11px] text-muted-foreground">{ALERT_GROUPS[g].description}</p>
+            <GroupAlerts group={g} />
+          </FormSheetSection>
+        ))}
       </FormSheet>
     </div>
   );

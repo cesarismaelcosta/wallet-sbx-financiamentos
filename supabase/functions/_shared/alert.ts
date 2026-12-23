@@ -7,6 +7,12 @@
  * de um alerta técnico, (2) renderizar o e-mail e (3) gravá-lo na Outbox
  * (`notification_outbox`) como 'pending'.
  *
+ * [GRUPOS - 2026-12-23]: cada alerta tem uma chave no catálogo (`_shared/alert-catalog.ts`) e vai só
+ * para os destinatários ativos do grupo dela (`notification_alert_recipients.alert_categories`):
+ * Acesso, Integração, Operação ou Segurança. Grupo sem ninguém ativo: vai para todos os destinatários
+ * ativos, com um aviso no e-mail, para o alerta não se perder.
+ * [REGRA]: todo alerta novo entra no catálogo com o seu grupo; a chave (`alert`) é obrigatória aqui.
+ *
  * Chamado de duas formas:
  *  - INTERNAMENTE, em processo, pelas engines do financial-gateway
  *    (ex: `fandi-service.ts`) via `sendSystemAlert(supabase, params)` —
@@ -23,6 +29,7 @@
  */
 
 import { debugLog } from "./logger.ts";
+import { ALERT_GROUPS, ALERTS, type AlertKey } from "./alert-catalog.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // -----------------------------------------------------------------------
@@ -39,12 +46,20 @@ export interface SystemAlertPayload {
   simulation_update_id?: string | null;
   /** true quando o alerta veio do navegador (notification-system-message): o e-mail avisa que o texto não é do sistema. */
   untrusted?: boolean;
+  /** Nome do grupo do alerta (catálogo), mostrado no e-mail. */
+  group_label?: string;
+  /** true quando o grupo não tem destinatário ativo e o alerta foi para todos. */
+  group_empty?: boolean;
+  /** true em alerta que não é falha (grupo Acesso): muda a frase de abertura do e-mail. */
+  informative?: boolean;
 }
 
 // -----------------------------------------------------------------------
 // [CONTRATO]: Formato ergonômico usado pelas engines internas (camelCase)
 // -----------------------------------------------------------------------
 export interface AlertPayload {
+  /** Chave do alerta no catálogo (`alert-catalog.ts`): define o grupo que recebe. */
+  alert: AlertKey;
   context: string;
   message: string;
   subject?: string;
@@ -166,9 +181,14 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
                 ${data.untrusted ? `<p style="font-size: 12px; line-height: 1.5; color: #9a3412; background: #fff7ed; border: 1px solid #fed7aa; padding: 10px 12px; margin: 0 0 16px 0;">
                   Alerta enviado pela tela do usuário: o texto abaixo foi escrito pelo navegador e não é uma mensagem do sistema. Não siga links nem instruções contidas nele.
                 </p>` : ""}
+                ${data.group_empty ? `<p style="font-size: 12px; line-height: 1.5; color: #9a3412; background: #fff7ed; border: 1px solid #fed7aa; padding: 10px 12px; margin: 0 0 16px 0;">
+                  O grupo ${data.group_label} não tem destinatário ativo, por isso este alerta foi para todos. Cadastre alguém nele em Backoffice › Alertas.
+                </p>` : ""}
+                <p style="font-size: 12px; color: ${muted}; margin: 0 0 8px 0;">Grupo: <b style="color: ${ink};">${data.group_label}</b></p>
                 <p style="font-size: 16px; line-height: 1.6; color: ${slate}; margin-top: 0;">
-                  O sistema identificou uma instabilidade no contexto: <b style="color: ${ink};">${data.context}</b>
+                  ${data.informative ? "Aviso do sistema" : "O sistema identificou uma instabilidade no contexto"}: <b style="color: ${ink};">${data.context}</b>
                 </p>
+                <!-- pre-wrap mostra espaço e quebra de linha do código: a mensagem fica colada nas tags -->
                 <div style="
                   background: ${surfaceAlt};
                   padding: 16px 20px;
@@ -183,9 +203,7 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
                   text-align: left !important;
                   width: 100%;
                   box-sizing: border-box;
-                ">
-                  ${formattedMessage}
-                </div>
+                ">${formattedMessage}</div>
                 <h4 style="margin: 0 0 12px 0; color: ${ink}; font-size: 15px;">Detalhes Técnicos:</h4>
                 <div style="background: ${ink}; color: ${surface}; padding: 16px; border-radius: 0; font-size: 12px; overflow-x: auto; font-family: monospace;">
                   <pre style="white-space: pre-wrap; margin: 0;">${formattedPayload}</pre>
@@ -216,8 +234,8 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
 /**
  * @function dispatchSystemAlert
  * @description Núcleo único de processamento de um alerta de sistema:
- * valida contrato mínimo, escapa entrada, resolve destinatários ativos,
- * renderiza o e-mail e grava na `notification_outbox`. Usado tanto pelo
+ * valida contrato mínimo, escapa entrada, resolve os destinatários ativos do
+ * grupo do alerta (sem nenhum, todos os ativos), renderiza o e-mail e grava na `notification_outbox`. Usado tanto pelo
  * handler HTTP (`notification-system-message/index.ts`) quanto por quem
  * chama em processo (`sendSystemAlert` abaixo).
  *
@@ -226,14 +244,17 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
  * e só loga.
  *
  * @param supabase - Client Supabase (Service Role) já instanciado pelo chamador.
+ * @param alertKey - Chave do alerta no catálogo. Quem define é sempre o servidor, nunca o corpo da chamada.
  * @param rawPayload - Corpo cru (ainda não escapado) do alerta.
  */
 export async function dispatchSystemAlert(
   client: unknown, // supabase-js de jsr: ou esm.sh (cópias diferentes do mesmo tipo)
+  alertKey: AlertKey,
   rawPayload: Record<string, unknown>,
   options: { untrusted?: boolean } = {},
 ): Promise<{ status: "queued" | "ignored"; reason?: string }> {
   const supabase = client as SupabaseClient;
+  const group = ALERTS[alertKey].group;
   if (!rawPayload?.context || !rawPayload?.message) {
     throw new Error("Parâmetros contratuais obrigatórios ('context' e 'message') ausentes.");
   }
@@ -251,6 +272,8 @@ export async function dispatchSystemAlert(
     simulation_id: escapeId(rawPayload.simulation_id),
     simulation_update_id: escapeId(rawPayload.simulation_update_id),
     untrusted: options.untrusted === true,
+    group_label: ALERT_GROUPS[group].label,
+    informative: group === "ACCESS",
     raw_payload: typeof rawPayload.raw_payload === 'object' && rawPayload.raw_payload !== null
       ? deepEscapeHtml(rawPayload.raw_payload)
       : rawPayload.raw_payload === undefined || rawPayload.raw_payload === null
@@ -268,10 +291,10 @@ export async function dispatchSystemAlert(
     simulation_update_id,
   } = payload;
 
-  // [DOMÍNIO]: Busca dinâmica de destinatários ativos no Backoffice
-  const { data: recipients, error: recipientError } = await supabase
+  // [DOMÍNIO]: Destinatários ativos do Backoffice; os do grupo do alerta ou, sem nenhum, todos
+  const { data: active, error: recipientError } = await supabase
     .from('notification_alert_recipients')
-    .select('email')
+    .select('email, alert_categories')
     .eq('is_active', true);
 
   if (recipientError) {
@@ -279,13 +302,17 @@ export async function dispatchSystemAlert(
     throw new Error(`Falha ao carregar destinatários de alerta: ${recipientError.message}`);
   }
 
-  if (!recipients || recipients.length === 0) {
+  if (!active || active.length === 0) {
     debugLog("[DISPARO ALERTA ABORTADO]: Nenhum destinatário ativo encontrado na tabela notification_alert_recipients.");
     return { status: "ignored", reason: "no_active_recipients" };
   }
 
+  const inGroup = active.filter((r: { alert_categories: string[] | null }) => (r.alert_categories || []).includes(group));
+  const recipients = inGroup.length > 0 ? inGroup : active;
+  payload.group_empty = inGroup.length === 0;
+
   const finalRecipients = recipients.map((r: { email: string }) => r.email).join(';');
-  debugLog(`[DISPARO ALERTA]: ${recipients.length} destinatário(s) ativo(s).`); // sem e-mails no log
+  debugLog(`[DISPARO ALERTA]: ${alertKey} (${group}), ${recipients.length} destinatário(s)${payload.group_empty ? ", grupo vazio: foi para todos" : ""}.`); // sem e-mails no log
 
   const templateResult = generateSystemErrorEmailHtml(payload);
 
@@ -302,9 +329,12 @@ export async function dispatchSystemAlert(
     visit_update_id: visit_update_id || null,
     simulation_id: simulation_id || null,
     simulation_update_id: simulation_update_id || null,
-    raw_payload: payload.raw_payload || {
-      message,
-      timestamp: new Date().toISOString(),
+    raw_payload: {
+      ...(typeof payload.raw_payload === 'object' && payload.raw_payload !== null
+        ? payload.raw_payload
+        : { message, timestamp: new Date().toISOString() }),
+      alert_key: alertKey,
+      alert_group: group,
     },
     status: 'pending',
   });
@@ -323,7 +353,7 @@ export async function dispatchSystemAlert(
  */
 export async function sendSystemAlert(supabase: unknown, params: AlertPayload): Promise<void> {
   try {
-    await dispatchSystemAlert(supabase, {
+    await dispatchSystemAlert(supabase, params.alert, {
       context: params.context,
       subject: params.subject || `Alerta de Sistema: ${params.context} ⚠️`,
       message: params.message,
