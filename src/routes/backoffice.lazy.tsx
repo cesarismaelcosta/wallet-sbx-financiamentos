@@ -305,7 +305,7 @@ function BackofficeLayout() {
         </div>
 
         {/* Sandbox (só admin, mesma regra da rota): Abrir e Ajuda em nova aba; a sessão da Superbid
-            de teste fica só naquela aba. A Ajuda é também o manual de configuração (aba Segredos). */}
+            de teste fica só naquela aba. A Ajuda é também o manual de configuração (abas Segredos e Ambiente novo). */}
         {isAdmin && (
           <div>
             <button

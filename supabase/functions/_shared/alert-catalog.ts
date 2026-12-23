@@ -2,11 +2,12 @@
  * @fileoverview Catálogo dos alertas de sistema: grupos e alertas de cada grupo
  * @path supabase/functions/_shared/alert-catalog.ts
  *
- * Ponto único: o envio (`_shared/alert.ts`) e a tela Alertas do Sistema
- * (`src/routes/backoffice.alerts.lazy.tsx`) leem daqui. Arquivo sem dependências (nem Deno, nem
- * navegador), para servir aos dois.
+ * Ponto único: o envio (`_shared/alert.ts`), a tela Alertas do Sistema
+ * (`src/routes/backoffice.alerts.lazy.tsx`) e a aba Alertas da Ajuda do Sandbox
+ * (`src/routes/backoffice.sandbox_.help.lazy.tsx`) leem daqui. Arquivo sem dependências (nem Deno, nem
+ * navegador), para servir a todos.
  *
- * [ALERTA NOVO]: inclua uma linha em `ALERTS` com o grupo dele e use a chave em
+ * [ALERTA NOVO]: inclua uma linha em `ALERTS` com o grupo dele e o que fazer ao receber, e use a chave em
  * `sendSystemAlert({ alert: "..." })`. Sem a chave, o código não compila.
  *
  * [GRUPOS]: os códigos de `ALERT_GROUPS` são os mesmos do CHECK da coluna
@@ -14,6 +15,7 @@
  *
  * [HISTÓRICO]
  * - 2026-12-23: criado. Antes, todo alerta ia para todos os destinatários (categoria 'ALL').
+ * - 2026-12-23: campo `action` (o que fazer ao receber), mostrado na Ajuda do Sandbox. Não vai no e-mail.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -50,6 +52,8 @@ type AlertDefinition = {
   source: string;
   /** Quando dispara. */
   when: string;
+  /** O que fazer ao receber (aba Alertas da Ajuda do Sandbox). */
+  action: string;
 };
 
 export const ALERTS = {
@@ -59,12 +63,14 @@ export const ALERTS = {
     name: "Usuário do backoffice criado ou alterado",
     source: "manage-backoffice-users/index.ts",
     when: "Cadastro, pedido liberado, ativação, inativação, troca de perfil ou de permissões.",
+    action: "Conferir se a mudança era esperada e se a pessoa está no grupo Wallet Produtos. Se não era esperada, inativar o usuário em Segurança › Usuários.",
   },
   screening_user_changed: {
     group: "ACCESS",
     name: "Usuário do Screening criado ou alterado",
     source: "manage-backoffice-users/index.ts",
     when: "Cadastro, ativação, inativação, troca de perfil ou de e-mail. Mudança só nas preferências do e-mail diário não dispara.",
+    action: "Conferir se a mudança era esperada e se a pessoa tem cadastro no backoffice e está no grupo Wallet Produtos. Se não era esperada, inativar o usuário em Screening › Usuários.",
   },
 
   // Integração
@@ -73,42 +79,49 @@ export const ALERTS = {
     name: "FlowCredi: token recusado na API de Termos",
     source: "financial-gateway/flowcredi-service.ts",
     when: "A API de Termos responde 401 ou 403.",
+    action: "Conferir a secret FLOWCREDI_API_KEY: se é a do ambiente certo (Staging ou Produção) e se não venceu. Se preciso, criar um token novo no Portal Parceiro e trocar a secret. Até lá, nenhuma proposta é enviada.",
   },
   process_token_refused: {
     group: "INTEGRATION",
     name: "FlowCredi: token recusado na API de Processos",
     source: "financial-gateway/flowcredi-service.ts",
     when: "A API de Processos responde 401 ou 403.",
+    action: "Conferir a secret FLOWCREDI_API_KEY: se é a do ambiente certo (Staging ou Produção) e se não venceu. Se preciso, criar um token novo no Portal Parceiro e trocar a secret. Até lá, nenhuma proposta é criada.",
   },
   webhook_token_missing: {
     group: "INTEGRATION",
     name: "FlowCredi (webhook): token ausente",
     source: "financial-gateway-webhook/flowcredi-service.ts",
     when: "Chega um aviso e o token não está configurado. No máximo um por hora em cada instância.",
+    action: "Cadastrar a secret FLOWCREDI_API_KEY no Supabase do ambiente. Até lá, o status dos bancos não é atualizado.",
   },
   webhook_token_refused: {
     group: "INTEGRATION",
     name: "FlowCredi (webhook): token recusado na API de Bancos",
     source: "financial-gateway-webhook/flowcredi-service.ts",
     when: "A consulta do status responde 401 ou 403. No máximo um por hora em cada instância.",
+    action: "Conferir a secret FLOWCREDI_API_KEY: se é a do ambiente certo (Staging ou Produção) e se não venceu. Se preciso, criar um token novo no Portal Parceiro e trocar a secret. Até lá, o status dos bancos não é atualizado.",
   },
   email_dead_letter: {
     group: "INTEGRATION",
     name: "E-mail que falhou em todas as tentativas",
     source: "notification-gateway/index.ts",
     when: "Uma notificação esgota as tentativas de envio e vira dead_letter.",
+    action: "Ver o erro em error_message, na tabela notification_outbox, e conferir a conta que envia os e-mails (GOOGLE_WORKSPACE_SMTP_USER e GOOGLE_WORKSPACE_APP_PASSWORD). O e-mail não é reenviado sozinho.",
   },
   offer_search_error: {
     group: "INTEGRATION",
     name: "Erro na busca de ofertas",
     source: "produtos.ofertas.lazy.tsx, pela notification-system-message",
     when: "A lista de ofertas falha na tela do usuário (aviso enviado pelo navegador).",
+    action: "Abrir a lista de ofertas e ver se o erro se repete. Se sim, ver os logs das Edge Functions que buscam as ofertas. O texto do alerta vem do navegador: não confiar nele sem conferir.",
   },
   gate_integration_error: {
     group: "INTEGRATION",
     name: "Gate: falha na jornada",
     source: "financial-gateway-gate/index.ts",
     when: "Códigos SBX_LOADER_FAIL_*, ORCHESTRATOR_FAIL_*, CONFIG_ERROR, GENERIC_ERROR e qualquer código sem grupo próprio.",
+    action: "Ver o código no e-mail. SBX_LOADER_FAIL_*: falha ao buscar os dados na Superbid. ORCHESTRATOR_FAIL_*: conferir a rota do produto em Configuração › Rotas. CONFIG_ERROR: conferir a secret FRONTEND_URL. GENERIC_ERROR: ver os logs da financial-gateway-gate.",
   },
 
   // Operação
@@ -117,36 +130,42 @@ export const ALERTS = {
     name: "Fandi: código do modelo FIPE ou Molicar inválido",
     source: "financial-gateway/fandi-service.ts",
     when: "O parceiro recusa a simulação pelo código do veículo.",
+    action: "Conferir o código FIPE e o ano do veículo na oferta; os dois vão no e-mail.",
   },
   seller_not_registered: {
     group: "OPERATION",
     name: "Fandi: vendedor não cadastrado",
     source: "financial-gateway/fandi-service.ts",
     when: "O parceiro recusa a simulação porque o vendedor não existe na base dele.",
+    action: "Pedir o cadastro do vendedor na Fandi. O código do vendedor (seller_id) vai no e-mail.",
   },
   proposal_invalid_data: {
     group: "OPERATION",
     name: "FlowCredi: proposta recusada por dado inválido",
     source: "financial-gateway/flowcredi-service.ts",
     when: "A API de Processos responde 400.",
+    action: "Ler a mensagem da FlowCredi no e-mail e corrigir o dado ou a regra do produto. Os detalhes ficam só na simulação (raw_payload), porque podem ter dados do cliente.",
   },
   proposal_without_process: {
     group: "OPERATION",
     name: "FlowCredi: proposta criada sem número de processo",
     source: "financial-gateway/flowcredi-service.ts",
     when: "A API de Processos responde 201 sem processoId.",
+    action: "Procurar a proposta na FlowCredi pelo refId, que vai no e-mail, antes de reenviar: ela pode já existir.",
   },
   bank_status_unmapped: {
     group: "OPERATION",
     name: "FlowCredi: status de banco sem de-para",
     source: "financial-gateway-webhook/flowcredi-service.ts",
     when: "Chega um status que não está em result_partner_types. No máximo um por hora em cada instância.",
+    action: "Confirmar com a FlowCredi o que o código significa e cadastrar a linha em result_partner_types (partner_id 3). Até lá, a simulação não acompanha esse banco.",
   },
   gate_offer_error: {
     group: "OPERATION",
     name: "Gate: oferta não encontrada, indisponível ou pedido inválido",
     source: "financial-gateway-gate/index.ts",
     when: "Códigos OFFER_NOT_FOUND, OFFER_NOT_AVAILABLE e BAD_REQUEST.",
+    action: "Conferir se a oferta existe e está aberta na Superbid e se o link ou botão que chamou a Wallet manda os campos certos.",
   },
 
   // Segurança
@@ -155,24 +174,28 @@ export const ALERTS = {
     name: "Gate: login inválido",
     source: "financial-gateway-gate/index.ts",
     when: "Token da Superbid vencido ou inválido (código SESSION_EXPIRED).",
+    action: "Um caso isolado é só login vencido: a pessoa entra de novo. Muitos em pouco tempo: ver no e-mail se é o mesmo IP e se o ambiente da Superbid está certo.",
   },
   gate_origin_not_allowed: {
     group: "SECURITY",
     name: "Gate: origem não permitida",
     source: "financial-gateway-gate/index.ts",
     when: "Chamada vinda de um domínio fora da lista (código GATE_ORIGIN_NOT_ALLOWED).",
+    action: "Ver no e-mail o domínio que chamou. Se for legítimo, avaliar a inclusão na lista de domínios permitidos; se não for, a chamada já foi barrada.",
   },
   webhook_signature_invalid: {
     group: "SECURITY",
     name: "FlowCredi (webhook): aviso com assinatura inválida",
     source: "financial-gateway-webhook/flowcredi-service.ts",
     when: "Chega um aviso com assinatura que não confere. No máximo um por hora em cada instância.",
+    action: "Se o aviso for mesmo da FlowCredi, conferir se a secret FLOWCREDI_WEBHOOK_SECRET é igual à do Portal Parceiro. Se não for, o aviso já foi recusado.",
   },
   rate_limit_exceeded: {
     group: "SECURITY",
     name: "Limite de chamadas ultrapassado",
     source: "_shared/server.ts (todas as Edge Functions)",
     when: "Um IP passa do limite de uma função. No máximo um por hora para cada função e IP; a tela Rate limit mostra todos.",
+    action: "Ver o IP em Segurança › Rate limit e abrir a linha para ver as visitas e os acessos dele. A chamada já foi barrada.",
   },
 } as const satisfies Record<string, AlertDefinition>;
 

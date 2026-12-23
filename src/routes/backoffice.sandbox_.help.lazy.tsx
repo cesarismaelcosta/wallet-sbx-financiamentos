@@ -5,16 +5,22 @@
  *
  * Página de consulta para quem mantém o sistema: rotas e telas, login e sessão, páginas sem
  * login (visita anônima), Edge Functions, gravação no banco, segredos, orquestrador e
- * parceiros, banco de dados e Screening (pré-seleção de lotes). A aba Segredos é o manual de
- * configuração: lista completa (Secrets, Vault e .env, com os espelhos) e o roteiro de um ambiente novo. As regras oficiais do repositório ficam no `AGENTS.md`.
+ * parceiros, banco de dados e Screening (pré-seleção de lotes). A aba Segredos tem a
+ * lista completa (Secrets, Vault e .env, com os espelhos) e a aba Ambiente novo, o roteiro de configuração. As regras oficiais do repositório ficam no `AGENTS.md`.
  *
  * - Texto no padrão do app: frases curtas, nomes reais de arquivos, funções e tabelas.
+ * - O texto descreve o comportamento atual, sem datas de mudança (histórico fica neste cabeçalho), e explica
+ *   também como configurar no backoffice.
  * - Visual: tons neutros e cantos retos (`rounded-none`), como o resto do backoffice.
  * - Abas em carrossel (`HelpTabsCarousel`): ícone em cima e nome embaixo; arrasta com o mouse ou o dedo, e as
  *   setas só aparecem quando há mais abas naquele lado. Mesmo funcionamento do `DragStrip` (DetailSheet da FlowCredi).
- * - "PDF" em cada bloco (`HelpCard`; ícone e texto, sem moldura de botão): imprime só aquele bloco, com todas as respostas abertas, o
- *   nome do app e a data. Mesmo `handlePrintSheet` de Simulações, Consultas e Rotas (iframe escondido; a
- *   pessoa salva como PDF na impressão do navegador). Bloco novo já nasce com ele.
+ * - Um "PDF" por aba (`HelpTab`; ícone e texto, sem moldura de botão): imprime todos os blocos da aba, com todas
+ *   as respostas abertas, o nome do app e a data. Mesmo `handlePrintSheet` de Simulações, Consultas e Rotas
+ *   (iframe escondido; a pessoa salva como PDF na impressão do navegador). Bloco novo já entra no PDF da aba.
+ * - Aba "Como a Superbid chama a Wallet": campos, endereços e códigos vêm de `src/lib/sandbox-call-guides.ts`, os
+ *   mesmos do "ver código" do Sandbox. Mudou a chamada, os dois mudam juntos.
+ * - Aba "Crons": a lista tem de bater com `select jobname, schedule, command from cron.job;` e com o roteiro da
+ *   aba Ambiente novo.
  * - Conteúdo revisado em 05/12/2026 (inclui home e ofertas sem login, `public-gateway`,
  *   assinatura da visita anônima, simulação retomada depois do login e o módulo Screening). Em 16/12/2026:
  *   prévia da home enquanto os botões carregam, cabeçalho do celular (logo no alto que some ao rolar e
@@ -24,34 +30,55 @@
  *   chega ao banco). Em 17/12/2026: localização de volta pelo ipgeolocation.io,
  *   trava de envio dos e-mails e assinaturas internas. Em 23/12/2026: tela Origem
  *   (/backoffice/origin), tela Rate limit (/backoffice/rate-limit) e telas novas na log_access_event,
- *   PDF em cada bloco e abas em carrossel.
+ *   um PDF por aba, abas em carrossel, abas Ambiente novo, Alertas (textos do catálogo
+ *   `_shared/alert-catalog.ts`), Integrações externas, Crons e Como a Superbid chama a Wallet.
+ *   Blocos de Cartão, Fandi e FlowCredi (aba Orquestrador e parceiros): simulação, o que fica em
+ *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
  */
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createLazyFileRoute } from "@tanstack/react-router";
 import {
   ChevronLeft,
   ChevronRight,
+  Clock,
+  Copy,
   Database,
   FileDown,
-  Filter,
   Globe,
   KeyRound,
   Layers,
   LifeBuoy,
+  Link2,
   Lock,
+  Plug,
+  ServerCog,
   ServerCrash,
   ShieldCheck,
   TerminalSquare,
+  TriangleAlert,
+  Filter,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ALERT_GROUP_CODES, ALERT_GROUPS, ALERTS, alertsOfGroup, type AlertGroup } from "../../supabase/functions/_shared/alert-catalog";
+import {
+  BANNER_UTM_MEDIUM,
+  BANNER_UTM_SOURCE,
+  CALL_FIELD_HELP,
+  formCallCode,
+  HOME_SECTION_PARAM,
+  OFFER_BUTTON_UTM,
+  PRODUCTION_ORIGIN,
+  superbidGateClickCode,
+  TOKEN_PLACEHOLDER,
+} from "@/lib/sandbox-call-guides";
 
 export const Route = createLazyFileRoute("/backoffice/sandbox_/help")({
   component: SandboxHelpPage,
@@ -66,6 +93,8 @@ interface HelpItem {
   q: string;
   a: ReactNode;
   bullets?: ReactNode[];
+  /** Depois da lista: código para copiar ou tabela. */
+  extra?: ReactNode;
 }
 
 /** Classe do trecho de código (nome de arquivo, função, tabela) dentro do texto. */
@@ -75,6 +104,65 @@ const codeBadge =
 /** Trecho de código dentro do texto. */
 function Code({ children }: { children: ReactNode }) {
   return <code className={codeBadge}>{children}</code>;
+}
+
+/** `true` dentro do PDF: os blocos saem com todas as respostas abertas e sem botões. */
+const PrintContext = createContext(false);
+
+/** Código pronto para copiar (mesmo visual do "ver código" do Sandbox). No PDF, a linha longa quebra. */
+function CodeBlock({ title, code }: { title: string; code: string }) {
+  const printing = useContext(PrintContext);
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // sem permissão para copiar: a pessoa seleciona o texto
+    }
+  };
+
+  return (
+    <div className="mt-3 space-y-1">
+      <p className="text-xs font-bold text-neutral-900 dark:text-neutral-100">{title}</p>
+      <pre className={`bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 p-3 rounded-none font-mono text-[11px] text-neutral-900 dark:text-neutral-100 ${printing ? "whitespace-pre-wrap break-words" : "overflow-x-auto whitespace-pre"}`}>
+        {code}
+      </pre>
+      {!printing && (
+        <button type="button" onClick={handleCopy} className="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline bg-transparent border-none cursor-pointer p-0">
+          <Copy className="h-3 w-3 text-[#2246A7]" /> {copied ? "Copiado" : "Copiar código"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Tabela simples (campos, endereços, situações). */
+function HelpTable({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
+  return (
+    <div className="mt-3 overflow-x-auto">
+      <table className="w-full min-w-[560px] text-[11px] border border-neutral-200 dark:border-neutral-800">
+        <thead>
+          <tr className="bg-neutral-50 dark:bg-neutral-900 text-left text-neutral-700 dark:text-neutral-300">
+            {head.map((label) => (
+              <th key={label} className="p-2 font-bold">{label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i} className="border-t border-neutral-200 dark:border-neutral-800 align-top text-neutral-600 dark:text-neutral-400">
+              {row.map((cell, j) => (
+                <td key={j} className="p-2">{cell}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 /** Resposta de uma pergunta, com a lista de detalhes: a mesma na tela e no PDF. */
@@ -92,6 +180,7 @@ function HelpAnswer({ item }: { item: HelpItem }) {
           ))}
         </div>
       )}
+      {item.extra}
     </>
   );
 }
@@ -120,40 +209,47 @@ function HelpAccordion({ items }: { items: HelpItem[] }) {
   );
 }
 
-/** Conteúdo do PDF de um bloco: nome do app, título, data e todas as respostas abertas. */
-function HelpPrintSheet({ title, description, items, printedAt }: HelpCardProps & { printedAt: string }) {
-  return (
-    <div className="space-y-6">
-      <div className="flex items-start justify-between gap-6 border-b border-neutral-200 pb-4 mb-4">
-        <div>
-          <span className="text-xs font-semibold text-neutral-900 uppercase">Wallet SBX Serviços Financeiros</span>
-          <h1 className="text-2xl font-bold text-neutral-950">{title}</h1>
-          <p className="text-xs text-neutral-500 mt-1">{description}</p>
-        </div>
-        <div className="shrink-0 text-right text-xs text-neutral-500">
-          Ajuda do Sandbox
-          <br />
-          {printedAt}
-        </div>
-      </div>
-      {items.map((item, i) => (
-        <div key={i} className="border-b border-neutral-200 pb-4 text-xs leading-relaxed">
-          <h2 className="text-sm font-bold text-neutral-900 mb-2 break-after-avoid">{item.q}</h2>
-          <HelpAnswer item={item} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 interface HelpCardProps {
   title: string;
   description: ReactNode;
   items: HelpItem[];
 }
 
-/** Card de um assunto: título, "PDF" no canto, uma linha de resumo e as perguntas. */
+/** Card de um assunto: título, uma linha de resumo e as perguntas. No PDF da aba, vira texto corrido. */
 function HelpCard({ title, description, items }: HelpCardProps) {
+  if (useContext(PrintContext)) {
+    return (
+      <div className="space-y-4">
+        <div className="break-after-avoid">
+          <h2 className="text-lg font-bold text-neutral-950">{title}</h2>
+          <p className="text-xs text-neutral-500">{description}</p>
+        </div>
+        {items.map((item, i) => (
+          <div key={i} className="border-b border-neutral-200 pb-4 text-xs leading-relaxed">
+            <h3 className="text-sm font-bold text-neutral-900 mb-2 break-after-avoid">{item.q}</h3>
+            <HelpAnswer item={item} />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <Card className="border-neutral-200 dark:border-neutral-800 shadow-sm rounded-none">
+      <CardHeader className="bg-white dark:bg-neutral-950 rounded-none border-b border-neutral-200 dark:border-neutral-800 pb-5">
+        <CardTitle className="text-lg text-neutral-800 dark:text-neutral-200">{title}</CardTitle>
+        <CardDescription className="text-neutral-500 dark:text-neutral-400">{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="pt-6 bg-neutral-50 dark:bg-neutral-900">
+        <HelpAccordion items={items} />
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Conteúdo de uma aba: o nome, um "PDF" só para a aba inteira e os blocos. */
+function HelpTab({ value, children }: { value: TabValue; children: ReactNode }) {
+  const title = TABS.find((tab) => tab.value === value)?.label ?? "";
   const printRef = useRef<HTMLDivElement>(null);
   /** Data do PDF. Só tem valor durante o clique: fora dele, o conteúdo do PDF não fica na página. */
   const [printedAt, setPrintedAt] = useState<string | null>(null);
@@ -175,26 +271,48 @@ function HelpCard({ title, description, items }: HelpCardProps) {
   };
 
   return (
-    <Card className="border-neutral-200 dark:border-neutral-800 shadow-sm rounded-none">
-      <CardHeader className="bg-white dark:bg-neutral-950 rounded-none border-b border-neutral-200 dark:border-neutral-800 pb-5">
-        <div className="flex items-start justify-between gap-4">
-          <CardTitle className="text-lg text-neutral-800 dark:text-neutral-200">{title}</CardTitle>
-          <button type="button" onClick={handlePrintSheet} aria-label={`PDF: ${title}`} className="shrink-0 flex items-center gap-1.5 py-1 text-xs font-medium text-[#2246A7] hover:opacity-70 transition-opacity"><FileDown className="h-4 w-4 shrink-0" /> PDF</button>
-        </div>
-        <CardDescription className="text-neutral-500 dark:text-neutral-400">{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="pt-6 bg-neutral-50 dark:bg-neutral-900">
-        <HelpAccordion items={items} />
-      </CardContent>
+    <TabsContent value={value} className={tabContentClass}>
+      <div className="flex items-center justify-between gap-4">
+        <h2 className="text-lg font-bold text-neutral-900 dark:text-neutral-100">{title}</h2>
+        <button type="button" onClick={handlePrintSheet} aria-label={`PDF: ${title}`} className="shrink-0 flex items-center gap-1.5 py-1 text-xs font-medium text-[#2246A7] hover:opacity-70 transition-opacity"><FileDown className="h-4 w-4 shrink-0" /> PDF</button>
+      </div>
+      {children}
       {printedAt && (
         <div className="hidden">
           <div ref={printRef}>
-            <HelpPrintSheet title={title} description={description} items={items} printedAt={printedAt} />
+            <PrintContext.Provider value={true}>
+              <div className="space-y-6">
+                <div className="flex items-start justify-between gap-6 border-b border-neutral-200 pb-4 mb-4">
+                  <div>
+                    <span className="text-xs font-semibold text-neutral-900 uppercase">Wallet SBX Serviços Financeiros</span>
+                    <h1 className="text-2xl font-bold text-neutral-950">{title}</h1>
+                  </div>
+                  <div className="shrink-0 text-right text-xs text-neutral-500">
+                    Ajuda do Sandbox
+                    <br />
+                    {printedAt}
+                  </div>
+                </div>
+                {children}
+              </div>
+            </PrintContext.Provider>
           </div>
         </div>
       )}
-    </Card>
+    </TabsContent>
   );
+}
+
+/** Alertas de um grupo como perguntas da Ajuda. Textos do catálogo: alerta novo aparece aqui sozinho. */
+function alertHelpItems(group: AlertGroup): HelpItem[] {
+  return alertsOfGroup(group).map((alert) => ({
+    q: alert.name,
+    a: <><b>O que fazer:</b> {alert.action}</>,
+    bullets: [
+      <><b>Quando dispara:</b> {alert.when}</>,
+      <><b>De onde vem:</b> <Code>{alert.source}</Code></>,
+    ],
+  }));
 }
 
 // ============================================================================
@@ -204,6 +322,11 @@ function HelpCard({ title, description, items }: HelpCardProps) {
 /** Abas da ajuda, na ordem do menu. */
 const TABS = [
   { value: "frontend", label: "Telas e rotas", icon: Layers },
+  { value: "superbid", label: "Como a Superbid chama a Wallet", icon: Link2 },
+  { value: "new-environment", label: "Ambiente novo", icon: ServerCog },
+  { value: "integrations", label: "Integrações externas", icon: Plug },
+  { value: "crons", label: "Crons (rotinas agendadas)", icon: Clock },
+  { value: "alerts", label: "Alertas", icon: TriangleAlert },
   { value: "auth", label: "Login e sessão", icon: KeyRound },
   { value: "public", label: "Páginas sem login", icon: Globe },
   { value: "edge", label: "Edge Functions", icon: ServerCrash },
@@ -322,8 +445,149 @@ function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void })
   );
 }
 
+/** Data da última revisão, mostrada no rodapé. Atualizar sempre que o texto da Ajuda mudar. */
+const REVIEWED_AT = "23/12/2026";
+
 /** Classe do conteúdo de cada aba. */
 const tabContentClass = "space-y-6 animate-in fade-in duration-300";
+
+// ============================================================================
+// COMO A SUPERBID CHAMA A WALLET (mesmos campos e códigos do Sandbox)
+// ============================================================================
+
+/** Endereço que a Superbid chama em produção. */
+const GATE_URL = `${PRODUCTION_ORIGIN}/gate`;
+
+/** Campos comuns dos exemplos, com o destino no meio. */
+function gateFields(destination: Record<string, string>, campaign: string): Record<string, string> {
+  return {
+    environment: "production",
+    auth_token: TOKEN_PLACEHOLDER,
+    ...destination,
+    return_uri: "<endereço da página da Superbid>",
+    utm_source: BANNER_UTM_SOURCE,
+    utm_medium: BANNER_UTM_MEDIUM,
+    utm_campaign: campaign,
+  };
+}
+
+/** Chamada do botão "Simular financiamento" da página da oferta. */
+const OFFER_FIELDS: Record<string, string> = {
+  ...gateFields({ offer_id: "<offerId da página>" }, OFFER_BUTTON_UTM.utm_campaign),
+  ...OFFER_BUTTON_UTM,
+};
+
+/** Um destino da chamada: campos e o que a pessoa vê. */
+interface GateDestination {
+  q: string;
+  a: ReactNode;
+  fields: Record<string, string>;
+  withLogin: string;
+  withoutLogin: string;
+}
+
+const LIST_WITH_LOGIN = "abre a lista já logada; \"Simular\" vai direto para a simulação.";
+const LIST_WITHOUT_LOGIN = "abre a mesma lista sem login; o login só é pedido no \"Simular\", e depois dele a simulação do lote abre sozinha.";
+const PRODUCT_WITH_LOGIN = "abre o formulário do produto já logado.";
+const PRODUCT_WITHOUT_LOGIN = "abre o login da Wallet e, depois de entrar, o formulário do produto.";
+
+/** Lista de ofertas de um produto (`/produtos/ofertas?flow=`). */
+function listDestination(flow: string, campaign: string, note: ReactNode): GateDestination {
+  return {
+    q: `Lista de ofertas: ${flow}`,
+    a: note,
+    fields: gateFields({ target_url: `/produtos/ofertas?flow=${flow}` }, campaign),
+    withLogin: LIST_WITH_LOGIN,
+    withoutLogin: LIST_WITHOUT_LOGIN,
+  };
+}
+
+/** Home rolada até uma seção (`/produtos?secao=`). */
+function sectionDestination(section: string, label: string, campaign: string): GateDestination {
+  return {
+    q: `Home na seção ${label}`,
+    a: <>Abre a home e rola até a seção {label}.</>,
+    fields: gateFields({ target_url: `/produtos?${HOME_SECTION_PARAM}=${section}` }, campaign),
+    withLogin: "abre a home já logada, na seção.",
+    withoutLogin: "abre a mesma home sem login, na seção.",
+  };
+}
+
+/** Formulário de um produto sem oferta (`product_id`). */
+function productDestination(id: string, label: string): GateDestination {
+  return {
+    q: `Formulário do produto: ${label}`,
+    a: <>Produto sem oferta: vai o <Code>product_id</Code> <Code>{id}</Code>. A rota do produto precisa estar ativa no ambiente (backoffice, Configuração › Rotas); desligada, a pessoa vê a tela de erro.</>,
+    fields: gateFields({ product_id: id }, `wallet_produto_${id}`),
+    withLogin: PRODUCT_WITH_LOGIN,
+    withoutLogin: PRODUCT_WITHOUT_LOGIN,
+  };
+}
+
+/** Todos os destinos possíveis da chamada, na ordem da Ajuda. */
+const GATE_DESTINATIONS: GateDestination[] = [
+  {
+    q: "Simulação de uma oferta (botão \"Simular financiamento\")",
+    a: <>Vale para financiamento e cartão: mande só o <Code>offer_id</Code>, e a Wallet descobre o produto pelo lote. O <Code>product_id</Code> é opcional, para forçar um produto.</>,
+    fields: OFFER_FIELDS,
+    withLogin: "abre a simulação da oferta já logada.",
+    withoutLogin: "abre o login da Wallet e, depois de entrar, a simulação da oferta.",
+  },
+  listDestination("Veículos", "wallet_veiculos", <>Mostra a escolha entre Carros e Caminhões. Abre em Carros, ou em Caminhões se Carros não tiver lotes.</>),
+  listDestination("Carros", "wallet_carros", <>Só os lotes de carros que aceitam financiamento.</>),
+  listDestination("Caminhões", "wallet_caminhoes", <>Só os lotes de caminhões que aceitam financiamento.</>),
+  listDestination("Cartão", "wallet_cartao", <>Só os lotes que aceitam parcelamento no cartão.</>),
+  listDestination("Imóveis", "wallet_imoveis", <>Só os lotes de imóveis que aceitam financiamento.</>),
+  {
+    q: "Home",
+    a: <>Todos os produtos da Wallet. É o destino do banner principal.</>,
+    fields: gateFields({ target_url: "/produtos" }, "wallet_home"),
+    withLogin: "abre a home já logada.",
+    withoutLogin: "abre a mesma home sem login; os botões que exigem login mostram um cadeado.",
+  },
+  sectionDestination("seguranca", "Segurança", "wallet_home"),
+  sectionDestination("cartao", "Cartão", "wallet_cartao"),
+  sectionDestination("veiculos", "Veículos", "wallet_veiculos"),
+  sectionDestination("imoveis", "Imóveis", "wallet_imoveis"),
+  sectionDestination("emprestimos", "Empréstimos", "wallet_emprestimos"),
+  sectionDestination("seguros", "Seguros", "wallet_seguros"),
+  productDestination("6", "Home Equity"),
+  productDestination("7", "Car Equity"),
+  productDestination("9", "Seguro Auto"),
+];
+
+/** Obrigatoriedade e exemplo de cada campo; a explicação é a mesma do Sandbox (`CALL_FIELD_HELP`). */
+const GATE_FIELD_ROWS: [string, string, string][] = [
+  ["auth_token", "Só com login na Superbid", TOKEN_PLACEHOLDER],
+  ["offer_id", "Um dos três destinos", "4680825"],
+  ["product_id", "Um dos três destinos", "6"],
+  ["target_url", "Um dos três destinos", "/produtos/ofertas?flow=Veículos"],
+  ["environment", "Recomendado", "production"],
+  ["return_uri", "Recomendado", "https://www.superbid.net/..."],
+  ["utm_source", "Recomendado", OFFER_BUTTON_UTM.utm_source],
+  ["utm_medium", "Recomendado", OFFER_BUTTON_UTM.utm_medium],
+  ["utm_campaign", "Recomendado", OFFER_BUTTON_UTM.utm_campaign],
+];
+
+// ============================================================================
+// CRONS
+// ============================================================================
+
+const CRON_HISTORY_SQL = `select j.jobname, d.status, d.return_message, d.start_time
+from cron.job_run_details d
+join cron.job j using (jobid)
+where j.jobname = '<nome do job>'
+order by d.start_time desc
+limit 20;`;
+
+const CRON_RESPONSE_SQL = `select created, status_code, timed_out, error_msg, content
+from net._http_response
+order by created desc
+limit 20;`;
+
+const CRON_RUN_NOW_SQL = `do $$ begin
+  execute (select command from cron.job where jobname = '<nome do job>');
+end $$;`;
 
 // ============================================================================
 // PÁGINA
@@ -350,11 +614,7 @@ function SandboxHelpPage() {
           </p>
           <p className="text-sm text-neutral-500 dark:text-neutral-400 max-w-4xl leading-relaxed">
             As regras oficiais do repositório (padrões de código, segurança, migrations, telas) estão no{" "}
-            <Code>AGENTS.md</Code>, na raiz. Esta página foi revisada em 05/12/2026.
-          </p>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400 max-w-4xl leading-relaxed">
-            O PDF no canto de cada bloco abre a impressão só daquele bloco, com todas as respostas abertas: escolha
-            "Salvar como PDF".
+            <Code>AGENTS.md</Code>, na raiz.
           </p>
         </div>
 
@@ -364,9 +624,640 @@ function SandboxHelpPage() {
 
           <div className="mt-4">
             {/* ================================================================ */}
+            {/* COMO A SUPERBID CHAMA A WALLET                                   */}
+            {/* ================================================================ */}
+            <HelpTab value="superbid">
+              <HelpCard
+                title="Como chamar"
+                description="Contrato para o time da Superbid: o caminho, os endereços e os campos."
+                items={[
+                  {
+                    q: "Visão geral",
+                    a: <>Uma chamada só serve para o botão da oferta e para os banners, com ou sem login na Superbid:</>,
+                    bullets: [
+                      <>1. A pessoa clica no botão ou no banner no site da Superbid.</>,
+                      <>2. O site envia um formulário oculto (<Code>POST</Code>) para o endereço <Code>/gate</Code> da Wallet, com o destino e, se a pessoa estiver logada, o token de acesso dela.</>,
+                      <>3. A Wallet confere o token na Superbid e cria a sessão da pessoa.</>,
+                      <>4. Abre o destino pedido: a simulação da oferta, o formulário do produto ou uma página.</>,
+                    ],
+                  },
+                  {
+                    q: "Endereço por ambiente",
+                    a: <>É sempre o domínio do front do ambiente com <Code>/gate</Code> no fim. Nunca chame o endereço do Supabase.</>,
+                    extra: (
+                      <HelpTable
+                        head={["Ambiente da Wallet", "Endereço", "Ambiente da Superbid (environment)"]}
+                        rows={[
+                          ["Produção", <Code>{GATE_URL}</Code>, <Code>production</Code>],
+                          ["Homologação", <Code>https://wallet-sbx-servicos-financeiros.lovable.app/gate</Code>, <><Code>staging</Code> ou <Code>production</Code>, o mesmo onde a pessoa fez login</>],
+                          ["Dev", <Code>{"https://<domínio do front de dev>/gate"}</Code>, <><Code>staging</Code> ou <Code>production</Code>, o mesmo onde a pessoa fez login</>],
+                          ["Este que está aberto", <Code>{`${window.location.origin}/gate`}</Code>, "Conforme a linha do ambiente"],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Como fazer a chamada",
+                    a: <>Formulário comum do navegador, não <Code>fetch</Code>:</>,
+                    bullets: [
+                      <>Método <Code>POST</Code>, com os campos em <Code>{"<input type=\"hidden\">"}</Code> (<Code>application/x-www-form-urlencoded</Code>, o padrão do formulário).</>,
+                      <>Nova aba: <Code>target="_blank"</Code> no formulário (recomendado, a página da Superbid continua aberta). Mesma aba: sem o <Code>target</Code>.</>,
+                      <>Envie no clique da pessoa: fora do clique, o navegador bloqueia a aba nova.</>,
+                      <>Não abra a <Code>/gate</Code> dentro de um iframe: é bloqueado.</>,
+                    ],
+                    extra: (
+                      <CodeBlock
+                        title="Código do clique (botão da oferta)"
+                        code={superbidGateClickCode(OFFER_FIELDS, {
+                          auth_token: "<access_token da sessão da Superbid>",
+                          offer_id: "<offerId da página>",
+                          return_uri: "location.href",
+                        })}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Campos",
+                    a: <>Mande um destino por chamada: <Code>offer_id</Code>, <Code>product_id</Code> ou <Code>target_url</Code>. Se for <Code>target_url</Code> junto com os outros, vale o <Code>target_url</Code>.</>,
+                    bullets: [
+                      <>Valores de <Code>product_id</Code> sem oferta: 6 (Home Equity), 7 (Car Equity) e 9 (Seguro Auto). Financiamento e cartão dependem de um lote: use <Code>offer_id</Code>.</>,
+                      <>Valores de <Code>flow</Code>, dentro do <Code>target_url</Code>: Veículos, Carros, Caminhões, Cartão e Imóveis. Qualquer outro valor abre a lista de Carros.</>,
+                    ],
+                    extra: (
+                      <HelpTable
+                        head={["Campo", "Obrigatório", "O que é", "Exemplo"]}
+                        rows={GATE_FIELD_ROWS.map(([name, required, example]) => [<Code>{name}</Code>, required, CALL_FIELD_HELP[name], <Code>{example}</Code>])}
+                      />
+                    ),
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Exemplos prontos para copiar"
+                description="Um para cada destino, com o endereço de produção. Para testar em outro ambiente, troque o endereço e o environment."
+                items={GATE_DESTINATIONS.map((destination) => ({
+                  q: destination.q,
+                  a: destination.a,
+                  bullets: [
+                    <><b>Com login na Superbid:</b> {destination.withLogin}</>,
+                    <><b>Sem login na Superbid</b> (sem o <Code>auth_token</Code>): {destination.withoutLogin}</>,
+                  ],
+                  extra: <CodeBlock title="Formulário completo" code={formCallCode(GATE_URL, destination.fields, true)} />,
+                }))}
+              />
+
+              <HelpCard
+                title="Segurança, situações e testes"
+                description="O que a Wallet aceita, o que a pessoa vê em cada caso e como testar."
+                items={[
+                  {
+                    q: "Regras de segurança",
+                    a: <>Valem para toda chamada:</>,
+                    bullets: [
+                      <>Só é aceita a chamada que parte de uma página de <Code>superbid.net</Code> (ou subdomínio), em <Code>https</Code>. De outro site, é recusada sem ler o token.</>,
+                      <>O token vai só no corpo do formulário, nunca na URL.</>,
+                      <>A Wallet usa o token uma vez, para conferir a pessoa na Superbid, e o apaga do pedido. Ele não é gravado.</>,
+                      <><Code>target_url</Code> só aceita caminho interno da Wallet (começa com <Code>/</Code>). Endereço de outro site é ignorado.</>,
+                      <><Code>return_uri</Code> só vale em <Code>superbid.net</Code> ou no domínio da Wallet. Outro endereço é ignorado, e a volta é para a home.</>,
+                    ],
+                  },
+                  {
+                    q: "O que acontece em cada situação",
+                    a: <>A tela de erro mostra a mensagem, conta 5 segundos e volta para o <Code>return_uri</Code>. O botão "Retornar agora" volta na hora.</>,
+                    extra: (
+                      <HelpTable
+                        head={["Situação", "O que a pessoa vê", "Para onde vai"]}
+                        rows={[
+                          ["Token válido", "Tela de carregamento e o destino, já logada", "O destino pedido"],
+                          ["Sem token, com página (target_url)", "A página, sem login", "O destino pedido"],
+                          ["Sem token, com oferta ou produto", "O login da Wallet", "Depois de entrar, a simulação ou o formulário"],
+                          ["Token vencido ou inválido", "O login da Wallet, sem aviso de sessão expirada", "Depois de entrar, o destino pedido"],
+                          ["Oferta vendida, encerrada ou não encontrada", "Tela de erro", <>Volta para o <Code>return_uri</Code></>],
+                          ["Produto sem rota ativa ou instabilidade", "Tela de erro", <>Volta para o <Code>return_uri</Code></>],
+                          ["Chamada de outro site", "Tela de erro", "Volta para a home da Wallet"],
+                          ["Página /gate recarregada (F5)", "Tela de erro: os campos valem uma vez só", "Volta para a home da Wallet"],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Como testar",
+                    a: <>Pelo <b>Sandbox</b> (backoffice, menu Configuração › Sandbox), que faz as mesmas chamadas:</>,
+                    bullets: [
+                      <>1. Entre com o seu usuário da Superbid e escolha o ambiente (Staging ou Produção).</>,
+                      <>2. Clique no botão do caso. Nas ofertas, "Ponte /gate (Nova Aba)" é a chamada igual à da Superbid. Nos banners, "Abrir logado" e "Ponte /gate sem token".</>,
+                      <>3. "Ver código", embaixo do botão, mostra a chamada gerada e a tabela dos campos. A aba "Como a Superbid deve chamar" traz o código para o site.</>,
+                      <>4. A aba "Como testar" do mesmo painel traz os testes de erro (oferta inválida e login inválido) e o código para testar direto na página da oferta da Superbid.</>,
+                      <>5. Confira o resultado: a página certa abriu e a visita aparece no backoffice com as UTMs da chamada.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Por dentro"
+                description="Para quem mantém a Wallet: como a ponte e a função funcionam no código."
+                items={[
+                  {
+                    q: "Como funciona a ponte /gate (botão e banners da Superbid)?",
+                    a: <>A Superbid posta o formulário em <Code>/gate</Code> do app (<Code>src/routes/gate.ts</Code>), nunca no endereço do Supabase:</>,
+                    bullets: [
+                      <>A <Code>/gate</Code> só aceita origem <Code>superbid.net</Code> ou o próprio app, guarda os campos na aba (uso único; o token nunca vai na URL) e o navegador chama a <Code>financial-gateway-gate</Code> com o IP real.</>,
+                      <>Sem <Code>environment</Code>, vale o ambiente do app (<Code>getDefaultSbxEnvironment</Code>). Sem nenhuma UTM, <Code>utm_source</Code> = domínio de quem chamou (ex.: <Code>www.superbid.net</Code>) e <Code>utm_medium</Code> = <Code>gate</Code>.</>,
+                      <>Destino: com <Code>offer_id</Code>, a simulação da oferta; com <Code>target_url</Code> (banners), a página; com <Code>product_id</Code>, o formulário do produto. Abre sempre só o caminho, no domínio do app.</>,
+                      <>Home numa seção: <Code>target_url=/produtos?secao=cartao</Code> (ou no link, <Code>/produtos?secao=cartao</Code>) abre a home rolada até a seção. Valores: os ids do menu da home (<Code>seguranca</Code>, <Code>cartao</Code>, <Code>veiculos</Code>, <Code>imoveis</Code>, <Code>emprestimos</Code>, <Code>seguros</Code>). Os banners de Veículos e Cartão mostram essa opção no "ver código", em vez da lista de ofertas.</>,
+                      <>Sem token (pessoa sem login na Superbid), a mesma chamada funciona: com <Code>target_url</Code>, a <Code>/gate</Code> abre a página sem login, com as UTMs (se a página exigir login, ela mesma pede); com oferta ou produto, vai para o login da Wallet e, depois de entrar, direto para a simulação ou o formulário.</>,
+                      <>Token da Superbid vencido ou inválido: vai para o login da Wallet (sem aviso de sessão expirada) com o destino assinado, e a jornada segue direto depois de entrar. Os outros erros vão para <Code>/financialGatewayGate</Code>, que volta para o <Code>return_uri</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Como a financial-gateway-gate recebe o token da Superbid?",
+                    a: <>Por dois caminhos:</>,
+                    bullets: [
+                      <>Header <Code>x-access-token</Code> (chamada com <Code>fetch</Code>).</>,
+                      <>Campo <Code>auth_token</Code> de um formulário (<Code>{"<form method=\"POST\">"}</Code>), como faz a Superbid.</>,
+                      <>Logo depois de ler, o <Code>auth_token</Code> é apagado do payload, para não seguir para o orquestrador.</>,
+                      <>O destino abre sempre no domínio do app: vem da origem da chamada quando é o próprio app (ponte <Code>/gate</Code> ou Sandbox), de <Code>FRONTEND_URL</Code>, da URL do orquestrador ou do <Code>target_url</Code>. Nunca do <Code>return_uri</Code>, que é a página do parceiro e serve só para voltar em erro.</>,
+                      <>Sem <Code>environment</Code>, vale <Code>production</Code> (a ponte <Code>/gate</Code> já manda o ambiente do app).</>,
+                      <>Token da Superbid vencido ou inválido: responde 401 <Code>SESSION_EXPIRED</Code> com <Code>fallback_url</Code> = login com o destino assinado. Sem token: responde 401 <Code>UNAUTHORIZED</Code> com o mesmo <Code>fallback_url</Code> e sem alerta de sistema. Depois do login a jornada segue: página → a própria página; oferta e/ou produto → o <Code>sbx-auth</Code> refaz o <Code>CONSULT</Code> e abre a simulação ou o formulário. As UTMs vão junto e o login grava a visita com elas. Sem aviso de sessão expirada. Os outros erros vão para <Code>/financialGatewayGate</Code>.</>,
+                    ],
+                  },
+                ]}
+              />
+            </HelpTab>
+
+            {/* ================================================================ */}
+            {/* INTEGRAÇÕES EXTERNAS                                             */}
+            {/* ================================================================ */}
+            <HelpTab value="integrations">
+              <HelpCard
+                title="ViaCEP"
+                description="Estado e cidade pelo CEP, e CEP pelo endereço, no Home Equity. Gratuito, sem chave."
+                items={[
+                  {
+                    q: "Para que serve e onde é usado?",
+                    a: <>Preenche o endereço do imóvel no Home Equity. A chamada é feita em <Code>src/services/viacep.ts</Code>:</>,
+                    bullets: [
+                      <><b>1ª etapa, "Seu imóvel"</b> (<Code>home-equity/steps/Step1Property.tsx</Code>): <Code>fetchLocationByCep</Code> preenche estado e cidade pelo CEP.</>,
+                      <><b>Painel "Não sei o CEP"</b> (<Code>home-equity/CepSearchSheet.tsx</Code>): <Code>searchCepByAddress</Code> acha o CEP por estado, cidade e rua.</>,
+                    ],
+                  },
+                  {
+                    q: "Como consulta?",
+                    a: <><Code>GET</Code>, direto do <b>navegador do cliente</b>. Só o CEP, ou o estado, a cidade e a rua, vão na chamada; o número do imóvel não vai.</>,
+                    extra: (
+                      <>
+                        <CodeBlock title="Pelo CEP" code={`curl "https://viacep.com.br/ws/01001000/json/"
+
+{ "cep": "01001-000", "logradouro": "Praça da Sé", "complemento": "lado ímpar",
+  "bairro": "Sé", "localidade": "São Paulo", "uf": "SP", ... }
+
+# CEP que não existe (também responde 200)
+{ "erro": "true" }`} />
+                        <CodeBlock title="Pelo endereço (estado, cidade e rua)" code={`curl "https://viacep.com.br/ws/SP/S%C3%A3o%20Paulo/Avenida%20Paulista/json/"
+
+[ { "cep": "01311-925", "logradouro": "Avenida Paulista", "complemento": "1415",
+    "bairro": "Bela Vista", "localidade": "São Paulo", "uf": "SP", ... }, ... ]`} />
+                      </>
+                    ),
+                  },
+                  {
+                    q: "Secret, limites e falhas",
+                    a: <>Não tem secret. O que o app faz em cada caso:</>,
+                    bullets: [
+                      <>Espera no máximo 5 s. Fora do ar, demora ou CEP não encontrado: estado e cidade abrem para o cliente escolher.</>,
+                      <>A busca por endereço devolve no máximo 50 CEPs. Precisa de cidade e rua com 3 letras ou mais.</>,
+                      <>A resposta de cada CEP fica na memória da página: o mesmo CEP não é consultado de novo.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="IBGE"
+                description="Lista de cidades por estado, no Home Equity. Gratuito, sem chave."
+                items={[
+                  {
+                    q: "Para que serve e onde é usado?",
+                    a: <>Sugere as cidades do estado escolhido. A chamada é a <Code>fetchCitiesByUf</Code>, em <Code>src/services/ibge.ts</Code>:</>,
+                    bullets: [
+                      <><b>Campo de cidade do Home Equity</b> (<Code>home-equity/CityInput.tsx</Code>), usado quando o cliente precisa escolher a cidade.</>,
+                      <>O Screening usa cidades do IBGE gravadas no banco (<Code>screening_municipalities</Code>): não consulta o serviço.</>,
+                    ],
+                  },
+                  {
+                    q: "Como consulta?",
+                    a: <><Code>GET</Code>, direto do <b>navegador do cliente</b>. Só a sigla do estado vai na chamada.</>,
+                    extra: (
+                      <CodeBlock title="Exemplo" code={`curl "https://servicodados.ibge.gov.br/api/v1/localidades/estados/SP/municipios?orderBy=nome"
+
+[ { "id": 3500105, "nome": "Adamantina", ... },
+  { "id": 3500204, "nome": "Adolfo", ... }, ... ]`} />
+                    ),
+                  },
+                  {
+                    q: "Secret, limites e falhas",
+                    a: <>Não tem secret. O que o app faz em cada caso:</>,
+                    bullets: [
+                      <>Espera no máximo 6 s. Fora do ar ou demora: o campo abre para o cliente digitar a cidade.</>,
+                      <>A lista fica na memória da página: uma chamada por estado.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="IP Geolocation (ipgeolocation.io)"
+                description="País, estado e cidade a partir do IP. Tem chave e limite diário."
+                items={[
+                  {
+                    q: "Para que serve e onde é usado?",
+                    a: <>Mostra de onde vieram as visitas, as simulações e os acessos ao backoffice (tela Origem, Auditoria e detalhes). Quem consulta é a <Code>resolveGeoFallback</Code>, em <Code>_shared/infrastructure.ts</Code>:</>,
+                    bullets: [
+                      <><b>Visitas com login:</b> <Code>orchestrator</Code>.</>,
+                      <><b>Visitas sem login:</b> <Code>public-gateway</Code>.</>,
+                      <><b>Simulações e aceites:</b> <Code>financial-gateway/simulation-handler.ts</Code>.</>,
+                      <><b>Avisos dos parceiros:</b> <Code>financial-gateway-webhook</Code> (<Code>fandi-service.ts</Code> e <Code>flowcredi-service.ts</Code>).</>,
+                      <><b>Acessos ao backoffice:</b> cron <Code>resolver-geo-login-history</Code>, pela <Code>log-access</Code> (aba Crons).</>,
+                    ],
+                  },
+                  {
+                    q: "Como consulta?",
+                    a: <><Code>GET</Code>, sempre do <b>servidor</b> (Edge Function). Vai só o IP.</>,
+                    extra: (
+                      <CodeBlock title="Exemplo (a chave fica na variável de ambiente do seu terminal)" code={`curl "https://api.ipgeolocation.io/v3/ipgeo?apiKey=$IP_GEOLOCATION_API_KEY&ip=8.8.8.8&fields=location.country_code2,location.state_prov,location.city"
+
+{ "location": { "country_code2": "US", "state_prov": "...", "city": "..." } }`} />
+                    ),
+                  },
+                  {
+                    q: "Secret, dono e limites",
+                    a: <>Secret <Code>IP_GEOLOCATION_API_KEY</Code>, em Supabase › Edge Functions › Secrets de cada ambiente.</>,
+                    bullets: [
+                      <><b>Dono da conta:</b> usuário de César Costa no ipgeolocation.io.</>,
+                      <><b>Plano:</b> gratuito, 1.000 consultas por dia.</>,
+                      <>O serviço só aceita a chave na URL. Por isso a URL nunca vai para log.</>,
+                    ],
+                  },
+                  {
+                    q: "O que acontece se falhar?",
+                    a: <>Nada trava para o cliente: a gravação segue com "N/A" no lugar do país, do estado e da cidade.</>,
+                    bullets: [
+                      <>Espera no máximo 2 s. Depois de uma falha (sem resposta, chave recusada ou limite do dia), as consultas param por 60 s.</>,
+                      <>A resposta de cada IP fica 1 hora na memória da função, para gastar menos consultas.</>,
+                      <>Visita gravada com "N/A" fica assim. Acesso ao backoffice com "N/A" é tentado de novo pelo cron a cada 5 minutos.</>,
+                      <>Muitos "Não identificado" na tela Origem: confira a chave e o consumo do dia no painel do ipgeolocation.io.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="FIPE"
+                description="Valor de tabela do veículo, no Screening. Gratuito, sem chave."
+                items={[
+                  {
+                    q: "Para que serve e onde é usado?",
+                    a: <>Acha o Código Fipe e o valor de carros e caminhões. A consulta fica em <Code>_shared/fipe.ts</Code> (<Code>resolveFipe</Code> pelo lote e <Code>lookupFipeByCode</Code> pelo código):</>,
+                    bullets: [
+                      <><b>Motor do Screening</b> (<Code>_shared/screening-run.ts</Code>): no fim da busca, consulta os lotes sem FIPE e aplica o corte "Valor mínimo em % da FIPE".</>,
+                      <><b>Botão "Consultar FIPE" e janela da FIPE</b> (<Code>FipeDialog.tsx</Code>), pela Edge Function <Code>fipe-lookup</Code>.</>,
+                      <><b>Janela de habilitar financiamento</b> (<Code>FinancingDialog.tsx</Code>), pela mesma função: o Código Fipe vai para o Webdesk.</>,
+                    ],
+                  },
+                  {
+                    q: "Como consulta?",
+                    a: <>Sempre do <b>servidor</b>. Primeiro <Code>fipe.parallelum.com.br</Code>; se ela falhar, o site oficial <Code>veiculos.fipe.org.br</Code>.</>,
+                    bullets: [
+                      <>Pelo título: marca → modelo → ano → valor (<Code>{"/{cars|trucks}/brands/{marca}/models/{modelo}/years/{ano}"}</Code>).</>,
+                      <>Pelo código: anos do código → valor.</>,
+                    ],
+                    extra: (
+                      <>
+                        <CodeBlock title="Fonte principal (GET), pelo Código Fipe" code={`curl "https://fipe.parallelum.com.br/api/v2/cars/005530-1/years"
+[ { "code": "2023-3", "name": "2023 Diesel" } ]
+
+curl "https://fipe.parallelum.com.br/api/v2/cars/005530-1/years/2023-3"
+{ "price": "R$ 247.301,00", "brand": "VW - VolksWagen", "model": "Delivery Express+ Turbo Diesel",
+  "modelYear": 2023, "codeFipe": "005530-1", ... }`} />
+                        <CodeBlock title="Reserva (POST de formulário no site oficial)" code={`curl -X POST "https://veiculos.fipe.org.br/api/veiculos/ConsultarTabelaDeReferencia" \\
+  -H "X-Requested-With: XMLHttpRequest" -d ""
+
+[ { "Codigo": 340, "Mes": "<mês da tabela>" }, ... ]`} />
+                      </>
+                    ),
+                  },
+                  {
+                    q: "Secret, limites e falhas",
+                    a: <>Não tem secret. O que o app faz em cada caso:</>,
+                    bullets: [
+                      <>A fonte principal aceita 500 consultas por dia por IP, sem token. Marcas, modelos e anos ficam 24 horas na memória da função, para gastar menos.</>,
+                      <>Espera no máximo 8 s por chamada.</>,
+                      <>As duas fora do ar: nada é gravado, o lote continua pendente e sai na próxima busca ou no botão "Consultar FIPE".</>,
+                      <>O site oficial não tem API documentada e pode mudar sem aviso: por isso é só reserva.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Google Workspace (e-mails)"
+                description="Todo e-mail do sistema sai por uma conta do Google, por SMTP."
+                items={[
+                  {
+                    q: "Para que serve e onde é usado?",
+                    a: <>Só a <Code>notification-gateway</Code> envia e-mail. Os outros gravam na fila <Code>notification_outbox</Code>, e o cron a esvazia a cada minuto. Quem grava na fila:</>,
+                    bullets: [
+                      <><b>E-mails de simulação e proposta</b>, para o cliente e internos (cartão, Fandi e FlowCredi): <Code>financial-gateway</Code>, por <Code>persist-data.ts</Code>.</>,
+                      <><b>Alertas do sistema:</b> <Code>_shared/alert.ts</Code>, chamado pelas funções e, para erros de tela, pela <Code>notification-system-message</Code>.</>,
+                      <><b>E-mails de acesso ao backoffice:</b> <Code>_shared/backoffice-access-email.ts</Code>, pela <Code>manage-backoffice-users</Code>.</>,
+                      <><b>Resumo diário do Screening:</b> <Code>_shared/screening-email.ts</Code>, no fim da busca agendada.</>,
+                    ],
+                  },
+                  {
+                    q: "Como envia?",
+                    a: <>SMTP do Gmail, do <b>servidor</b>, com a biblioteca <Code>nodemailer</Code>. O remetente aparece como "Wallet SBX Serviços Financeiros".</>,
+                    extra: (
+                      <CodeBlock title="Trecho da notification-gateway" code={`const transporter = nodemailer.createTransport({
+  service: "gmail",
+  auth: {
+    user: Deno.env.get("GOOGLE_WORKSPACE_SMTP_USER"),
+    pass: Deno.env.get("GOOGLE_WORKSPACE_APP_PASSWORD"),
+  },
+});
+await transporter.sendMail({ from, to, subject, html, attachments });`} />
+                    ),
+                  },
+                  {
+                    q: "Secrets e dono da conta",
+                    a: <>As duas ficam em Supabase › Edge Functions › Secrets de cada ambiente.</>,
+                    bullets: [
+                      <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code>: a conta que envia, <Code>wallet.produtos@sbx.com.br</Code>.</>,
+                      <><Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: senha de app dessa conta (não é a senha normal).</>,
+                      <><b>Dono da conta:</b> área de Segurança da Informação. Qualquer alteração (senha de app nova, por exemplo) é pedida por chamado.</>,
+                    ],
+                  },
+                  {
+                    q: "Limites e falhas",
+                    a: <>O e-mail nunca trava a tela do cliente: ele entra na fila e sai depois.</>,
+                    bullets: [
+                      <>Cada minuto envia até 30 e-mails, 5 por vez. O limite diário é o da conta do Google.</>,
+                      <>Erro no envio: volta para a fila e tenta de novo, 3 vezes por padrão. Depois disso fica como <Code>dead_letter</Code> e sai um alerta.</>,
+                      <>O alerta também é e-mail: se a conta do Google parar, ele não chega. Confira a fila: <Code>select status, count(*) from notification_outbox group by status;</Code></>,
+                      <>O motivo de cada erro fica em <Code>notification_outbox.error_message</Code>. Erro de login do Gmail: senha de app trocada ou revogada; abra um chamado para a Segurança da Informação.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Webdesk da Superbid"
+                description="Login e gravação do financiamento no produto, pelo Screening, em nome da pessoa."
+                items={[
+                  {
+                    q: "Para que serve e onde é usado?",
+                    a: <>Liga e desliga o financiamento do lote na Superbid. A chamada fica em <Code>_shared/superbid-webdesk.ts</Code>, usada só pela Edge Function <Code>screening-financing</Code>:</>,
+                    bullets: [
+                      <><b>Janela de financiamento</b> (<Code>FinancingDialog.tsx</Code>): Habilitar, Corrigir, Voltar e Retirar.</>,
+                      <><b>"Habilitar todos"</b> (<Code>FinancingBatchDialog.tsx</Code>): os aprovados da busca, um por um.</>,
+                      <><b>Login</b> (<Code>superbid-login.ts</Code>), com a volta em <Code>/backoffice/screening/superbid-callback</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Quais são os endereços?",
+                    a: <>Dependem do ambiente da Superbid escolhido:</>,
+                    extra: (
+                      <HelpTable
+                        head={["", "Staging", "Produção"]}
+                        rows={[
+                          ["Login (Keycloak, realm sbws)", <Code>sso.stage.superbid.net</Code>, <Code>sso.superbid.net</Code>],
+                          ["Webdesk", <Code>cortex-bff.stage.superbid.net</Code>, <Code>cortex-bff.superbid.net</Code>],
+                          ["Consulta da oferta", <Code>offer-query.stage.superbid.net</Code>, <Code>offer-query.superbid.net</Code>],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Como consulta e grava?",
+                    a: <>O login abre no <b>navegador</b>; a troca do código pelo token e as chamadas ao Webdesk saem do <b>servidor</b>.</>,
+                    bullets: [
+                      <><b>Habilitar:</b> põe a palavra da rota na descrição, "Aceita financiamento" = Sim e o Código Fipe.</>,
+                      <><b>Voltar ou Retirar:</b> tira a palavra e grava "Aceita financiamento" = Não.</>,
+                    ],
+                    extra: (
+                      <CodeBlock title="Ler e gravar o produto" code={`GET https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
+Authorization: Bearer <token da pessoa>
+agent: webdesk-inventory
+
+{ "productId": ..., "detailedDesc": "...",
+  "ccf": { "financiamento": { "aceitafinanciamento": "Não", "codigofipe": "..." } }, ... }
+
+PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
+(mesmos headers; o corpo leva os dados do produto, com a descrição e o ccf.financiamento novos)`} />
+                    ),
+                  },
+                  {
+                    q: "Secret, login e ambiente novo",
+                    a: <>Não tem secret nossa: cada pessoa entra com o próprio usuário da Superbid, pelo cliente público <Code>platform-client</Code> (PKCE).</>,
+                    bullets: [
+                      <>O token fica só na aba do navegador e nunca é gravado no banco.</>,
+                      <>Endereço de volta do login: <Code>{"https://<domínio do ambiente>/backoffice/screening/superbid-callback"}</Code>.</>,
+                      <>Em homologação esse endereço foi aceito sem cadastro. Se num ambiente novo o login acusar endereço de volta inválido (<Code>redirect_uri</Code>), peça à equipe da Superbid que cuida do Keycloak para liberá-lo no <Code>platform-client</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Limites e falhas",
+                    a: <>Espera no máximo 10 s por chamada. O erro da Superbid aparece dentro da janela, como veio.</>,
+                    bullets: [
+                      <>401: a sessão da Superbid venceu, e a janela pede o login de novo.</>,
+                      <>403: a pessoa não tem acesso ao Webdesk. Quem libera é a Superbid.</>,
+                      <>Sem resposta: o lote continua onde estava. É só tentar de novo.</>,
+                    ],
+                  },
+                ]}
+              />
+            </HelpTab>
+
+            {/* ================================================================ */}
+            {/* CRONS                                                            */}
+            {/* ================================================================ */}
+            <HelpTab value="crons">
+              <HelpCard
+                title="Como os crons funcionam"
+                description="Rotinas que o banco roda sozinho, no horário marcado (extensão pg_cron)."
+                items={[
+                  {
+                    q: "O que são e quantos são?",
+                    a: <>São 7, iguais em todos os ambientes. Três chamam uma Edge Function e quatro só limpam o banco.</>,
+                    extra: (
+                      <HelpTable
+                        head={["Job", "Cron (UTC)", "Em Brasília", "O que faz"]}
+                        rows={[
+                          [<Code>processar-notificacoes-pendentes</Code>, <Code>* * * * *</Code>, "A cada minuto", "Envia os e-mails da fila"],
+                          [<Code>resolver-geo-login-history</Code>, <Code>*/5 * * * *</Code>, "A cada 5 minutos", "Completa a cidade dos acessos ao backoffice"],
+                          [<Code>screening-daily</Code>, <Code>0 23 * * *</Code>, "Todo dia, 20:00", "Busca diária do Screening e e-mail de resumo"],
+                          [<Code>edge_rate_limits_cleanup</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga contadores e bloqueios antigos do rate limit"],
+                          [<Code>limpar-net-http-response</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga respostas antigas das chamadas dos crons"],
+                          [<Code>purge-cron-job-details</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga o histórico de execução com mais de 7 dias"],
+                          [<Code>limpar-logs-cron-diario</Code>, <Code>30 3 * * *</Code>, "Todo dia, 00:30", "Libera o espaço do histórico apagado"],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Como um cron chama uma Edge Function?",
+                    a: <>O comando roda no banco e faz um <Code>POST</Code> pela extensão <Code>pg_net</Code>. Depende de dois valores do Vault:</>,
+                    bullets: [
+                      <><Code>project_self_url</Code>: o endereço do próprio projeto. Errado, o cron chama outro ambiente.</>,
+                      <><Code>cron_signing_secret</Code>: a chave que assina a chamada. Tem de ser igual ao Secret <Code>CRON_SIGNING_SECRET</Code> das Edge Functions.</>,
+                      <>Vão só o horário e a assinatura, válidos por 15 s. O segredo nunca aparece no comando nem na chamada.</>,
+                      <>Como criar os dois: aba Ambiente novo, item 3.</>,
+                    ],
+                  },
+                  {
+                    q: "Como conferir se rodou?",
+                    a: <>No SQL Editor do ambiente, em dois passos. O primeiro diz se o comando rodou; o segundo, o que a função respondeu.</>,
+                    bullets: [
+                      <><Code>succeeded</Code> no primeiro passo, nos três jobs que chamam função, quer dizer só que a chamada saiu. O resultado está no segundo.</>,
+                      <>As respostas ficam guardadas por 6 horas; o histórico de execução, 7 dias.</>,
+                    ],
+                    extra: (
+                      <>
+                        <CodeBlock title="1. Histórico de execução" code={CRON_HISTORY_SQL} />
+                        <CodeBlock title="2. Resposta das Edge Functions" code={CRON_RESPONSE_SQL} />
+                      </>
+                    ),
+                  },
+                  {
+                    q: "O que significa cada resposta?",
+                    a: <>Coluna <Code>status_code</Code> de <Code>net._http_response</Code>:</>,
+                    bullets: [
+                      <><b>200 ou 202:</b> a função aceitou e trabalhou (ou não havia nada a fazer).</>,
+                      <><b>401:</b> assinatura recusada. O segredo está diferente nos dois cofres, ou falta em um deles.</>,
+                      <><b>404:</b> função não publicada, ou <Code>project_self_url</Code> errado.</>,
+                      <><b>409 ou 422:</b> só no <Code>screening-daily</Code> (explicado na rotina dele).</>,
+                      <><b>500:</b> erro dentro da função. Veja os logs dela em Supabase › Edge Functions › Logs.</>,
+                      <><b>Vazio, com <Code>timed_out</Code> = true:</b> a função passou do tempo de espera do cron (5 s; 10 s no <Code>screening-daily</Code>). De vez em quando é normal; se repetir, veja os logs da função.</>,
+                    ],
+                  },
+                  {
+                    q: "O que fazer se um cron falhar?",
+                    a: <>Nesta ordem:</>,
+                    bullets: [
+                      <>1. Confira se ele existe e está ativo: <Code>select jobname, schedule, active from cron.job order by jobname;</Code></>,
+                      <>2. Veja o erro no histórico e na resposta (pergunta acima).</>,
+                      <>3. Com 401, grave o mesmo valor no Vault e no Secret (aba Ambiente novo, item 3).</>,
+                      <>4. Corrigido, rode na hora com o comando abaixo, sem esperar o horário. No <Code>screening-daily</Code>, isso dispara a busca completa e o e-mail de resumo.</>,
+                    ],
+                    extra: <CodeBlock title="Rodar um job agora" code={CRON_RUN_NOW_SQL} />,
+                  },
+                  {
+                    q: "Como criar ou mudar um cron?",
+                    a: <>Não há tela para isso no backoffice: é no SQL Editor de cada ambiente.</>,
+                    bullets: [
+                      <>Criar: <Code>cron.schedule(nome, horário, comando)</Code>. Com um nome que já existe, substitui o job.</>,
+                      <>Mudar só o horário: <Code>{"select cron.alter_job(job_id := <id>, schedule := '0 23 * * *');"}</Code> O horário é em UTC: some 3 horas ao de Brasília.</>,
+                      <>Cron que chama função: copie o comando do cabeçalho do arquivo da função (seção SETUP). Nunca escreva o endereço nem o segredo no comando.</>,
+                      <>Mudou aqui, mude também no roteiro (aba Ambiente novo, item 4) e nos outros ambientes.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Rotinas que chamam uma Edge Function"
+                description="Dependem do Vault, da chave dos crons e da função publicada."
+                items={[
+                  {
+                    q: "processar-notificacoes-pendentes (a cada minuto)",
+                    a: <>Envia os e-mails da fila <Code>notification_outbox</Code>. Existe para a tela não esperar o envio e para tentar de novo quando o e-mail falha.</>,
+                    bullets: [
+                      <><b>Chama:</b> <Code>notification-dispatcher</Code>, que passa cada e-mail para a <Code>notification-gateway</Code>. Comando no cabeçalho de <Code>notification-dispatcher/index.ts</Code>.</>,
+                      <><b>Depende de:</b> Vault, <Code>CRON_SIGNING_SECRET</Code>, <Code>SIGNING_SECRET</Code> e as secrets do Google Workspace.</>,
+                      <><b>Resposta normal:</b> 200 com "Sem pendências" ou "Processamento finalizado". Até 30 e-mails por execução.</>,
+                      <><b>Se falhar:</b> nenhum e-mail sai, nem os alertas. Os e-mails ficam em <Code>pending</Code> e saem sozinhos quando o cron voltar.</>,
+                    ],
+                  },
+                  {
+                    q: "resolver-geo-login-history (a cada 5 minutos)",
+                    a: <>Completa país, estado e cidade dos acessos ao backoffice (<Code>login_history</Code>), que aparecem na Auditoria. Existe para o login não esperar essa consulta.</>,
+                    bullets: [
+                      <><b>Chama:</b> <Code>log-access</Code>. Comando no cabeçalho de <Code>log-access/index.ts</Code>.</>,
+                      <><b>Depende de:</b> Vault, <Code>CRON_SIGNING_SECRET</Code> e <Code>IP_GEOLOCATION_API_KEY</Code>.</>,
+                      <><b>Resposta normal:</b> 200 com <Code>sem_pendencias</Code>, ou com <Code>resolved</Code> (preenchidas) e <Code>still_pending</Code> (ficaram para depois). Até 30 acessos por execução.</>,
+                      <><b>Se falhar:</b> o login funciona normalmente; só a cidade fica "N/A" e é tentada de novo. <Code>still_pending</Code> que não zera: confira a chave e o limite do ipgeolocation.io.</>,
+                    ],
+                  },
+                  {
+                    q: "screening-daily (todo dia, 20:00 de Brasília)",
+                    a: <>Roda a busca completa de lotes do Screening, em todas as buscas ativas, e no fim envia o e-mail de resumo.</>,
+                    bullets: [
+                      <><b>Chama:</b> <Code>screening-daily</Code>, que responde na hora e continua em segundo plano, em etapas (<Code>_shared/screening-run.ts</Code>). Comando no cabeçalho de <Code>screening-daily/index.ts</Code>.</>,
+                      <><b>Depende de:</b> Vault, <Code>CRON_SIGNING_SECRET</Code>, <Code>DB_POOLER_URL</Code> e pelo menos uma busca ativa na Configuração do Screening.</>,
+                      <><b>Resposta normal:</b> 202 com o <Code>run_id</Code>. O andamento fica em <Code>screening_runs</Code> e na tela do Screening.</>,
+                      <><b>409 <Code>run_in_progress</Code>:</b> já há uma busca rodando. <b>409 <Code>scheduled_already_ran</Code>:</b> a busca agendada já rodou nas últimas 20 horas. <b>422 <Code>no_active_search</Code>:</b> nenhuma busca ativa.</>,
+                      <><b>Se falhar:</b> os lotes ficam com os dados da última busca. Dá para rodar pelo botão de busca do Screening.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Limpezas diárias"
+                description="Rodam só no banco: não usam Vault, secrets nem Edge Functions."
+                items={[
+                  {
+                    q: "edge_rate_limits_cleanup (todo dia, 00:00 de Brasília)",
+                    a: <>Apaga os contadores de chamadas com mais de 1 dia e os bloqueios com mais de 90 dias, os que aparecem na tela Rate limit.</>,
+                    bullets: [
+                      <><b>Tabelas:</b> <Code>edge_rate_limits</Code> e <Code>edge_rate_limit_blocks</Code>. Comando também no cabeçalho de <Code>_shared/rate-limit.ts</Code>.</>,
+                      <><b>Se falhar:</b> nada para; as tabelas só crescem até a próxima execução.</>,
+                    ],
+                    extra: <CodeBlock title="Comando de criação" code={`select cron.schedule('edge_rate_limits_cleanup', '0 3 * * *', $$
+  delete from public.edge_rate_limits where window_start < now() - interval '1 day';
+  delete from public.edge_rate_limit_blocks where window_start < now() - interval '90 days';
+$$);`} />,
+                  },
+                  {
+                    q: "limpar-net-http-response (todo dia, 00:00 de Brasília)",
+                    a: <>Apaga as respostas das chamadas dos crons com mais de 1 dia. A <Code>pg_net</Code> já apaga as de mais de 6 horas; este job é uma garantia.</>,
+                    bullets: [
+                      <><b>Tabela:</b> <Code>net._http_response</Code>.</>,
+                      <><b>Se falhar:</b> nada para; a tabela só pode crescer.</>,
+                    ],
+                    extra: <CodeBlock title="Comando de criação" code={`select cron.schedule('limpar-net-http-response', '0 3 * * *', $$
+  delete from net._http_response where created < now() - interval '1 day';
+$$);`} />,
+                  },
+                  {
+                    q: "purge-cron-job-details (todo dia, 00:00 de Brasília)",
+                    a: <>Apaga o histórico de execução dos crons com mais de 7 dias. Só o envio de e-mails gera 1.440 linhas por dia.</>,
+                    bullets: [
+                      <><b>Tabela:</b> <Code>cron.job_run_details</Code>.</>,
+                      <><b>Se falhar:</b> nada para; a tabela só cresce até a próxima execução.</>,
+                    ],
+                    extra: <CodeBlock title="Comando de criação" code={`select cron.schedule('purge-cron-job-details', '0 3 * * *', $$
+  delete from cron.job_run_details where start_time < now() - interval '7 days';
+$$);`} />,
+                  },
+                  {
+                    q: "limpar-logs-cron-diario (todo dia, 00:30 de Brasília)",
+                    a: <>Roda meia hora depois da limpeza anterior e libera, para uso de novas linhas, o espaço do histórico apagado.</>,
+                    bullets: [
+                      <><b>Tabela:</b> <Code>cron.job_run_details</Code>.</>,
+                      <><b>Se falhar:</b> nada para; o espaço é liberado na próxima execução.</>,
+                    ],
+                    extra: <CodeBlock title="Comando de criação" code={`select cron.schedule('limpar-logs-cron-diario', '30 3 * * *', 'vacuum cron.job_run_details');`} />,
+                  },
+                ]}
+              />
+            </HelpTab>
+
+            {/* ================================================================ */}
             {/* TELAS E ROTAS                                                    */}
             {/* ================================================================ */}
-            <TabsContent value="frontend" className={tabContentClass}>
+            <HelpTab value="frontend">
               <HelpCard
                 title="Rotas e telas"
                 description="Onde fica cada tela e como o projeto está organizado."
@@ -458,12 +1349,12 @@ function SandboxHelpPage() {
                   },
                 ]}
               />
-            </TabsContent>
+            </HelpTab>
 
             {/* ================================================================ */}
             {/* LOGIN E SESSÃO                                                   */}
             {/* ================================================================ */}
-            <TabsContent value="auth" className={tabContentClass}>
+            <HelpTab value="auth">
               <HelpCard
                 title="Login do cliente e sessão"
                 description="O sistema não guarda sessão em tabela: o token assinado é a prova de que a pessoa entrou."
@@ -490,7 +1381,7 @@ function SandboxHelpPage() {
                       <>No login, a <Code>sbx-auth</Code> lê o destino assinado e volta exatamente para onde a pessoa estava (detalhes na aba "Páginas sem login").</>,
                       <><b>Clique de navegação (<Code>VISIT</Code>):</b> botões de ofertas e da conta na home, logo, Início, Voltar e o "voltar" do navegador. A página de volta é o destino do clique (<Code>target_url</Code>), não a página de onde a pessoa clicou: com a sessão vencida, quem clicou em "Ver carros financiados" na home entra de novo e cai nas ofertas de carros. Só vale para caminho interno de outra página; com o mesmo caminho (ex.: a abertura da home), fica a origem, com a URL completa (ex.: <Code>?secao=</Code>).</>,
                       <><b>Ação pedida (<Code>CONSULT</Code>):</b> "Simular" e botões com cadeado. O destino leva a ação, e a <Code>sbx-auth</Code> a refaz depois do login: a pessoa vai direto para a simulação ou o formulário.</>,
-                      <><b>Link direto sem visita, já logado:</b> página aberta sem <Code>visit_id</Code> na URL (link colado, favorito) com o login de outra aba. Só o login cria visita nova, então o orquestrador responde <Code>PROFILE_UNAVAILABLE</Code>. A tela pede o login com o destino assinado da própria página (<Code>callPublicSignin</Code>, o mesmo do "Entrar"), apaga a sessão e abre o login; depois dele, a pessoa volta para a página que abriu. Vale para as páginas de <Code>/produtos</Code> e, desde 17/12/2026, para a <Code>/sbxpay</Code>, que segue o mesmo caminho (antes, logada e sem visita, não gravava nada e o logo, o "Início" e o "Voltar" esperavam 5 s). Qualquer outro erro do orquestrador nessa hora também apaga a sessão e abre o login, nas duas. Atualizar (F5) uma página que já tem <Code>visit_id</Code> mantém o login. No modo de desenvolvimento (o <Code>preview--</Code> do Lovable e o DEV) o React roda a abertura da tela duas vezes; desde 17/12/2026 a <Code>/produtos</Code> trata o <Code>PROFILE_UNAVAILABLE</Code> da rodada descartada (antes a tela ficava logada, sem visita, e os cliques não funcionavam). Teste que precisa valer como produção: usar o site publicado, sem <Code>preview--</Code>.</>,
+                      <><b>Link direto sem visita, já logado:</b> página aberta sem <Code>visit_id</Code> na URL (link colado, favorito) com o login de outra aba. Só o login cria visita nova, então o orquestrador responde <Code>PROFILE_UNAVAILABLE</Code>. A tela pede o login com o destino assinado da própria página (<Code>callPublicSignin</Code>, o mesmo do "Entrar"), apaga a sessão e abre o login; depois dele, a pessoa volta para a página que abriu. Vale para as páginas de <Code>/produtos</Code> e para a <Code>/sbxpay</Code>. Qualquer outro erro do orquestrador nessa hora também apaga a sessão e abre o login, nas duas. Atualizar (F5) uma página que já tem <Code>visit_id</Code> mantém o login. No modo de desenvolvimento (o <Code>preview--</Code> do Lovable e o DEV) o React roda a abertura da tela duas vezes; a <Code>/produtos</Code> trata o <Code>PROFILE_UNAVAILABLE</Code> da rodada descartada. Teste que precisa valer como produção: usar o site publicado, sem <Code>preview--</Code>.</>,
                     ],
                   },
                   {
@@ -569,12 +1460,12 @@ function SandboxHelpPage() {
                   },
                 ]}
               />
-            </TabsContent>
+            </HelpTab>
 
             {/* ================================================================ */}
             {/* PÁGINAS SEM LOGIN                                                */}
             {/* ================================================================ */}
-            <TabsContent value="public" className={tabContentClass}>
+            <HelpTab value="public">
               <HelpCard
                 title="Home, ofertas e /sbxpay sem login"
                 description="A pessoa navega sem entrar; o login só é pedido quando ela escolhe um produto ou simula."
@@ -642,18 +1533,6 @@ function SandboxHelpPage() {
                     ],
                   },
                   {
-                    q: "Como funciona a ponte /gate (botão e banners da Superbid)?",
-                    a: <>A Superbid posta o formulário em <Code>/gate</Code> do app (<Code>src/routes/gate.ts</Code>), nunca no endereço do Supabase:</>,
-                    bullets: [
-                      <>A <Code>/gate</Code> só aceita origem <Code>superbid.net</Code> ou o próprio app, guarda os campos na aba (uso único; o token nunca vai na URL) e o navegador chama a <Code>financial-gateway-gate</Code> com o IP real.</>,
-                      <>Sem <Code>environment</Code>, vale o ambiente do app (<Code>getDefaultSbxEnvironment</Code>). Sem nenhuma UTM, <Code>utm_source</Code> = domínio de quem chamou (ex.: <Code>www.superbid.net</Code>) e <Code>utm_medium</Code> = <Code>gate</Code>.</>,
-                      <>Destino: com <Code>offer_id</Code>, a simulação da oferta; com <Code>target_url</Code> (banners), a página; com <Code>product_id</Code>, o formulário do produto. Abre sempre só o caminho, no domínio do app.</>,
-                      <>Home numa seção: <Code>target_url=/produtos?secao=cartao</Code> (ou no link, <Code>/produtos?secao=cartao</Code>) abre a home rolada até a seção. Valores: os ids do menu da home (<Code>seguranca</Code>, <Code>cartao</Code>, <Code>veiculos</Code>, <Code>imoveis</Code>, <Code>emprestimos</Code>, <Code>seguros</Code>). Os banners de Veículos e Cartão mostram essa opção no "ver código", em vez da lista de ofertas.</>,
-                      <>Sem token (pessoa sem login na Superbid), a mesma chamada funciona: com <Code>target_url</Code>, a <Code>/gate</Code> abre a página sem login, com as UTMs (se a página exigir login, ela mesma pede); com oferta ou produto, vai para o login da Wallet e, depois de entrar, direto para a simulação ou o formulário.</>,
-                      <>Token da Superbid vencido ou inválido: vai para o login da Wallet (sem aviso de sessão expirada) com o destino assinado, e a jornada segue direto depois de entrar. Os outros erros vão para <Code>/financialGatewayGate</Code>, que volta para o <Code>return_uri</Code>.</>,
-                    ],
-                  },
-                  {
                     q: "Como a simulação continua depois do login?",
                     a: <>O destino assinado do login leva a ação pedida, e o <Code>sbx-auth</Code> a refaz depois de entrar:</>,
                     bullets: [
@@ -665,12 +1544,12 @@ function SandboxHelpPage() {
                   },
                 ]}
               />
-            </TabsContent>
+            </HelpTab>
 
             {/* ================================================================ */}
             {/* EDGE FUNCTIONS                                                   */}
             {/* ================================================================ */}
-            <TabsContent value="edge" className={tabContentClass}>
+            <HelpTab value="edge">
               <HelpCard
                 title="Proteção de cada Edge Function: registry.ts e server.ts"
                 description="Cada função declara como é autenticada, e o wrapper aplica isso antes de ela rodar."
@@ -709,18 +1588,6 @@ function SandboxHelpPage() {
                     ],
                   },
                   {
-                    q: "Como a financial-gateway-gate recebe o token da Superbid?",
-                    a: <>Por dois caminhos:</>,
-                    bullets: [
-                      <>Header <Code>x-access-token</Code> (chamada com <Code>fetch</Code>).</>,
-                      <>Campo <Code>auth_token</Code> de um formulário (<Code>{"<form method=\"POST\">"}</Code>), como faz a Superbid.</>,
-                      <>Logo depois de ler, o <Code>auth_token</Code> é apagado do payload, para não seguir para o orquestrador.</>,
-                      <>O destino abre sempre no domínio do app: vem da origem da chamada quando é o próprio app (ponte <Code>/gate</Code> ou Sandbox), de <Code>FRONTEND_URL</Code>, da URL do orquestrador ou do <Code>target_url</Code>. Nunca do <Code>return_uri</Code>, que é a página do parceiro e serve só para voltar em erro.</>,
-                      <>Sem <Code>environment</Code>, vale <Code>production</Code> (a ponte <Code>/gate</Code> já manda o ambiente do app).</>,
-                      <>Token da Superbid vencido ou inválido: responde 401 <Code>SESSION_EXPIRED</Code> com <Code>fallback_url</Code> = login com o destino assinado. Sem token: responde 401 <Code>UNAUTHORIZED</Code> com o mesmo <Code>fallback_url</Code> e sem alerta de sistema. Depois do login a jornada segue: página → a própria página; oferta e/ou produto → o <Code>sbx-auth</Code> refaz o <Code>CONSULT</Code> e abre a simulação ou o formulário. As UTMs vão junto e o login grava a visita com elas. Sem aviso de sessão expirada. Os outros erros vão para <Code>/financialGatewayGate</Code>.</>,
-                    ],
-                  },
-                  {
                     q: "Como o IP do cliente é obtido?",
                     a: <>Regra SBXW-17, igual nas funções e no banco:</>,
                     bullets: [
@@ -740,12 +1607,12 @@ function SandboxHelpPage() {
                   },
                 ]}
               />
-            </TabsContent>
+            </HelpTab>
 
             {/* ================================================================ */}
             {/* GRAVAÇÃO E PROTEÇÃO DOS DADOS                                    */}
             {/* ================================================================ */}
-            <TabsContent value="data" className={tabContentClass}>
+            <HelpTab value="data">
               <HelpCard
                 title="O que a tela manda e de onde vem a verdade"
                 description="A tela manda só identificadores e o que a pessoa digitou; o resto o servidor busca no banco."
@@ -837,12 +1704,12 @@ function SandboxHelpPage() {
                   },
                 ]}
               />
-            </TabsContent>
+            </HelpTab>
 
             {/* ================================================================ */}
             {/* SEGREDOS                                                         */}
             {/* ================================================================ */}
-            <TabsContent value="secrets" className={tabContentClass}>
+            <HelpTab value="secrets">
               <HelpCard
                 title="Onde ficam os segredos"
                 description="Nenhum segredo fica em arquivo do repositório. São três cofres, e cada um só é lido por quem o usa."
@@ -862,7 +1729,7 @@ function SandboxHelpPage() {
                     a: <>O job do <Code>pg_cron</Code> e a Edge Function rodam em lugares diferentes e não enxergam o cofre um do outro:</>,
                     bullets: [
                       <>O comando do job aparece no SQL Editor, então o segredo não pode estar nele: fica no Vault.</>,
-                      <>Uma chave só para os três jobs: <Code>CRON_SIGNING_SECRET</Code> nos Secrets e <Code>cron_signing_secret</Code> no Vault (desde 17/12/2026). Fica separada do <Code>SIGNING_SECRET</Code> porque precisa estar no Vault.</>,
+                      <>Uma chave só para os três jobs: <Code>CRON_SIGNING_SECRET</Code> nos Secrets e <Code>cron_signing_secret</Code> no Vault. Fica separada do <Code>SIGNING_SECRET</Code> porque precisa estar no Vault.</>,
                       <>A cada disparo, o SQL do job assina <Code>{"cron:v1|<nome-da-função>|<horário>"}</Code> (HMAC-SHA256) com a chave do Vault; só o horário e a assinatura vão nos headers <Code>x-timestamp</Code> e <Code>x-signature</Code>. O nome da função na assinatura impede que a assinatura de um job sirva em outra função.</>,
                       <>A função confere a assinatura com o <b>mesmo valor</b>, guardado nos Secrets dela (<Code>_shared/hmac.ts</Code>, pelo wrapper). A assinatura vale 15 s.</>,
                       <>Valor diferente nos dois cofres = a função responde 401 e o job não faz nada. Para conferir sem expor o valor: compare <Code>{"encode(sha256(decrypted_secret::bytea), 'hex')"}</Code> do Vault com o digest mostrado no painel de Secrets.</>,
@@ -958,12 +1825,12 @@ function SandboxHelpPage() {
                     bullets: [
                       <><b>Provedor (Google Workspace):</b> app SAML no Google Admin. Entity ID do provedor <Code>{"https://accounts.google.com/o/saml2?idpid=C027mhdad"}</Code>. Metadados enviados ao Supabase como arquivo XML (não por endereço).</>,
                       <><b>No Google, endereços do Supabase do ambiente</b> (Service Provider): Entity ID <Code>{"https://<ref>.supabase.co/auth/v1/sso/saml/metadata"}</Code> e ACS <Code>{"https://<ref>.supabase.co/auth/v1/sso/saml/acs"}</Code>. Homologação: <Code>ref = qadgbfhjtgufioxtyamq</Code>.</>,
-                      <><b>No Supabase:</b> cadastro SSO criado em 30/11/2026 (id <Code>d656d3b0-23e6-477b-a7cf-017b0fa833fc</Code>), domínio <Code>superbid.net</Code>. Comando (aproximado; o exato não ficou registrado): <Code>{"supabase sso add --project-ref <ref> --type saml --metadata-file <metadata-google.xml> --domains superbid.net --attribute-mapping-file <mapping.json>"}</Code>.</>,
+                      <><b>No Supabase:</b> cadastro SSO (id <Code>d656d3b0-23e6-477b-a7cf-017b0fa833fc</Code>), domínio <Code>superbid.net</Code>. Comando (aproximado; o exato não ficou registrado): <Code>{"supabase sso add --project-ref <ref> --type saml --metadata-file <metadata-google.xml> --domains superbid.net --attribute-mapping-file <mapping.json>"}</Code>.</>,
                       <><b>Mapeamento de campos:</b> <Code>email</Code> de <Code>email</Code>, <Code>mail</Code> ou <Code>…/claims/emailaddress</Code>; <Code>first_name</Code> de <Code>first_name</Code>, <Code>givenName</Code> ou <Code>…/claims/givenname</Code>; <Code>last_name</Code> de <Code>last_name</Code>, <Code>surname</Code> ou <Code>…/claims/surname</Code>.</>,
                       <><b>Redirect URLs</b> (Authentication → URL Configuration): <Code>{"<origem>/backoffice/login"}</Code> e <Code>{"<origem>/backoffice/screening/login"}</Code>. Conferir no painel: é o que mais quebra o login.</>,
                       <><b>Front:</b> <Code>AuthContext.tsx</Code> e <Code>ScreeningAuthContext.tsx</Code> chamam <Code>{'signInWithSSO({ domain: "superbid.net" })'}</Code> e voltam para <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code>; as telas de login falam de SSO (sem o logo do Google). Erro <Code>saml_only</Code> em <Code>screening-api.ts</Code>.</>,
                       <><b>Edge Functions:</b> <Code>manage-backoffice-users</Code>, <Code>screening-run</Code>, <Code>fipe-lookup</Code> e <Code>screening-financing</Code> usam <Code>isSamlSession</Code> (em dev, <Code>isGoogleSession</Code>).</>,
-                      <><b>Banco:</b> exigem <Code>{'amr @> [{"method":"sso/saml"}]'}</Code> as funções <Code>check_user_role</Code>, <Code>current_backoffice_actor</Code>, <Code>get_backoffice_session</Code>, <Code>is_current_user_backoffice</Code>, <Code>is_current_user_backoffice_admin</Code> (SQL 30/11/2026), <Code>current_screening_actor</Code> e <Code>get_screening_session</Code> (pacote do Screening). Em dev exigem Google (<Code>oauth</Code>).</>,
+                      <><b>Banco:</b> exigem <Code>{'amr @> [{"method":"sso/saml"}]'}</Code> as funções <Code>check_user_role</Code>, <Code>current_backoffice_actor</Code>, <Code>get_backoffice_session</Code>, <Code>is_current_user_backoffice</Code>, <Code>is_current_user_backoffice_admin</Code>, <Code>current_screening_actor</Code> e <Code>get_screening_session</Code>. Em dev exigem Google (<Code>oauth</Code>).</>,
                     ],
                   },
                   {
@@ -974,9 +1841,8 @@ function SandboxHelpPage() {
                       <>2. Baixar o XML de metadados do provedor nesse app. O provedor é o mesmo (idpid <Code>C027mhdad</Code>), então o XML costuma ser igual ao de homologação; baixar de novo garante o certificado atual.</>,
                       <>3. Supabase do projeto novo: <Code>{"supabase sso add --project-ref <ref-novo> --type saml --metadata-file <xml> --domains superbid.net --attribute-mapping-file <mapping.json>"}</Code> (mesmo mapeamento de homologação). Conferir com <Code>supabase sso list --project-ref {"<ref-novo>"}</Code>.</>,
                       <>3.1. Redirect URLs (Authentication → URL Configuration): <Code>{"<domínio-novo>/backoffice/login"}</Code> e <Code>{"<domínio-novo>/backoffice/screening/login"}</Code>; Site URL = domínio do front.</>,
-                      <>4. Banco, backoffice: o SQL do login SAML das cinco funções do backoffice é a migração <Code>20261130123546_…</Code> do repositório de homologação (cópia em <Code>Claude outputs/20261130120000_backoffice_login_saml.sql</Code>); vai no <Code>db push</Code>. Dev não tem essa migração (usa Google).</>,
-                      <>4.1. Banco, Screening: em homologação as SQLs do Screening (tabelas <Code>screening_*</Code>, <Code>current_screening_actor</Code>, <Code>get_screening_session</Code> e demais RPCs) foram aplicadas pelo SQL Editor e <b>não estão em <Code>supabase/migrations</Code></b>. Num ambiente novo, aplicar essas SQLs, na versão SAML, <b>antes</b> do <Code>db push</Code> (como no pacote <Code>screening_homol_2026-12-05</Code>); senão a migração dos alertas por e-mail falha, porque precisa de <Code>screening_users</Code> e <Code>current_screening_actor</Code>. Alternativa definitiva: passar essas SQLs para as migrações.</>,
-                      <>4.2. Não voltar para Google: depois da versão SAML, não rodar o <Code>db push</Code> de dev nem as SQLs do Screening de dev; as duas trazem a versão Google das funções (backoffice e <Code>current_screening_actor</Code> / <Code>get_screening_session</Code>).</>,
+                      <>4. Banco: o baseline (<Code>supabase/migrations/20261217210000_baseline.sql</Code>, item 1.1 do "Roteiro de um ambiente novo") já traz as funções do backoffice e do Screening na versão SAML e as tabelas <Code>screening_*</Code>. Não precisa de SQL à parte.</>,
+                      <>4.1. Não voltar para Google: não rodar SQL de dev (login Google) num ambiente SAML. Ele traz a versão Google das funções de login (backoffice e <Code>current_screening_actor</Code> / <Code>get_screening_session</Code>).</>,
                       <>5. Edge Functions: publicar <Code>manage-backoffice-users</Code>, <Code>screening-run</Code> e <Code>screening-daily</Code>, com <Code>verify_jwt = false</Code> no <Code>config.toml</Code> para as três (em homologação, <Code>screening-run</Code> também está assim: ela confere o login no próprio código).</>,
                       <>6. Publicar o front com as telas de login SAML.</>,
                       <>7. Conferir se os e-mails de <Code>backoffice_users</Code> e <Code>screening_users</Code> batem com os que o Google devolve.</>,
@@ -985,7 +1851,7 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Rotas da jornada (orchestrator_configs)",
-                    a: <>Cada botão da home e cada jornada precisa de uma linha ativa em <Code>orchestrator_configs</Code> no ambiente. Em dev (05/12/2026):</>,
+                    a: <>Cada botão da home e cada jornada precisa de uma linha ativa em <Code>orchestrator_configs</Code> no ambiente (menu Configuração › Rotas):</>,
                     bullets: [
                       <><Code>carros</Code>: CATEGORY 10, PF e PJ (uma linha cada) → <Code>/financiamentos/veiculos</Code>.</>,
                       <><Code>caminhoes</Code>: CATEGORY 11, PF e PJ → <Code>/financiamentos/veiculos</Code>.</>,
@@ -1000,123 +1866,12 @@ function SandboxHelpPage() {
                   },
                 ]}
               />
-
-              <HelpCard
-                title="Roteiro de um ambiente novo"
-                description="O que configurar fora do código, na ordem. Nenhum valor real aparece aqui: gere cada um na hora."
-                items={[
-                  {
-                    q: "1. Banco: estrutura e usuário das funções (db_edge_worker)",
-                    a: <>Todo SQL deste roteiro roda no <b>SQL Editor do projeto do ambiente</b>: menu lateral → SQL Editor → New query → colar → Run. Antes de rodar, confira se o endereço do navegador mostra o ref do ambiente certo. Não salve como snippet as consultas que têm senha ou chave, e apague o texto depois.</>,
-                    bullets: [
-                      <>1.1. Criar a estrutura do banco: o <Code>supabase db push</Code> roda, em ordem, os arquivos SQL da pasta <Code>supabase/migrations</Code>. O primeiro é o baseline (<Code>20261217210000_baseline.sql</Code>, tirado de homologação em 17/12/2026): cria tabelas, funções, políticas, gatilhos, permissões, extensões e o usuário <Code>db_edge_worker</Code>. Esse usuário nasce <b>sem senha</b> (senha não fica em arquivo); os passos 1.2 e 1.3 completam.</>,
-                      <>Como rodar o 1.1: a CLI 3 recusa o <Code>supabase/config.toml</Code> do projeto (seção <Code>[inbucket]</Code>). Crie uma pasta temporária fora do projeto com <Code>supabase/config.toml</Code> contendo só <Code>{'project_id = "<ref>"'}</Code> e uma cópia da pasta <Code>supabase/migrations</Code>; dentro dela rode <Code>{"supabase db push --project-ref <ref>"}</Code>. Sem a CLI: abrir o arquivo do baseline, copiar tudo e rodar no SQL Editor.</>,
-                      <>1.2. Gerar a senha: <Code>{"select encode(gen_random_bytes(24), 'hex') as senha;"}</Code> e copiar o resultado (48 letras e números, sem símbolo: não precisa tratar nada na URL).</>,
-                      <>1.3. Dar a senha ao usuário: <Code>{"alter role db_edge_worker with password '<senha>';"}</Code></>,
-                      <>1.4. Conferir: <Code>{"select rolcanlogin, rolbypassrls from pg_roles where rolname = 'db_edge_worker';"}</Code> mostra os dois <Code>true</Code>. O BYPASSRLS é obrigatório: sem ele as funções não gravam visitas nem simulações. Se vier <Code>false</Code>: <Code>{"alter role db_edge_worker bypassrls;"}</Code></>,
-                      <>1.5. Dados das tabelas de parâmetros: rodar <Code>supabase/seed.sql</Code> (só em banco vazio). O arquivo é igual em todos os ambientes: ambiente do parceiro, CNPJ da loja, endereços, logos e domínio do backoffice vêm com valor de exemplo. Preencher os valores reais no banco com o SQL do topo do arquivo [22/12/2026]. O seed não traz <Code>screening_municipalities</Code> (cidades do IBGE): sem ela, a distância até a capital fica vazia no Screening.</>,
-                      <>Chaves do Supabase: não criar nada. Todo projeto já traz <Code>SUPABASE_SECRET_KEYS</Code> e <Code>SUPABASE_PUBLISHABLE_KEYS</Code> (chaves novas, que as funções usam). Conferir: painel → Project Settings → API Keys mostra uma chave publishable e uma secret chamadas <Code>default</Code>, e <Code>{"supabase secrets list --project-ref <ref>"}</Code> mostra os dois nomes. Sem elas as funções param com erro claro (não voltam para as chaves antigas).</>,
-                      <>Conferir no <Code>supabase/config.toml</Code> o <Code>verify_jwt = false</Code> de <Code>financial-gateway-gate</Code>, <Code>financial-gateway-webhook</Code>, <Code>manage-backoffice-users</Code> e <Code>screening-daily</Code>.</>,
-                    ],
-                  },
-                  {
-                    q: "1.1. DB_POOLER_URL (como as funções entram no banco)",
-                    a: <>Secret das Edge Functions, sem espelho no Vault. Formato: <Code>{"postgresql://db_edge_worker.<ref>:<senha>@<host-do-pooler>:6543/postgres"}</Code></>,
-                    bullets: [
-                      <>Onde pegar o host: no painel do projeto, botão <b>Connect</b> (topo) → Connection string → Method: <b>Transaction pooler</b>. Copie a linha.</>,
-                      <>Na linha copiada: troque <Code>{"postgres.<ref>"}</Code> por <Code>{"db_edge_worker.<ref>"}</Code> e <Code>[YOUR-PASSWORD]</Code> pela senha do item 1.2. Host e porta 6543 ficam como vieram. Nunca copie de outro ambiente: cada projeto tem ref e host próprios.</>,
-                      <>Gravar como <Code>DB_POOLER_URL</Code> (item 2). Vale na próxima chamada, sem publicar de novo.</>,
-                      <>Não clique em "Reset database password" nessa tela: ele troca a senha do <Code>postgres</Code>, não a do <Code>db_edge_worker</Code>.</>,
-                      <>Trocar a senha depois: rodar o <Code>alter role</Code> do item 1.3 com a senha nova e atualizar o secret logo em seguida. Até atualizar, as funções não conectam.</>,
-                    ],
-                  },
-                  {
-                    q: "2. Secrets das Edge Functions: como criar",
-                    a: <>Criar todos da lista "Secrets das Edge Functions" (card "Lista completa"). Cada ambiente tem os seus valores: nunca copiar de outro ambiente.</>,
-                    bullets: [
-                      <>Pelo painel: menu lateral → Edge Functions → Secrets → Add new secret → Name (exatamente como na lista) e Value → Save. Para trocar, editar o existente. Vale na próxima chamada, sem publicar de novo.</>,
-                      <>Pela CLI (opcional): criar, <b>fora da pasta do projeto</b>, um arquivo de texto com uma linha por secret (<Code>NOME=valor</Code>), rodar <Code>{"supabase secrets set --env-file <arquivo> --project-ref <ref>"}</Code> e apagar o arquivo. Não usar <Code>supabase secrets set NOME=valor</Code> direto: o valor fica no histórico do terminal.</>,
-                      <>Conferir: <Code>{"supabase secrets list --project-ref <ref>"}</Code> (mostra só os nomes) ou a lista no painel.</>,
-                      <>Não criar pelo Lovable: ele regrava no Supabase a lista antiga de secrets dele. Nunca colar valor em chat, e-mail ou arquivo do repositório.</>,
-                      <>Formato: <Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>: gerar cada um com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> (64 letras e números), um valor diferente para cada. A <Code>CRON_SIGNING_SECRET</Code> é a única com espelho no Vault (item 3).</>,
-                      <><Code>DB_POOLER_URL</Code>: item 1.1. <Code>FANDI_API_KEY</Code>: chave que a Fandi entrega para o ambiente. <Code>FLOWCREDI_API_KEY</Code> e <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: item 2.1. <Code>IP_GEOLOCATION_API_KEY</Code>: chave do painel do ipgeolocation.io.</>,
-                      <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code>: e-mail da conta que envia. <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: senha de app gerada nessa conta Google (não é a senha normal).</>,
-                      <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
-                    ],
-                  },
-                  {
-                    q: "2.1. FlowCredi: token e webhook (Portal Parceiro)",
-                    a: <>No Portal Parceiro (<Code>parceiro.flowcredi.com.br</Code>), menu Documentação. Cada projeto Supabase tem o seu token e o seu webhook. <b>Produção é outro projeto Supabase</b> (outro ref, outra URL): nada de dev ou homologação vale lá.</>,
-                    bullets: [
-                      <>Token: Documentação → Tokens → Criar novo token, escolhendo o ambiente. Copiar o valor na hora (ele não aparece de novo) e gravar em <Code>FLOWCREDI_API_KEY</Code> (Edge Functions → Secrets). Vale 3 meses: anotar a data de vencimento e trocar antes.</>,
-                      <>Use o seu navegador: na janela de navegador do Claude o botão de copiar não funciona.</>,
-                      <>A lista de tokens fica só no navegador onde o token foi criado (em outro navegador ela aparece vazia). Excluir da lista <b>não revoga</b> o token: ele continua valendo até vencer. Token vazado: pedir a revogação à FlowCredi.</>,
-                      <>Webhook: Documentação → Webhooks → Cadastrar webhook. URL <Code>{"https://<ref>.supabase.co/functions/v1/financial-gateway-webhook/flowcredi"}</Code>, ambiente do token e um segredo novo (mínimo de 16 caracteres). Gravar o mesmo segredo em <Code>FLOWCREDI_WEBHOOK_SECRET</Code>. O portal não mostra o segredo depois.</>,
-                      <>Um webhook por projeto, cada um com o seu segredo: dev (<Code>ldzutiojmcawhwdhojlo</Code>) e homologação (<Code>qadgbfhjtgufioxtyamq</Code>) com ambiente <b>Staging</b>, cadastrados em 06/12/2026; produção, quando existir, com o ref do projeto de produção e ambiente <b>Produção</b>.</>,
-                      <>Produção: token novo com ambiente Produção (o de Staging não serve) em <Code>FLOWCREDI_API_KEY</Code> do projeto de produção; webhook novo com a URL do projeto de produção, ambiente Produção e segredo próprio em <Code>FLOWCREDI_WEBHOOK_SECRET</Code> de produção. As rotas da FlowCredi em produção com <Code>integration_details.partner_environment = production</Code>.</>,
-                      <>Todo aviso de Staging vai para todos os webhooks de Staging (dev e homologação). Cada projeto só grava processos que ele mesmo criou (<Code>simulations.external_operation_id</Code>) e ignora os outros.</>,
-                      <>A lista de webhooks fica na FlowCredi (aparece em qualquer navegador), ao contrário da de tokens. Pausar ou trocar URL e segredo: na própria lista.</>,
-                      <>Conferir o nosso lado sem segredo: um POST sem assinatura na URL do webhook deve responder 401 "Assinatura inválida" (503 = falta o secret).</>,
-                      <>Conferir o token: uma simulação de uma rota da FlowCredi, começando por um lote da vitrine, deve voltar com ofertas (gravada como "Com ofertas").</>,
-                      <>O aviso só chega quando a FlowCredi muda o status de um banco num processo nosso (proposta enviada até o fim). Pedir a ela para movimentar um processo de teste.</>,
-                    ],
-                  },
-                  {
-                    q: "3. Vault (o cofre lido pelo cron)",
-                    a: <>O Vault fica dentro do banco e só os jobs do cron leem. As funções não leem o Vault e o cron não lê os Secrets. Só dois valores ficam lá. Rodar no SQL Editor do ambiente:</>,
-                    bullets: [
-                      <><Code>project_self_url</Code> (só existe no Vault): <Code>{"select vault.create_secret('https://<ref>.supabase.co', 'project_self_url', 'URL deste projeto, usada pelos crons');"}</Code></>,
-                      <><Code>cron_signing_secret</Code> (espelho da <Code>CRON_SIGNING_SECRET</Code>, com o <b>mesmo valor</b>): <Code>{"select vault.create_secret('<mesmo valor>', 'cron_signing_secret', 'Chave HMAC única dos jobs do cron');"}</Code></>,
-                      <>Se já existir, para trocar: <Code>{"select vault.update_secret(id, '<valor novo>') from vault.secrets where name = '<nome>';"}</Code></>,
-                      <>Conferir só os nomes: <Code>{"select name, updated_at from vault.secrets order by name;"}</Code></>,
-                      <>Ao trocar a <Code>CRON_SIGNING_SECRET</Code>: trocar nos dois cofres, um logo depois do outro. Enquanto estiverem diferentes, os jobs respondem 401 e os e-mails e a geolocalização do login param.</>,
-                    ],
-                  },
-                  {
-                    q: "4. Crons do banco",
-                    a: <>O comando de cada job está no cabeçalho da função que ele chama (seção SETUP):</>,
-                    bullets: [
-                      <><Code>processar-notificacoes-pendentes</Code> (a cada minuto): <Code>notification-dispatcher/index.ts</Code>.</>,
-                      <><Code>resolver-geo-login-history</Code> (a cada 5 min): <Code>log-access/index.ts</Code>.</>,
-                      <><Code>screening-daily</Code> (20h de Brasília = <Code>0 23 * * *</Code> UTC): <Code>screening-daily/index.ts</Code>.</>,
-                      <>Limpezas diárias (<Code>edge_rate_limits_cleanup</Code> em <Code>_shared/rate-limit.ts</Code>, e as de <Code>cron.job_run_details</Code> e <Code>net._http_response</Code>): copiar do ambiente de referência com <Code>select jobname, schedule, command from cron.job;</Code></>,
-                      <>Testar cada um: <Code>{"do $$ begin execute (select command from cron.job where jobname = '<nome>'); end $$;"}</Code> e ver a resposta em <Code>net._http_response</Code> (401 = segredo diferente nos dois cofres).</>,
-                    ],
-                  },
-                  {
-                    q: "5. Login, Storage e painel",
-                    a: <>Configurações do Supabase fora do SQL:</>,
-                    bullets: [
-                      <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção, card "Domínios e rotas cadastrados", item "Login SAML": provedor na CLI, Entity ID e ACS do projeto cadastrados no provedor da empresa, funções do banco na versão SAML), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code>.</>,
-                      <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails).</>,
-                      <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code> (card "Domínios e rotas cadastrados").</>,
-                      <>Authentication → Policies: ligar a proteção contra senhas vazadas.</>,
-                    ],
-                  },
-                  {
-                    q: "6. Front e publicação",
-                    a: <>Por último:</>,
-                    bullets: [
-                      <><b>Chave pública do front (<Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code>):</b></>,
-                      <>6.1. Abrir <Code>{"https://supabase.com/dashboard/project/<ref>/settings/api-keys"}</Code>, aba "Publishable and secret API keys".</>,
-                      <>6.2. No quadro "Publishable key", copiar o valor da linha <Code>default</Code> (começa com <Code>sb_publishable_</Code>). <b>Nunca</b> copiar o quadro "Secret keys" (<Code>sb_secret_</Code>): essa dá acesso total ao banco.</>,
-                      <>6.3. Colar no chat do Lovable pedindo: "grave no <Code>.env</Code> a <Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code> com este valor". A chave é pública, pode ir no chat. Cada ambiente usa a do seu próprio projeto: nunca copiar de outro ambiente.</>,
-                      <>6.4. Não usar <Code>VITE_SUPABASE_PUBLISHABLE_KEY</Code> nem <Code>VITE_SUPABASE_ANON_KEY</Code>: o Lovable regrava as duas com a chave antiga.</>,
-                      <>6.5. Conferir: publicar, abrir o site, F12 → Rede. As chamadas ao Supabase devem levar <Code>apikey: sb_publishable_...</Code>.</>,
-                      <>Demais itens do <Code>.env</Code>: seção ".env do front" (card "Lista completa"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>.</>,
-                      <>Cadastrar as rotas da jornada em <Code>orchestrator_configs</Code> (card "Domínios e rotas cadastrados"). <b>Em produção</b>, tirar localhost e Lovable das listas de domínios do código antes de publicar.</>,
-                      <>Publicar todas as Edge Functions e regenerar <Code>src/integrations/supabase/types.ts</Code>.</>,
-                      <>Conferir: login do cliente e do backoffice, uma simulação com e-mail, o Sandbox e uma busca do Screening.</>,
-                    ],
-                  },
-                ]}
-              />
-            </TabsContent>
+            </HelpTab>
 
             {/* ================================================================ */}
             {/* ORQUESTRADOR E PARCEIROS                                         */}
             {/* ================================================================ */}
-            <TabsContent value="orchestrator" className={tabContentClass}>
+            <HelpTab value="orchestrator">
               <HelpCard
                 title="Orquestrador"
                 description="A Edge Function orchestrator decide para onde cada clique vai e grava a jornada."
@@ -1182,6 +1937,112 @@ function SandboxHelpPage() {
               />
 
               <HelpCard
+                title="Cartão (Parcelamento com cartão)"
+                description="Parceiro 1 (SBX Pay), produto 8. O cálculo é nosso: não há chamada a parceiro externo."
+                items={[
+                  {
+                    q: "Como funciona a simulação?",
+                    a: <>Em <Code>financial-gateway/credit-card-service.ts</Code>, sem API de parceiro:</>,
+                    bullets: [
+                      <>A tela simula sozinha ao abrir, com o valor do lote. Não há entrada nem valor livre: o servidor recusa valor diferente do lote, qualquer entrada e valor acima de <Code>max_financed_amount</Code>.</>,
+                      <>Para cada prazo de <Code>payment_factors</Code>: parcela = valor × fator. A taxa mensal é calculada a partir da parcela e gravada na simulação. Sem <Code>payment_factors</Code>, a resposta é "Nenhuma regra de parcelamento disponível para esta oferta."</>,
+                      <>Todos os prazos são gravados, com o maior como principal, e o status fica Com ofertas (9). Erro na simulação fica como Falha (8).</>,
+                      <>O cliente recebe um e-mail com as condições (<Code>credit-card-notifications.ts</Code>).</>,
+                      <>A jornada termina na lista de parcelas: não há envio de proposta nem aviso de status (webhook). O valor mostrado não inclui comissões e outras taxas.</>,
+                    ],
+                  },
+                  {
+                    q: "O que é configuração, o que é secret e o que está nas etapas?",
+                    a: <>Regra e texto ficam no banco, valor secreto fica nos secrets e a tela só mostra e coleta:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Onde fica", "O que é", "Onde se altera"]}
+                        rows={[
+                          [<><Code>orchestrator_configs.rules</Code></>, <><Code>payment_factors</Code> (prazos e fatores: é daqui que saem as parcelas) e <Code>max_financed_amount</Code> (maior valor). Opções de parcelas, parcela padrão, entrada e valor livre não mudam o cartão.</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
+                          [<><Code>orchestrator_configs</Code>: <Code>page_configs</Code>, <Code>page_faqs</Code> e <Code>consent_configs</Code></>, <>Textos do painel da oferta, rodapé e dúvidas. A tela do cartão não pede aceites.</>, <>Backoffice › Rotas › editar › "Oferta &amp; Rodapé" e "LGPD &amp; FAQs"</>],
+                          [<>Secrets</>, <>Nenhum próprio, porque não há parceiro externo.</>, <>Não se aplica</>],
+                          [<>Etapas (steps)</>, <>Dispara a simulação e mostra as parcelas. Não calcula nem guarda regra.</>, <>Código, em <Code>products/financial/card</Code></>],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Quais são as etapas da tela?",
+                    a: <>Uma só, montada por <Code>card.manifest.ts</Code> em <Code>/parcelamento/cartao</Code>:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Etapa", "Arquivo", "O que faz"]}
+                        rows={[
+                          [<>1. Simulação de Cartão</>, <><Code>steps/Step1Simulation.tsx</Code></>, <>Simula ao abrir e mostra cada prazo com a parcela e o total.</>],
+                        ]}
+                      />
+                    ),
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Integração Fandi (Carros e Caminhões)"
+                description="Parceiro 2 (MeResolve), pela categoria da oferta: 10 Carros e 11 Caminhões, para PF e PJ."
+                items={[
+                  {
+                    q: "Como funciona a simulação e o envio da proposta?",
+                    a: <>Tudo no mesmo clique ("Simular financiamento"), em <Code>financial-gateway/fandi-service.ts</Code>:</>,
+                    bullets: [
+                      <><b>Antes de chamar a Fandi:</b> o servidor confere se o valor está entre o valor do lote e o limite acima dele, e se a entrada está na faixa configurada.</>,
+                      <><b>1. Sessão:</b> <Code>POST /v2/checkout/obter-guid</Code>, com o CNPJ da loja, a URL assinada para o aviso de volta, o cliente, a entrada, as parcelas, o ano e o código FIPE do veículo. O código do parceiro é <Code>evento/oferta</Code>. O CPF do vendedor não é enviado.</>,
+                      <><b>2. Contexto:</b> <Code>GET /v2/checkout</Code> devolve o endereço da Fandi para os próximos passos, o token da sessão, a empresa, o ponto de venda e o modelo do veículo.</>,
+                      <><b>3. Simulação:</b> <Code>POST /v2/checkout/simulacao</Code> devolve a pré-análise, o banco, a parcela e a taxa.</>,
+                      <><b>4. Inclusão:</b> só com pré-aprovação, <Code>POST /v2/checkout/inclusao</Code> registra a proposta no CRM da Fandi antes de responder ao cliente. O número fica em <Code>external_operation_id</Code>.</>,
+                      <>O cliente recebe e-mail só quando há pré-aprovação e a inclusão deu certo (<Code>fandi-notifications.ts</Code>).</>,
+                    ],
+                  },
+                  {
+                    q: "Quais status a simulação recebe?",
+                    a: <>Definidos pela resposta da Fandi:</>,
+                    bullets: [
+                      <><b>Pré-aprovado (12):</b> pré-análise aprovada e proposta incluída.</>,
+                      <><b>Negado (13):</b> a Fandi respondeu só com uma mensagem, sem condição.</>,
+                      <><b>Falha (8):</b> erro de rede, erro na sessão ou na inclusão, ou resposta inesperada. O pedido e a resposta ficam em <Code>simulations.raw_payload.gateway_response</Code>, sem os segredos.</>,
+                      <>A mensagem da Fandi fica em <Code>result_partner_types</Code> (<Code>partner_id</Code> 2). Mensagem nova é cadastrada sozinha, com o status daquela resposta.</>,
+                      <><b>Aviso de volta (webhook):</b> com código Bacen do banco, vira Aprovada (1); sem ele, Recusada (2). A URL do aviso vale 5 minutos a partir da simulação; depois disso o aviso é recusado. A conferência está no card "Avisos dos parceiros (webhooks)".</>,
+                      <><b>Alertas internos por e-mail:</b> vendedor não cadastrado na Fandi e código FIPE ou Molicar inválido.</>,
+                    ],
+                  },
+                  {
+                    q: "O que é configuração, o que é secret e o que está nas etapas?",
+                    a: <>Regra e texto ficam no banco, valor secreto fica nos secrets e a tela só mostra e coleta:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Onde fica", "O que é", "Onde se altera"]}
+                        rows={[
+                          [<><Code>orchestrator_configs.integration_details</Code></>, <><Code>cnpjLoja</Code> (loja enviada à Fandi) e <Code>urlWhatsApp</Code> (botão do resultado e do e-mail). <Code>partner_environment</Code> não é usado pela Fandi: o endereço dela é um só.</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
+                          [<><Code>orchestrator_configs.rules</Code></>, <><Code>installment_options</Code> e <Code>default_installments</Code> (parcelas), <Code>min_down_payment_percentage</Code> e <Code>max_down_payment_percentage</Code> (entrada), <Code>allow_custom_value</Code> e <Code>max_offer_cap_percent</Code> (quanto o valor pode passar do lote).</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
+                          [<><Code>orchestrator_configs</Code>: <Code>page_configs</Code>, <Code>page_faqs</Code> e <Code>consent_configs</Code></>, <>Textos do painel da oferta, rodapé, dúvidas e aceites da simulação.</>, <>Backoffice › Rotas › editar › "Oferta &amp; Rodapé" e "LGPD &amp; FAQs"</>],
+                          [<>Secrets</>, <><Code>FANDI_API_KEY</Code> (chave da Fandi) e <Code>WEBHOOK_MASTER_SECRET</Code> (assina e confere a URL do aviso).</>, <>Supabase › Edge Functions › Secrets</>],
+                          [<>Etapas (steps)</>, <>Coletam valor, entrada, parcelas e aceites, e mostram o resultado. Os limites vêm de <Code>rules</Code> e o servidor confere de novo.</>, <>Código, em <Code>products/financial/veiculos</Code></>],
+                          [<>Código do servidor</>, <>Endereço inicial da Fandi e ordem das chamadas.</>, <><Code>financial-gateway/fandi-service.ts</Code></>],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Quais são as etapas da tela?",
+                    a: <>Duas, montadas por <Code>veiculos.manifest.ts</Code> em <Code>/financiamentos/veiculos</Code>. PF e PJ usam as mesmas telas; são quatro linhas em Rotas (carros e caminhões, PF e PJ), então cada mudança de regra precisa ser feita em todas as que devem mudar:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Etapa", "Arquivo", "O que faz"]}
+                        rows={[
+                          [<>1. Simulação</>, <><Code>steps/Step1Simulation.tsx</Code></>, <>Valor do lance, entrada, parcelas e aceites. O botão só libera com os aceites obrigatórios marcados.</>],
+                          [<>2. Confirmação</>, <><Code>steps/Step2Confirm.tsx</Code></>, <>Pré-aprovado: entrada, valor financiado, parcela, taxa e botão do WhatsApp. Outros status: "Nenhuma oferta disponível", com "Simular novamente".</>],
+                        ]}
+                      />
+                    ),
+                  },
+                ]}
+              />
+
+              <HelpCard
                 title="Integração FlowCredi (Imóveis, Home Equity, Car Equity)"
                 description="Parceiro 3, pelo produto: 1 Imóveis (FINANCIAMENTO), 6 Home Equity (CGI), 7 Car Equity (CGA)."
                 items={[
@@ -1190,50 +2051,96 @@ function SandboxHelpPage() {
                     a: <>Pelo simulador da FlowCredi (<Code>POST /simulador</Code>), em <Code>financial-gateway/flowcredi-service.ts</Code>:</>,
                     bullets: [
                       <>Todas as condições (banco × produto × seguradora) são gravadas; a tela mostra uma por banco (imóveis) ou todas (Home Equity e Car Equity).</>,
-                      <>Car Equity [21/12/2026]: a etapa de ofertas é configurável no backoffice (Rotas › Regras & Integração › Jornada › "Etapa de ofertas", chave <Code>show_offers_step</Code>) e vem <b>desligada</b> (sem a chave = desligada). Desligada: Seu veículo · Seu crédito (botão "Continuar") · Sua renda · Seus dados · Solicitação enviada, sem simulação; o servidor recusa simulação nesse caso. Ligada: simula como os outros produtos (<Code>tipoCredito</Code> CGA, com o valor do veículo no lugar do valor do imóvel, como no exemplo da doc), com Seu crédito (botão "Simular crédito") · Ofertas · Sua renda · Seus dados · Solicitação enviada; a renda é opcional na simulação e exigida no envio; o e-mail da simulação sai com o texto de veículo. Motivo: no teste em homol o simulador CGA devolveu também Crédito Pessoal e Cheque Especial, e nenhuma condição veio com as parcelas.</>,
-                      <>Limite de Imóveis [22/12/2026]: até 80% do valor do imóvel no geral e no residencial, em até 420 meses (site da FlowCredi; antes 90%). Comercial, terreno e demais: 70%, a confirmar com a FlowCredi. Valores em <Code>rules.max_financing_percentage</Code> e <Code>rules.subcategory_limits</Code> (Rotas › Regras & Integração); sem a chave, vale 80%.</>,
-                      <>Parcelas mês a mês [21/12/2026]: pedidas com banco + produto + seguradora, para vir uma condição só. Se a resposta vier de outra condição (outro banco, produto ou seguradora), é descartada: no card o banco fica sem a tabela; na gaveta de detalhe aparece o erro.</>,
-                      <>Entrada, valor financiado e prazo [21/12/2026]: a tela, a gaveta e o e-mail mostram os que a FlowCredi devolveu para a condição (<Code>valorEntrada</Code> = imóvel − subsídio − financiado). Se a entrada muda de banco para banco, o texto geral não mostra entrada. Simulações antigas (sem esses campos) mostram os valores pedidos.</>,
+                      <>Car Equity: a etapa de ofertas é configurável no backoffice (Rotas › Regras & Integração › Jornada › "Etapa de ofertas", chave <Code>show_offers_step</Code>) e vem <b>desligada</b> (sem a chave = desligada). Desligada: Seu veículo · Seu crédito (botão "Continuar") · Sua renda · Seus dados · Solicitação enviada, sem simulação; o servidor recusa simulação nesse caso. Ligada: simula como os outros produtos (<Code>tipoCredito</Code> CGA, com o valor do veículo no lugar do valor do imóvel, como no exemplo da doc), com Seu crédito (botão "Simular crédito") · Ofertas · Sua renda · Seus dados · Solicitação enviada; a renda é opcional na simulação e exigida no envio; o e-mail da simulação sai com o texto de veículo. Atenção ao ligar: o simulador CGA devolve também Crédito Pessoal e Cheque Especial, e as condições vêm sem as parcelas.</>,
+                      <>Limite de Imóveis: até 80% do valor do imóvel no geral e no residencial, em até 420 meses (site da FlowCredi). Comercial, terreno e demais: 70%, a confirmar com a FlowCredi. Valores em <Code>rules.max_financing_percentage</Code> e <Code>rules.subcategory_limits</Code> (Rotas › Regras & Integração); sem a chave, vale 80%.</>,
+                      <>Parcelas mês a mês: pedidas com banco + produto, sem a seguradora (com ela a FlowCredi não devolve a tabela). Se a resposta vier de outra condição (outro banco, produto ou seguradora), é descartada: no card o banco fica sem a tabela; na gaveta de detalhe aparece o erro.</>,
+                      <>Entrada, valor financiado e prazo: a tela, a gaveta e o e-mail mostram os que a FlowCredi devolveu para a condição (<Code>valorEntrada</Code> = imóvel − subsídio − financiado). Se a entrada muda de banco para banco, o texto geral não mostra entrada. Simulação sem esses campos mostra os valores pedidos.</>,
                     ],
                   },
                   {
                     q: "Como o lead é enviado?",
                     a: <>Pela API de Processos (<Code>POST /processos</Code>), em <Code>financial-gateway/flowcredi-*-service.ts</Code>:</>,
                     bullets: [
-                      <>Primeiro os aceites na API de Termos (<Code>/acceptances/batch</Code>, com IP, navegador, a versão do texto exibido e <Code>metadata.refId</Code> quando há simulação). A versão é obrigatória: se o texto oficial não carregou na tela, o envio para antes [21/12/2026].</>,
-                      <>Aceito = 201 (gravado), 200 (já existia) ou 207 com todos os itens "ok"/"alreadyAccepted" [21/12/2026]. Recusado (207 com recusa, erro ou sem resposta): nenhum processo; o registro fica como Falha (8) com o detalhe.</>,
-                      <>Textos dos aceites [21/12/2026]: Política de Privacidade e SCR usam o texto do checkbox e o nome do link oficiais da FlowCredi (<Code>checkboxLabel</Code>/<Code>linkLabel</Code> da API de termos), gravados em <Code>orchestrator_configs.consent_configs</Code>; o Termo de Uso mantém o nosso (a FlowCredi não publica). Aceites já dados continuam valendo. No texto oficial, <Code>---</Code> vira separador e <Code>&gt;</Code> vira citação; erro ao carregar aparece como veio (ex.: HTTP 500).</>,
-                      <>Processo criado (só 201, como na doc): <Code>processoId</Code> em <Code>external_operation_id</Code>, retorno em <Code>simulations.raw_payload.gateway_response</Code>, status Enviado (11). Qualquer outra resposta (400 dados inválidos, 409 processo já existe ou CPF duplicado) vira Falha; <Code>code</Code> e <Code>details</Code> ficam em <Code>raw.detail.process</Code>. 201 sem <Code>processoId</Code> também vira Falha, com alerta interno [22/12/2026]. Falha no envio (termos, processo, rede ou token): o cliente vê só "Não conseguimos enviar sua proposta agora. Tente novamente em instantes."; a mensagem original fica em <Code>raw.detail.message</Code> [22/12/2026]. Antes do envio conferimos os limites da doc: nome 3 a 200, e-mail até 200, celular com DDD (10 ou 11 dígitos), cidade do imóvel até 100, prazo mínimo do Home Equity 12 meses quando a configuração não tiver.</>,
-                      <>Home Equity, CEP do imóvel [21/12/2026]: a 1ª tela pede o CEP (obrigatório) e o servidor manda em <Code>dados_imovel.cep_imovel</Code> (00000-000). A doc só exige o tipo do imóvel no CGI, mas o banco Bari recusava sem o CEP. Fica gravado em <Code>simulation_collateral_home.collateral_details.zip_code</Code> e aparece em Garantia no backoffice (tela e PDF).</>,
-                      <>Home Equity, estado e cidade pelo CEP [22/12/2026]: com o CEP completo, a 1ª tela busca no ViaCEP (<Code>src/services/viacep.ts</Code>, direto do navegador; só o CEP é enviado) e preenche estado e cidade, que ficam travados (para mudar, o cliente troca o CEP). Durante a consulta todos os campos ficam bloqueados, com o ícone girando no CEP. CEP não encontrado, ViaCEP fora ou mais de 5 s: os dois campos abrem para o cliente escolher, com a lista de cidades do IBGE. Trocar o CEP refaz a busca e substitui os dois. "Não sei o CEP" abre um painel lateral (<Code>CepSearchSheet.tsx</Code>) que acha o CEP por estado, cidade e rua, também no ViaCEP. Abreviações (Av., Prof., Dr.) são completadas; o número, opcional, filtra a lista pela faixa de cada CEP e não é enviado. O ViaCEP devolve no máximo 50 CEPs por busca; depois de toda busca aparece o link do site dos Correios. O endereço digitado ali não é gravado. Ordem dos campos: tipo, CEP, estado, cidade, valor, quitado e saldo devedor.</>,
+                      <>Falha da FlowCredi na simulação (fora do ar, erro ou sem resposta): fica como Falha (8) no backoffice, com o motivo, já na primeira tentativa, como no cartão e na Fandi. Erro de preenchimento (ex.: renda abaixo do mínimo) não é gravado.</>,
+                      <>Primeiro os aceites na API de Termos (<Code>/acceptances/batch</Code>, com IP, navegador, a versão do texto exibido e <Code>metadata.refId</Code> quando há simulação). A versão é obrigatória: se o texto oficial não carregou na tela, o envio para antes.</>,
+                      <>Aceito = 201 (gravado), 200 (já existia) ou 207 com todos os itens "ok"/"alreadyAccepted". Recusado (207 com recusa, erro ou sem resposta): nenhum processo; o registro fica como Falha (8) com o detalhe.</>,
+                      <>Textos dos aceites: Política de Privacidade e SCR usam o texto do checkbox e o nome do link oficiais da FlowCredi (<Code>checkboxLabel</Code>/<Code>linkLabel</Code> da API de termos), gravados em <Code>orchestrator_configs.consent_configs</Code>; o Termo de Uso mantém o nosso (a FlowCredi não publica). No texto oficial, <Code>---</Code> vira separador e <Code>&gt;</Code> vira citação; erro ao carregar aparece como veio (ex.: HTTP 500).</>,
+                      <>Processo criado (só 201, como na doc): <Code>processoId</Code> em <Code>external_operation_id</Code>, retorno em <Code>simulations.raw_payload.gateway_response</Code>, status Enviado (11). Qualquer outra resposta (400 dados inválidos, 409 processo já existe ou CPF duplicado) vira Falha; <Code>code</Code> e <Code>details</Code> ficam em <Code>raw.detail.process</Code>. 201 sem <Code>processoId</Code> também vira Falha, com alerta interno. Falha no envio (termos, processo, rede ou token): o cliente vê só "Não conseguimos enviar sua proposta agora. Tente novamente em instantes."; a mensagem original fica em <Code>raw.detail.message</Code>. Antes do envio conferimos os limites da doc: nome 3 a 200, e-mail até 200, celular com DDD (10 ou 11 dígitos), cidade do imóvel até 100, prazo mínimo do Home Equity 12 meses quando a configuração não tiver.</>,
+                      <>Home Equity, CEP do imóvel: a 1ª tela pede o CEP (obrigatório) e o servidor manda em <Code>dados_imovel.cep_imovel</Code> (00000-000). A doc só exige o tipo do imóvel no CGI, mas o banco Bari recusa sem o CEP. Fica gravado em <Code>simulation_collateral_home.collateral_details.zip_code</Code> e aparece em Garantia no backoffice (tela e PDF).</>,
+                      <>Home Equity, estado e cidade pelo CEP: com o CEP completo, a 1ª tela busca no ViaCEP (<Code>src/services/viacep.ts</Code>, direto do navegador; só o CEP é enviado) e preenche estado e cidade, que ficam travados (para mudar, o cliente troca o CEP). Durante a consulta todos os campos ficam bloqueados, com o ícone girando no CEP. CEP não encontrado, ViaCEP fora ou mais de 5 s: os dois campos abrem para o cliente escolher, com a lista de cidades do IBGE. Trocar o CEP refaz a busca e substitui os dois. "Não sei o CEP" abre um painel lateral (<Code>CepSearchSheet.tsx</Code>) que acha o CEP por estado, cidade e rua, também no ViaCEP. Abreviações (Av., Prof., Dr.) são completadas; o número, opcional, filtra a lista pela faixa de cada CEP e não é enviado. O ViaCEP devolve no máximo 50 CEPs por busca; depois de toda busca aparece o link do site dos Correios. O endereço digitado ali não é gravado. Ordem dos campos: tipo, CEP, estado, cidade, valor, quitado e saldo devedor.</>,
                       <>Ambiente pela config (<Code>integration_details.partner_environment</Code>); token em <Code>FLOWCREDI_API_KEY</Code>.</>,
-                      <>Backoffice e telas [21/12/2026]: o número do processo aparece como "Processo FlowCredi" (antes "Referência (refId)"; o refId é o id da simulação); "Tempo na ocupação" saiu (não é mais pedido e nenhum parceiro usa); UFs e motivos do Car Equity em ordem alfabética, "Outros" no fim; o <Code>seed.sql</Code> não bloqueia mais Galpão no Home Equity ("pode ser qualquer galpão", e-mail da FlowCredi de 26/11).</>,
-                      <>Alertas internos por e-mail [21/12/2026], como na Fandi: token recusado (401/403 na API de Termos ou de Processos) e proposta recusada por dado inválido (400, com a mensagem e o <Code>code</Code> da FlowCredi) e processo criado sem <Code>processoId</Code> [22/12/2026]. No webhook: assinatura inválida e token ausente ou recusado na API de Bancos (no máximo um por hora por tipo em cada instância).</>,
+                      <>Backoffice e telas: o número do processo aparece como "Processo FlowCredi" (o <Code>refId</Code> é o id da simulação); UFs e motivos do Car Equity em ordem alfabética, "Outros" no fim; Galpão é aceito no Home Equity ("pode ser qualquer galpão", resposta da FlowCredi).</>,
+                      <>Alertas internos por e-mail, como na Fandi: token recusado (401/403 na API de Termos ou de Processos) e proposta recusada por dado inválido (400, com a mensagem e o <Code>code</Code> da FlowCredi) e processo criado sem <Code>processoId</Code>. No webhook: assinatura inválida e token ausente ou recusado na API de Bancos (no máximo um por hora por tipo em cada instância).</>,
                     ],
                   },
                   {
                     q: "Como funciona o aviso de status?",
                     a: <>Rota <Code>financial-gateway-webhook/flowcredi</Code>, evento <Code>bank.status_changed</Code>:</>,
                     bullets: [
-                      <>Assinatura HMAC-SHA256 de <Code>{"{timestamp}.{corpo}"}</Code> com <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: horário em segundos e assinatura com o prefixo <Code>sha256=</Code>, como na doc (hexadecimal ou base64, a doc não diz) [22/12/2026]. Limite: 20 chamadas por minuto por IP (429 acima disso; a FlowCredi reenvia). Sem prazo de validade (a doc não define; até 21/12/2026 recusava aviso com mais de 5 minutos). Inválida: 401 e alerta interno; segredo ausente: 503.</>,
-                      <>Respostas [21/12/2026]: aviso com defeito (corpo grande, JSON inválido, sem <Code>processId</Code>): 400. Tipo diferente de <Code>bank.status_changed</Code>: 200, ignorado. <Code>processId</Code> que não é nosso: 200 e log. Aviso repetido (mesmo <Code>id</Code>): 200, ignorado. Sem limite de avisos por hora e sem formato exigido para o <Code>processId</Code> (o exemplo da doc é "proc-1").</>,
+                      <>Assinatura HMAC-SHA256 de <Code>{"{timestamp}.{corpo}"}</Code> com <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: horário em segundos e assinatura com o prefixo <Code>sha256=</Code>, como na doc (hexadecimal ou base64, a doc não diz). Limite: 20 chamadas por minuto por IP (429 acima disso; a FlowCredi reenvia). Sem prazo de validade (a doc não define). Inválida: 401 e alerta interno; segredo ausente: 503.</>,
+                      <>Respostas: aviso com defeito (corpo grande, JSON inválido, sem <Code>processId</Code>): 400. Tipo diferente de <Code>bank.status_changed</Code>: 200, ignorado. <Code>processId</Code> que não é nosso: 200 e log. Aviso repetido (mesmo <Code>id</Code>): 200, ignorado. Sem limite de avisos por hora e sem formato exigido para o <Code>processId</Code> (o exemplo da doc é "proc-1").</>,
                       <>Não grava o status do aviso: confirma na Process Bank API. Nosso token ausente ou recusado (401/403): 503 e alerta interno; processo não encontrado (404): 200, ignorado.</>,
-                      <>Só grava quando o quadro dos bancos muda (status, etapa, valores, taxas, proposta; a hora sozinha não conta) [21/12/2026]: uma linha em <Code>simulation_updates</Code> e o status da simulação. Dois avisos ao mesmo tempo do mesmo processo são feitos um de cada vez. Erros vão ao log com <Code>logError</Code>.</>,
-                      <>Consulta a Process Bank API no ambiente gravado na própria simulação (<Code>raw_payload.partner_environment</Code>, gravado no envio). Sem o campo: produção. As simulações de homologação anteriores a 21/12/2026 receberam <Code>staging</Code> por SQL em 22/12/2026; dev precisa do mesmo SQL. Até 21/12 o ambiente vinha de <Code>orchestrator_configs</Code> e a etapa do status de <Code>status_types</Code>, tabelas que o <Code>db_edge_worker</Code> não pode ler: todo aviso respondia 500 e nenhum status era atualizado. Hoje a etapa vem de <Code>STAGE_OF_STATUS</Code> (<Code>_shared/types.ts</Code>), e o webhook só lê e grava <Code>simulations</Code> e <Code>simulation_updates</Code>.</>,
+                      <>Só grava quando o quadro dos bancos muda (status, etapa, valores, taxas, proposta; a hora sozinha não conta): uma linha em <Code>simulation_updates</Code> e o status da simulação. Dois avisos ao mesmo tempo do mesmo processo são feitos um de cada vez. Erros vão ao log com <Code>logError</Code>.</>,
+                      <>Consulta a Process Bank API no ambiente gravado na própria simulação (<Code>raw_payload.partner_environment</Code>, gravado no envio). Sem o campo: produção. A etapa do status vem de <Code>STAGE_OF_STATUS</Code> (<Code>_shared/types.ts</Code>). O webhook só lê e grava <Code>simulations</Code> e <Code>simulation_updates</Code>: o <Code>db_edge_worker</Code> não pode ler <Code>orchestrator_configs</Code> nem <Code>status_types</Code>.</>,
                       <>A FlowCredi manda o aviso a todos os webhooks cadastrados (dev e homologação). O ambiente onde a simulação não existe responde 200 e ignora.</>,
-                      <>De-para do status de cada banco [22/12/2026]: tabela <Code>result_partner_types</Code> (<Code>partner_id</Code> 3, <Code>description</Code> = código da FlowCredi). Cadastrados os 12 status que a FlowCredi informou: NAO_ENVIADO, ENVIANDO, ENVIADO e AGUARDANDO_RETORNO → Enviado; EM_ANALISE, PENDENTE e APROVADO_CONDICIONAL → Em análise; PRE_APROVADO → Pré-aprovado; APROVADO → Aprovada; REPROVADO → Recusada (até 22/12/2026: Negado); CANCELADO → Cancelada; ERRO → Falha. Código sem linha na tabela não conta para o status e gera alerta interno por e-mail ("status de banco sem de-para"); basta cadastrar a linha, sem mudar código. O id da linha que decidiu o status vai em <Code>result_partner_id</Code>.</>,
-                      <>Status da simulação = o mais avançado entre os bancos com de-para (ex.: um banco aprovado e outro com erro → Aprovada). Regra nossa: a FlowCredi mandou a lista de status, mas não define qual banco prevalece. Empate (ex.: dois aprovados) [21/12/2026]: o de maior prazo e, nele, a menor taxa de juros; na simulação, a condição principal gravada segue a mesma regra. Provisório: o critério pedido é o CET, que a FlowCredi não informa em nenhuma API. Nenhum banco com de-para → a simulação fica com o status que tinha. A etapa da FlowCredi (<Code>stage</Code>) não é usada: a nossa etapa sai do nosso status.</>,
-                      <>Retorno por banco [21/12/2026]: o detalhe da simulação (backoffice) mostra o quadro <b>Retorno dos bancos</b> com o último aviso: banco, <b>Status</b> (o nosso, pelo de-para <Code>result_partner_types</Code> → <Code>status_types</Code>, mesmo padrão da Fandi; código sem de-para → "Sem de-para"), <b>Status/Etapa parceiro</b> (o que a FlowCredi mandou, ex. APROVADO/PRE_ANALISE), valor aprovado, prazo, taxa, nº da proposta no banco, atualizado em e a caixa <b>Retorno do Parceiro / Motivo</b> (igual à Fandi). A tradução é feita na tela, então vale também para avisos antigos. O webhook grava a resposta inteira de cada banco e o aviso inteiro, sem segredos (<Code>raw_payload.event</Code>), desde 21/12/2026; avisos anteriores só têm o resumo. Vem de <Code>simulation_updates.simulation_details.banks</Code>, que <Code>get_backoffice_simulation_details</Code> devolve no histórico (migration genérica <Code>20261221170000</Code>). Sem logo: a FlowCredi devolve bancos que não estão em <Code>financial_institutions</Code>.</>,
+                      <>De-para do status de cada banco: tabela <Code>result_partner_types</Code> (<Code>partner_id</Code> 3, <Code>description</Code> = código da FlowCredi). Cadastrados os 12 status que a FlowCredi informou: NAO_ENVIADO, ENVIANDO, ENVIADO e AGUARDANDO_RETORNO → Enviado; EM_ANALISE, PENDENTE e APROVADO_CONDICIONAL → Em análise; PRE_APROVADO → Pré-aprovado; APROVADO → Aprovada; REPROVADO → Recusada; CANCELADO → Cancelada; ERRO → Falha. Código sem linha na tabela não conta para o status e gera alerta interno por e-mail ("status de banco sem de-para"); basta cadastrar a linha, sem mudar código. O id da linha que decidiu o status vai em <Code>result_partner_id</Code>.</>,
+                      <>Status da simulação = o mais avançado entre os bancos com de-para (ex.: um banco aprovado e outro com erro → Aprovada). Regra nossa: a FlowCredi mandou a lista de status, mas não define qual banco prevalece. Empate (ex.: dois aprovados): o de maior prazo e, nele, a menor taxa de juros; na simulação, a condição principal gravada segue a mesma regra. Provisório: o critério pedido é o CET, que a FlowCredi não informa em nenhuma API. Nenhum banco com de-para → a simulação fica com o status que tinha. A etapa da FlowCredi (<Code>stage</Code>) não é usada: a nossa etapa sai do nosso status.</>,
+                      <>Retorno por banco: o detalhe da simulação (backoffice) mostra o quadro <b>Retorno dos bancos</b> com o último aviso: banco, <b>Status</b> (o nosso, pelo de-para <Code>result_partner_types</Code> → <Code>status_types</Code>, mesmo padrão da Fandi; código sem de-para → "Sem de-para"), <b>Status/Etapa parceiro</b> (o que a FlowCredi mandou, ex. APROVADO/PRE_ANALISE), valor aprovado, prazo, taxa, nº da proposta no banco, atualizado em e a caixa <b>Retorno do Parceiro / Motivo</b> (igual à Fandi). A tradução é feita na tela. O webhook grava a resposta inteira de cada banco e o aviso inteiro, sem segredos (<Code>raw_payload.event</Code>). Vem de <Code>simulation_updates.simulation_details.banks</Code>, que <Code>get_backoffice_simulation_details</Code> devolve no histórico (o de-para da FlowCredi está no <Code>seed.sql</Code>). Sem logo: a FlowCredi devolve bancos que não estão em <Code>financial_institutions</Code>.</>,
                     ],
+                  },
+                  {
+                    q: "O que é configuração, o que é secret e o que está nas etapas?",
+                    a: <>Regra e texto ficam no banco, valor secreto fica nos secrets e a tela só mostra e coleta:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Onde fica", "O que é", "Onde se altera"]}
+                        rows={[
+                          [<><Code>orchestrator_configs.integration_details</Code></>, <><Code>partner_environment</Code> (<Code>staging</Code> ou <Code>production</Code>; vazio = produção) e <Code>urlWhatsApp</Code> (botão da tela final, se preenchido).</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
+                          [<><Code>orchestrator_configs.rules</Code> de Imóveis</>, <>Valores e prazos: <Code>max_financing_percentage</Code>, <Code>min_financed_amount</Code>, <Code>min_property_value</Code>, <Code>max_property_value</Code>, <Code>min_term_months</Code>, <Code>max_term_months</Code>, <Code>default_term_months</Code>, <Code>term_step_months</Code>, <Code>max_age_at_term_end_months</Code>. Por tipo de imóvel: <Code>subcategory_limits</Code>. Bancos: <Code>fixed_bank</Code> e <Code>visible_bank_conditions</Code>. Evento privado: <Code>allow_private_events</Code>.</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
+                          [<><Code>orchestrator_configs.rules</Code> de Home Equity</>, <>Valores e prazos: <Code>max_loan_percentage</Code>, <Code>min_loan_amount</Code>, <Code>min_property_value</Code>, <Code>min_loan_term_months</Code>, <Code>max_term_months</Code>, <Code>default_term_months</Code>, <Code>term_step_months</Code>, <Code>max_age_at_term_end_months</Code>. Por tipo de imóvel: <Code>loan_percentage_by_type</Code> e <Code>blocked_property_types</Code>.</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
+                          [<><Code>orchestrator_configs.rules</Code> de Car Equity</>, <>Valores e prazos: <Code>max_loan_percentage</Code>, <Code>min_loan_amount</Code>, <Code>min_vehicle_value</Code>, <Code>max_vehicle_age_years</Code>, <Code>max_term_months</Code>, <Code>max_age_at_term_end_months</Code>. Estados aceitos: <Code>allowed_licensing_states</Code>. Etapa de ofertas: <Code>show_offers_step</Code>.</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
+                          [<><Code>orchestrator_configs.rules</Code> dos três</>, <><Code>min_monthly_income</Code> (renda mínima). Chave vazia = sem essa regra ou o padrão do produto.</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
+                          [<><Code>orchestrator_configs</Code>: <Code>page_configs</Code>, <Code>page_faqs</Code> e <Code>consent_configs</Code></>, <>Textos do painel da oferta, rodapé, dúvidas e aceites do envio.</>, <>Backoffice › Rotas › editar › "Oferta &amp; Rodapé" e "LGPD &amp; FAQs"</>],
+                          [<>Secrets</>, <><Code>FLOWCREDI_API_KEY</Code> (token do parceiro, um por ambiente) e <Code>FLOWCREDI_WEBHOOK_SECRET</Code> (confere os avisos).</>, <>Supabase › Edge Functions › Secrets</>],
+                          [<>Etapas (steps)</>, <>Coletam os dados, mostram as ofertas e enviam. Os limites vêm de <Code>rules</Code> e o servidor confere de novo.</>, <>Código, em <Code>products/financial/imoveis</Code>, <Code>products/credit/home-equity</Code> e <Code>products/credit/auto-equity</Code></>],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Quais são as etapas da tela?",
+                    a: <>Montadas pelo arquivo <Code>*.manifest.ts</Code> de cada produto. A simulação e o envio são chamadas separadas (<Code>EXECUTE_SIMULATION</Code> e <Code>SUBMIT_LEAD</Code>):</>,
+                    extra: (
+                      <HelpTable
+                        head={["Produto", "Etapa", "Arquivo", "O que faz"]}
+                        rows={[
+                          [<>Imóveis</>, <>1. Simulação</>, <><Code>steps/Step1Simulation.tsx</Code></>, <>Valor a financiar, prazo e renda (opcional). Simula.</>],
+                          [<>Imóveis</>, <>2. Ofertas</>, <><Code>steps/Step2Offers.tsx</Code></>, <>Condições dos bancos.</>],
+                          [<>Imóveis</>, <>3. Seus dados</>, <><Code>steps/Step3PersonalData.tsx</Code></>, <>Confere os dados, pede os aceites e envia.</>],
+                          [<>Imóveis</>, <>4. Solicitação enviada</>, <><Code>steps/Step4Confirm.tsx</Code></>, <>Tela final.</>],
+                          [<>Home Equity</>, <>1. Seu imóvel</>, <><Code>steps/Step1Property.tsx</Code></>, <>Tipo, CEP, estado, cidade, valor, se está quitado e saldo devedor.</>],
+                          [<>Home Equity</>, <>2. Simulação</>, <><Code>steps/Step2Simulation.tsx</Code></>, <>Valor do crédito, prazo e renda (opcional). Simula.</>],
+                          [<>Home Equity</>, <>3. Ofertas</>, <><Code>steps/Step3Offers.tsx</Code></>, <>Condições dos bancos.</>],
+                          [<>Home Equity</>, <>4. Seus dados</>, <><Code>steps/Step4PersonalData.tsx</Code></>, <>Confere os dados, pede os aceites e envia.</>],
+                          [<>Home Equity</>, <>5. Solicitação enviada</>, <><Code>steps/Step5Confirm.tsx</Code></>, <>Tela final.</>],
+                          [<>Car Equity</>, <>Seu veículo</>, <><Code>steps/Step1Vehicle.tsx</Code></>, <>Placa, UF, ano, valor e situação do veículo.</>],
+                          [<>Car Equity</>, <>Seu crédito</>, <><Code>steps/Step2Credit.tsx</Code></>, <>Valor, parcelas e motivo. Simula só com a etapa de ofertas ligada.</>],
+                          [<>Car Equity</>, <>Ofertas</>, <><Code>steps/Step3Offers.tsx</Code></>, <>Só aparece com <Code>show_offers_step</Code> ligado.</>],
+                          [<>Car Equity</>, <>Sua renda</>, <><Code>steps/Step4Income.tsx</Code></>, <>Renda, situação profissional, profissão e restrição.</>],
+                          [<>Car Equity</>, <>Seus dados</>, <><Code>steps/Step5PersonalData.tsx</Code></>, <>Confere os dados, pede os aceites e envia.</>],
+                          [<>Car Equity</>, <>Solicitação enviada</>, <><Code>steps/Step6Confirm.tsx</Code></>, <>Tela final.</>],
+                        ]}
+                      />
+                    ),
                   },
                 ]}
               />
-            </TabsContent>
+            </HelpTab>
 
             {/* ================================================================ */}
             {/* BANCO DE DADOS                                                   */}
             {/* ================================================================ */}
-            <TabsContent value="database" className={tabContentClass}>
+            <HelpTab value="database">
               <HelpCard
                 title="Tabelas, RLS e migrations"
                 description="Como o banco é protegido e como mudar a estrutura sem abrir brecha."
@@ -1252,7 +2159,7 @@ function SandboxHelpPage() {
                     a: <>Regras completas no <Code>AGENTS.md</Code> (seção Migrations):</>,
                     bullets: [
                       <>Tabela nova ou recriada declara RLS, políticas, permissões (<Code>revoke all … from anon, authenticated</Code> e depois só o necessário), triggers, chaves estrangeiras e índices.</>,
-                      <>Recriar tabela (ex.: <Code>backoffice_users.sbx_login</Code> em 20/11/2026): copiar os dados antes dos triggers, mesmos nomes, tudo entre <Code>begin</Code> e <Code>commit</Code>.</>,
+                      <>Recriar tabela: copiar os dados antes dos triggers, mesmos nomes, tudo entre <Code>begin</Code> e <Code>commit</Code>.</>,
                       <>Funções <Code>security definer</Code> sempre com <Code>search_path</Code> fixo; o SQL vai no comentário <Code>[BANCO]</Code> do arquivo que usa a função.</>,
                       <>O SQL fica em <Code>Claude outputs/</Code> com nome datado e é rodado em cada ambiente; depois, conferir dados, colunas, políticas, triggers, índices e permissões.</>,
                     ],
@@ -1261,7 +2168,7 @@ function SandboxHelpPage() {
                     q: "Como as visitas se separam das simulações?",
                     a: <>Dois grupos de tabelas:</>,
                     bullets: [
-                      <><b>Visitas:</b> <Code>visits</Code>, <Code>visit_updates</Code>, <Code>visit_entities</Code> (dono da visita, um só: índice único <Code>visit_entities_visit_id_key</Code>, de 28/11/2026) e <Code>visit_consents</Code>. Guardam UTMs, IP, navegador e cada passo. Visita sem login fica sem linha em <Code>visit_entities</Code> até o login.</>,
+                      <><b>Visitas:</b> <Code>visits</Code>, <Code>visit_updates</Code>, <Code>visit_entities</Code> (dono da visita, um só: índice único <Code>visit_entities_visit_id_key</Code>) e <Code>visit_consents</Code>. Guardam UTMs, IP, navegador e cada passo. Visita sem login fica sem linha em <Code>visit_entities</Code> até o login.</>,
                       <><b>Simulações:</b> <Code>simulations</Code> e as tabelas ligadas a ela (atualizações, garantias, auditoria).</>,
                     ],
                   },
@@ -1292,17 +2199,17 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "O que faz a log_access_event(...)?",
-                    a: <>Grava uma linha em <Code>login_history</Code> (de 17/09/2026, que substituiu a antiga Edge Function de mesmo papel):</>,
+                    a: <>Grava uma linha em <Code>login_history</Code> (a trilha da Auditoria):</>,
                     bullets: [
                       <>Parâmetros: <Code>p_event</Code>, <Code>p_success</Code>, <Code>p_origin_page</Code>, <Code>p_origin_function</Code>, <Code>p_failure_reason</Code>. A pessoa vem de <Code>auth.email()</Code>.</>,
-                      <>Só aceita eventos da lista (<Code>login</Code>, <Code>refresh</Code>, <Code>logout</Code>, <Code>failed_attempt</Code>, <Code>blocked</Code>, <Code>page_view</Code>, <Code>ui_error</Code>) e páginas da lista (inclui as do Sandbox, desde 20/11/2026, e, desde 23/12/2026, Origem, Rate limit e as de Alertas e Usuários do Screening). Tela nova do backoffice precisa entrar nessa lista; fora dela, a Auditoria grava <Code>/backoffice/unknown_route</Code>.</>,
+                      <>Só aceita eventos da lista (<Code>login</Code>, <Code>refresh</Code>, <Code>logout</Code>, <Code>failed_attempt</Code>, <Code>blocked</Code>, <Code>page_view</Code>, <Code>ui_error</Code>) e páginas da lista (inclui as do Sandbox, Origem, Rate limit e as de Alertas e Usuários do Screening). Tela nova do backoffice precisa entrar nessa lista; fora dela, a Auditoria grava <Code>/backoffice/unknown_route</Code>.</>,
                       <>Tem limite de chamadas, confere se é funcionário, corta textos longos e identifica aparelho e sistema pelo navegador.</>,
-                      <>IP pela regra SBXW-17 e navegador limitado a 500 caracteres (20/11/2026). Execução só para <Code>authenticated</Code>.</>,
+                      <>IP pela regra SBXW-17 e navegador limitado a 500 caracteres. Execução só para <Code>authenticated</Code>.</>,
                     ],
                   },
                   {
                     q: "O que faz a has_backoffice_access(login)?",
-                    a: <>Usada no login do hub para a marca <Code>backofficeAccess</Code> (de 20/11/2026):</>,
+                    a: <>Usada no login do hub para a marca <Code>backofficeAccess</Code>:</>,
                     bullets: [
                       <>Devolve só sim ou não: existe usuário ativo em <Code>backoffice_users</Code> com esse <Code>sbx_login</Code> (sem diferenciar maiúsculas).</>,
                       <><Code>security definer</Code>, <Code>search_path</Code> fixo; execução só para <Code>db_edge_worker</Code>.</>,
@@ -1310,13 +2217,12 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "De onde vem a localização das visitas e simulações?",
-                    a: <>Desde 17/12/2026, na própria gravação: a <Code>captureInfrastructure</Code> chama a <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>), que consulta o ipgeolocation.io (secret <Code>IP_GEOLOCATION_API_KEY</Code>):</>,
+                    a: <>Da própria gravação: a <Code>captureInfrastructure</Code> chama a <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>), que consulta o ipgeolocation.io (secret <Code>IP_GEOLOCATION_API_KEY</Code>):</>,
                     bullets: [
                       <>A tela nunca fica presa: espera de no máximo 2 s; depois de uma falha (sem resposta, recusa, limite do dia) as consultas pausam por 60 s; respostas ficam 1 h na memória da função por IP.</>,
                       <>Sem resposta, sem a chave ou IP local: grava "N/A" e segue. Se o serviço souber só o país, grava o país e "N/A" no estado e na cidade.</>,
                       <>Plano gratuito: 1.000 consultas por dia (zera 00:00 UTC). Passou disso, grava "N/A" até virar o dia.</>,
-                      <>O <Code>cf-ipcountry</Code> só chega ao banco. Nas Edge Functions chegam só <Code>cf-connecting-ip</Code>, <Code>cf-ray</Code>, <Code>cf-visitor</Code>, <Code>cf-worker</Code>, <Code>cf-ew-via</Code> e <Code>x-forwarded-*</Code> (diagnóstico de 16/12).</>,
-                      <>De 29/11/2026 às 18:39 até 17/12 as gravações ficaram com "N/A" (o serviço anterior não permitia uso comercial).</>,
+                      <>O <Code>cf-ipcountry</Code> só chega ao banco. Nas Edge Functions chegam só <Code>cf-connecting-ip</Code>, <Code>cf-ray</Code>, <Code>cf-visitor</Code>, <Code>cf-worker</Code>, <Code>cf-ew-via</Code> e <Code>x-forwarded-*</Code>.</>,
                     ],
                   },
                   {
@@ -1343,54 +2249,228 @@ function SandboxHelpPage() {
                     ],
                   },
                   {
-                    q: "O que é o job resolver-geo-login-history?",
-                    a: <>Job do <Code>pg_cron</Code> que roda a cada 5 minutos:</>,
-                    bullets: [
-                      <>A <Code>log_access_event</Code> grava o acesso na hora; país, estado e cidade a partir do IP são preenchidos depois, em lote, para não atrasar o login.</>,
-                      <>O job chama a Edge Function <Code>log-access</Code> com HMAC (chave única dos jobs, <Code>cron_signing_secret</Code> no Vault).</>,
-                      <>A cada execução pega até 30 linhas de <Code>login_history</Code> com cidade "N/A" e consulta cada IP pela <Code>resolveGeoFallback</Code> (ipgeolocation.io). Sem resposta, a linha continua "N/A" e volta na próxima execução.</>,
-                      <>Religado em 17/12/2026; de 29/11 a 17/12 ficou desativado (o serviço anterior não permitia uso comercial).</>,
-                      <>O país do login do backoffice continua certo: a <Code>log_access_event</Code> roda no banco e lá o <Code>cf-ipcountry</Code> chega.</>,
-                      <>Para conferir: <Code>select * from cron.job;</Code> e <Code>select * from cron.job_run_details order by start_time desc;</Code>.</>,
-                      <>SQL de configuração do job no topo de <Code>log-access/index.ts</Code>.</>,
-                    ],
-                  },
-                  {
                     q: "Como um e-mail sai da fila (notification_outbox)?",
                     a: <>O job <Code>processar-notificacoes-pendentes</Code> chama a <Code>notification-dispatcher</Code> a cada minuto (SQL no topo de <Code>notification-dispatcher/index.ts</Code>):</>,
                     bullets: [
                       <>Status na fila: <Code>pending</Code> (aguardando) → <Code>processing</Code> (o dispatcher pegou) → <Code>sending</Code> (o gateway travou e está enviando). Enviado, sai da fila e vai para <Code>notifications</Code> com <Code>sent</Code>.</>,
-                      <>O dispatcher chama a <Code>notification-gateway</Code> assinando com o <Code>SIGNING_SECRET</Code> (prefixo <Code>notify:</Code>, vale 60 s). Desde 17/12/2026 o corpo leva só o <Code>id</Code>: destinatário, assunto e conteúdo o gateway lê do banco, então nenhum dado do cliente trafega na chamada.</>,
-                      <>Trava de envio (17/12/2026): antes de enviar, o gateway passa de <Code>processing</Code> para <Code>sending</Code> numa única operação. Uma chamada repetida, mesmo capturada e reenviada, não consegue travar e responde 409 sem enviar.</>,
+                      <>O dispatcher chama a <Code>notification-gateway</Code> assinando com o <Code>SIGNING_SECRET</Code> (prefixo <Code>notify:</Code>, vale 60 s). O corpo leva só o <Code>id</Code>: destinatário, assunto e conteúdo o gateway lê do banco, então nenhum dado do cliente trafega na chamada.</>,
+                      <>Trava de envio: antes de enviar, o gateway passa de <Code>processing</Code> para <Code>sending</Code> numa única operação. Uma chamada repetida, mesmo capturada e reenviada, não consegue travar e responde 409 sem enviar.</>,
                       <>Erro antes do envio terminar (anexo, SMTP): volta para <Code>pending</Code> e tenta de novo; esgotadas as tentativas, <Code>dead_letter</Code> com alerta.</>,
                       <>Enviado mas sem conseguir arquivar: fica em <Code>sending</Code> com "Enviada; falha ao arquivar" em <Code>error_message</Code> e não é reenviado.</>,
                     ],
                   },
+                ]}
+              />
+            </HelpTab>
+            {/* =========================================================
+                ABA: ALERTAS
+            ========================================================= */}
+            <HelpTab value="alerts">
+              <HelpCard
+                title="Alertas do sistema"
+                description="E-mails internos quando algo falha ou precisa de atenção. Não são os e-mails do cliente nem o resumo diário do Screening."
+                items={[
                   {
-                    q: "Quem recebe os alertas do sistema?",
-                    a: <>Desde 23/12/2026, cada alerta vai só para os destinatários ativos do grupo dele. Cadastro em <Code>/backoffice/alerts</Code> (só admin); "Ver grupos" lista os alertas de cada um. Catálogo único: <Code>supabase/functions/_shared/alert-catalog.ts</Code>.</>,
+                    q: "O que são e como funcionam?",
+                    a: <>São e-mails que o sistema manda para a equipe quando algo falha, é recusado ou muda no acesso. São {Object.keys(ALERTS).length} alertas em 4 grupos: Acesso, Integração, Operação e Segurança.</>,
                     bullets: [
-                      <><b>Acesso:</b> usuário do backoffice ou do Screening criado ou alterado. Diz quem fez e o que mudou, com os e-mails mascarados.</>,
-                      <><b>Integração:</b> token recusado ou ausente, e-mail em <Code>dead_letter</Code>, erro na busca de ofertas e falhas do gate (<Code>SBX_LOADER_FAIL_*</Code>, <Code>ORCHESTRATOR_FAIL_*</Code>, <Code>CONFIG_ERROR</Code>, <Code>GENERIC_ERROR</Code>).</>,
-                      <><b>Operação:</b> código FIPE ou Molicar inválido, vendedor não cadastrado, proposta recusada por dado inválido ou sem número de processo, status de banco sem de-para e gate com <Code>OFFER_NOT_FOUND</Code>, <Code>OFFER_NOT_AVAILABLE</Code> ou <Code>BAD_REQUEST</Code>.</>,
-                      <><b>Segurança:</b> gate com <Code>SESSION_EXPIRED</Code> ou <Code>GATE_ORIGIN_NOT_ALLOWED</Code>, webhook com assinatura inválida e limite de chamadas ultrapassado (no máximo um por hora para cada função e IP; a tela Rate limit mostra todos).</>,
-                      <>Grupo sem destinatário ativo: o alerta vai para todos os ativos, com um aviso no e-mail. O último destinatário ativo não pode ser inativado nem excluído.</>,
-                      <>Para conferir: <Code>raw_payload</Code> de <Code>notification_outbox</Code> e <Code>notifications</Code> traz <Code>alert_key</Code> e <Code>alert_group</Code>.</>,
-                      <><b>Grupo Wallet Produtos:</b> para entrar no backoffice, a pessoa precisa estar cadastrada e incluída nesse grupo (login pelo Google SAML). A inclusão é pedida pelo formulário de CDA (Controle de Acesso da SBX). Para entrar no Screening, precisa também estar cadastrada no backoffice.</>,
+                      <><b>1. Algo acontece:</b> uma Edge Function, ou a tela de ofertas, identifica o problema e dispara o alerta.</>,
+                      <><b>2. O sistema escolhe quem recebe:</b> os destinatários ativos do grupo daquele alerta. Quem define o grupo é o servidor, nunca o navegador.</>,
+                      <><b>3. O e-mail entra na fila</b> (<Code>notification_outbox</Code>) e sai em até cerca de um minuto, que é o intervalo da rotina de envio.</>,
+                      <>Se o alerta falhar, a operação do cliente continua: o alerta nunca derruba uma simulação.</>,
+                    ],
+                  },
+                  {
+                    q: "Como configurar quem recebe?",
+                    a: <>No backoffice, menu Configuração → Alertas (<Code>/backoffice/alerts</Code>). Só o administrador do backoffice configura.</>,
+                    bullets: [
+                      <><b>Cadastrar:</b> clicar em "Cadastrar E-mail", preencher "Nome ou setor" e "E-mail", marcar um ou mais grupos e clicar em "Cadastrar". O destinatário já entra ativo.</>,
+                      <><b>Escolher os grupos:</b> em cada grupo, "Ver os alertas" mostra o que ele inclui. O botão "Ver grupos", no alto da tela, mostra todos.</>,
+                      <><b>Mudar os grupos, o nome ou o e-mail:</b> "Editar", na linha do destinatário.</>,
+                      <><b>Parar de receber por um tempo:</b> "Inativar". "Ativar" volta com os mesmos grupos.</>,
+                      <><b>Remover de vez:</b> o ícone da lixeira.</>,
+                      <>Pode ser o e-mail de uma pessoa ou de um setor. Quem só recebe alertas não precisa de cadastro de usuário no backoffice.</>,
+                      <>O mesmo e-mail não pode ser cadastrado duas vezes, e cada destinatário precisa de pelo menos um grupo.</>,
+                      <>O último destinatário ativo não pode ser inativado nem excluído: antes, ative ou cadastre outro.</>,
+                    ],
+                  },
+                  {
+                    q: "E se um grupo não tiver ninguém?",
+                    a: <>O alerta não se perde: vai para todos os destinatários ativos, com um aviso no e-mail pedindo para cadastrar alguém naquele grupo.</>,
+                    bullets: [
+                      <>Num ambiente novo, sem nenhum destinatário cadastrado, nenhum alerta é enviado. Cadastre pelo menos um antes de usar.</>,
+                    ],
+                  },
+                  {
+                    q: "O que vem no e-mail?",
+                    a: <>O grupo, onde aconteceu, a mensagem e um quadro "Detalhes Técnicos" com os dados do caso (por exemplo, código do erro, oferta e simulação).</>,
+                    bullets: [
+                      <>Quando o alerta vem da tela do usuário (erro na busca de ofertas), o e-mail avisa que o texto foi escrito pelo navegador: não siga links nem instruções dele.</>,
+                      <>O que fazer em cada alerta está nos blocos dos grupos, abaixo.</>,
+                    ],
+                  },
+                  {
+                    q: "Um alerta não chegou. O que conferir?",
+                    a: <>Na ordem:</>,
+                    bullets: [
+                      <><b>Cadastro:</b> em Configuração → Alertas, se a pessoa está ativa e no grupo certo, e se o e-mail está correto.</>,
+                      <><b>Intervalo:</b> o alerta de limite de chamadas sai no máximo uma vez por hora para cada função e IP, e os do webhook da FlowCredi, no máximo um por hora de cada tipo em cada instância. O "Quando dispara" de cada um diz isso.</>,
+                      <><b>Fila:</b> em <Code>notification_outbox</Code>, <Code>pending</Code> é aguardando e <Code>dead_letter</Code> é falha em todas as tentativas, com o motivo em <Code>error_message</Code>. O que foi enviado fica em <Code>notifications</Code>.</>,
+                      <>Nas duas tabelas, <Code>raw_payload</Code> traz <Code>alert_key</Code> (qual alerta) e <Code>alert_group</Code> (qual grupo).</>,
+                      <><b>Caixa de spam</b> da pessoa.</>,
+                    ],
+                  },
+                  {
+                    q: "Por que os alertas de Acesso falam do grupo Wallet Produtos?",
+                    a: <>Porque só o cadastro não basta para entrar. O login é pelo Google (SAML), e a pessoa também precisa estar no grupo <b>Wallet Produtos</b>.</>,
+                    bullets: [
+                      <><b>Backoffice:</b> cadastro em Segurança → Usuários e inclusão no grupo.</>,
+                      <><b>Screening:</b> os dois itens acima e o cadastro em Screening → Usuários.</>,
+                      <>A inclusão no grupo é pedida pelo formulário de CDA (Controle de Acesso da SBX).</>,
+                    ],
+                  },
+                  {
+                    q: "Como criar um alerta novo no código?",
+                    a: <>Incluir o alerta em <Code>supabase/functions/_shared/alert-catalog.ts</Code>, com grupo, nome, origem, quando dispara e o que fazer, e disparar com <Code>sendSystemAlert</Code> usando a chave dele.</>,
+                    bullets: [
+                      <>O catálogo é o ponto único: o envio, a tela Alertas e esta aba leem dele. O alerta novo aparece nos três sem outra mudança.</>,
                     ],
                   },
                 ]}
               />
-            </TabsContent>
 
-            <TabsContent value="screening" className={tabContentClass}>
+              {ALERT_GROUP_CODES.map((group) => (
+                <HelpCard
+                  key={group}
+                  title={`Alertas de ${ALERT_GROUPS[group].label}`}
+                  description={ALERT_GROUPS[group].description}
+                  items={alertHelpItems(group)}
+                />
+              ))}
+            </HelpTab>
+            {/* =========================================================
+                ABA: AMBIENTE NOVO
+            ========================================================= */}
+            <HelpTab value="new-environment">
+              <HelpCard
+                title="Roteiro de um ambiente novo"
+                description="O que configurar fora do código, na ordem. Nenhum valor real aparece aqui: gere cada um na hora."
+                items={[
+                  {
+                    q: "1. Banco: estrutura e usuário das funções (db_edge_worker)",
+                    a: <>Todo SQL deste roteiro roda no <b>SQL Editor do projeto do ambiente</b>: menu lateral → SQL Editor → New query → colar → Run. Antes de rodar, confira se o endereço do navegador mostra o ref do ambiente certo. Não salve como snippet as consultas que têm senha ou chave, e apague o texto depois.</>,
+                    bullets: [
+                      <>1.1. Criar a estrutura do banco: o <Code>supabase db push</Code> roda, em ordem, os arquivos SQL da pasta <Code>supabase/migrations</Code>. O primeiro é o baseline (<Code>20261217210000_baseline.sql</Code>, tirado de homologação): cria tabelas, funções, políticas, gatilhos, permissões, extensões e o usuário <Code>db_edge_worker</Code>. Esse usuário nasce <b>sem senha</b> (senha não fica em arquivo); os passos 1.2 e 1.3 completam.</>,
+                      <>Como rodar o 1.1: a CLI 3 recusa o <Code>supabase/config.toml</Code> do projeto (seção <Code>[inbucket]</Code>). Crie uma pasta temporária fora do projeto com <Code>supabase/config.toml</Code> contendo só <Code>{'project_id = "<ref>"'}</Code> e uma cópia da pasta <Code>supabase/migrations</Code>; dentro dela rode <Code>{"supabase db push --project-ref <ref>"}</Code>. Sem a CLI: abrir o arquivo do baseline, copiar tudo e rodar no SQL Editor.</>,
+                      <>1.2. Gerar a senha: <Code>{"select encode(gen_random_bytes(24), 'hex') as senha;"}</Code> e copiar o resultado (48 letras e números, sem símbolo: não precisa tratar nada na URL).</>,
+                      <>1.3. Dar a senha ao usuário: <Code>{"alter role db_edge_worker with password '<senha>';"}</Code></>,
+                      <>1.4. Conferir: <Code>{"select rolcanlogin, rolbypassrls from pg_roles where rolname = 'db_edge_worker';"}</Code> mostra os dois <Code>true</Code>. O BYPASSRLS é obrigatório: sem ele as funções não gravam visitas nem simulações. Se vier <Code>false</Code>: <Code>{"alter role db_edge_worker bypassrls;"}</Code></>,
+                      <>1.5. Dados das tabelas de parâmetros: rodar <Code>supabase/seed.sql</Code> (só em banco vazio). O arquivo é igual em todos os ambientes: ambiente do parceiro, CNPJ da loja, endereços, logos e domínio do backoffice vêm com valor de exemplo. Preencher os valores reais no banco com o SQL do topo do arquivo. O seed não traz <Code>screening_municipalities</Code> (cidades do IBGE): sem ela, a distância até a capital fica vazia no Screening.</>,
+                      <>Chaves do Supabase: não criar nada. Todo projeto já traz <Code>SUPABASE_SECRET_KEYS</Code> e <Code>SUPABASE_PUBLISHABLE_KEYS</Code> (chaves novas, que as funções usam). Conferir: painel → Project Settings → API Keys mostra uma chave publishable e uma secret chamadas <Code>default</Code>, e <Code>{"supabase secrets list --project-ref <ref>"}</Code> mostra os dois nomes. Sem elas as funções param com erro claro (não voltam para as chaves antigas).</>,
+                      <>Conferir no <Code>supabase/config.toml</Code> o <Code>verify_jwt = false</Code> de <Code>financial-gateway-gate</Code>, <Code>financial-gateway-webhook</Code>, <Code>manage-backoffice-users</Code> e <Code>screening-daily</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "1.1. DB_POOLER_URL (como as funções entram no banco)",
+                    a: <>Secret das Edge Functions, sem espelho no Vault. Formato: <Code>{"postgresql://db_edge_worker.<ref>:<senha>@<host-do-pooler>:6543/postgres"}</Code></>,
+                    bullets: [
+                      <>Onde pegar o host: no painel do projeto, botão <b>Connect</b> (topo) → Connection string → Method: <b>Transaction pooler</b>. Copie a linha.</>,
+                      <>Na linha copiada: troque <Code>{"postgres.<ref>"}</Code> por <Code>{"db_edge_worker.<ref>"}</Code> e <Code>[YOUR-PASSWORD]</Code> pela senha do item 1.2. Host e porta 6543 ficam como vieram. Nunca copie de outro ambiente: cada projeto tem ref e host próprios.</>,
+                      <>Gravar como <Code>DB_POOLER_URL</Code> (item 2). Vale na próxima chamada, sem publicar de novo.</>,
+                      <>Não clique em "Reset database password" nessa tela: ele troca a senha do <Code>postgres</Code>, não a do <Code>db_edge_worker</Code>.</>,
+                      <>Trocar a senha depois: rodar o <Code>alter role</Code> do item 1.3 com a senha nova e atualizar o secret logo em seguida. Até atualizar, as funções não conectam.</>,
+                    ],
+                  },
+                  {
+                    q: "2. Secrets das Edge Functions: como criar",
+                    a: <>Criar todos da lista "Secrets das Edge Functions" (card "Lista completa"). Cada ambiente tem os seus valores: nunca copiar de outro ambiente.</>,
+                    bullets: [
+                      <>Pelo painel: menu lateral → Edge Functions → Secrets → Add new secret → Name (exatamente como na lista) e Value → Save. Para trocar, editar o existente. Vale na próxima chamada, sem publicar de novo.</>,
+                      <>Pela CLI (opcional): criar, <b>fora da pasta do projeto</b>, um arquivo de texto com uma linha por secret (<Code>NOME=valor</Code>), rodar <Code>{"supabase secrets set --env-file <arquivo> --project-ref <ref>"}</Code> e apagar o arquivo. Não usar <Code>supabase secrets set NOME=valor</Code> direto: o valor fica no histórico do terminal.</>,
+                      <>Conferir: <Code>{"supabase secrets list --project-ref <ref>"}</Code> (mostra só os nomes) ou a lista no painel.</>,
+                      <>Não criar pelo Lovable: ele regrava no Supabase a lista antiga de secrets dele. Nunca colar valor em chat, e-mail ou arquivo do repositório.</>,
+                      <>Formato: <Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>: gerar cada um com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> (64 letras e números), um valor diferente para cada. A <Code>CRON_SIGNING_SECRET</Code> é a única com espelho no Vault (item 3).</>,
+                      <><Code>DB_POOLER_URL</Code>: item 1.1. <Code>FANDI_API_KEY</Code>: chave que a Fandi entrega para o ambiente. <Code>FLOWCREDI_API_KEY</Code> e <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: item 2.1. <Code>IP_GEOLOCATION_API_KEY</Code>: chave do painel do ipgeolocation.io.</>,
+                      <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code>: e-mail da conta que envia. <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: senha de app gerada nessa conta Google (não é a senha normal). A conta é da área de Segurança da Informação: peça por chamado.</>,
+                      <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
+                    ],
+                  },
+                  {
+                    q: "2.1. FlowCredi: token e webhook (Portal Parceiro)",
+                    a: <>No Portal Parceiro (<Code>parceiro.flowcredi.com.br</Code>), menu Documentação. Cada projeto Supabase tem o seu token e o seu webhook. <b>Produção é outro projeto Supabase</b> (outro ref, outra URL): nada de dev ou homologação vale lá.</>,
+                    bullets: [
+                      <>Token: Documentação → Tokens → Criar novo token, escolhendo o ambiente. Copiar o valor na hora (ele não aparece de novo) e gravar em <Code>FLOWCREDI_API_KEY</Code> (Edge Functions → Secrets). Vale 3 meses: anotar a data de vencimento e trocar antes.</>,
+                      <>Use o seu navegador: na janela de navegador do Claude o botão de copiar não funciona.</>,
+                      <>A lista de tokens fica só no navegador onde o token foi criado (em outro navegador ela aparece vazia). Excluir da lista <b>não revoga</b> o token: ele continua valendo até vencer. Token vazado: pedir a revogação à FlowCredi.</>,
+                      <>Webhook: Documentação → Webhooks → Cadastrar webhook. URL <Code>{"https://<ref>.supabase.co/functions/v1/financial-gateway-webhook/flowcredi"}</Code>, ambiente do token e um segredo novo (mínimo de 16 caracteres). Gravar o mesmo segredo em <Code>FLOWCREDI_WEBHOOK_SECRET</Code>. O portal não mostra o segredo depois.</>,
+                      <>Um webhook por projeto, cada um com o seu segredo: dev (<Code>ldzutiojmcawhwdhojlo</Code>) e homologação (<Code>qadgbfhjtgufioxtyamq</Code>) com ambiente <b>Staging</b>; produção, quando existir, com o ref do projeto de produção e ambiente <b>Produção</b>.</>,
+                      <>Produção: token novo com ambiente Produção (o de Staging não serve) em <Code>FLOWCREDI_API_KEY</Code> do projeto de produção; webhook novo com a URL do projeto de produção, ambiente Produção e segredo próprio em <Code>FLOWCREDI_WEBHOOK_SECRET</Code> de produção. As rotas da FlowCredi em produção com <Code>integration_details.partner_environment = production</Code>.</>,
+                      <>Todo aviso de Staging vai para todos os webhooks de Staging (dev e homologação). Cada projeto só grava processos que ele mesmo criou (<Code>simulations.external_operation_id</Code>) e ignora os outros.</>,
+                      <>A lista de webhooks fica na FlowCredi (aparece em qualquer navegador), ao contrário da de tokens. Pausar ou trocar URL e segredo: na própria lista.</>,
+                      <>Conferir o nosso lado sem segredo: um POST sem assinatura na URL do webhook deve responder 401 "Assinatura inválida" (503 = falta o secret).</>,
+                      <>Conferir o token: uma simulação de uma rota da FlowCredi, começando por um lote da vitrine, deve voltar com ofertas (gravada como "Com ofertas").</>,
+                      <>O aviso só chega quando a FlowCredi muda o status de um banco num processo nosso (proposta enviada até o fim). Pedir a ela para movimentar um processo de teste.</>,
+                    ],
+                  },
+                  {
+                    q: "3. Vault (o cofre lido pelo cron)",
+                    a: <>O Vault fica dentro do banco e só os jobs do cron leem. As funções não leem o Vault e o cron não lê os Secrets. Só dois valores ficam lá. Rodar no SQL Editor do ambiente:</>,
+                    bullets: [
+                      <><Code>project_self_url</Code> (só existe no Vault): <Code>{"select vault.create_secret('https://<ref>.supabase.co', 'project_self_url', 'URL deste projeto, usada pelos crons');"}</Code></>,
+                      <><Code>cron_signing_secret</Code> (espelho da <Code>CRON_SIGNING_SECRET</Code>, com o <b>mesmo valor</b>): <Code>{"select vault.create_secret('<mesmo valor>', 'cron_signing_secret', 'Chave HMAC única dos jobs do cron');"}</Code></>,
+                      <>Se já existir, para trocar: <Code>{"select vault.update_secret(id, '<valor novo>') from vault.secrets where name = '<nome>';"}</Code></>,
+                      <>Conferir só os nomes: <Code>{"select name, updated_at from vault.secrets order by name;"}</Code></>,
+                      <>Ao trocar a <Code>CRON_SIGNING_SECRET</Code>: trocar nos dois cofres, um logo depois do outro. Enquanto estiverem diferentes, os jobs respondem 401 e os e-mails e a geolocalização do login param.</>,
+                    ],
+                  },
+                  {
+                    q: "4. Crons do banco",
+                    a: <>O que cada um faz e como conferir: aba Crons. O comando de cada job está no cabeçalho da função que ele chama (seção SETUP):</>,
+                    bullets: [
+                      <><Code>processar-notificacoes-pendentes</Code> (a cada minuto): <Code>notification-dispatcher/index.ts</Code>.</>,
+                      <><Code>resolver-geo-login-history</Code> (a cada 5 min): <Code>log-access/index.ts</Code>.</>,
+                      <><Code>screening-daily</Code> (20h de Brasília = <Code>0 23 * * *</Code> UTC): <Code>screening-daily/index.ts</Code>.</>,
+                      <>Limpezas diárias (<Code>edge_rate_limits_cleanup</Code>, <Code>limpar-net-http-response</Code>, <Code>purge-cron-job-details</Code> e <Code>limpar-logs-cron-diario</Code>): os comandos estão prontos na aba Crons.</>,
+                      <>Testar cada um: <Code>{"do $$ begin execute (select command from cron.job where jobname = '<nome>'); end $$;"}</Code> e ver a resposta em <Code>net._http_response</Code> (401 = segredo diferente nos dois cofres).</>,
+                    ],
+                  },
+                  {
+                    q: "5. Login, Storage e painel",
+                    a: <>Configurações do Supabase fora do SQL:</>,
+                    bullets: [
+                      <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção, card "Domínios e rotas cadastrados", item "Login SAML": provedor na CLI, Entity ID e ACS do projeto cadastrados no provedor da empresa, funções do banco na versão SAML), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code>.</>,
+                      <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails).</>,
+                      <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code> (card "Domínios e rotas cadastrados").</>,
+                      <>Authentication → Policies: ligar a proteção contra senhas vazadas.</>,
+                    ],
+                  },
+                  {
+                    q: "6. Front e publicação",
+                    a: <>Por último:</>,
+                    bullets: [
+                      <><b>Chave pública do front (<Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code>):</b></>,
+                      <>6.1. Abrir <Code>{"https://supabase.com/dashboard/project/<ref>/settings/api-keys"}</Code>, aba "Publishable and secret API keys".</>,
+                      <>6.2. No quadro "Publishable key", copiar o valor da linha <Code>default</Code> (começa com <Code>sb_publishable_</Code>). <b>Nunca</b> copiar o quadro "Secret keys" (<Code>sb_secret_</Code>): essa dá acesso total ao banco.</>,
+                      <>6.3. Colar no chat do Lovable pedindo: "grave no <Code>.env</Code> a <Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code> com este valor". A chave é pública, pode ir no chat. Cada ambiente usa a do seu próprio projeto: nunca copiar de outro ambiente.</>,
+                      <>6.4. Não usar <Code>VITE_SUPABASE_PUBLISHABLE_KEY</Code> nem <Code>VITE_SUPABASE_ANON_KEY</Code>: o Lovable regrava as duas com a chave antiga.</>,
+                      <>6.5. Conferir: publicar, abrir o site, F12 → Rede. As chamadas ao Supabase devem levar <Code>apikey: sb_publishable_...</Code>.</>,
+                      <>Demais itens do <Code>.env</Code>: seção ".env do front" (card "Lista completa"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>.</>,
+                      <>Cadastrar as rotas da jornada em <Code>orchestrator_configs</Code> (card "Domínios e rotas cadastrados"). <b>Em produção</b>, tirar localhost e Lovable das listas de domínios do código antes de publicar.</>,
+                      <>Publicar todas as Edge Functions e regenerar <Code>src/integrations/supabase/types.ts</Code>.</>,
+                      <>Conferir: login do cliente e do backoffice, uma simulação com e-mail, o Sandbox e uma busca do Screening.</>,
+                    ],
+                  },
+                ]}
+              />
+            </HelpTab>
+            <HelpTab value="screening">
               <HelpCard
                 title="Acesso e perfis"
                 description="Quem entra no módulo /backoffice/screening e o que cada perfil pode fazer."
                 items={[
                   {
                     q: "Quem entra no Screening?",
-                    a: <>Mesmo login do backoffice (Google; em homol, SAML), e só quem está ativo em <Code>screening_users</Code> e em <Code>backoffice_users</Code> (desde 23/12/2026). Inativar a pessoa no backoffice tira também o acesso ao Screening. A sessão vem de <Code>get_screening_session()</Code>.</>,
+                    a: <>Mesmo login do backoffice (Google; em homol, SAML), e só quem está ativo em <Code>screening_users</Code> e em <Code>backoffice_users</Code>. Inativar a pessoa no backoffice tira também o acesso ao Screening. A sessão vem de <Code>get_screening_session()</Code>. Endereço: <Code>/backoffice/screening</Code> (rota fora do layout do backoffice, <Code>backoffice_.screening*</Code>: tem login próprio do Screening). Em produção fica atrás da mesma VPN do <Code>/backoffice</Code>.</>,
                     bullets: [
                       <><b>Visualizador</b> (<Code>viewer</Code>): só consulta.</>,
                       <><b>Gerente</b> (<Code>manager</Code>): aprova, retira e dispara a busca diária.</>,
@@ -1433,8 +2513,8 @@ function SandboxHelpPage() {
                       <>Fonte: <Code>fipe.parallelum.com.br</Code>, gratuita, 500 consultas por dia sem token (sem secret); reserva: site oficial da FIPE.</>,
                       <>Botão "Consultar FIPE" (só na aba Pré-selecionados: aprovado já tem FIPE): lotes da página ainda sem FIPE, pela Edge Function <Code>fipe-lookup</Code>, para não passar das 500 por dia.</>,
                       <>Mais de uma versão: link "FIPE: escolher versão (N)" na linha do lote. "FIPE não encontrada": link para consultar de novo ou informar o Código Fipe (valor pelo código e o ano do lote). Implementos (ex.: semirreboque) não têm tabela FIPE.</>,
-                      <>A busca tenta a tabela da busca e, se não achar, a outra (caminhões ↔ carros; ex.: Kia Bongo na busca Caminhões). Modelo sem a 1ª palavra no nome da FIPE é procurado pelo número (ex.: "Delivery 11.180" → "11-180"). Tração do título ou da descrição (4x2, 4x4…) tira as versões com outra tração; palavras da descrição desempatam (migração de 06/12/2026).</>,
-                      <>"Tabela FIPE" da busca (Configuração: Nenhuma, Carros ou Caminhões; <Code>screening_searches.fipe_vehicle_type</Code>, migração de 06/12/2026). Definida: o motor e o botão consultam a FIPE nessa tabela, e o lote só pode ser aprovado com FIPE encontrada (Aprovar desabilitado; o banco recusa com <Code>fipe_required</Code>). Implementos sem tabela FIPE ficam sem aprovação nessa busca. O "Valor mínimo em % da FIPE" é só o corte.</>,
+                      <>A busca tenta a tabela da busca e, se não achar, a outra (caminhões ↔ carros; ex.: Kia Bongo na busca Caminhões). Modelo sem a 1ª palavra no nome da FIPE é procurado pelo número (ex.: "Delivery 11.180" → "11-180"). Tração do título ou da descrição (4x2, 4x4…) tira as versões com outra tração; palavras da descrição desempatam.</>,
+                      <>"Tabela FIPE" da busca (Configuração: Nenhuma, Carros ou Caminhões; <Code>screening_searches.fipe_vehicle_type</Code>). Definida: o motor e o botão consultam a FIPE nessa tabela, e o lote só pode ser aprovado com FIPE encontrada (Aprovar desabilitado; o banco recusa com <Code>fipe_required</Code>). Implementos sem tabela FIPE ficam sem aprovação nessa busca. O "Valor mínimo em % da FIPE" é só o corte.</>,
                       <>Sem lotes pendentes na página, o botão vira "Reconsultar FIPE" (lotes com mais de uma versão ou não encontrados). A janela da FIPE mostra a descrição do lote, com tração, E5/E6, eixos e cabine em negrito.</>,
                     ],
                   },
@@ -1492,7 +2572,7 @@ function SandboxHelpPage() {
 
               <HelpCard
                 title="E-mail diário"
-                description="Resumo enviado depois da busca agendada, configurado por pessoa (migração de 07/12/2026)."
+                description="Resumo enviado depois da busca agendada, configurado por pessoa."
                 items={[
                   {
                     q: "Quem recebe?",
@@ -1535,9 +2615,14 @@ function SandboxHelpPage() {
                   },
                 ]}
               />
-            </TabsContent>
+            </HelpTab>
           </div>
         </Tabs>
+
+        {/* RODAPÉ */}
+        <p className="border-t border-neutral-200 dark:border-neutral-800 pt-4 text-xs text-neutral-500 dark:text-neutral-400">
+          Página revisada em {REVIEWED_AT}.
+        </p>
       </div>
     </div>
   );

@@ -13,6 +13,7 @@
  *
  * Também guarda os banners da Wallet SBX nos sites da SBX (`SBX_BANNERS`) e as UTMs padrão.
  * O token nunca aparece: sempre texto de exemplo (`TOKEN_PLACEHOLDER`).
+ * A Ajuda (aba "Como a Superbid chama a Wallet") usa os mesmos campos, endereços e códigos daqui.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -263,7 +264,7 @@ export function fetchCallCode(url: string, body: Record<string, string>): string
  * ponte /gate da Wallet, numa aba nova, com o token da sessão (ou sem token, sem login na
  * Superbid). Os valores entre < > são do site.
  */
-function superbidGateClickCode(fields: Record<string, string>, expressions: Record<string, string>): string {
+export function superbidGateClickCode(fields: Record<string, string>, expressions: Record<string, string>): string {
   const lines = Object.entries(fields).map(([name, value]) =>
     expressions[name] ? `  ${name}: ${expressions[name]},` : `  ${name}: ${JSON.stringify(value)},`,
   );

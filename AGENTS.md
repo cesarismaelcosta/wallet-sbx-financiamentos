@@ -338,8 +338,9 @@ Regras:
   `financial-gateway-gate`) dispara o alerta no servidor; a tela não envia, porque
   `notification-system-message` exige sessão sbX e recusaria (401).
 - **Grupos de alerta** (`_shared/alert-catalog.ts`): Acesso, Integração, Operação e Segurança. Todo alerta novo
-  entra nesse catálogo com o seu grupo; o envio e a tela `/backoffice/alerts` leem dele, e a chave é obrigatória em
-  `sendSystemAlert`. Vai só para os destinatários ativos do grupo (`notification_alert_recipients.alert_categories`);
+  entra nesse catálogo com o seu grupo e o que fazer ao receber (`action`); o envio, a tela `/backoffice/alerts` e a
+  aba Alertas da Ajuda do Sandbox leem dele, e a chave é obrigatória em `sendSystemAlert`. Vai só para os
+  destinatários ativos do grupo (`notification_alert_recipients.alert_categories`);
   grupo sem ninguém ativo → todos os ativos, com aviso no e-mail. Quem define o grupo é o servidor, nunca o navegador.
 - Alerta de rate limit: no máximo um por hora para cada função e IP (RPC `claim_rate_limit_alert`).
 - Entrar no Screening exige cadastro no backoffice, e entrar no backoffice exige o grupo **Wallet Produtos** (Google
