@@ -33,9 +33,9 @@ export function buildSigninRedirect(currentPath: string): string {
 /**
  * Domínios de parceiros que podem postar na ponte `/gate` (inclui subdomínios,
  * ex.: www.superbid.net). O próprio app não entra aqui: a ponte aceita o domínio
- * em que está rodando (dev, homol, produção) automaticamente.
+ * em que está rodando (dev, homol, produção) automaticamente. Lista única do app e das funções.
  */
-export const PARTNER_ORIGIN_DOMAINS = ["superbid.net"];
+export { PARTNER_DOMAINS as PARTNER_ORIGIN_DOMAINS } from "../../supabase/functions/_shared/allowed-domains";
 
 /**
  * Login e cadastro da conta na Superbid (páginas da própria Superbid, abertas em outra aba):

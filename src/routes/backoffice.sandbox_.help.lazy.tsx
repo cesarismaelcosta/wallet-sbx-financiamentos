@@ -34,7 +34,7 @@
  *   `_shared/alert-catalog.ts`), Integrações externas, Crons e Como a Superbid chama a Wallet.
  *   Blocos de Cartão, Fandi e FlowCredi (aba Orquestrador e parceiros): simulação, o que fica em
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
- *   Checklist de endereços, `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 do roteiro.
+ *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 do roteiro.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -1074,7 +1074,7 @@ PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
                     a: <>Não tem secret nossa: cada pessoa entra com o próprio usuário da Superbid, pelo cliente público <Code>platform-client</Code> (PKCE).</>,
                     bullets: [
                       <>O token fica só na aba do navegador e nunca é gravado no banco.</>,
-                      <>Endereço de volta do login: <Code>{"https://<domínio do ambiente>/backoffice/screening/superbid-callback"}</Code>.</>,
+                      <>Endereço de volta do login: <Code>{"https://<domínio do ambiente>/backoffice/screening/superbid-callback"}</Code>. O domínio precisa estar em <Code>_shared/allowed-domains.ts</Code>; fora da lista, o login é recusado (<Code>invalid_payload</Code>).</>,
                       <>Em homologação esse endereço foi aceito sem cadastro. Se num ambiente novo o login acusar endereço de volta inválido (<Code>redirect_uri</Code>), peça à equipe da Superbid que cuida do Keycloak para liberá-lo no <Code>platform-client</Code>.</>,
                     ],
                   },
@@ -1615,7 +1615,7 @@ $$);`} />,
                     q: "Como o CORS e as comparações de segredo são protegidos?",
                     a: <>Em <Code>_shared/security.ts</Code> e <Code>server.ts</Code>:</>,
                     bullets: [
-                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista de domínios aceitos (<Code>superbid.net</Code> e <Code>sbxos.com</Code>, o domínio de produção da Wallet; Lovable só fora de produção; localhost só no projeto de dev) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
+                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista única de domínios (<Code>_shared/allowed-domains.ts</Code>: <Code>superbid.net</Code> e <Code>sbxos.com</Code>, o domínio de produção da Wallet; Lovable só fora de produção; localhost só no projeto de dev) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
                       <><Code>getSafeRedirectUrl()</Code> reduz a caminho interno qualquer endereço de fora da lista (evita redirecionamento para site externo).</>,
                       <>Segredos e assinaturas são comparados com <Code>safeCompare()</Code>, em tempo constante, para o tempo de resposta não revelar a chave.</>,
                     ],
@@ -1788,7 +1788,7 @@ $$);`} />,
                     q: "Configurações nos Secrets (não são segredo)",
                     a: <>Ficam no mesmo cofre, mas o valor pode ser visto:</>,
                     bullets: [
-                      <><Code>FRONTEND_URL</Code>: endereço do front (sem barra no fim). Usado pelo <Code>financial-gateway-gate</Code> (origem permitida e redirecionamento) e pelos links dos e-mails de acesso ao backoffice. <b>Obrigatória em produção:</b> é ela que tira o Lovable dos domínios aceitos (<Code>_shared/security.ts</Code>). Em dev e homologação é opcional: sem ela, o gate usa as outras origens e os e-mails saem sem link. Tem que ser exatamente o domínio do front do ambiente.</>,
+                      <><Code>FRONTEND_URL</Code>: endereço do front (sem barra no fim). Usado pelo <Code>financial-gateway-gate</Code> (origem permitida e redirecionamento) e pelos links dos e-mails de acesso ao backoffice. <b>Obrigatória em produção:</b> é ela que tira o Lovable dos domínios aceitos (<Code>_shared/allowed-domains.ts</Code>). Em dev e homologação é opcional: sem ela, o gate usa as outras origens e os e-mails saem sem link. Tem que ser exatamente o domínio do front do ambiente.</>,
                       <><Code>DEBUG_MODE</Code>: liga os logs detalhados (<Code>_shared/logger.ts</Code>). Desligado em produção.</>,
                     ],
                   },
@@ -1817,7 +1817,7 @@ $$);`} />,
                       <><b>Se esquecer em produção:</b> o cliente real vê a escolha de ambiente no login e pode entrar no staging da Superbid.</>,
                       <><b>Como preencher:</b> no <Code>.env</Code> do front, <Code>VITE_SBX_ENVIRONMENT=production</Code>, e publicar de novo, porque é lida no build.</>,
                       <><b>Como conferir:</b> numa aba anônima, abra <Code>/accounts/signin</Code>; no Screening, abra a janela que entra no Webdesk. A escolha de ambiente aparece em dev e homologação e nunca em produção.</>,
-                      <><b>Atenção:</b> um link do login com <Code>?env=staging</Code> usa staging mesmo com a variável preenchida.</>,
+                      <><b>Link do login com <Code>?env=</Code>:</b> <Code>/accounts/signin?env=staging</Code> abre o login em staging só sem a variável. Com ela preenchida, o <Code>?env=</Code> é ignorado. A trava é da tela: a Edge Function <Code>sbx-auth</Code> continua aceitando os dois ambientes.</>,
                       <>O Sandbox sempre pergunta o ambiente, de propósito: é a ferramenta de teste.</>,
                     ],
                   },
@@ -1830,13 +1830,16 @@ $$);`} />,
                 items={[
                   {
                     q: "Quais domínios o código aceita?",
-                    a: <>São quatro listas. Os domínios do Lovable (<Code>lovable.app</Code>, <Code>lovableproject.com</Code> e <Code>lovable.dev</Code>) saem sozinhos em produção. <b>Homologação e produção não aceitam localhost; só o projeto de dev aceita</b>, com <Code>localhost</Code> e <Code>127.0.0.1</Code> nas duas primeiras listas:</>,
+                    a: <>Uma lista só, em <Code>supabase/functions/_shared/allowed-domains.ts</Code>, lida pelo site (React) e pelas Edge Functions. O arquivo não separa por ambiente: o app descobre se está em produção pelo próprio endereço. Os domínios aceitos (com os subdomínios):</>,
                     bullets: [
-                      <><Code>supabase/functions/_shared/security.ts</Code>: quem pode chamar as funções pelo navegador (CORS) e para onde elas podem redirecionar. <Code>CORPORATE_DOMAIN_SUFFIXES</Code> (<Code>superbid.net</Code> e <Code>sbxos.com</Code>) vale sempre. <Code>DEV_DOMAIN_SUFFIXES</Code> só vale quando a secret <Code>FRONTEND_URL</Code> <b>não</b> é do domínio <Code>sbxos.com</Code>.</>,
-                      <><Code>src/routes/financialGatewayGate.tsx</Code>: para onde a página de erro do gate pode voltar. Mesmas listas (<Code>CORPORATE_RETURN_DOMAINS</Code> e <Code>DEV_RETURN_DOMAINS</Code>), decididas pelo endereço aberto no navegador. Só <Code>https</Code>; <Code>http</Code> só no localhost do projeto de dev.</>,
-                      <><Code>src/config/routes.ts</Code> (<Code>PARTNER_ORIGIN_DOMAINS</Code>) e <Code>financial-gateway-gate/index.ts</Code> (<Code>PARTNER_DOMAINS</Code>): quem pode postar na ponte <Code>/gate</Code>. Só <Code>superbid.net</Code>; o domínio do próprio app entra sozinho.</>,
+                      <><b>Empresa</b> (<Code>CORPORATE_DOMAIN_SUFFIXES</Code>): <Code>superbid.net</Code> e <Code>sbxos.com</Code>, em todos os ambientes.</>,
+                      <><b>Lovable</b> (<Code>DEV_DOMAIN_SUFFIXES</Code>): <Code>lovable.app</Code>, <Code>lovableproject.com</Code> e <Code>lovable.dev</Code>. Saem sozinhos em produção.</>,
+                      <><b>Computador do desenvolvedor:</b> <Code>localhost</Code> e <Code>127.0.0.1</Code> só existem na lista do repositório de dev, dentro de <Code>DEV_DOMAIN_SUFFIXES</Code>. Homologação e produção não aceitam. Não copie esse arquivo de um repositório para o outro.</>,
+                      <><b>Parceiro que posta na ponte <Code>/gate</Code></b> (<Code>PARTNER_DOMAINS</Code>): só <Code>superbid.net</Code>. O domínio do próprio app entra sozinho.</>,
+                      <><b>Quem usa:</b> <Code>_shared/security.ts</Code> (quem chama as funções pelo navegador e para onde elas redirecionam), <Code>financialGatewayGate.tsx</Code> (volta da página de erro do gate), <Code>screening-financing</Code> (volta do login da Superbid no Screening), <Code>config/routes.ts</Code> e <Code>financial-gateway-gate</Code> (parceiro).</>,
+                      <><b>Como o app sabe que é produção:</b> as funções, pela secret <Code>FRONTEND_URL</Code> em <Code>sbxos.com</Code>; o site, pelo endereço aberto no navegador. As duas voltas (gate e Screening) exigem <Code>https</Code>; <Code>http</Code>, só no localhost do projeto de dev.</>,
                       <><b>Em produção, <Code>FRONTEND_URL</Code> é obrigatória.</b> Sem ela, as funções continuam aceitando o Lovable, e qualquer pessoa pode publicar um site em <Code>*.lovable.app</Code>.</>,
-                      <><b>Produção em outro domínio</b> (que não seja <Code>sbxos.com</Code>): incluir o domínio nas duas listas corporativas e trocar o teste de produção nos dois arquivos (<Code>isProductionFrontend</Code> e <Code>onProductionDomain</Code>).</>,
+                      <><b>Domínio novo:</b> incluir só em <Code>allowed-domains.ts</Code> e publicar o site e todas as Edge Functions. Se for o domínio de produção (outro que não <Code>sbxos.com</Code>), trocar também <Code>PRODUCTION_DOMAIN</Code>, no mesmo arquivo.</>,
                     ],
                   },
                   {
@@ -1854,14 +1857,14 @@ $$);`} />,
                           [<><Code>.env</Code>: <Code>VITE_SUPABASE_URL</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code></>, <>O projeto Supabase do ambiente.</>, <>O app grava e lê no banco de outro ambiente.</>],
                           [<><Code>src/lib/sandbox-call-guides.ts</Code>: <Code>PRODUCTION_ORIGIN</Code></>, <>O endereço de produção, igual em todos os ambientes.</>, <>O "ver código" do Sandbox e a aba "Como a Superbid chama a Wallet" ensinam o endereço errado.</>],
                           [<><Code>canonical</Code> em <Code>produtos.tsx</Code>, <Code>financiamentos.tsx</Code>, <Code>parcelamento.tsx</Code>, <Code>emprestimos.tsx</Code>, <Code>seguros.tsx</Code> e <Code>sbxpay.tsx</Code></>, <>O endereço de produção, igual em todos os ambientes.</>, <>O Google indexa o endereço antigo.</>],
-                          [<><Code>financialGatewayGate.tsx</Code> e <Code>config/routes.ts</Code></>, <>Só se o domínio de produção ou o do parceiro mudar (pergunta anterior).</>, <>A página de erro não volta para a origem, ou a ponte recusa a chamada.</>],
+                          [<><Code>_shared/allowed-domains.ts</Code> (o mesmo arquivo das Edge Functions)</>, <>Só se o domínio do front não estiver na lista, ou se o de produção ou o do parceiro mudar (pergunta anterior). Em dev, conferir o <Code>localhost</Code>.</>, <>A página de erro não volta para a origem, ou a ponte recusa a chamada.</>],
                         ]}
                       />
                       <HelpTable
                         head={["Edge Functions", "O que colocar", "Se esquecer"]}
                         rows={[
                           [<>Secret <Code>FRONTEND_URL</Code></>, <><Code>{"https://<domínio do front>"}</Code>, sem barra no fim.</>, <>Os e-mails de acesso saem sem link e, em produção, o Lovable continua aceito.</>],
-                          [<><Code>_shared/security.ts</Code> e <Code>financial-gateway-gate/index.ts</Code></>, <>Só se o domínio de produção ou o do parceiro mudar.</>, <>O navegador bloqueia as chamadas do app (CORS).</>],
+                          [<><Code>_shared/allowed-domains.ts</Code></>, <>O mesmo do quadro acima. Depois de mudar, publicar todas as funções.</>, <>O navegador bloqueia as chamadas do app (CORS), e o Screening não entra no Webdesk.</>],
                         ]}
                       />
                       <HelpTable
@@ -2151,7 +2154,7 @@ $$);`} />,
                       <>Só grava quando o quadro dos bancos muda (status, etapa, valores, taxas, proposta; a hora sozinha não conta): uma linha em <Code>simulation_updates</Code> e o status da simulação. Dois avisos ao mesmo tempo do mesmo processo são feitos um de cada vez. Erros vão ao log com <Code>logError</Code>.</>,
                       <>Consulta a Process Bank API no ambiente gravado na própria simulação (<Code>raw_payload.partner_environment</Code>, gravado no envio). Sem o campo: produção. A etapa do status vem de <Code>STAGE_OF_STATUS</Code> (<Code>_shared/types.ts</Code>). O webhook só lê e grava <Code>simulations</Code> e <Code>simulation_updates</Code>: o <Code>db_edge_worker</Code> não pode ler <Code>orchestrator_configs</Code> nem <Code>status_types</Code>.</>,
                       <>A FlowCredi manda o aviso a todos os webhooks cadastrados (dev e homologação). O ambiente onde a simulação não existe responde 200 e ignora.</>,
-                      <>De-para do status de cada banco: tabela <Code>result_partner_types</Code> (<Code>partner_id</Code> 3, <Code>description</Code> = código da FlowCredi). Cadastrados os 12 status que a FlowCredi informou: NAO_ENVIADO, ENVIANDO, ENVIADO e AGUARDANDO_RETORNO → Enviado; EM_ANALISE, PENDENTE e APROVADO_CONDICIONAL → Em análise; PRE_APROVADO → Pré-aprovado; APROVADO → Aprovada; REPROVADO → Recusada; CANCELADO → Cancelada; ERRO → Falha. Código sem linha na tabela não conta para o status e gera alerta interno por e-mail ("status de banco sem de-para"); basta cadastrar a linha, sem mudar código. O id da linha que decidiu o status vai em <Code>result_partner_id</Code>.</>,
+                      <>De-para do status de cada banco: tabela <Code>result_partner_types</Code> (<Code>partner_id</Code> 3, <Code>description</Code> = código da FlowCredi). Cadastrados os 12 status que a FlowCredi informou: NAO_ENVIADO, ENVIANDO, ENVIADO e AGUARDANDO_RETORNO → Enviado; EM_ANALISE e APROVADO_CONDICIONAL → Em análise; PENDENTE → Com pendência (o banco apontou uma pendência na proposta, por exemplo de documentação; a FlowCredi não informa os tipos); PRE_APROVADO → Pré-aprovado; APROVADO → Aprovada; REPROVADO → Recusada; CANCELADO → Cancelada; ERRO → Falha. Código sem linha na tabela não conta para o status e gera alerta interno por e-mail ("status de banco sem de-para"); basta cadastrar a linha, sem mudar código. O id da linha que decidiu o status vai em <Code>result_partner_id</Code>.</>,
                       <>Status da simulação = o mais avançado entre os bancos com de-para (ex.: um banco aprovado e outro com erro → Aprovada). Regra nossa: a FlowCredi mandou a lista de status, mas não define qual banco prevalece. Empate (ex.: dois aprovados): o de maior prazo e, nele, a menor taxa de juros; na simulação, a condição principal gravada segue a mesma regra. Provisório: o critério pedido é o CET, que a FlowCredi não informa em nenhuma API. Nenhum banco com de-para → a simulação fica com o status que tinha. A etapa da FlowCredi (<Code>stage</Code>) não é usada: a nossa etapa sai do nosso status.</>,
                       <>Retorno por banco: o detalhe da simulação (backoffice) mostra o quadro <b>Retorno dos bancos</b> com o último aviso: banco, <b>Status</b> (o nosso, pelo de-para <Code>result_partner_types</Code> → <Code>status_types</Code>, mesmo padrão da Fandi; código sem de-para → "Sem de-para"), <b>Status/Etapa parceiro</b> (o que a FlowCredi mandou, ex. APROVADO/PRE_ANALISE), valor aprovado, prazo, taxa, nº da proposta no banco, atualizado em e a caixa <b>Retorno do Parceiro / Motivo</b> (igual à Fandi). A tradução é feita na tela. O webhook grava a resposta inteira de cada banco e o aviso inteiro, sem segredos (<Code>raw_payload.event</Code>). Vem de <Code>simulation_updates.simulation_details.banks</Code>, que <Code>get_backoffice_simulation_details</Code> devolve no histórico (o de-para da FlowCredi está no <Code>seed.sql</Code>). Sem logo: a FlowCredi devolve bancos que não estão em <Code>financial_institutions</Code>.</>,
                     ],
@@ -2463,7 +2466,7 @@ $$);`} />,
                       <>Formato: <Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>: gerar cada um com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> (64 letras e números), um valor diferente para cada. A <Code>CRON_SIGNING_SECRET</Code> é a única com espelho no Vault (item 3).</>,
                       <><Code>DB_POOLER_URL</Code>: item 1.1. <Code>FANDI_API_KEY</Code>: chave que a Fandi entrega para o ambiente. <Code>FLOWCREDI_API_KEY</Code> e <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: item 2.1. <Code>IP_GEOLOCATION_API_KEY</Code>: item 2.2.</>,
                       <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: item 2.3.</>,
-                      <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <b>Obrigatória em produção:</b> é ela que tira o Lovable dos domínios aceitos. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
+                      <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <b>Obrigatória em produção:</b> é ela que tira o Lovable dos domínios aceitos. O domínio precisa estar em <Code>_shared/allowed-domains.ts</Code>; se não estiver, inclua antes de publicar o site e as funções. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
                     ],
                   },
                   {
@@ -2506,7 +2509,7 @@ $$);`} />,
                     q: "2.4. Webdesk da Superbid: login do Screening",
                     a: <>Sem secret nossa: cada pessoa usa o próprio usuário da Superbid, pelo Keycloak dela (realm <Code>sbws</Code>, client <Code>platform-client</Code>):</>,
                     bullets: [
-                      <>Endereço de volta do login: <Code>{"https://<domínio do ambiente>/backoffice/screening/superbid-callback"}</Code>.</>,
+                      <>Endereço de volta do login: <Code>{"https://<domínio do ambiente>/backoffice/screening/superbid-callback"}</Code>. O domínio precisa estar em <Code>_shared/allowed-domains.ts</Code>; fora da lista, o login é recusado (<Code>invalid_payload</Code>).</>,
                       <>Staging usa <Code>sso.stage.superbid.net</Code>; produção usa <Code>sso.superbid.net</Code>. Em homologação, o endereço foi aceito sem cadastro.</>,
                       <>Conferir: no Screening, entre no Webdesk. Se aparecer erro de endereço de volta (<Code>redirect_uri</Code>), peça à equipe da Superbid que cuida do Keycloak para incluir o endereço acima em Valid Redirect URIs do <Code>platform-client</Code>.</>,
                     ],
@@ -2636,6 +2639,7 @@ $$);`} />,
                       <>Ambiente na janela: Produção (os lotes do Screening são de produção) ou Staging (teste).</>,
                       <>Sessão do Webdesk: só nesta aba do navegador, renovada enquanto o Screening está aberto. Login na página toda; na volta, a janela de financiamento reabre por cima da lista, mostra "Entrando no Webdesk…" e continua a ação se ela já tinha sido pedida. Erro da Superbid aparece dentro da janela. "Sair" do Screening sai do Webdesk também.</>,
                       <>Nenhum secret: o login usa o cliente público da Superbid (<Code>platform-client</Code>, PKCE); o token nunca é gravado no banco.</>,
+                      <>Volta do login: <Code>{"<origem>/backoffice/screening/superbid-callback"}</Code> (<Code>superbid-login.ts</Code>; a Edge Function <Code>screening-financing</Code> só aceita esse caminho, num domínio de <Code>_shared/allowed-domains.ts</Code>). Não foi cadastrada na Superbid: o <Code>platform-client</Code> aceita o endereço de volta sem cadastro.</>,
                     ],
                   },
                   {

@@ -146,18 +146,21 @@ export function CustomLogin() {
     setMounted(true);
   }, []);
 
+  // Com VITE_SBX_ENVIRONMENT preenchida (produção), o ambiente é fixo: o `?env=` do endereço é ignorado
+  const urlEnv = isEnvironmentLocked() ? undefined : search.env;
+
   const [ambienteAtivo, setAmbienteAtivo] = useState<"staging" | "production">(() => {
-    return search.env || getDefaultSbxEnvironment();
+    return urlEnv || getDefaultSbxEnvironment();
   });
 
   useEffect(() => {
     if (!mounted) return;
-    setAmbienteAtivo(search.env || getDefaultSbxEnvironment());
-  }, [mounted, search.env]);
+    setAmbienteAtivo(urlEnv || getDefaultSbxEnvironment());
+  }, [mounted, urlEnv]);
 
   // Diretivas de visibilidade baseadas nas travas institucionais do ecossistema
   const isEnvFixed = mounted && isEnvironmentLocked();
-  const hasPref = mounted && (hasSbxEnvironmentPreference() || !!search.env);
+  const hasPref = mounted && (hasSbxEnvironmentPreference() || !!urlEnv);
   const showEnvSelector = mounted && !isEnvFixed && !hasPref;
   const showStageBadge = mounted && ambienteAtivo === "staging" && isEnvFixed;
 

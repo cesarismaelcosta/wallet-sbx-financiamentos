@@ -492,7 +492,7 @@ serve(
               throw new Error(`Para acoes de '${action}', a target_url e obrigatoria no payload.`);
             }
             // 🛡️ [SEGURANÇA]: Bloqueia Open Redirect (CWE-601) — um target_url absoluto
-            // fora da allowlist corporativa (ALLOWED_DOMAIN_SUFFIXES) é reduzido a
+            // fora da allowlist corporativa (_shared/allowed-domains.ts) é reduzido a
             // path relativo aqui, na origem, antes de virar finalUrl/orchestratorData.url.
             payload.target_url = getSafeRedirectUrl(payload.target_url);
           } else {

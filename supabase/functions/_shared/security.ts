@@ -10,65 +10,50 @@
  * REGRAS DE COMPATIBILIDADE DE ORIGEM (CORS ALLOWLIST):
  * 1. Padrão de Credenciais (Credentials Spec): Quando `Access-Control-Allow-Credentials: true` é usado,
  *    o navegador REJEITA estritamente o header `Access-Control-Allow-Origin: *`. O servidor DEVE
- *    retornar a string exata da origem que realizou a chamada (`http://localhost:5173`, `https://id.lovable.app`, etc.).
- * 2. Suporte Nativo a Desenvolvimento Local: Libera qualquer variação de `localhost` ou `127.0.0.1` em qualquer porta.
+ *    retornar a string exata da origem que realizou a chamada (ex.: `https://id.lovable.app`).
+ * 2. Desenvolvimento local: `localhost` e `127.0.0.1` NÃO são aceitos em homologação nem em produção.
+ *    Só o projeto de DEV tem os dois na lista (diferença proposital entre os repositórios).
  * 3. Suporte Nativo ao Ecossistema Lovable: Libera subdomínios de `lovable.app`, `lovableproject.com` e `lovable.dev`.
- * 4. Suporte Nativo à Produção Superbid/sbX: Libera domínios corporativos (`superbid.net`),
- *    o que inclui o domínio de produção da Wallet SBX (`servicosfinanceiros.superbid.net`).
+ * 4. Suporte Nativo à Produção Superbid/sbX: Libera domínios corporativos (`superbid.net`).
+ * 5. Domínio de produção da Wallet SBX (`servicosfinanceiros.sbxos.com`): libera `sbxos.com` e seus
+ *    subdomínios. Sem ele, o próprio app em produção tinha as chamadas recusadas pelo CORS e a
+ *    ponte /gate recusava a origem (GATE_ORIGIN_NOT_ALLOWED).
  *
  * IMPORTANTE: Não existe mais um modo "libera tudo" (wildcard "*"). Toda origem é validada
- * estritamente contra ALLOWED_DOMAIN_SUFFIXES abaixo. Quando a URL definitiva de produção
- * existir, adicione-a a essa lista (não reintroduza um wildcard).
+ * estritamente contra a lista única de domínios (`allowed-domains.ts`, a mesma do React). Domínio novo
+ * entra lá (não reintroduza um wildcard).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
- * @version 4.2.0 (Domínio de produção da Wallet SBX: servicosfinanceiros.superbid.net; sai sbxos.com)
+ * @version 4.3.0 (Lista única de domínios em allowed-domains.ts)
  */
 
 import { debugLog } from "../_shared/logger.ts";
+import { isAllowedDomain, isAllowedUrl, isProductionHost } from "./allowed-domains.ts";
 
 /**
- * Lista de sufixos de domínios permitidos na Allowlist corporativa.
- * Qualquer origem cujo hostname termine com um desses sufixos será autorizada.
- * ÚNICA fonte de verdade de autorização de origem — não existe mais um modo
- * "libera tudo" por trás disso (ver histórico: `ALLOWED_DOMAINS = ["*"]` foi
- * removido por anular CORS e proteção de Open Redirect ao mesmo tempo).
- * `s4bdigital.net` e `fandi.com.br` foram removidos por serem legado/erro de
- * documentação — não correspondem a domínios em uso.
+ * Produção: `FRONTEND_URL` no domínio da Wallet SBX (`sbxos.com`). Aí o Lovable sai da
+ * lista: qualquer site em `*.lovable.app` poderia chamar a API pelo navegador do cliente e servir
+ * de destino de redirecionamento. Sem `FRONTEND_URL` ou com outro domínio (homologação): entra.
  */
-const ALLOWED_DOMAIN_SUFFIXES = [
-  // Ambiente Local / Desenvolvimento
-  "localhost",
-  "127.0.0.1",
+const isProductionFrontend = (() => {
+  try {
+    return isProductionHost(new URL(Deno.env.get("FRONTEND_URL") || "").hostname);
+  } catch {
+    return false;
+  }
+})();
 
-  // Ecossistema Lovable (Previews, Sandboxes e Apps Publicados)
-  "lovable.app",
-  "lovableproject.com",
-  "lovable.dev",
+/** Hostname na lista única (`allowed-domains.ts`), conforme o ambiente. */
+const isDomainAllowed = (hostname: string): boolean => isAllowedDomain(hostname, isProductionFrontend);
 
-  // Ecossistema Corporativo Superbid / sbX (inclui a Wallet SBX em produção:
-  // servicosfinanceiros.superbid.net)
-  "superbid.net",
-];
-
-/**
- * Helper interno que valida se o hostname extraído da origem pertence à Allowlist corporativa
- * ou aos padrões permitidos de desenvolvimento (Localhost e Lovable).
- *
- * @param {string} hostname - O hostname da requisição (ex: "localhost", "preview--app.lovable.app", "walletsbx.superbid.net")
- * @returns {boolean} True se a origem for autorizada.
- */
-const isDomainAllowed = (hostname: string): boolean => {
-  // Checa se o hostname bate exatamente com algum sufixo autorizador ou é subdomínio dele
-  return ALLOWED_DOMAIN_SUFFIXES.some(suffix =>
-    hostname === suffix || hostname.endsWith(`.${suffix}`)
-  );
-};
+/** Endereço de volta aceito neste ambiente: domínio da lista e `https`. */
+export const isSafeReturnUrl = (url: URL): boolean => isAllowedUrl(url, isProductionFrontend);
 
 /**
  * @function getSafeCorsOrigin
  * @description Prevenção contra falsificação de origem (CORS Spoofing) e adequação ao spec de Cookies HttpOnly.
- *              Garante que requisições AJAX/Fetch de origens conhecidas (Localhost, Lovable, Superbid)
+ *              Garante que requisições AJAX/Fetch de origens conhecidas (Lovable, Superbid, sbX)
  *              tenham sua origem refletida exatamente como enviada pelo browser.
  *
  * @param {string | null} origin - O header 'Origin' (ou Referer) enviado pelo navegador.
@@ -85,9 +70,9 @@ export const getSafeCorsOrigin = (origin?: string | null): string => {
     const parsed = new URL(origin);
     const hostname = parsed.hostname;
 
-    // 3. Validação contra a Allowlist (Localhost, Lovable e Domínios Corporativos)
+    // 3. Validação contra a Allowlist (Lovable e Domínios Corporativos)
     if (isDomainAllowed(hostname)) {
-      // Retorna o origin completo com protocolo e porta (ex: "http://localhost:5173" ou "https://my-app.lovable.app")
+      // Retorna o origin completo com protocolo e porta (ex: "https://my-app.lovable.app")
       // Isso satisfaz o requisito do browser quando Access-Control-Allow-Credentials = true
       return origin;
     }

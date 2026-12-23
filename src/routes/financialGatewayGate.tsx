@@ -21,6 +21,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
+import { isAllowedUrl, isProductionHost } from "../../supabase/functions/_shared/allowed-domains";
 
 interface SearchSchema {
   status?: string;
@@ -40,11 +41,10 @@ interface SearchSchema {
 // contrato da rota (validateSearch), não só no componente, porque a rota é
 // acessível diretamente por URL.
 // =========================================================================
-const ALLOWED_RETURN_DOMAINS = [
-  "localhost", "127.0.0.1",
-  "lovable.app", "lovableproject.com", "lovable.dev",
-  "superbid.net",
-];
+/** Aberto no domínio de produção (`sbxos.com`): o Lovable sai da lista, como no backend. */
+function onProductionDomain(): boolean {
+  return typeof window !== "undefined" && isProductionHost(window.location.hostname);
+}
 
 function sanitizeReturnUri(uri: unknown): string | undefined {
   if (typeof uri !== "string" || !uri) return undefined;
@@ -52,16 +52,9 @@ function sanitizeReturnUri(uri: unknown): string | undefined {
   if (/[\\\u0000-\u001f]/.test(uri)) return undefined;
   // caminho relativo interno
   if (uri.startsWith("/") && !uri.startsWith("//")) return uri;
-  // URL completa: só se o domínio estiver na lista permitida (mesma do backend, _shared/security.ts)
+  // URL completa: só domínio da lista única (_shared/allowed-domains.ts, a mesma do backend)
   try {
-    const { protocol, hostname } = new URL(uri);
-    // https; http só para desenvolvimento local
-    const local = hostname === "localhost" || hostname === "127.0.0.1";
-    if (protocol !== "https:" && !(protocol === "http:" && local)) return undefined;
-    const ok = ALLOWED_RETURN_DOMAINS.some(
-      (d) => hostname === d || hostname.endsWith(`.${d}`),
-    );
-    return ok ? uri : undefined;
+    return isAllowedUrl(new URL(uri), onProductionDomain()) ? uri : undefined;
   } catch {
     return undefined;
   }

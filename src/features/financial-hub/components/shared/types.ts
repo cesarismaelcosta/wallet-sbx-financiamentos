@@ -711,7 +711,7 @@ export const STATUS = {
   APROVADA: 1, // Proposta
   RECUSADA: 2, // Proposta
   EM_ANALISE: 3, // Proposta
-  PENDENTE_DOCUMENTOS: 4, // Proposta
+  COM_PENDENCIA: 4, // Proposta
   CONTRATO_ASSINADO: 5, // Formalização
   PAGA: 6, // Paga
   CANCELADA: 7,

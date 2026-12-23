@@ -62,6 +62,7 @@ import { sendSystemAlert } from "../_shared/alert.ts";
 import { gateAlertKey } from "../_shared/alert-catalog.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getSafeRedirectUrl, getSafeCorsOrigin } from "../_shared/security.ts";
+import { matchesDomain, PARTNER_DOMAINS } from "../_shared/allowed-domains.ts";
 import type { BFFUserProfile, UpstreamDocument, UpstreamPhone } from "../_shared/types.ts";
 import { HOME_ROUTE, SIGNIN_ROUTE } from "../_shared/app-routes.ts";
 
@@ -100,14 +101,10 @@ const originFromUrl = (candidate?: string): string => {
   }
 };
 
-/** Domínios de parceiros que chamam a ponte (o destino nunca é montado num deles). */
-const PARTNER_DOMAINS = ["superbid.net"];
-
-/** O domínio é de um parceiro (ex.: www.superbid.net). */
+/** O domínio é de um parceiro que chama a ponte (ex.: www.superbid.net): o destino nunca é montado nele. */
 const isPartnerOrigin = (origin: string): boolean => {
   try {
-    const hostname = new URL(origin).hostname;
-    return PARTNER_DOMAINS.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`));
+    return matchesDomain(new URL(origin).hostname, PARTNER_DOMAINS);
   } catch (_) {
     return false;
   }
@@ -195,7 +192,7 @@ serve(
     const accept = req.headers.get("accept") || "";
     const isAjax = contentType.includes("application/json") || accept.includes("application/json");
 
-    // [ORIGEM]: só aceita pedido vindo de um domínio de ALLOWED_DOMAIN_SUFFIXES (_shared/security.ts),
+    // [ORIGEM]: só aceita pedido vindo de um domínio de _shared/allowed-domains.ts,
     // a mesma lista do CORS. Checado ANTES de ler o corpo (o token não é lido). Sem isso, um site
     // qualquer postava um formulário direto aqui (POST de formulário não passa por CORS) e fazia o
     // navegador da vítima entrar com o token de outra pessoa (login CSRF). Mesmo código de erro da

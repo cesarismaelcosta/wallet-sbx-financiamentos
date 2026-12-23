@@ -135,7 +135,7 @@ Edge Functions principais:
   endereço, dados do bem etc.) **são gravados**: são dados da simulação. "Sem dados pessoais" vale
   para logs, alertas e o retorno do parceiro guardado em `raw_payload`.
 - **Status sempre de `status_types`** (não invente status nem textos de status):
-  0 Pendente envio · 1 Aprovada · 2 Recusada · 3 Em análise · 4 Pendente documentos · 5 Contrato assinado ·
+  0 Pendente envio · 1 Aprovada · 2 Recusada · 3 Em análise · 4 Com pendência · 5 Contrato assinado ·
   6 Paga · 7 Cancelada · 8 Falha · 9 Com ofertas · 10 Sem ofertas · 11 Enviado · 12 Pré-aprovado ·
   13 Negado · 14 Em formalização.
 - Erros:
@@ -273,10 +273,15 @@ Regras:
 - **Log de erro**: só com `logError(contexto, erro, extra?)` (`_shared/logger.ts`): código e mensagem
   curta, nunca o objeto inteiro (erro do Postgres pode trazer CPF/e-mail no detalhe). `debugLog` só
   com `DEBUG_MODE = "true"` (desligado por padrão; em dev configure a variável).
-- **Origem do `financial-gateway-gate`**: só aceita pedido com `Origin` em `ALLOWED_DOMAIN_SUFFIXES`
-  (`_shared/security.ts`), checado antes de ler o corpo (`GATE_ORIGIN_NOT_ALLOWED`). Homologação e
-  produção não aceitam `localhost`; só o projeto de dev aceita (diferença proposital: não levar essa lista de
-  um para o outro). O Lovable sai sozinho em produção (`FRONTEND_URL` em `sbxos.com`) e segue aceito em
+- **Domínios aceitos: lista única** em `supabase/functions/_shared/allowed-domains.ts`, lida pelo React e
+  pelas Edge Functions. Proibido criar outra lista ou conferir domínio à mão. Mudou: publicar o site e as
+  funções. Homologação e produção não aceitam `localhost`; só o projeto de dev aceita (diferença
+  proposital: não levar esse arquivo de um para o outro).
+  **Não mover para `src`:** a publicação das funções só leva `supabase/functions`; fora dela, as funções não
+  encontram a lista. O React importa de `_shared` (como o `alert-catalog.ts`), então o arquivo não pode ter
+  segredo nem código só do servidor (`Deno`, banco): o conteúdo vai para o site.
+- **Origem do `financial-gateway-gate`**: só aceita pedido com `Origin` nessa lista, checado antes de ler o
+  corpo (`GATE_ORIGIN_NOT_ALLOWED`). O Lovable sai sozinho em produção (`FRONTEND_URL` em `sbxos.com`) e segue aceito em
   homologação até ela ter endereço definitivo.
 - **Anexos de e-mail**: o `notification-gateway` só baixa `logos/<arquivo>` (bucket `logos`).
 - **Fila de e-mail** (`notification_outbox`): `pending` → `processing` (dispatcher) → `sending`

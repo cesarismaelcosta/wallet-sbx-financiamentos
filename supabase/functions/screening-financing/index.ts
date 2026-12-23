@@ -9,7 +9,7 @@
  * POST { action: "login", environment, code, verifier, redirect_uri }
  *   -> { access_token, refresh_token, expires_in, environment, email }  troca o código do login da
  *      Superbid pelo token (o Keycloak não libera CORS para o navegador). redirect_uri tem de ser
- *      <origem>/backoffice/screening/superbid-callback.
+ *      <origem>/backoffice/screening/superbid-callback, com a origem num domínio aceito (_shared/allowed-domains.ts).
  * POST { action: "refresh", environment, refresh_token } -> idem, renovado.
  * POST { action: "logout", environment, refresh_token } -> { ok }  encerra a sessão na Superbid
  *   (sai do Webdesk também); chamada ao sair do Screening.
@@ -60,6 +60,7 @@ import {
   envFromToken, exchangeCode, fetchOffer, getProduct, logout, refreshToken, setFinancing, SuperbidError, type SuperbidEnv,
 } from "../_shared/superbid-webdesk.ts";
 import { getSupabasePublishableKey } from "../_shared/supabase-keys.ts";
+import { isSafeReturnUrl } from "../_shared/security.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const PUBLISHABLE_KEY = getSupabasePublishableKey();
@@ -97,12 +98,11 @@ async function ensureReviewer(authHeader: string | null) {
 
 const isEnv = (v: unknown): v is SuperbidEnv => v === "staging" || v === "production";
 
-/** Endereço de volta do login: só a rota do Screening, em https (http só em localhost). */
+/** Endereço de volta do login: só a rota do Screening, num domínio da lista única (_shared/allowed-domains.ts). */
 function validRedirect(uri: unknown): uri is string {
   try {
     const u = new URL(String(uri));
-    const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
-    return (u.protocol === "https:" || (u.protocol === "http:" && local)) && u.pathname === "/backoffice/screening/superbid-callback" && !u.search && !u.hash;
+    return isSafeReturnUrl(u) && u.pathname === "/backoffice/screening/superbid-callback" && !u.search && !u.hash;
   } catch {
     return false;
   }

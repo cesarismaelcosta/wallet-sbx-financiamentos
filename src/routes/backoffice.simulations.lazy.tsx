@@ -283,7 +283,7 @@ const STATUS_STYLES: Record<string, string> = {
   paga: "bg-status-approved/15 text-status-approved",
   "em analise": "bg-status-pending/10 text-status-pending",
   "em formalizacao": "bg-status-pending/10 text-status-pending",
-  "pendente documentos": "bg-status-pending/10 text-status-pending",
+  "com pendencia": "bg-status-pending/10 text-status-pending",
   "sem ofertas": "bg-status-rejected/10 text-status-rejected",
   negado: "bg-status-rejected/10 text-status-rejected",
   recusada: "bg-status-rejected/10 text-status-rejected",

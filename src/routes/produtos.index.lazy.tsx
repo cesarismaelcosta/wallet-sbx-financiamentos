@@ -879,19 +879,19 @@ export function ProdutosHome() {
                         // AQUI ESTÁ A CORREÇÃO: Usando baseButtonClasses e as cores do botão ativo
                         className={`${baseButtonClasses} border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 dark:hover:bg-white hover:text-white dark:hover:text-neutral-900 hover:border-neutral-900 dark:hover:border-white shadow-xs ${(loginLoading || loading) ? "opacity-50 cursor-not-allowed shadow-none" : ""}`}
                       >
+                        <span className="font-jakarta tracking-tight">
+                          {loginLoading ? "Aguarde..." : sessionToken ? "Consultar a conta" : "Consultar ou abrir conta"}
+                        </span>
                         {loginLoading ? (
                           <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
                         ) : (
-                          // Logado: pessoa ("Consultar a conta"); sem login: pessoa com "+" ("Consultar ou abrir conta")
+                          // Ícone depois do texto, como a seta e o cadeado. Logado: pessoa ("Consultar a conta"); sem login: pessoa com "+" ("Consultar ou abrir conta")
                           sessionToken ? (
                             <User className="w-4 h-4" strokeWidth={1.25} />
                           ) : (
                             <UserPlus className="w-4 h-4" strokeWidth={1.25} />
                           )
                         )}
-                        <span className="font-jakarta tracking-tight">
-                          {loginLoading ? "Aguarde..." : sessionToken ? "Consultar a conta" : "Consultar ou abrir conta"}
-                        </span>
                       </button>
                       {/* Página pública explicando a conta SBX Pay (src/routes/sbxpay.lazy.tsx), aberta com VISIT */}
                       <button
