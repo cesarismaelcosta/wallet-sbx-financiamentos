@@ -34,7 +34,7 @@
  *   `_shared/alert-catalog.ts`), Integrações externas, Crons e Como a Superbid chama a Wallet.
  *   Blocos de Cartão, Fandi e FlowCredi (aba Orquestrador e parceiros): simulação, o que fica em
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
- *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 do roteiro.
+ *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -2551,6 +2551,18 @@ $$);`} />,
                       <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails).</>,
                       <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code> (card "Domínios e rotas cadastrados").</>,
                       <>Authentication → Policies: ligar a proteção contra senhas vazadas.</>,
+                    ],
+                  },
+                  {
+                    q: "5.1. Pacotes de terceiros: conferir antes de publicar",
+                    a: <>As versões vão junto com o código: as do site em <Code>package.json</Code> e <Code>bun.lockb</Code>; as das Edge Functions, no <Code>import</Code> de cada arquivo. Falhas novas aparecem com o tempo, por isso a conferência é refeita perto da data de publicar.</>,
+                    bullets: [
+                      <>Partir do código mais recente e levar o <Code>bun.lockb</Code> junto: é ele que garante as versões já testadas.</>,
+                      <>Na pasta do projeto, rodar <Code>bun install --frozen-lockfile</Code> e depois <Code>bun audit</Code>. Aviso crítico ou alto: avaliar e resolver antes de publicar.</>,
+                      <>O <Code>bun audit</Code> não vê as Edge Functions. Conferir à parte, em <Code>{"https://github.com/advisories"}</Code>, os pacotes importados nelas: <Code>nodemailer</Code> (e-mail), <Code>jose</Code> (tokens), <Code>postgresjs</Code> (banco) e <Code>supabase-js</Code>.</>,
+                      <>O total de alertas do GitHub não serve de referência: ele lê o <Code>package-lock.json</Code>, que o projeto não usa e está desatualizado.</>,
+                      <>O <Code>xlsx</Code> (exportar planilha) vem do site do fabricante (<Code>cdn.sheetjs.com</Code>), porque a versão corrigida não existe no npm. Não trocar pela do npm.</>,
+                      <>Trocou uma versão: testar antes em homologação. <Code>nodemailer</Code>: enviar um e-mail real. <Code>jose</Code>: publicar todas as Edge Functions e fazer um login. <Code>xlsx</Code>: exportar uma planilha e abrir.</>,
                     ],
                   },
                   {
