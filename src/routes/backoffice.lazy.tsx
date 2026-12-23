@@ -20,6 +20,8 @@
  *    sem foto — mesmo padrão do site e do Screening.
  * 6. Menu do celular (gaveta): título e descrição escondidos (`sr-only`), lidos só por leitores
  *    de tela; sem eles o Radix avisa no console que a gaveta não tem título.
+ * 7. Menu Origem (/backoffice/origin), no grupo Segurança (só admin): origem das visitas ao site
+ *    por país, UF e município. [23/12/2026]
  * ============================================================================
  * 
  * @author César Ismael Pereira da Costa
@@ -46,6 +48,7 @@ import {
   ScanSearch,
   UserCog,
   MailCheck,
+  MapPin,
   type LucideIcon,
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
@@ -93,6 +96,7 @@ const OPERACAO_NAV = [
 
 const SEGURANCA_NAV = [
   { to: "/backoffice/audit", label: "Auditoria", icon: ShieldCheck },
+  { to: "/backoffice/origin", label: "Origem", icon: MapPin },
   { to: "/backoffice/users", label: "Usuários", icon: Users },
 ];
 

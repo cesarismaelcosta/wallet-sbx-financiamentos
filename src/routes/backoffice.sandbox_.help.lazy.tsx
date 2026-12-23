@@ -17,7 +17,8 @@
  *   navegação (VISIT) com a sessão vencida; link direto sem visita com login de outra aba pede o
  *   login com volta para a mesma página; localização "N/A" nas Edge Functions (o `cf-ipcountry` só
  *   chega ao banco). Em 17/12/2026: localização de volta pelo ipgeolocation.io,
- *   trava de envio dos e-mails e assinaturas internas.
+ *   trava de envio dos e-mails e assinaturas internas. Em 23/12/2026: tela Origem
+ *   (/backoffice/origin).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -195,7 +196,7 @@ function SandboxHelpPage() {
                       <><b>Conta SBX Pay:</b> <Code>/sbxpay</Code>, página pública que explica a conta.</>,
                       <><b>Jornadas:</b> <Code>emprestimos.*</Code> (Home Equity, Car Equity), <Code>financiamentos.*</Code> (Imóveis, Veículos, Simulação), <Code>parcelamento.*</Code> (Cartão) e <Code>seguros.*</Code> (Seguro Auto). Estas exigem login.</>,
                       <><b>Login do cliente:</b> <Code>/accounts/signin</Code>.</>,
-                      <><b>Backoffice:</b> <Code>backoffice.*.lazy.tsx</Code> (alertas, auditoria, configurações, domínios, relatórios, rotas, simulações, usuários).</>,
+                      <><b>Backoffice:</b> <Code>backoffice.*.lazy.tsx</Code> (alertas, auditoria, configurações, domínios, origem, relatórios, rotas, simulações, usuários).</>,
                       <><b>Sandbox e esta ajuda:</b> <Code>/backoffice/sandbox</Code> e <Code>/backoffice/sandbox/help</Code>, só para admin do backoffice. Abrem em nova aba pelo menu Configuração.</>,
                       <>O arquivo <Code>src/routeTree.gen.ts</Code> é gerado pelo <Code>npm run dev</Code>; rota nova ou apagada só aparece depois dele.</>,
                     ],
@@ -1133,6 +1134,18 @@ function SandboxHelpPage() {
                       <>Plano gratuito: 1.000 consultas por dia (zera 00:00 UTC). Passou disso, grava "N/A" até virar o dia.</>,
                       <>O <Code>cf-ipcountry</Code> só chega ao banco. Nas Edge Functions chegam só <Code>cf-connecting-ip</Code>, <Code>cf-ray</Code>, <Code>cf-visitor</Code>, <Code>cf-worker</Code>, <Code>cf-ew-via</Code> e <Code>x-forwarded-*</Code> (diagnóstico de 16/12).</>,
                       <>De 29/11/2026 às 18:39 até 17/12 as gravações ficaram com "N/A" (o serviço anterior não permitia uso comercial).</>,
+                    ],
+                  },
+                  {
+                    q: "Como funciona a tela Origem?",
+                    a: <>Menu Segurança → Origem (<Code>/backoffice/origin</Code>), só admin. Mostra as visitas ao site (<Code>visits</Code>, com e sem login) por país, UF e município, pela RPC <Code>get_backoffice_visit_origins</Code>. Os acessos ao backoffice ficam de fora.</>,
+                    bullets: [
+                      <><b>Filtro:</b> mês de referência, do mês atual até o da primeira visita. Datas no horário de São Paulo.</>,
+                      <><b>Gráficos diários (Pareto 70/30):</b> uma barra por dia, empilhada por origem, com o total em cima. Têm cor própria as origens que, da maior para a menor, somam 70% das visitas do período; o resto fica em "Outros". Usam o mês inteiro ou, no mês em andamento, os últimos 31 dias.</>,
+                      <><b>Tabelas mensais:</b> todas as origens, com os 6 meses até o mês de referência, da maior para a menor pelo mês de referência.</>,
+                      <><b>Escolha de país e de UF:</b> começa na origem identificada com mais visitas. Gráficos e tabelas têm escolhas separadas.</>,
+                      <><b>"Não identificado":</b> visita gravada com "N/A" (pergunta acima). Conta no Pareto e nas tabelas, mas não aparece nas escolhas.</>,
+                      <>A RPC devolve só totais, sem IP nem documento. O SQL, explicado e com a versão, fica no topo de <Code>backoffice.origin.lazy.tsx</Code>.</>,
                     ],
                   },
                   {
