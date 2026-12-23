@@ -1611,7 +1611,7 @@ $$);`} />,
                     q: "Como o CORS e as comparações de segredo são protegidos?",
                     a: <>Em <Code>_shared/security.ts</Code> e <Code>server.ts</Code>:</>,
                     bullets: [
-                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista de domínios aceitos (<Code>superbid.net</Code> e <Code>sbxos.com</Code>, o domínio de produção da Wallet; localhost e Lovable só fora de produção) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
+                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista de domínios aceitos (<Code>superbid.net</Code> e <Code>sbxos.com</Code>, o domínio de produção da Wallet; Lovable só fora de produção; localhost só no projeto de dev) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
                       <><Code>getSafeRedirectUrl()</Code> reduz a caminho interno qualquer endereço de fora da lista (evita redirecionamento para site externo).</>,
                       <>Segredos e assinaturas são comparados com <Code>safeCompare()</Code>, em tempo constante, para o tempo de resposta não revelar a chave.</>,
                     ],
@@ -1784,7 +1784,7 @@ $$);`} />,
                     q: "Configurações nos Secrets (não são segredo)",
                     a: <>Ficam no mesmo cofre, mas o valor pode ser visto:</>,
                     bullets: [
-                      <><Code>FRONTEND_URL</Code>: endereço do front (sem barra no fim). Usado pelo <Code>financial-gateway-gate</Code> (origem permitida e redirecionamento) e pelos links dos e-mails de acesso ao backoffice. <b>Obrigatória em produção:</b> é ela que tira localhost e Lovable dos domínios aceitos (<Code>_shared/security.ts</Code>). Em dev e homologação é opcional: sem ela, o gate usa as outras origens e os e-mails saem sem link. Tem que ser exatamente o domínio do front do ambiente.</>,
+                      <><Code>FRONTEND_URL</Code>: endereço do front (sem barra no fim). Usado pelo <Code>financial-gateway-gate</Code> (origem permitida e redirecionamento) e pelos links dos e-mails de acesso ao backoffice. <b>Obrigatória em produção:</b> é ela que tira o Lovable dos domínios aceitos (<Code>_shared/security.ts</Code>). Em dev e homologação é opcional: sem ela, o gate usa as outras origens e os e-mails saem sem link. Tem que ser exatamente o domínio do front do ambiente.</>,
                       <><Code>DEBUG_MODE</Code>: liga os logs detalhados (<Code>_shared/logger.ts</Code>). Desligado em produção.</>,
                     ],
                   },
@@ -1826,12 +1826,12 @@ $$);`} />,
                 items={[
                   {
                     q: "Quais domínios o código aceita?",
-                    a: <>São quatro listas. Os domínios de desenvolvimento (<Code>localhost</Code>, <Code>127.0.0.1</Code>, <Code>lovable.app</Code>, <Code>lovableproject.com</Code> e <Code>lovable.dev</Code>) saem sozinhos em produção:</>,
+                    a: <>São quatro listas. Os domínios do Lovable (<Code>lovable.app</Code>, <Code>lovableproject.com</Code> e <Code>lovable.dev</Code>) saem sozinhos em produção. <b>Homologação e produção não aceitam localhost; só o projeto de dev aceita</b>, com <Code>localhost</Code> e <Code>127.0.0.1</Code> nas duas primeiras listas:</>,
                     bullets: [
                       <><Code>supabase/functions/_shared/security.ts</Code>: quem pode chamar as funções pelo navegador (CORS) e para onde elas podem redirecionar. <Code>CORPORATE_DOMAIN_SUFFIXES</Code> (<Code>superbid.net</Code> e <Code>sbxos.com</Code>) vale sempre. <Code>DEV_DOMAIN_SUFFIXES</Code> só vale quando a secret <Code>FRONTEND_URL</Code> <b>não</b> é do domínio <Code>sbxos.com</Code>.</>,
-                      <><Code>src/routes/financialGatewayGate.tsx</Code>: para onde a página de erro do gate pode voltar. Mesmas listas (<Code>CORPORATE_RETURN_DOMAINS</Code> e <Code>DEV_RETURN_DOMAINS</Code>), decididas pelo endereço aberto no navegador. Só <Code>https</Code>; <Code>http</Code> só em localhost.</>,
+                      <><Code>src/routes/financialGatewayGate.tsx</Code>: para onde a página de erro do gate pode voltar. Mesmas listas (<Code>CORPORATE_RETURN_DOMAINS</Code> e <Code>DEV_RETURN_DOMAINS</Code>), decididas pelo endereço aberto no navegador. Só <Code>https</Code>; <Code>http</Code> só no localhost do projeto de dev.</>,
                       <><Code>src/config/routes.ts</Code> (<Code>PARTNER_ORIGIN_DOMAINS</Code>) e <Code>financial-gateway-gate/index.ts</Code> (<Code>PARTNER_DOMAINS</Code>): quem pode postar na ponte <Code>/gate</Code>. Só <Code>superbid.net</Code>; o domínio do próprio app entra sozinho.</>,
-                      <><b>Em produção, <Code>FRONTEND_URL</Code> é obrigatória.</b> Sem ela, as funções continuam aceitando localhost e Lovable, e qualquer pessoa pode publicar um site em <Code>*.lovable.app</Code>.</>,
+                      <><b>Em produção, <Code>FRONTEND_URL</Code> é obrigatória.</b> Sem ela, as funções continuam aceitando o Lovable, e qualquer pessoa pode publicar um site em <Code>*.lovable.app</Code>.</>,
                       <><b>Produção em outro domínio</b> (que não seja <Code>sbxos.com</Code>): incluir o domínio nas duas listas corporativas e trocar o teste de produção nos dois arquivos (<Code>isProductionFrontend</Code> e <Code>onProductionDomain</Code>).</>,
                     ],
                   },
@@ -1856,7 +1856,7 @@ $$);`} />,
                       <HelpTable
                         head={["Edge Functions", "O que colocar", "Se esquecer"]}
                         rows={[
-                          [<>Secret <Code>FRONTEND_URL</Code></>, <><Code>{"https://<domínio do front>"}</Code>, sem barra no fim.</>, <>Os e-mails de acesso saem sem link e, em produção, localhost e Lovable continuam aceitos.</>],
+                          [<>Secret <Code>FRONTEND_URL</Code></>, <><Code>{"https://<domínio do front>"}</Code>, sem barra no fim.</>, <>Os e-mails de acesso saem sem link e, em produção, o Lovable continua aceito.</>],
                           [<><Code>_shared/security.ts</Code> e <Code>financial-gateway-gate/index.ts</Code></>, <>Só se o domínio de produção ou o do parceiro mudar.</>, <>O navegador bloqueia as chamadas do app (CORS).</>],
                         ]}
                       />
@@ -2456,7 +2456,7 @@ $$);`} />,
                       <>Formato: <Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>: gerar cada um com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> (64 letras e números), um valor diferente para cada. A <Code>CRON_SIGNING_SECRET</Code> é a única com espelho no Vault (item 3).</>,
                       <><Code>DB_POOLER_URL</Code>: item 1.1. <Code>FANDI_API_KEY</Code>: chave que a Fandi entrega para o ambiente. <Code>FLOWCREDI_API_KEY</Code> e <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: item 2.1. <Code>IP_GEOLOCATION_API_KEY</Code>: item 2.2.</>,
                       <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: item 2.3.</>,
-                      <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <b>Obrigatória em produção:</b> é ela que tira localhost e Lovable dos domínios aceitos. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
+                      <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <b>Obrigatória em produção:</b> é ela que tira o Lovable dos domínios aceitos. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
                     ],
                   },
                   {

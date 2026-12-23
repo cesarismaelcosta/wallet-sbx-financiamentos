@@ -30,6 +30,19 @@ Na dúvida entre "fazer" e "perguntar", **pergunte**.
 14. **Pacote de homologação:** só patch nos arquivos que já existem lá (nunca arquivo inteiro onde há
     login SAML), a partir do último pacote aplicado; configuração vai como SQL no mesmo pacote.
 
+### Ajuda do Sandbox: consultar antes, atualizar depois
+
+- **Antes de desenvolver ou alterar algo, consulte a Ajuda do Sandbox**
+  (`src/routes/backoffice.sandbox_.help.lazy.tsx`, tela `/backoffice/sandbox/help`). Ela explica como o app
+  funciona e traz o que não está aqui: regras de negócio, integrações, alertas, crons, configuração, secrets e
+  etapas de cada parceiro e o roteiro de um ambiente novo.
+- **Se a Ajuda e este arquivo disserem coisas diferentes, pergunte ao Cesar** antes de seguir.
+- **Ao terminar, atualize a Ajuda** quando a mudança alterar uma regra, uma tela ou uma integração. O texto
+  descreve o comportamento atual, sem datas de mudança.
+- **"Como a Superbid chama a Wallet" e o "ver código" do Sandbox dizem sempre a mesma coisa.** Os dois usam
+  `src/lib/sandbox-call-guides.ts`. Quem mudar um campo ou o comportamento da chamada (`src/routes/gate.ts` ou
+  `financial-gateway-gate`) atualiza os dois na mesma entrega.
+
 ## 2. Arquivos protegidos (não alterar)
 
 - `src/design-system/sbx-design-system-9f1c03/**`
@@ -141,6 +154,17 @@ Edge Functions principais:
 - Toda tabela nova ou recriada declara: RLS ligado, políticas, permissões
   (`revoke all … from anon, authenticated` e depois só o necessário — o Supabase dá permissões
   amplas a tabelas novas por padrão), triggers, chaves estrangeiras e índices.
+- **Coluna nova em tabela que já existe entra na posição certa, nunca no fim.** As colunas de controle (datas e
+  usuário: `created_at`, `updated_at`, `created_by`, `updated_by` e equivalentes) ficam sempre por último. Antes
+  de rodar, mostre ao Cesar a ordem final das colunas. O Postgres só acrescenta no fim, então a migration faz,
+  numa transação só:
+  1. copia os dados para uma tabela temporária;
+  2. recria a tabela com as colunas na ordem certa;
+  3. insere os dados de volta;
+  4. recria tudo o que a tabela tinha: chave primária, chaves estrangeiras (as dela e as que apontam para ela),
+     índices, restrições, valores padrão, identidade ou sequência (com o valor atual), gatilhos, RLS e
+     políticas, permissões (`GRANT`) e comentários;
+  5. confere que a quantidade de linhas é a mesma de antes.
 - Recriar tabela (ex.: posicionar coluna): copiar os dados antes de criar os triggers (não gera
   auditoria falsa), recriar tudo com os mesmos nomes, rodar em uma transação (`begin`/`commit`).
 - Restrições de valores (ex.: `CHECK` de ações de auditoria) acompanham os valores novos.
@@ -248,9 +272,10 @@ Regras:
   curta, nunca o objeto inteiro (erro do Postgres pode trazer CPF/e-mail no detalhe). `debugLog` só
   com `DEBUG_MODE = "true"` (desligado por padrão; em dev configure a variável).
 - **Origem do `financial-gateway-gate`**: só aceita pedido com `Origin` em `ALLOWED_DOMAIN_SUFFIXES`
-  (`_shared/security.ts`), checado antes de ler o corpo (`GATE_ORIGIN_NOT_ALLOWED`). A lista é ampla
-  (`lovable.app`, `localhost`…) até as URLs definitivas de homologação e produção serem definidas;
-  aí deve ser trocada pelos endereços exatos.
+  (`_shared/security.ts`), checado antes de ler o corpo (`GATE_ORIGIN_NOT_ALLOWED`). Homologação e
+  produção não aceitam `localhost`; só o projeto de dev aceita (diferença proposital: não levar essa lista de
+  um para o outro). O Lovable sai sozinho em produção (`FRONTEND_URL` em `sbxos.com`) e segue aceito em
+  homologação até ela ter endereço definitivo.
 - **Anexos de e-mail**: o `notification-gateway` só baixa `logos/<arquivo>` (bucket `logos`).
 - **Fila de e-mail** (`notification_outbox`): `pending` → `processing` (dispatcher) → `sending`
   (gateway trava numa única operação antes de enviar; chamada repetida responde 409 sem enviar,
