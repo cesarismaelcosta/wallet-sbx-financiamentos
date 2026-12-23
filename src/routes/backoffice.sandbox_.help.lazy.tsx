@@ -34,6 +34,7 @@
  *   `_shared/alert-catalog.ts`), Integrações externas, Crons e Como a Superbid chama a Wallet.
  *   Blocos de Cartão, Fandi e FlowCredi (aba Orquestrador e parceiros): simulação, o que fica em
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
+ *   Checklist de endereços, `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 do roteiro.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -1413,6 +1414,16 @@ $$);`} />,
                     ],
                   },
                   {
+                    q: "O que a pessoa precisa para entrar?",
+                    a: <>São dois passos, e um não substitui o outro. Valem para o backoffice e para tudo o que fica atrás dele, inclusive o Screening:</>,
+                    bullets: [
+                      <><b>Grupo Wallet Produtos:</b> criado pela Segurança da Informação para liberar o acesso. A inclusão é pedida pelo <b>formulário de CDA</b> (Controle de Acesso da SBX). O login é pelo Google (SAML).</>,
+                      <><b>Cadastro no app:</b> menu Segurança › Usuários (<Code>/backoffice/users</Code>), com perfil e permissões. Para o Screening, também o cadastro em Screening › Usuários.</>,
+                      <><b>Só no grupo:</b> a pessoa passa pelo Google, mas o app recusa. <b>Só no cadastro:</b> o acesso não é liberado.</>,
+                      <>As telas de usuários e os e-mails de acesso já trazem esse aviso.</>,
+                    ],
+                  },
+                  {
                     q: "Por que a validação não se repete a cada troca de tela?",
                     a: <>O <Code>AuthProvider</Code> é montado uma vez no layout <Code>backoffice.lazy.tsx</Code>; trocar de tela troca só o conteúdo interno. Além disso:</>,
                     bullets: [
@@ -1600,7 +1611,7 @@ $$);`} />,
                     q: "Como o CORS e as comparações de segredo são protegidos?",
                     a: <>Em <Code>_shared/security.ts</Code> e <Code>server.ts</Code>:</>,
                     bullets: [
-                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista de domínios aceitos (localhost, prévias <Code>.lovable.app</Code>, <Code>superbid.net</Code>, que inclui o domínio de produção da Wallet, <Code>servicosfinanceiros.superbid.net</Code>) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
+                      <><Code>getSafeCorsOrigin()</Code> nunca usa <Code>*</Code>: confere o <Code>Origin</Code> contra a lista de domínios aceitos (<Code>superbid.net</Code> e <Code>sbxos.com</Code>, o domínio de produção da Wallet; localhost e Lovable só fora de produção) e devolve a origem exata. Origem desconhecida, <Code>"null"</Code> ou ausente recebe vazio e o navegador bloqueia.</>,
                       <><Code>getSafeRedirectUrl()</Code> reduz a caminho interno qualquer endereço de fora da lista (evita redirecionamento para site externo).</>,
                       <>Segredos e assinaturas são comparados com <Code>safeCompare()</Code>, em tempo constante, para o tempo de resposta não revelar a chave.</>,
                     ],
@@ -1773,7 +1784,7 @@ $$);`} />,
                     q: "Configurações nos Secrets (não são segredo)",
                     a: <>Ficam no mesmo cofre, mas o valor pode ser visto:</>,
                     bullets: [
-                      <><Code>FRONTEND_URL</Code>: endereço do front (sem barra no fim). Usado pelo <Code>financial-gateway-gate</Code> (origem permitida e redirecionamento) e pelos links dos e-mails de acesso ao backoffice. Opcional: sem ele, o gate usa as outras origens e os e-mails saem sem link. Se preencher, tem que ser exatamente o domínio do front do ambiente.</>,
+                      <><Code>FRONTEND_URL</Code>: endereço do front (sem barra no fim). Usado pelo <Code>financial-gateway-gate</Code> (origem permitida e redirecionamento) e pelos links dos e-mails de acesso ao backoffice. <b>Obrigatória em produção:</b> é ela que tira localhost e Lovable dos domínios aceitos (<Code>_shared/security.ts</Code>). Em dev e homologação é opcional: sem ela, o gate usa as outras origens e os e-mails saem sem link. Tem que ser exatamente o domínio do front do ambiente.</>,
                       <><Code>DEBUG_MODE</Code>: liga os logs detalhados (<Code>_shared/logger.ts</Code>). Desligado em produção.</>,
                     ],
                   },
@@ -1790,7 +1801,20 @@ $$);`} />,
                     a: <>Configuração pública, lida no build do Vite:</>,
                     bullets: [
                       <><Code>VITE_SUPABASE_URL</Code>, <Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code>: projeto do ambiente (painel: Project Settings → API Keys). A chave é a publishable (<Code>sb_publishable_...</Code>, a <Code>"default"</Code>), lida só por <Code>src/lib/supabase-public-key.ts</Code>. Nome próprio porque o Lovable grava a chave antiga em <Code>VITE_SUPABASE_PUBLISHABLE_KEY</Code> e <Code>VITE_SUPABASE_ANON_KEY</Code>, que não são mais usadas.</>,
-                      <><Code>VITE_SBX_ENVIRONMENT</Code>: trava o ambiente da Superbid no login do cliente (<Code>getDefaultSbxEnvironment</Code> e <Code>isEnvironmentLocked</Code>, <Code>src/services/session.ts</Code>). <b>Dev e homologação: não usar</b>, para poder testar staging e produção. <b>Produção: obrigatório, com <Code>production</Code></b>; preenchida, o login usa esse ambiente e não deixa trocar. O Sandbox sempre pergunta o ambiente, de propósito: é a ferramenta de teste.</>,
+                      <><Code>VITE_SBX_ENVIRONMENT</Code>: trava o ambiente da Superbid. <b>Dev e homologação: não usar. Produção: obrigatória, com <Code>production</Code>.</b> Detalhes na próxima pergunta.</>,
+                    ],
+                  },
+                  {
+                    q: "VITE_SBX_ENVIRONMENT: o que faz e como conferir?",
+                    a: <>Diz ao front qual ambiente da Superbid usar, sem deixar a pessoa escolher:</>,
+                    bullets: [
+                      <><b>Onde vale:</b> no login do cliente (<Code>getDefaultSbxEnvironment</Code> e <Code>isEnvironmentLocked</Code>, <Code>src/services/session.ts</Code>), nas buscas de ofertas e da home sem login, na ponte <Code>/gate</Code> quando a chamada não traz <Code>environment</Code>, e no Webdesk do Screening (<Code>WebdeskSession.tsx</Code>).</>,
+                      <><b>Sem ela:</b> o login do cliente mostra a escolha do ambiente e a aba guarda o escolhido; sem escolha, vale produção. O Screening mostra "Ambiente do Webdesk". É o certo em dev e homologação, para testar os dois.</>,
+                      <><b>Se esquecer em produção:</b> o cliente real vê a escolha de ambiente no login e pode entrar no staging da Superbid.</>,
+                      <><b>Como preencher:</b> no <Code>.env</Code> do front, <Code>VITE_SBX_ENVIRONMENT=production</Code>, e publicar de novo, porque é lida no build.</>,
+                      <><b>Como conferir:</b> numa aba anônima, abra <Code>/accounts/signin</Code>; no Screening, abra a janela que entra no Webdesk. A escolha de ambiente aparece em dev e homologação e nunca em produção.</>,
+                      <><b>Atenção:</b> um link do login com <Code>?env=staging</Code> usa staging mesmo com a variável preenchida.</>,
+                      <>O Sandbox sempre pergunta o ambiente, de propósito: é a ferramenta de teste.</>,
                     ],
                   },
                 ]}
@@ -1801,14 +1825,54 @@ $$);`} />,
                 description="Listas no código e cadastros no Supabase que dependem do endereço de cada ambiente."
                 items={[
                   {
-                    q: "Domínios permitidos no código (revisar para produção)",
-                    a: <>Quatro listas; hoje todas aceitam <Code>superbid.net</Code> (inclui <Code>servicosfinanceiros.superbid.net</Code>):</>,
+                    q: "Quais domínios o código aceita?",
+                    a: <>São quatro listas. Os domínios de desenvolvimento (<Code>localhost</Code>, <Code>127.0.0.1</Code>, <Code>lovable.app</Code>, <Code>lovableproject.com</Code> e <Code>lovable.dev</Code>) saem sozinhos em produção:</>,
                     bullets: [
-                      <><Code>supabase/functions/_shared/security.ts</Code> → <Code>ALLOWED_DOMAIN_SUFFIXES</Code>: origens aceitas no CORS e destinos aceitos no redirecionamento das funções (<Code>getSafeCorsOrigin</Code>, <Code>getSafeRedirectUrl</Code>). Também aceita <Code>localhost</Code>, <Code>127.0.0.1</Code>, <Code>lovable.app</Code>, <Code>lovableproject.com</Code> e <Code>lovable.dev</Code>.</>,
-                      <><Code>src/routes/financialGatewayGate.tsx</Code> → <Code>ALLOWED_RETURN_DOMAINS</Code>: para onde a página de erro do gate pode voltar (mesma lista do item acima; <Code>https</Code>, e <Code>http</Code> só em localhost).</>,
-                      <><Code>src/config/routes.ts</Code> → <Code>PARTNER_ORIGIN_DOMAINS</Code> e <Code>supabase/functions/financial-gateway-gate/index.ts</Code> → <Code>PARTNER_DOMAINS</Code>: quem pode postar na ponte <Code>/gate</Code> (só <Code>superbid.net</Code>; o domínio do próprio app entra sozinho).</>,
-                      <><b>Produção:</b> tirar <Code>localhost</Code>, <Code>127.0.0.1</Code> e os domínios do Lovable das duas primeiras listas. Qualquer pessoa pode publicar um site em <Code>*.lovable.app</Code>, então manter esses domínios em produção permite CORS e redirecionamento para sites de terceiros.</>,
+                      <><Code>supabase/functions/_shared/security.ts</Code>: quem pode chamar as funções pelo navegador (CORS) e para onde elas podem redirecionar. <Code>CORPORATE_DOMAIN_SUFFIXES</Code> (<Code>superbid.net</Code> e <Code>sbxos.com</Code>) vale sempre. <Code>DEV_DOMAIN_SUFFIXES</Code> só vale quando a secret <Code>FRONTEND_URL</Code> <b>não</b> é do domínio <Code>sbxos.com</Code>.</>,
+                      <><Code>src/routes/financialGatewayGate.tsx</Code>: para onde a página de erro do gate pode voltar. Mesmas listas (<Code>CORPORATE_RETURN_DOMAINS</Code> e <Code>DEV_RETURN_DOMAINS</Code>), decididas pelo endereço aberto no navegador. Só <Code>https</Code>; <Code>http</Code> só em localhost.</>,
+                      <><Code>src/config/routes.ts</Code> (<Code>PARTNER_ORIGIN_DOMAINS</Code>) e <Code>financial-gateway-gate/index.ts</Code> (<Code>PARTNER_DOMAINS</Code>): quem pode postar na ponte <Code>/gate</Code>. Só <Code>superbid.net</Code>; o domínio do próprio app entra sozinho.</>,
+                      <><b>Em produção, <Code>FRONTEND_URL</Code> é obrigatória.</b> Sem ela, as funções continuam aceitando localhost e Lovable, e qualquer pessoa pode publicar um site em <Code>*.lovable.app</Code>.</>,
+                      <><b>Produção em outro domínio</b> (que não seja <Code>sbxos.com</Code>): incluir o domínio nas duas listas corporativas e trocar o teste de produção nos dois arquivos (<Code>isProductionFrontend</Code> e <Code>onProductionDomain</Code>).</>,
                     ],
+                  },
+                  {
+                    q: "Checklist: todo lugar onde entra um endereço",
+                    a: <>Endereço do front de cada ambiente: homologação <Code>wallet-sbx-servicos-financeiros.lovable.app</Code>, produção <Code>servicosfinanceiros.sbxos.com</Code>, dev o domínio do front de dev. Confira os três quadros ao criar um ambiente ou trocar de domínio:</>,
+                    bullets: [
+                      <><b>Não mudam por ambiente nosso:</b> os endereços da Superbid (login, ofertas, eventos, Webdesk) estão no código em pares, staging e produção, e o app escolhe pelo ambiente da Superbid. Os da FlowCredi seguem <Code>partner_environment</Code>, e o da Fandi é um só.</>,
+                      <><b>Sessão do cliente:</b> o cookie seguro (<Code>USE_COOKIE</Code>, <Code>src/services/session.ts</Code>) só é usado quando o front e o Supabase estão no mesmo domínio principal. Com o Supabase em <Code>supabase.co</Code>, isso não acontece em nenhum ambiente: a sessão fica na aba (<Code>sessionStorage</Code>) e vai no cabeçalho <Code>x-session-token</Code>. Se o Supabase ganhar um endereço em <Code>sbxos.com</Code>, o cookie passa a valer sozinho em produção; teste o login e a ponte <Code>/gate</Code> antes.</>,
+                    ],
+                    extra: (
+                      <>
+                      <HelpTable
+                        head={["Front (React)", "O que colocar", "Se esquecer"]}
+                        rows={[
+                          [<><Code>.env</Code>: <Code>VITE_SUPABASE_URL</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code></>, <>O projeto Supabase do ambiente.</>, <>O app grava e lê no banco de outro ambiente.</>],
+                          [<><Code>src/lib/sandbox-call-guides.ts</Code>: <Code>PRODUCTION_ORIGIN</Code></>, <>O endereço de produção, igual em todos os ambientes.</>, <>O "ver código" do Sandbox e a aba "Como a Superbid chama a Wallet" ensinam o endereço errado.</>],
+                          [<><Code>canonical</Code> em <Code>produtos.tsx</Code>, <Code>financiamentos.tsx</Code>, <Code>parcelamento.tsx</Code>, <Code>emprestimos.tsx</Code>, <Code>seguros.tsx</Code> e <Code>sbxpay.tsx</Code></>, <>O endereço de produção, igual em todos os ambientes.</>, <>O Google indexa o endereço antigo.</>],
+                          [<><Code>financialGatewayGate.tsx</Code> e <Code>config/routes.ts</Code></>, <>Só se o domínio de produção ou o do parceiro mudar (pergunta anterior).</>, <>A página de erro não volta para a origem, ou a ponte recusa a chamada.</>],
+                        ]}
+                      />
+                      <HelpTable
+                        head={["Edge Functions", "O que colocar", "Se esquecer"]}
+                        rows={[
+                          [<>Secret <Code>FRONTEND_URL</Code></>, <><Code>{"https://<domínio do front>"}</Code>, sem barra no fim.</>, <>Os e-mails de acesso saem sem link e, em produção, localhost e Lovable continuam aceitos.</>],
+                          [<><Code>_shared/security.ts</Code> e <Code>financial-gateway-gate/index.ts</Code></>, <>Só se o domínio de produção ou o do parceiro mudar.</>, <>O navegador bloqueia as chamadas do app (CORS).</>],
+                        ]}
+                      />
+                      <HelpTable
+                        head={["Fora do código", "O que colocar", "Se esquecer"]}
+                        rows={[
+                          [<>Supabase › Authentication › URL Configuration</>, <>Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code>.</>, <>O login do backoffice volta para o lugar errado ou é recusado.</>],
+                          [<>Google Admin, app SAML</>, <>Entity ID e ACS do projeto Supabase (homologação e produção).</>, <>O login do backoffice não funciona.</>],
+                          [<>Vault: <Code>project_self_url</Code></>, <><Code>{"https://<ref>.supabase.co"}</Code>.</>, <>Os crons chamam outro projeto.</>],
+                          [<>Portal Parceiro da FlowCredi</>, <>URL do webhook com o ref do projeto.</>, <>O status dos bancos não é atualizado.</>],
+                          [<>Keycloak da Superbid</>, <><Code>{"https://<domínio do front>/backoffice/screening/superbid-callback"}</Code>, se o login recusar a volta (item 2.4 do roteiro).</>, <>O Screening não entra no Webdesk.</>],
+                          [<>Banco: <Code>allowed_email_domains</Code></>, <>Domínio de e-mail de quem entra no backoffice.</>, <>Quem não tem cadastro não consegue pedir acesso na tela de login.</>],
+                        ]}
+                      />
+                      </>
+                    ),
                   },
                   {
                     q: "Rotas cadastradas no Supabase Auth",
@@ -2390,9 +2454,9 @@ $$);`} />,
                       <>Conferir: <Code>{"supabase secrets list --project-ref <ref>"}</Code> (mostra só os nomes) ou a lista no painel.</>,
                       <>Não criar pelo Lovable: ele regrava no Supabase a lista antiga de secrets dele. Nunca colar valor em chat, e-mail ou arquivo do repositório.</>,
                       <>Formato: <Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>: gerar cada um com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> (64 letras e números), um valor diferente para cada. A <Code>CRON_SIGNING_SECRET</Code> é a única com espelho no Vault (item 3).</>,
-                      <><Code>DB_POOLER_URL</Code>: item 1.1. <Code>FANDI_API_KEY</Code>: chave que a Fandi entrega para o ambiente. <Code>FLOWCREDI_API_KEY</Code> e <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: item 2.1. <Code>IP_GEOLOCATION_API_KEY</Code>: chave do painel do ipgeolocation.io.</>,
-                      <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code>: e-mail da conta que envia. <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: senha de app gerada nessa conta Google (não é a senha normal). A conta é da área de Segurança da Informação: peça por chamado.</>,
-                      <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
+                      <><Code>DB_POOLER_URL</Code>: item 1.1. <Code>FANDI_API_KEY</Code>: chave que a Fandi entrega para o ambiente. <Code>FLOWCREDI_API_KEY</Code> e <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: item 2.1. <Code>IP_GEOLOCATION_API_KEY</Code>: item 2.2.</>,
+                      <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: item 2.3.</>,
+                      <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <b>Obrigatória em produção:</b> é ela que tira localhost e Lovable dos domínios aceitos. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
                     ],
                   },
                   {
@@ -2410,6 +2474,34 @@ $$);`} />,
                       <>Conferir o nosso lado sem segredo: um POST sem assinatura na URL do webhook deve responder 401 "Assinatura inválida" (503 = falta o secret).</>,
                       <>Conferir o token: uma simulação de uma rota da FlowCredi, começando por um lote da vitrine, deve voltar com ofertas (gravada como "Com ofertas").</>,
                       <>O aviso só chega quando a FlowCredi muda o status de um banco num processo nosso (proposta enviada até o fim). Pedir a ela para movimentar um processo de teste.</>,
+                    ],
+                  },
+                  {
+                    q: "2.2. IP Geolocation: chave",
+                    a: <>Usada para gravar país, estado e cidade das visitas, simulações e acessos (aba Integrações externas):</>,
+                    bullets: [
+                      <>A conta no ipgeolocation.io é de César Costa: a chave é pedida a essa pessoa. Ela fica no painel, em <Code>https://app.ipgeolocation.io/dashboard</Code>.</>,
+                      <>Plano gratuito, com 1.000 consultas por dia. Ambientes que usam a mesma chave dividem esse limite.</>,
+                      <>Gravar em <Code>IP_GEOLOCATION_API_KEY</Code> pelo painel do Supabase (Edge Functions → Secrets).</>,
+                      <>Conferir: abra a home do ambiente e veja a visita na tela Origem. Deve aparecer a cidade; "Não identificado" indica chave errada ou limite do dia.</>,
+                    ],
+                  },
+                  {
+                    q: "2.3. Google Workspace: envio dos e-mails",
+                    a: <>Todos os e-mails do app saem de uma conta Google (aba Integrações externas):</>,
+                    bullets: [
+                      <>A conta e a senha de app são da área de <b>Segurança da Informação</b>. Peça por <b>chamado</b>, dizendo para qual ambiente é. Trocar ou renovar a senha também é por chamado.</>,
+                      <>Gravar o e-mail da conta em <Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e a senha de app em <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>. A senha de app não é a senha normal da conta e não deve ser enviada por chat ou e-mail.</>,
+                      <>Conferir: faça uma simulação de cartão, que envia e-mail ao cliente, e veja a linha em <Code>notification_outbox</Code>. Se falhar, o motivo fica em <Code>error_message</Code>. Os e-mails só saem com o Vault e os crons prontos (itens 3 e 4).</>,
+                    ],
+                  },
+                  {
+                    q: "2.4. Webdesk da Superbid: login do Screening",
+                    a: <>Sem secret nossa: cada pessoa usa o próprio usuário da Superbid, pelo Keycloak dela (realm <Code>sbws</Code>, client <Code>platform-client</Code>):</>,
+                    bullets: [
+                      <>Endereço de volta do login: <Code>{"https://<domínio do ambiente>/backoffice/screening/superbid-callback"}</Code>.</>,
+                      <>Staging usa <Code>sso.stage.superbid.net</Code>; produção usa <Code>sso.superbid.net</Code>. Em homologação, o endereço foi aceito sem cadastro.</>,
+                      <>Conferir: no Screening, entre no Webdesk. Se aparecer erro de endereço de volta (<Code>redirect_uri</Code>), peça à equipe da Superbid que cuida do Keycloak para incluir o endereço acima em Valid Redirect URIs do <Code>platform-client</Code>.</>,
                     ],
                   },
                   {
@@ -2439,6 +2531,7 @@ $$);`} />,
                     a: <>Configurações do Supabase fora do SQL:</>,
                     bullets: [
                       <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção, card "Domínios e rotas cadastrados", item "Login SAML": provedor na CLI, Entity ID e ACS do projeto cadastrados no provedor da empresa, funções do banco na versão SAML), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code>.</>,
+                      <>Acesso das pessoas: além do cadastro no app, cada uma precisa estar no grupo <b>Wallet Produtos</b>, pedido pelo formulário de CDA. Vale também para o Screening.</>,
                       <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails).</>,
                       <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code> (card "Domínios e rotas cadastrados").</>,
                       <>Authentication → Policies: ligar a proteção contra senhas vazadas.</>,
@@ -2454,8 +2547,9 @@ $$);`} />,
                       <>6.3. Colar no chat do Lovable pedindo: "grave no <Code>.env</Code> a <Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code> com este valor". A chave é pública, pode ir no chat. Cada ambiente usa a do seu próprio projeto: nunca copiar de outro ambiente.</>,
                       <>6.4. Não usar <Code>VITE_SUPABASE_PUBLISHABLE_KEY</Code> nem <Code>VITE_SUPABASE_ANON_KEY</Code>: o Lovable regrava as duas com a chave antiga.</>,
                       <>6.5. Conferir: publicar, abrir o site, F12 → Rede. As chamadas ao Supabase devem levar <Code>apikey: sb_publishable_...</Code>.</>,
-                      <>Demais itens do <Code>.env</Code>: seção ".env do front" (card "Lista completa"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>.</>,
-                      <>Cadastrar as rotas da jornada em <Code>orchestrator_configs</Code> (card "Domínios e rotas cadastrados"). <b>Em produção</b>, tirar localhost e Lovable das listas de domínios do código antes de publicar.</>,
+                      <>Demais itens do <Code>.env</Code>: seção ".env do front" (card "Lista completa"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>: sem ela, o cliente vê a escolha de ambiente no login.</>,
+                      <>Endereços: passar pelo checklist do card "Domínios e rotas cadastrados", na aba Segredos.</>,
+                      <>Cadastrar as rotas da jornada em <Code>orchestrator_configs</Code> (card "Domínios e rotas cadastrados").</>,
                       <>Publicar todas as Edge Functions e regenerar <Code>src/integrations/supabase/types.ts</Code>.</>,
                       <>Conferir: login do cliente e do backoffice, uma simulação com e-mail, o Sandbox e uma busca do Screening.</>,
                     ],
@@ -2479,7 +2573,7 @@ $$);`} />,
                   },
                   {
                     q: "Onde cadastro os usuários?",
-                    a: <>No backoffice, menu Screening → Usuários (<Code>/backoffice/screening-users</Code>), só admin do backoffice. RPCs <Code>get_screening_users</Code> e <Code>save_screening_user</Code> (a gravação passa pela Edge Function <Code>manage-backoffice-users</Code>, que manda o alerta do grupo Acesso). Só fica ativo quem já tem cadastro ativo em Usuários do backoffice. O mesmo diálogo configura o e-mail diário da pessoa. Quem só recebe o e-mail fica em Screening → Alertas. O item "Abrir" do menu abre o Screening (<Code>/backoffice/screening</Code>) em outra aba para quem tem perfil.</>,
+                    a: <>No backoffice, menu Screening → Usuários (<Code>/backoffice/screening-users</Code>), só admin do backoffice. RPCs <Code>get_screening_users</Code> e <Code>save_screening_user</Code> (a gravação passa pela Edge Function <Code>manage-backoffice-users</Code>, que manda o alerta do grupo Acesso). Só fica ativo quem já tem cadastro ativo em Usuários do backoffice, e a pessoa também precisa estar no grupo Wallet Produtos (formulário de CDA). O mesmo diálogo configura o e-mail diário da pessoa. Quem só recebe o e-mail fica em Screening → Alertas. O item "Abrir" do menu abre o Screening (<Code>/backoffice/screening</Code>) em outra aba para quem tem perfil.</>,
                   },
                   {
                     q: "Como a tela lê e grava os dados?",
