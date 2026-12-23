@@ -273,6 +273,8 @@ Regras:
 - Dados pessoais: mascarar com `mask_document` / `mask_email` / `mask_phone` nas RPCs de listagem;
   visualização de dado completo registrada (`log_pii_view`).
 - Auditoria: mudanças em `backoffice_users` registradas por trigger em `backoffice_user_details`.
+- Tela nova do backoffice: incluir a rota na lista de páginas da RPC `log_access_event` (migration);
+  fora da lista, a Auditoria grava `/backoffice/unknown_route`.
 - Nenhum dado de cliente é lido pelo navegador direto das tabelas.
 - **Sandbox**: só em `/backoffice/sandbox` (e `/backoffice/sandbox/help`), para **admin** do backoffice
   (login do backoffice + perfil admin, checados em `backoffice.lazy.tsx`). Não existe `/sandbox` fora

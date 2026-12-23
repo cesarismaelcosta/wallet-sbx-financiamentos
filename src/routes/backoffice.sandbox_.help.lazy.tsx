@@ -18,7 +18,7 @@
  *   login com volta para a mesma página; localização "N/A" nas Edge Functions (o `cf-ipcountry` só
  *   chega ao banco). Em 17/12/2026: localização de volta pelo ipgeolocation.io,
  *   trava de envio dos e-mails e assinaturas internas. Em 23/12/2026: tela Origem
- *   (/backoffice/origin).
+ *   (/backoffice/origin), tela Rate limit (/backoffice/rate-limit) e telas novas na log_access_event.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -196,7 +196,7 @@ function SandboxHelpPage() {
                       <><b>Conta SBX Pay:</b> <Code>/sbxpay</Code>, página pública que explica a conta.</>,
                       <><b>Jornadas:</b> <Code>emprestimos.*</Code> (Home Equity, Car Equity), <Code>financiamentos.*</Code> (Imóveis, Veículos, Simulação), <Code>parcelamento.*</Code> (Cartão) e <Code>seguros.*</Code> (Seguro Auto). Estas exigem login.</>,
                       <><b>Login do cliente:</b> <Code>/accounts/signin</Code>.</>,
-                      <><b>Backoffice:</b> <Code>backoffice.*.lazy.tsx</Code> (alertas, auditoria, configurações, domínios, origem, relatórios, rotas, simulações, usuários).</>,
+                      <><b>Backoffice:</b> <Code>backoffice.*.lazy.tsx</Code> (alertas, auditoria, configurações, domínios, origem, rate limit, relatórios, rotas, simulações, usuários).</>,
                       <><b>Sandbox e esta ajuda:</b> <Code>/backoffice/sandbox</Code> e <Code>/backoffice/sandbox/help</Code>, só para admin do backoffice. Abrem em nova aba pelo menu Configuração.</>,
                       <>O arquivo <Code>src/routeTree.gen.ts</Code> é gerado pelo <Code>npm run dev</Code>; rota nova ou apagada só aparece depois dele.</>,
                     ],
@@ -1112,7 +1112,7 @@ function SandboxHelpPage() {
                     a: <>Grava uma linha em <Code>login_history</Code> (de 17/09/2026, que substituiu a antiga Edge Function de mesmo papel):</>,
                     bullets: [
                       <>Parâmetros: <Code>p_event</Code>, <Code>p_success</Code>, <Code>p_origin_page</Code>, <Code>p_origin_function</Code>, <Code>p_failure_reason</Code>. A pessoa vem de <Code>auth.email()</Code>.</>,
-                      <>Só aceita eventos da lista (<Code>login</Code>, <Code>refresh</Code>, <Code>logout</Code>, <Code>failed_attempt</Code>, <Code>blocked</Code>, <Code>page_view</Code>, <Code>ui_error</Code>) e páginas da lista (inclui as do Sandbox, desde 20/11/2026).</>,
+                      <>Só aceita eventos da lista (<Code>login</Code>, <Code>refresh</Code>, <Code>logout</Code>, <Code>failed_attempt</Code>, <Code>blocked</Code>, <Code>page_view</Code>, <Code>ui_error</Code>) e páginas da lista (inclui as do Sandbox, desde 20/11/2026, e, desde 23/12/2026, Origem, Rate limit e as de Alertas e Usuários do Screening). Tela nova do backoffice precisa entrar nessa lista; fora dela, a Auditoria grava <Code>/backoffice/unknown_route</Code>.</>,
                       <>Tem limite de chamadas, confere se é funcionário, corta textos longos e identifica aparelho e sistema pelo navegador.</>,
                       <>IP pela regra SBXW-17 e navegador limitado a 500 caracteres (20/11/2026). Execução só para <Code>authenticated</Code>.</>,
                     ],
@@ -1146,6 +1146,17 @@ function SandboxHelpPage() {
                       <><b>Escolha de país e de UF:</b> começa na origem identificada com mais visitas. Gráficos e tabelas têm escolhas separadas.</>,
                       <><b>"Não identificado":</b> visita gravada com "N/A" (pergunta acima). Conta no Pareto e nas tabelas, mas não aparece nas escolhas.</>,
                       <>A RPC devolve só totais, sem IP nem documento. O SQL, explicado e com a versão, fica no topo de <Code>backoffice.origin.lazy.tsx</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Como funciona a tela Rate limit?",
+                    a: <>Menu Segurança → Rate limit (<Code>/backoffice/rate-limit</Code>), só admin, no formato da Auditoria. Mostra as chamadas barradas (erro 429) por passar do limite de cada Edge Function, do site e do backoffice, gravadas em <Code>edge_rate_limit_blocks</Code>.</>,
+                    bullets: [
+                      <><b>Uma linha</b> por função, IP e janela estourada, com a quantidade de chamadas barradas, o limite e o último bloqueio.</>,
+                      <><b>Filtros:</b> período (pelo último bloqueio) e busca por função ou IP. Os cartões do alto seguem os filtros.</>,
+                      <><b>Clique na linha:</b> painel com todas as visitas ao site e os acessos ao backoffice daquele IP, numa lista só, por data.</>,
+                      <>Os bloqueios ficam 90 dias (job <Code>edge_rate_limits_cleanup</Code>). O limite de cada função fica em <Code>_shared/registry.ts</Code>.</>,
+                      <>RPCs <Code>get_backoffice_rate_limit_blocks</Code> e <Code>get_backoffice_ip_transactions</Code>; o SQL, explicado e com a versão, fica no topo de <Code>backoffice.rate-limit.lazy.tsx</Code>.</>,
                     ],
                   },
                   {

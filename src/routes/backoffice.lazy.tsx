@@ -22,6 +22,10 @@
  *    de tela; sem eles o Radix avisa no console que a gaveta não tem título.
  * 7. Menu Origem (/backoffice/origin), no grupo Segurança (só admin): origem das visitas ao site
  *    por país, UF e município. [23/12/2026]
+ * 8. Menu Rate limit (/backoffice/rate-limit), no grupo Segurança (só admin): chamadas barradas
+ *    por limite nas Edge Functions. [23/12/2026]
+ *    Tela nova no backoffice: incluir a rota na lista da RPC log_access_event; fora dela, a
+ *    Auditoria grava "/backoffice/unknown_route".
  * ============================================================================
  * 
  * @author César Ismael Pereira da Costa
@@ -49,6 +53,7 @@ import {
   UserCog,
   MailCheck,
   MapPin,
+  Gauge,
   type LucideIcon,
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
@@ -97,6 +102,7 @@ const OPERACAO_NAV = [
 const SEGURANCA_NAV = [
   { to: "/backoffice/audit", label: "Auditoria", icon: ShieldCheck },
   { to: "/backoffice/origin", label: "Origem", icon: MapPin },
+  { to: "/backoffice/rate-limit", label: "Rate limit", icon: Gauge },
   { to: "/backoffice/users", label: "Usuários", icon: Users },
 ];
 
