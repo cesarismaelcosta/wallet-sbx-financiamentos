@@ -19,9 +19,14 @@ export default tseslint.config(
       "react-refresh": reactRefresh,
     },
     rules: {
-      ...reactHooks.configs.recommended.rules,
+      // Só as duas regras clássicas: o "recommended" da versão 7 liga também as do React Compiler, que o projeto não usa.
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
       "@typescript-eslint/no-unused-vars": "off",
+      // Regras que o ESLint 10 passou a ligar sozinho; desligadas para manter o mesmo critério.
+      "no-useless-assignment": "off",
+      "preserve-caught-error": "off",
     },
   },
   eslintPluginPrettier,
