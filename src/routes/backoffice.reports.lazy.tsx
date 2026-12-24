@@ -190,7 +190,7 @@ function RelatoriosPage() {
       <div>
         <h1 className="page-header-title">Relatórios</h1>
         <p className="text-sm text-muted-foreground">
-          Exporte os principais indicadores da sua operação de crédito.
+          Exporte os principais indicadores da sua operação de serviços e produtos financeiros.
         </p>
       </div>
 
