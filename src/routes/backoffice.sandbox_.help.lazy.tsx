@@ -2341,7 +2341,7 @@ $$);`} />,
                     a: <>Menu Configuração → Resultados (<Code>/backoffice/results</Code>), só admin. Diz qual é o nosso status (<Code>status_types</Code>) para cada resposta dos parceiros (<Code>result_partner_types</Code>). O botão de instruções muda com a aba: "Como cadastrar" ou "Como associar".</>,
                     bullets: [
                       <><b>Resposta do parceiro:</b> a mensagem da Fandi e da SBX Pay, ou o código de status de cada banco da FlowCredi. O texto é comparado exatamente como veio, com maiúsculas e acentos.</>,
-                      <><b>Abas:</b> "Cadastrados" (respostas com o nosso status e a etapa) e "Pendentes" (respostas que chegaram e ninguém confirmou). O número ao lado é a quantidade; em "Pendentes" ele fica azul quando há resposta para resolver. O botão "Novo resultado" aparece só em "Cadastrados".</>,
+                      <><b>Abas:</b> "Cadastrados" (respostas com o nosso status e a etapa) e "Pendentes" (respostas que chegaram e ninguém confirmou). O número ao lado é a quantidade; em "Pendentes" ele fica azul quando há resposta para resolver. O botão "Novo resultado" aparece só em "Cadastrados". As duas listas vêm ordenadas por parceiro, que é a primeira coluna.</>,
                       <><b>Mensagem nova:</b> a simulação é gravada com o status que o sistema deu, e a mensagem entra em "Pendentes" com esse status na coluna "Sugestão". Confirme ou escolha outro.</>,
                       <><b>Código de banco novo:</b> entra em "Pendentes" sem sugestão e não conta para o status da simulação até ser associado.</>,
                       <><b>Alerta:</b> cada resposta nova gera um e-mail, uma vez só ("Resposta de parceiro a associar", grupo Operação).</>,

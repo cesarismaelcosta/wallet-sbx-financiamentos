@@ -24,7 +24,8 @@
  *
  * [ABAS] Cadastrados · Pendentes (com a data em que chegou e quantas simulações vieram com ela; ignoradas no fim,
  * fora da contagem). O botão de instruções muda com a aba: Como cadastrar, Como associar. "Novo resultado" só em
- * Cadastrados. O contador fica azul só quando há resposta pendente.
+ * Cadastrados. O contador fica azul só quando há resposta pendente. Nas duas listas o parceiro é a primeira
+ * coluna e a ordem é por parceiro e, dentro dele, pela resposta.
  *
  * [QUANDO O ADMIN ASSOCIA] a RPC corrige as simulações que chegaram com aquela resposta; a tela mostra quantas. A que
  * já andou para outro status não muda. Trocar o status de uma cadastrada vale só para as próximas. "Ignorar" só para
@@ -600,8 +601,8 @@ function ResultsPage() {
             <table className="w-full text-xs">
               <thead>
                 <tr className="whitespace-nowrap border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <th className="min-w-[240px] px-4 py-2.5">Resposta do parceiro</th>
                   <th className="px-4 py-2.5">Parceiro</th>
+                  <th className="min-w-[240px] px-4 py-2.5">Resposta do parceiro</th>
                   <th className="px-4 py-2.5">Chegou em</th>
                   <th className="px-4 py-2.5">Simulações</th>
                   <th className="px-4 py-2.5">Sugestão</th>
@@ -615,8 +616,8 @@ function ResultsPage() {
                 )}
                 {waiting.map((r) => (
                   <tr key={r.id} className={`border-b border-border transition-colors hover:bg-muted ${r.is_confirmed ? "opacity-60" : ""}`}>
-                    <td className="px-4 py-2.5 font-medium text-foreground [overflow-wrap:anywhere]">{r.description}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-foreground">{partnerName(r.partner_id)}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 font-medium text-foreground">{partnerName(r.partner_id)}</td>
+                    <td className="px-4 py-2.5 text-foreground [overflow-wrap:anywhere]">{r.description}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-foreground">{formatDateTime(r.created_at)}</td>
                     <td className="px-4 py-2.5 text-foreground">{r.simulations_count.toLocaleString("pt-BR")}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-foreground">{statusOf(r.status_id)?.name ?? "—"}</td>
@@ -656,8 +657,8 @@ function ResultsPage() {
             <table className="w-full text-xs">
               <thead>
                 <tr className="whitespace-nowrap border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <th className="min-w-[240px] px-4 py-2.5">Resposta do parceiro</th>
                   <th className="px-4 py-2.5">Parceiro</th>
+                  <th className="min-w-[240px] px-4 py-2.5">Resposta do parceiro</th>
                   <th className="px-4 py-2.5">Nosso status</th>
                   <th className="px-4 py-2.5">Etapa</th>
                   <th className="px-4 py-2.5 text-right">Ações</th>
@@ -669,8 +670,8 @@ function ResultsPage() {
                 )}
                 {registered.map((r) => (
                   <tr key={r.id} className="border-b border-border transition-colors hover:bg-muted">
-                    <td className="px-4 py-2.5 font-medium text-foreground [overflow-wrap:anywhere]">{r.description}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-foreground">{partnerName(r.partner_id)}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 font-medium text-foreground">{partnerName(r.partner_id)}</td>
+                    <td className="px-4 py-2.5 text-foreground [overflow-wrap:anywhere]">{r.description}</td>
                     <td className="whitespace-nowrap px-4 py-2.5">
                       <span className="inline-flex items-center rounded-none bg-accent px-2 py-0.5 text-[10px] font-medium text-foreground">{statusOf(r.status_id)?.name ?? "—"}</span>
                     </td>
