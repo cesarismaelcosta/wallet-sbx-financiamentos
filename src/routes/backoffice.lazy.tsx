@@ -55,6 +55,7 @@ import {
   MapPin,
   Gauge,
   Landmark,
+  ClipboardCheck,
   type LucideIcon,
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
@@ -118,6 +119,7 @@ const CONFIG_NAV = [
   { to: "/backoffice/alerts", label: "Alertas", icon: TriangleAlert },
   { to: "/backoffice/financial-institutions", label: "Bancos", icon: Landmark },
   { to: "/backoffice/domains", label: "Domínios", icon: Globe },
+  { to: "/backoffice/results", label: "Resultados", icon: ClipboardCheck },
   { to: "/backoffice/routes", label: "Rotas", icon: Layers },
 ];
 

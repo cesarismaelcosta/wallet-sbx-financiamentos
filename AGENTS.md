@@ -89,8 +89,13 @@ Edge Functions principais:
   parceiro lê dali o que o webhook gravou (FlowCredi: lista de bancos em `simulation_details.banks`,
   mostrada como veio, sem tradução nossa).
 - De-para de status de parceiro: `result_partner_types` (`partner_id` + `description` = resposta do
-  parceiro → `status_id`). FlowCredi: o webhook lê o status de cada banco dali; código sem linha
-  não muda o status e gera alerta (`sendSystemAlert`). Código novo = linha nova, nunca regra no código.
+  parceiro → `status_id`), mantida na tela **Resultados** (`/backoffice/results`). Toda função que recebe
+  resposta de parceiro usa `_shared/partner-results.ts`. Situação: `is_confirmed` false = Pendente (com
+  `status_id` = sugestão do código); true com status = Cadastrado; true sem status = Ignorado. Resposta nova
+  entra pendente e gera um alerta: mensagem (Fandi, SBX Pay) fica com o status do código; código de banco
+  (FlowCredi) não conta para o status. Ao associar na tela, a RPC corrige as simulações que esperavam.
+  Cadastrada, vale o status da tabela, menos Pré-aprovado e Com ofertas, que saem do campo de aprovação do
+  parceiro. Resposta nova = linha nova, nunca regra no código.
   Na tela, o status mostrado é sempre o NOSSO (via esse de-para → `status_types`); o código do
   parceiro só aparece como "Status/Etapa parceiro" ou "Retorno do Parceiro / Motivo" (padrão
   PanelSimulation da Fandi, cores neutras, sem vermelho).

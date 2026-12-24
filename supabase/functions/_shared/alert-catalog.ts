@@ -155,10 +155,10 @@ export const ALERTS = {
   },
   bank_status_unmapped: {
     group: "OPERATION",
-    name: "FlowCredi: status de banco sem de-para",
-    source: "financial-gateway-webhook/flowcredi-service.ts",
-    when: "Chega um status que não está em result_partner_types. No máximo um por hora em cada instância.",
-    action: "Confirmar com a FlowCredi o que o código significa e cadastrar a linha em result_partner_types (partner_id 3). Até lá, a simulação não acompanha esse banco.",
+    name: "Resposta de parceiro a associar",
+    source: "_shared/partner-results.ts",
+    when: "Um parceiro manda uma mensagem ou um código de status que não está em result_partner_types (uma vez por resposta nova).",
+    action: "Confirmar com o parceiro o que a resposta significa. Abrir Configuração › Resultados, aba Pendentes, clicar em Associar e escolher o status. As simulações que já chegaram são corrigidas na hora. Até lá, a mensagem fica com o status sugerido pelo sistema e o código de banco não conta para o status.",
   },
   financial_institution_unmapped: {
     group: "OPERATION",

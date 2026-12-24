@@ -13,8 +13,8 @@
  *   padrão da Fandi (PanelSimulation): "Status" é o NOSSO status, pelo de-para (código do
  *   banco → result_partner_types do parceiro, description = código → status_types.name);
  *   "Status/Etapa parceiro" é o que a FlowCredi mandou (ex. APROVADO/PRE_ANALISE); o motivo
- *   vai na caixa "Retorno do Parceiro / Motivo", igual à Fandi. Código sem linha no de-para:
- *   Status "Sem de-para". A tradução é feita na tela, então vale também para avisos gravados
+ *   vai na caixa "Retorno do Parceiro / Motivo", igual à Fandi. Código sem status no de-para
+ *   (pendente ou ignorado na tela Configuração › Resultados): Status "Sem de-para". A tradução é feita na tela, então vale também para avisos gravados
  *   antes do de-para. Sem logo neste quadro.
  * - Lead: envio à FlowCredi (consulta com status Enviado).
  * Dados vindos de get_backoffice_simulation_details.
@@ -68,7 +68,7 @@ const cepText = (v: unknown) => {
 const text = (v: unknown) => (v === null || v === undefined || String(v).trim() === "" ? "—" : String(v));
 const percent = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : `${Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 4 })}% a.m.`);
 
-/** Nosso status do banco pelo de-para; código sem linha na tabela: "Sem de-para". */
+/** Nosso status do banco pelo de-para; código sem status na tabela: "Sem de-para". */
 function ourStatus(b: { status?: string | null }, depara: Map<string, string>): string {
   const code = String(b.status ?? "").trim();
   if (!code) return "—";
@@ -92,7 +92,8 @@ interface FlowBankReturn {
 
 /**
  * De-para dos status do parceiro para os nossos: código do banco (result_partner_types.description
- * do parceiro) → nome em status_types. Mesmas tabelas que o webhook usa para o status da simulação.
+ * do parceiro) → nome em status_types. Mesmas tabelas que o webhook usa para o status da simulação e, como
+ * nele, código sem status não entra (tabela e RPCs no topo de src/routes/backoffice.results.lazy.tsx).
  */
 function useStatusDepara(partnerId: number | null): Map<string, string> {
   const [map, setMap] = useState<Map<string, string>>(new Map());
@@ -101,7 +102,7 @@ function useStatusDepara(partnerId: number | null): Map<string, string> {
     let alive = true;
     (async () => {
       const [rpt, st] = await Promise.all([
-        supabase.from("result_partner_types").select("description, status_id").eq("partner_id", partnerId),
+        supabase.from("result_partner_types").select("description, status_id").eq("partner_id", partnerId).not("status_id", "is", null),
         supabase.from("status_types").select("id, name"),
       ]);
       if (!alive || rpt.error || st.error) return; // sem leitura: Status fica "—"

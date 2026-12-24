@@ -25,7 +25,9 @@
  *    (`raw_payload.partner_environment`, "staging" | "production"; sem o campo → produção);
  *  - etapa do status por STAGE_OF_STATUS (_shared/types.ts, espelho de status_types.stage_id);
  *  - status de cada banco pelo de-para em result_partner_types (partner_id 3, description =
- *    código da FlowCredi). Código sem linha não conta para o status e gera alerta interno;
+ *    código da FlowCredi). Só linha confirmada e com status conta. Código novo é gravado como pendente
+ *    (_shared/partner-results.ts), com um alerta por código; ao associar o status na tela
+ *    /backoffice/results, a RPC corrige as simulações que esperavam. Código ignorado não conta nem alerta;
  *  - banco principal da simulação: o status mais avançado; empate (ex.: dois aprovados) → o de
  *    maior prazo e, nele, a menor taxa de juros (provisório: o critério pedido é o CET, que a
  *    FlowCredi não informa em nenhuma API). O id da linha do de-para vai em result_partner_id;
@@ -53,6 +55,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import type { AlertKey } from "../_shared/alert-catalog.ts";
 import { normalizeInstitution, resolveInstitutions } from "../_shared/financial-institutions.ts";
+import { alertNewPartnerResults, findOrCreatePartnerResult } from "../_shared/partner-results.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { STATUS, STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
@@ -106,14 +109,15 @@ async function alert(key: AlertKey, kind: string, subject: string, message: stri
 /**
  * De-para do status de cada banco: tabela result_partner_types (partner_id = 3,
  * description = código da FlowCredi, ex.: "APROVADO" → status_id 1). Nada fixo no código:
- * código novo = nova linha na tabela. Os 12 status que a FlowCredi informou em 21/12/2026 estão
- * cadastrados. [2026-12-21] Antes era uma conversão por pedaço de
+ * código novo = nova linha na tabela, que entra pendente e só conta depois de associada na tela
+ * Resultados. Os 12 status que a FlowCredi informou em 21/12/2026 estão cadastrados. [2026-12-21] Antes era uma conversão por pedaço de
  * palavra no código, e o que não reconhecia virava "Em análise".
  */
 type StatusMapRow = { id: string; status_id: number };
 async function loadStatusMap(): Promise<Map<string, StatusMapRow>> {
   const rows = await sql`
-    select id, status_id, description from result_partner_types where partner_id = ${FLOWCREDI_PARTNER_ID}`;
+    select id, status_id, description from result_partner_types
+     where partner_id = ${FLOWCREDI_PARTNER_ID} and is_confirmed and status_id is not null`;
   return new Map(rows.map((r: { id: string; status_id: number; description: string }) =>
     [String(r.description).trim(), { id: r.id, status_id: Number(r.status_id) }]));
 }
@@ -122,6 +126,8 @@ async function loadStatusMap(): Promise<Map<string, StatusMapRow>> {
  * Status da simulação = o mais avançado entre os bancos com de-para (regra nossa: a
  * FlowCredi mandou a lista de status em 21/12/2026, mas não define qual banco prevalece).
  * Negado/recusado/cancelado/falha só quando nenhum banco estiver mais adiante. Empate no status: ver `pickWinner`.
+ * A RPC `apply_result_partner_type` (topo de src/routes/backoffice.results.lazy.tsx) usa esta mesma ordem, o mesmo
+ * desempate e a lista `REFUSED` ao associar um código pendente: mudou aqui, mude lá.
  */
 const PRIORITY: number[] = [
   STATUS.PAGA, STATUS.CONTRATO_ASSINADO, STATUS.EM_FORMALIZACAO, STATUS.APROVADA, STATUS.PRE_APROVADO,
@@ -295,7 +301,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     .sort((a: BankInProcess, b: BankInProcess) => String(a.bankCode).localeCompare(String(b.bankCode)));
   const banks = snapshot(fullBanks);
 
-  // 6) De-para (result_partner_types). Banco com código sem linha na tabela não conta para o
+  // 6) De-para (result_partner_types). Banco com código sem status confirmado não conta para o
   // status; se nenhum banco tiver de-para, a simulação fica com o status que já tinha.
   const statusMap = await loadStatusMap();
   const mapped = banks
@@ -305,8 +311,17 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     })
     .filter((m): m is StatusMapRow & { termMonths: number | null; rate: number | null; bank: string } => !!m);
   const unknownCodes = Array.from(new Set(
-    banks.map((b) => String(b.status ?? "").trim()).filter((c) => !statusMap.has(c)),
+    banks.map((b) => String(b.status ?? "").trim()).filter((c) => c && !statusMap.has(c)),
   ));
+  // Código novo → linha pendente na tela Resultados. Falha aqui não impede a gravação do aviso
+  const newCodes: string[] = [];
+  for (const code of unknownCodes) {
+    try {
+      if ((await findOrCreatePartnerResult(FLOWCREDI_PARTNER_ID, code, null))?.created) newCodes.push(code);
+    } catch (err: unknown) {
+      logError("flowcredi-webhook: código novo", err, { simulationId: sim.id });
+    }
+  }
   const winner = pickWinner(mapped);
   const statusId = winner ? winner.status_id : Number(sim.status_id);
   const resultPartnerId = winner ? winner.id : sim.result_partner_id ?? null;
@@ -368,12 +383,8 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     return true;
   });
 
-  // Código sem de-para: alerta interno (só quando o quadro mudou, para não repetir a cada aviso)
-  if (unknownCodes.length > 0 && changed) {
-    await alert("bank_status_unmapped", `STATUS_SEM_DEPARA:${unknownCodes.join(",")}`, "Alerta FlowCredi: status de banco sem de-para ⚠️",
-      `Código(s) de status da FlowCredi sem linha em result_partner_types (partner_id 3): ${unknownCodes.join(", ")}. Cadastre o de-para para a simulação acompanhar esse banco.`,
-      { simulationId: sim.id, rawPayload: { processId, codigos: unknownCodes } });
-  }
+  // Código novo: um alerta por código (só quem criou a linha avisa). Depois de gravar, para o e-mail não atrasar o aviso
+  await alertNewPartnerResults(FLOWCREDI_PARTNER_ID, newCodes, { simulationId: sim.id });
 
   debugLog(`📬 [FlowCredi Webhook] ${changed ? "Status atualizado" : "Sem mudança"} (${banks.length} banco(s), status ${statusId}).`);
   return ok({ updated: changed });

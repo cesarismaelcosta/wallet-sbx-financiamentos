@@ -42,6 +42,9 @@
  *    `integration_details.partner_environment`). O webhook da FlowCredi
  *    (`financial-gateway-webhook/flowcredi-service.ts`) lê esse campo de
  *    `simulations.raw_payload` para consultar a FlowCredi no mesmo ambiente do envio.
+ * 9. {Resultado do parceiro}: a mensagem do parceiro passa pelo de-para `result_partner_types`
+ *    (`_shared/partner-results.ts`). Cadastrada → vale o status da tabela; nova → entra pendente na
+ *    tela Configuração › Resultados, com alerta.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
@@ -66,6 +69,7 @@ import { STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
 
 import { debugLog, logError } from "../_shared/logger.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
+import { alertNewPartnerResults, findOrCreatePartnerResult, statusFromTable } from "../_shared/partner-results.ts";
 
 /**
  * BUILD AUDIT PAYLOAD
@@ -190,78 +194,28 @@ async function persistCollateral(t: any, simulationId: string | number, payload:
 }
 
 /**
- * RESOLVE PARTNER RESULT (Gerador Atômico de IDs)
- * @description Normaliza retornos brutos de parceiros em IDs estruturados de 8 dígitos.
- * Lógica do ID: [PartnerID(2)][StatusID(2)][Counter(4)]
- * 
- * 🛡️ PROTEÇÃO CONTRA RACE CONDITIONS:
- * Utiliza `pg_advisory_xact_lock` para enfileirar requisições simultâneas para o 
- * mesmo parceiro. Isso garante que o cálculo do próximo ID (MAX + 1) seja 
- * matematicamente seguro, evitando o erro de "duplicate key" sob alto tráfego.
+ * RESULTADO DO PARCEIRO (result_partner_types)
+ * @description Liga a mensagem do parceiro à linha do de-para e devolve o id dela (simulations.result_partner_id).
+ * Mensagem nova → linha pendente com o status que o código deu, e alerta (_shared/partner-results.ts).
+ * Mensagem cadastrada → o status da tabela vale no lugar do status do código, já na resposta ao site: `consult`
+ * é o mesmo objeto da resposta. Aprovação (Pré-aprovado, Com ofertas) é sempre do código.
+ * Roda com `sql` (fora da transação principal) para a trava do parceiro durar só esta gravação.
  */
-export async function resolvePartnerResult(
-  sql: any, 
-  partnerId: number, 
-  statusId: number | null, 
-  rawMessage: string | null
+async function resolvePartnerResult(
+  partnerId: number,
+  consult: { status_id: number | null; message: string | null },
+  context: { simulationId?: string | null; visitId?: string | null },
 ): Promise<string | null> {
-  if (!rawMessage || !partnerId || !statusId) return null;
-  const sanitizedMessage = rawMessage.trim();
-  
+  if (!consult.message || !partnerId || !consult.status_id) return null;
   try {
-    const [result] = await sql`
-      -- =========================================================================
-      -- CTE (Common Table Expression): Execução atômica em uma única query
-      -- =========================================================================
-      
-      WITH _lock AS (
-        -- 🚦 1. O CADEADO LÓGICO (Transaction Advisory Lock)
-        -- Não trava a tabela e não trava o banco. Cria apenas um "sinal vermelho" 
-        -- virtual (Namespace 1000) exclusivo para este partnerId.
-        -- Vida útil: Morre AUTOMATICAMENTE no exato milissegundo em que a 
-        -- transação atual (t) finaliza (commit ou erro).
-        SELECT pg_advisory_xact_lock(1000, ${partnerId}::integer)
-      ),
-      existing AS (
-        -- 🔍 2. BUSCA PRÉVIA
-        -- Verifica se a mensagem (ex: "Aprovado com sucesso") já possui um ID salvo.
-        SELECT id FROM result_partner_types 
-        WHERE partner_id = ${partnerId} AND description = ${sanitizedMessage}
-      ),
-      new_counter AS (
-        -- 🧮 3. CÁLCULO SEGURO DO PRÓXIMO ID
-        -- Lê o maior contador atual deste parceiro/status. Como o _lock (acima)
-        -- garante fila indiana, é impossível duas transações lerem o mesmo MAX().
-        SELECT COALESCE(MAX(CAST(RIGHT(id, 4) AS INTEGER)), 0) + 1 as next_val
-        FROM result_partner_types
-        WHERE partner_id = ${partnerId} AND status_id = ${statusId}
-      ),
-      inserted AS (
-        -- 💾 4. INSERÇÃO CONDICIONAL
-        -- Só executa a inserção do novo ID se a cláusula WHERE NOT EXISTS confirmar
-        -- que a mensagem realmente não existia na etapa 2. Se já existia, ignora.
-        INSERT INTO result_partner_types (id, partner_id, status_id, description)
-        SELECT 
-          LPAD(${partnerId}::text, 2, '0') || LPAD(${statusId}::text, 2, '0') || LPAD(next_val::text, 4, '0'),
-          ${partnerId}, 
-          ${statusId}, 
-          ${sanitizedMessage}
-        FROM new_counter
-        WHERE NOT EXISTS (SELECT 1 FROM existing)
-        RETURNING id
-      )
-      -- 🎯 5. RETORNO FINAL
-      -- Devolve o ID que já existia (passo 2) OU o ID que acabou de ser criado (passo 4).
-      SELECT id FROM existing
-      UNION ALL
-      SELECT id FROM inserted;
-    `;
-
-    return result?.id || null;
-
+    const result = await findOrCreatePartnerResult(partnerId, consult.message, consult.status_id);
+    if (!result) return null;
+    consult.status_id = statusFromTable(consult.status_id, result);
+    if (result.created) await alertNewPartnerResults(partnerId, [consult.message], context);
+    return result.id;
   } catch (error) {
-    logError("RESOLVE-PARTNER-CRITICAL: falha ao gerar ID atômico", error);
-    throw error; // Propaga para abortar a transação principal de forma limpa
+    logError("resolvePartnerResult: falha ao gravar a resposta do parceiro", error);
+    throw error; // Propaga para abortar a gravação de forma limpa
   }
 }
 
@@ -375,13 +329,9 @@ export async function insertSimulationData(
       let selectedConsult = gatewayResult.consults.find(c => c.is_selected === true) || gatewayResult.consults[0];
       if (selectedConsult) {
         bestConsult = selectedConsult;
-        // 🔒 [PERFORMANCE] Resolvido com `sql` (fora do `sql.begin()` abaixo), não com `t`:
-        // `pg_advisory_xact_lock` só libera no fim da transação em que roda. Se rodasse
-        // dentro da transação principal, o cadeado do parceiro ficaria de pé pela duração
-        // INTEIRA dela (todos os INSERTs + Promise.all + sync do funil de visita),
-        // serializando toda simulação do MESMO parceiro atrás de um único lock.
-        // Isolado aqui, o lock vive só pelo tempo da própria query CTE (milissegundos).
-        mainResultPartnerId = await resolvePartnerResult(sql, payload.partner_id, bestConsult.status_id, bestConsult.message);
+        // 🔒 [PERFORMANCE] Fora do `sql.begin()` abaixo: a trava do parceiro dura só a gravação da resposta
+        // nova, não a transação inteira. Antes de `stageFor`: o status pode vir da tabela.
+        mainResultPartnerId = await resolvePartnerResult(Number(payload.partner_id), bestConsult, { visitId: payload.visit_id });
       }
     }
 
@@ -647,11 +597,10 @@ export async function updateSimulationData(
     let bestConsult = gatewayResult.consults.find(c => c.is_selected === true) || gatewayResult.consults[0];
     if (!bestConsult.is_selected) bestConsult.is_selected = true;
 
-    const stageId = stageFor(bestConsult.status_id, step, payload.partner_id);
+    // 🔒 [PERFORMANCE] Fora da transação, como no insertSimulationData. Antes de `stageFor`: o status pode vir da tabela.
+    const mainResultPartnerId = await resolvePartnerResult(Number(payload.partner_id), bestConsult, { simulationId: String(simulationId) });
 
-    // 🔒 [PERFORMANCE] Mesmo raciocínio do insertSimulationData: resolvido com `sql`,
-    // não com `t`, pra não prender o advisory lock do parceiro pela transação de UPDATE inteira.
-    const mainResultPartnerId = await resolvePartnerResult(sql, payload.partner_id, bestConsult.status_id, bestConsult.message);
+    const stageId = stageFor(bestConsult.status_id, step, payload.partner_id);
 
     return await sql.begin(async (t: any) => {
 
