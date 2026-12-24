@@ -21,6 +21,7 @@
  *   mesmos do "ver código" do Sandbox. Mudou a chamada, os dois mudam juntos.
  * - Aba "Crons": a lista tem de bater com `select jobname, schedule, command from cron.job;` e com o roteiro da
  *   aba Ambiente novo.
+ * - Aba "Imagens (bucket logos)": a tabela tem de bater com a pasta `supabase/storage/logos/`.
  * - Conteúdo revisado em 05/12/2026 (inclui home e ofertas sem login, `public-gateway`,
  *   assinatura da visita anônima, simulação retomada depois do login e o módulo Screening). Em 16/12/2026:
  *   prévia da home enquanto os botões carregam, cabeçalho do celular (logo no alto que some ao rolar e
@@ -35,6 +36,7 @@
  *   Blocos de Cartão, Fandi e FlowCredi (aba Orquestrador e parceiros): simulação, o que fica em
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
+ *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -51,6 +53,7 @@ import {
   Database,
   FileDown,
   Globe,
+  Image as ImageIcon,
   KeyRound,
   Layers,
   LifeBuoy,
@@ -325,6 +328,7 @@ const TABS = [
   { value: "frontend", label: "Telas e rotas", icon: Layers },
   { value: "superbid", label: "Como a Superbid chama a Wallet", icon: Link2 },
   { value: "new-environment", label: "Ambiente novo", icon: ServerCog },
+  { value: "images", label: "Imagens (bucket logos)", icon: ImageIcon },
   { value: "integrations", label: "Integrações externas", icon: Plug },
   { value: "crons", label: "Crons (rotinas agendadas)", icon: Clock },
   { value: "alerts", label: "Alertas", icon: TriangleAlert },
@@ -447,7 +451,7 @@ function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void })
 }
 
 /** Data da última revisão, mostrada no rodapé. Atualizar sempre que o texto da Ajuda mudar. */
-const REVIEWED_AT = "23/12/2026";
+const REVIEWED_AT = "24/12/2026";
 
 /** Classe do conteúdo de cada aba. */
 const tabContentClass = "space-y-6 animate-in fade-in duration-300";
@@ -604,6 +608,23 @@ end $$;`;
 // ============================================================================
 // PÁGINA
 // ============================================================================
+
+/** Arquivos do bucket logos (aba Imagens). Mesma lista da pasta supabase/storage/logos/. */
+const LOGO_FILE_ROWS: ReactNode[][] = [
+  [<Code>wallet-sbx-header-email.png</Code>, "Cabeçalho dos e-mails", "Todos os e-mails, anexada pelas Edge Functions", "À mão, no Storage"],
+  [<><Code>wallet-sbx-200_60.png</Code> <Code>wallet-sbx-400_120.png</Code></>, "Logo da Wallet", "Sem uso no código", "À mão, no Storage"],
+  [<><Code>sbx_400_400.png</Code> <Code>meresolve_400_400.png</Code> <Code>flowcredi_400_400.png</Code></>, "Logo do parceiro", "Telas Simulações, Consultas e Rotas", "À mão, no Storage"],
+  [<><Code>sbx_email_96.png</Code> <Code>meresolve_email_96.png</Code> <Code>flowcredi_email_96.png</Code></>, "Logo do parceiro, versão de e-mail", "Sem uso no código", "À mão, no Storage"],
+  [<Code>{"<banco>_400_400.png"}</Code>, "Logo do banco", "Tela Bancos, tela Simulações e ofertas da FlowCredi no site", "Tela Bancos"],
+  [<Code>{"<banco>_email_96.png"}</Code>, "Logo do banco, versão de e-mail", "E-mail de ofertas da FlowCredi e prévia na tela Bancos", "Tela Bancos"],
+  [<b>{"<banco>"}</b>, "Os 18 nomes na pasta", "banco_do_brasil, bari, bbc, bradesco, bv, caixa, creditas, daycoval, inter, itau, kavak, omni, oncar, oxy, pan, safra, santander, stellantis (o BV e o BV (Votorantim) usam a mesma imagem)", "—"],
+];
+
+/** Conferência do bucket logos, só leitura (abas Imagens e Ambiente novo). */
+const LOGOS_CHECK_SQL = `select b.public, b.file_size_limit, b.allowed_mime_types,
+       (select count(*) from storage.objects o where o.bucket_id = b.id and o.name like '%.png') as imagens
+  from storage.buckets b
+ where b.id = 'logos';`;
 
 function SandboxHelpPage() {
   const [tab, setTab] = useState<TabValue>("frontend");
@@ -2483,6 +2504,66 @@ $$);`} />,
             {/* =========================================================
                 ABA: AMBIENTE NOVO
             ========================================================= */}
+            <HelpTab value="images">
+              <HelpCard
+                title="Imagens (bucket logos)"
+                description="As imagens que as telas e os e-mails buscam no Storage do Supabase."
+                items={[
+                  {
+                    q: "O que é o bucket logos?",
+                    a: <>É a pasta do Storage do Supabase com as logos dos bancos, dos parceiros e dos e-mails. Cada ambiente tem a sua.</>,
+                    bullets: [
+                      <><b>Leitura:</b> público. Qualquer pessoa com o endereço abre a imagem, por isso nada de documento ou dado de cliente aqui.</>,
+                      <><b>Limites:</b> só PNG, de até 1 MB.</>,
+                      <><b>Quem grava pelo app:</b> só admin, só logo de banco, pela tela Bancos (<Code>can_write_bank_logo</Code>). Logo de parceiro e imagem de e-mail não passam pela tela, de propósito.</>,
+                      <><b>De onde vem:</b> o <Code>supabase/seed.sql</Code> cria o bucket. As imagens de um ambiente novo ficam na pasta <Code>supabase/storage/logos/</Code> do repositório.</>,
+                      <>A pasta não se atualiza sozinha: uma logo trocada no bucket só vai para os próximos ambientes se o arquivo da pasta também for trocado.</>,
+                    ],
+                    extra: <CodeBlock title="Conferir o bucket (só leitura)" code={LOGOS_CHECK_SQL} />,
+                  },
+                  {
+                    q: "Quais são os arquivos e onde cada um é usado?",
+                    a: <>São 45: 3 da Wallet, 6 de parceiros e 36 de bancos.</>,
+                    extra: (
+                      <HelpTable
+                        head={["Arquivo", "Para que serve", "Onde é usado", "Quem envia"]}
+                        rows={LOGO_FILE_ROWS}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Qual é o padrão de nome?",
+                    a: <>O nome do banco ou do parceiro em minúsculas, sem acento e com <Code>_</Code> no lugar do espaço, seguido do tamanho:</>,
+                    bullets: [
+                      <><Code>{"<banco>_400_400.png"}</Code>: telas. 400×400, quadrado; a tela arredonda o canto. É o endereço gravado em <Code>logo_url</Code>.</>,
+                      <><Code>{"<banco>_email_96.png"}</Code>: e-mails. 96×96, com o canto já arredondado no arquivo. O e-mail pega o <Code>logo_url</Code> e troca o final do nome para achar este arquivo, por isso os dois precisam existir.</>,
+                    ],
+                  },
+                  {
+                    q: "Como trocar uma logo?",
+                    a: <>Depende de quem é a logo:</>,
+                    bullets: [
+                      <><b>Banco:</b> menu Configuração → Bancos → editar o banco → enviar a imagem → salvar. A tela gera as duas versões.</>,
+                      <><b>Parceiro ou e-mail:</b> à mão. No painel do Supabase, menu Storage → bucket <Code>logos</Code>: baixe uma cópia do arquivo atual e envie o novo com <b>exatamente o mesmo nome</b> e o mesmo tamanho em pixels. No fim, confira se ficou um arquivo só com aquele nome.</>,
+                      <>A imagem trocada pode levar até 1 hora para aparecer.</>,
+                      <>Arquivo novo que o app passa a usar: colocar também na pasta <Code>supabase/storage/logos/</Code> e na tabela desta aba.</>,
+                    ],
+                  },
+                  {
+                    q: "O que acontece se faltar uma imagem?",
+                    a: <>Depende de onde ela é usada:</>,
+                    bullets: [
+                      <><b>Nos e-mails, o e-mail não sai.</b> O <Code>notification-gateway</Code> não acha o anexo, tenta 3 vezes e a mensagem para em <Code>notification_outbox</Code> como <Code>dead_letter</Code>, com o motivo em <Code>error_message</Code>.</>,
+                      <><b><Code>wallet-sbx-header-email.png</Code>:</b> sem ela não sai nenhum e-mail, nem o alerta que avisaria da falha.</>,
+                      <><b><Code>{"<banco>_email_96.png"}</Code>:</b> sem ela não sai o e-mail de ofertas da FlowCredi que tem aquele banco.</>,
+                      <><b>Nas telas:</b> só a logo não aparece. O resto funciona.</>,
+                      <>Depois de enviar a imagem que faltava, as mensagens em <Code>dead_letter</Code> não voltam sozinhas.</>,
+                    ],
+                  },
+                ]}
+              />
+            </HelpTab>
+
             <HelpTab value="new-environment">
               <HelpCard
                 title="Roteiro de um ambiente novo"
@@ -2499,11 +2580,15 @@ $$);`} />,
                       <>1.4. Conferir: <Code>{"select rolcanlogin, rolbypassrls from pg_roles where rolname = 'db_edge_worker';"}</Code> mostra os dois <Code>true</Code>. O BYPASSRLS é obrigatório: sem ele as funções não gravam visitas nem simulações. Se vier <Code>false</Code>: <Code>{"alter role db_edge_worker bypassrls;"}</Code></>,
                       <>1.5. Dados das tabelas de parâmetros: rodar <Code>supabase/seed.sql</Code> (só em banco vazio). O arquivo é igual em todos os ambientes: ambiente do parceiro, CNPJ da loja, endereços, logos e domínio do backoffice vêm com valor de exemplo. Preencher os valores reais no banco com o SQL do topo do arquivo.</>,
                       <>1.6. Cidades do Screening: rodar <Code>supabase/seed_municipalities.sql</Code> logo depois (5.571 cidades do IBGE em <Code>screening_municipalities</Code>). Se o SQL Editor recusar pelo tamanho, rode pelo <Code>psql</Code>. Sem elas, a distância até a capital fica vazia.</>,
-                      <>1.7. Primeiro administrador: o seed já cria <b>Cesar Costa</b> como administrador do backoffice, com todos os parceiros e produtos, e do Screening, com o e-mail diário desligado. É essa pessoa que cadastra as demais. O login dela também depende do grupo <b>Wallet Produtos</b> e do domínio ativo em <Code>allowed_email_domains</Code>.</>,
-                      <>1.8. Cadastrar à mão, pelas telas: os demais usuários (Usuários e Screening → Usuários), os destinatários dos alertas (Alertas; sem nenhum, o alerta não chega a ninguém), os logos que faltam (Bancos) e, no Screening, buscas, gestores, destinatários e vendedores bloqueados.</>,
+                      <>1.7. Imagens: o seed cria o bucket <Code>logos</Code> vazio. Conferir com a consulta no fim deste item: <Code>public</Code> = true, <Code>file_size_limit</Code> = 1048576 e <Code>allowed_mime_types</Code> = image/png.</>,
+                      <>Subir as imagens: no painel do Supabase, menu Storage → bucket <Code>logos</Code> → Upload files → selecionar os 45 arquivos da pasta <Code>supabase/storage/logos/</Code> do repositório, sem mudar o nome e sem criar subpasta. Rodar a consulta de novo: <Code>imagens</Code> = 45. Sem elas, nenhum e-mail sai (aba Imagens).</>,
+                      <>Trocar <Code>SEU-PROJETO</Code> pelo ref do ambiente nos <Code>logo_url</Code> de <Code>partners</Code> e <Code>financial_institutions</Code>: item 5 do topo do <Code>supabase/seed.sql</Code>, com o SQL pronto logo abaixo dele. Depois, abrir a tela Bancos e ver se as logos aparecem. Banco que ficar sem logo: enviar por essa tela.</>,
+                      <>1.8. Primeiro administrador: o seed já cria <b>Cesar Costa</b> como administrador do backoffice, com todos os parceiros e produtos, e do Screening, com o e-mail diário desligado. É essa pessoa que cadastra as demais. O login dela também depende do grupo <b>Wallet Produtos</b> e do domínio ativo em <Code>allowed_email_domains</Code>.</>,
+                      <>1.9. Cadastrar à mão, pelas telas: os demais usuários (Usuários e Screening → Usuários), os destinatários dos alertas (Alertas; sem nenhum, o alerta não chega a ninguém), os logos que faltam (Bancos) e, no Screening, buscas, gestores, destinatários e vendedores bloqueados.</>,
                       <>Chaves do Supabase: não criar nada. Todo projeto já traz <Code>SUPABASE_SECRET_KEYS</Code> e <Code>SUPABASE_PUBLISHABLE_KEYS</Code> (chaves novas, que as funções usam). Conferir: painel → Project Settings → API Keys mostra uma chave publishable e uma secret chamadas <Code>default</Code>, e <Code>{"supabase secrets list --project-ref <ref>"}</Code> mostra os dois nomes. Sem elas as funções param com erro claro (não voltam para as chaves antigas).</>,
                       <>Conferir no <Code>supabase/config.toml</Code> o <Code>verify_jwt = false</Code> de <Code>financial-gateway-gate</Code>, <Code>financial-gateway-webhook</Code>, <Code>manage-backoffice-users</Code> e <Code>screening-daily</Code>.</>,
                     ],
+                    extra: <CodeBlock title="Conferir o bucket logos (item 1.7)" code={LOGOS_CHECK_SQL} />,
                   },
                   {
                     q: "1.1. DB_POOLER_URL (como as funções entram no banco)",
@@ -2607,9 +2692,9 @@ $$);`} />,
                     q: "5. Login, Storage e painel",
                     a: <>Configurações do Supabase fora do SQL:</>,
                     bullets: [
-                      <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção, card "Domínios e rotas cadastrados", item "Login SAML": provedor na CLI, Entity ID e ACS do projeto cadastrados no provedor da empresa, funções do banco na versão SAML), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code> (o seed já cria o primeiro, item 1.7).</>,
+                      <>Login do backoffice: provedor do ambiente (Google em dev; SAML em homologação e produção, card "Domínios e rotas cadastrados", item "Login SAML": provedor na CLI, Entity ID e ACS do projeto cadastrados no provedor da empresa, funções do banco na versão SAML), domínios em <Code>allowed_email_domains</Code> e ao menos um admin ativo em <Code>backoffice_users</Code> (o seed já cria o primeiro, item 1.8).</>,
                       <>Acesso das pessoas: além do cadastro no app, cada uma precisa estar no grupo <b>Wallet Produtos</b>, pedido pelo formulário de CDA. Vale também para o Screening.</>,
-                      <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails). O bucket <Code>logos</Code> é público e aceita só PNG de até 1 MB. Se ele for criado depois das migrations, colocar esses dois limites à mão. Os logos dos bancos são enviados pela tela Bancos.</>,
+                      <>Storage: a logo dos e-mails em <Code>logos/wallet-sbx-header-email.png</Code> (anexada por cid em todos os e-mails). O bucket <Code>logos</Code> é criado pelo seed e as imagens são enviadas no item 1.7.</>,
                       <>Authentication → URL Configuration: Site URL e as Redirect URLs de <Code>/backoffice/login</Code> e <Code>/backoffice/screening/login</Code> (card "Domínios e rotas cadastrados").</>,
                       <>Authentication → Policies: ligar a proteção contra senhas vazadas.</>,
                     ],

@@ -8,6 +8,13 @@
 -- allowed_email_domains. As cidades do IBGE (screening_municipalities) ficam num arquivo próprio,
 -- supabase/seed_municipalities.sql: rodar logo depois deste.
 --
+-- BUCKET logos (primeiro bloco): cria no Storage o bucket das imagens (logos dos bancos, dos parceiros e
+-- dos e-mails): público, só PNG, até 1 MB. Vem antes dos dados porque os logo_url de partners e
+-- financial_institutions apontam para ele. A migration 20261224100000 cria as políticas de gravação, mas só
+-- ajusta os limites de um bucket que já existe; num banco vazio, quem cria o bucket e os limites é este
+-- bloco. Pode rodar de novo: se o bucket já existir, só ajusta os limites. As imagens não vêm no seed:
+-- subir as da pasta supabase/storage/logos/ (Ajuda do Sandbox, aba Ambiente novo, item 1.7).
+--
 -- PRIMEIRO ADMINISTRADOR (fim do arquivo): único usuário do seed. É o ponto de partida do ambiente:
 -- sem nenhum admin, ninguém entra no backoffice para cadastrar os outros. Entra como admin no
 -- backoffice, com todos os parceiros e produtos ("*"), e como admin no Screening, com o e-mail diário
@@ -51,6 +58,11 @@
 --   update allowed_email_domains set domain = '<domínio>', is_active = true where domain = 'example.com';
 -- =============================================================================
 begin;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('logos', 'logos', true, 1048576, array['image/png'])
+on conflict (id) do update
+  set file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+
 insert into public.product_types overriding system value
 select * from json_populate_recordset(null::public.product_types, '[{"id":1,"name":"Fin. Imobiliário","created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-04-23T15:47:16.186121+00:00"}, 
  {"id":2,"name":"Fin. Carros","created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-04-28T22:37:02.442708+00:00"}, 
@@ -161,7 +173,7 @@ select * from json_populate_recordset(null::public.category_types, '[{"id":10,"n
  {"id":15,"name":"Máquinas Pesadas & Agrícolas","product_id":3,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
  {"id":16,"name":"Movimentação & Transporte","product_id":null,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
  {"id":17,"name":"Sucatas, Materiais & Resíduos","product_id":null,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
- {"id":18,"name":"Tecnologia","product_id":8,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
+ {"id":18,"name":"Tecnologia","product_id":null,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
  {"id":19,"name":"Móveis e Decoração","product_id":null,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
  {"id":21,"name":"Bolsas, Canetas, Joias e Relógios","product_id":null,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
  {"id":22,"name":"Animais","product_id":null,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 

@@ -80,7 +80,7 @@ Edge Functions principais:
 - Ambiente do parceiro: `integration_details.partner_environment` (`"staging"` ou `"production"`;
   ausente = produção). O gateway grava o valor usado em `raw_payload.partner_environment` da
   simulação; webhooks leem dali (o `db_edge_worker` não lê `orchestrator_configs`).
-- `supabase/seed.sql`: só tabelas de parâmetros e igual em todos os ambientes. O que muda por
+- `supabase/seed.sql`: o bucket `logos` e as tabelas de parâmetros, igual em todos os ambientes. O que muda por
   ambiente (ambiente e CNPJ no parceiro, endereços, domínios) entra com valor de exemplo, listado no
   topo do arquivo; o valor real só no banco. Único usuário do seed: o primeiro administrador. As cidades
   do IBGE ficam em `supabase/seed_municipalities.sql` e os jobs do banco em `supabase/crons.sql`.
@@ -296,6 +296,9 @@ Regras:
   corpo (`GATE_ORIGIN_NOT_ALLOWED`). O Lovable sai sozinho em produção (`FRONTEND_URL` em `sbxos.com`) e segue aceito em
   homologação até ela ter endereço definitivo.
 - **Anexos de e-mail**: o `notification-gateway` só baixa `logos/<arquivo>` (bucket `logos`).
+- **Imagens do bucket `logos`**: o seed cria o bucket e a pasta `supabase/storage/logos/` guarda as imagens que um
+  ambiente novo recebe. Arquivo novo no bucket que o app usa entra nessa pasta, na tabela da aba "Imagens (bucket
+  logos)" da Ajuda e, se o ambiente novo precisar dele, no roteiro da aba Ambiente novo. Só PNG de até 1 MB.
 - **Bancos** (tela `/backoffice/financial-institutions`): `simulations.financial_institution_id` é sempre o NOSSO banco
   (`financial_institutions.id` = COMPE, ou 9001+ sem COMPE), nunca o código do parceiro. Toda função que recebe banco de
   parceiro passa por `resolveInstitutions` (`_shared/financial-institutions.ts`), que usa o de-para
