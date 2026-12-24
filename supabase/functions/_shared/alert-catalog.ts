@@ -167,6 +167,13 @@ export const ALERTS = {
     when: "Um parceiro manda um banco que não está em financial_institution_partners (uma vez por banco novo), ou o retorno da Fandi traz um CodigoBacen que não está em financial_institutions (a cada retorno).",
     action: "Abrir Configuração › Bancos, aba Pendentes, clicar em Associar e escolher o banco ou cadastrar um novo. As simulações que já chegaram com esse código são corrigidas na hora. Se o e-mail falar em CodigoBacen, basta cadastrar o banco com esse número; a simulação que já chegou continua sem banco.",
   },
+  category_unmapped: {
+    group: "OPERATION",
+    name: "Categoria nova a cadastrar",
+    source: "_shared/category-types.ts",
+    when: "Uma oferta traz uma categoria da Superbid que não está em category_types. No máximo um por hora por categoria em cada instância.",
+    action: "Abrir Configuração › Categorias, aba Pendentes, clicar em Cadastrar na linha e escolher o produto. As visitas e simulações que já chegaram sem categoria são corrigidas na hora.",
+  },
   gate_offer_error: {
     group: "OPERATION",
     name: "Gate: oferta não encontrada, indisponível ou pedido inválido",

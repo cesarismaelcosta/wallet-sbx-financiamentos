@@ -45,6 +45,8 @@
  * 9. {Resultado do parceiro}: a mensagem do parceiro passa pelo de-para `result_partner_types`
  *    (`_shared/partner-results.ts`). Cadastrada → vale o status da tabela; nova → entra pendente na
  *    tela Configuração › Resultados, com alerta.
+ * 10. {Categoria da oferta}: código da Superbid que não está em `category_types` não derruba a gravação
+ *    (`_shared/category-types.ts`): a oferta entra sem categoria e sai um alerta para cadastrar.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
@@ -70,6 +72,7 @@ import { STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
 import { alertNewPartnerResults, findOrCreatePartnerResult, statusFromTable } from "../_shared/partner-results.ts";
+import { resolveCategoryId } from "../_shared/category-types.ts";
 
 /**
  * BUILD AUDIT PAYLOAD
@@ -336,6 +339,8 @@ export async function insertSimulationData(
     }
 
     const stageId = stageFor(bestConsult.status_id, step, payload.partner_id);
+    // Fora da transação: só lê (e avisa, quando a categoria não está cadastrada)
+    const categoryId = offer.offer_id ? await resolveCategoryId(offer, { visitId: payload.visit_id }) : null;
 
     return await sql.begin(async (t: any) => {
 
@@ -389,7 +394,7 @@ export async function insertSimulationData(
             event_start_date, event_end_date, event_details, offer_id, offer_description, 
             offer_value, offer_details, raw_payload
           ) VALUES (
-            ${simulationId}, ${offer.category_id || null}, ${offer.subcategory_id ? Number(offer.subcategory_id) : null}, ${offer.subcategory || null}, ${manager.manager_name || null}, ${manager}::jsonb, ${seller.seller_id || null}, ${seller.legal_name || null},
+            ${simulationId}, ${categoryId}, ${offer.subcategory_id ? Number(offer.subcategory_id) : null}, ${offer.subcategory || null}, ${manager.manager_name || null}, ${manager}::jsonb, ${seller.seller_id || null}, ${seller.legal_name || null},
             ${seller.trade_name || null}, ${seller.economic_group || null}, ${seller}::jsonb, ${event.event_id || null}, ${event.event_description || null},
             ${event.event_start_date || null}, ${event.event_end_date || null}, ${event}::jsonb, ${offer.offer_id || null}, ${offer.offer_description || null},
             ${offer.offer_value || null}, ${offer}::jsonb, ${auditPayload}::jsonb
@@ -499,7 +504,7 @@ export async function insertSimulationData(
                     ${seller.trade_name ?? null}, ${seller}::jsonb, ${event.event_id ?? null}, ${event.event_description ?? null}, 
                     ${event.event_start_date ?? null}, ${event.event_end_date ?? null}, ${event}::jsonb, 
                     ${offer.offer_id ?? null}, ${offer.offer_description ?? null}, ${offer.offer_value ?? null}, 
-                    ${offer.category_id ?? null}, ${offer.subcategory_id ? Number(offer.subcategory_id) : null}, 
+                    ${categoryId}, ${offer.subcategory_id ? Number(offer.subcategory_id) : null}, 
                     ${offer.subcategory ?? null}, ${offer}::jsonb, NOW()
                   )
                   ON CONFLICT (visit_id, visit_update_id, offer_id) DO UPDATE SET
@@ -550,7 +555,7 @@ export async function insertSimulationData(
                 ${seller.trade_name ?? null}, ${seller}::jsonb, ${event.event_id ?? null}, ${event.event_description ?? null},
                 ${event.event_start_date ?? null}, ${event.event_end_date ?? null}, ${event}::jsonb,
                 ${offer.offer_id ?? null}, ${offer.offer_description ?? null}, ${offer.offer_value ?? null},
-                ${offer.category_id ?? null}, ${offer.subcategory_id ? Number(offer.subcategory_id) : null},
+                ${categoryId}, ${offer.subcategory_id ? Number(offer.subcategory_id) : null},
                 ${offer.subcategory ?? null}, ${offer}::jsonb, NOW()
               )
               ON CONFLICT (visit_id, visit_update_id, offer_id) DO UPDATE SET

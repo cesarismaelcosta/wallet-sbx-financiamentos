@@ -31,8 +31,8 @@
  * já andou para outro status não muda. Trocar o status de uma cadastrada vale só para as próximas. "Ignorar" só para
  * resposta sem sugestão.
  *
- * [QUEM ALTEROU] updated_by guarda o e-mail de quem salvou pela tela; aparece na edição. Vazio = dado inicial ou
- * linha criada sozinha.
+ * [QUEM CRIOU E ALTEROU] created_by guarda o e-mail de quem cadastrou pela tela e updated_by o de quem salvou por
+ * último (aparece na edição). Vazio = dado inicial ou linha criada sozinha.
  *
  * [REGRAS] Resultado não é apagado e o texto não muda (há simulações ligadas a ele). O texto é comparado exatamente
  * como veio, com maiúscula e acento.
@@ -42,8 +42,9 @@
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
- * Migrations: 20261224150000_result_partner_types_confirmation.sql (tabela) e
- *   20261224160000_backoffice_result_partner_types.sql (RPCs e a página na lista de log_access_event).
+ * Migrations: 20261224150000_result_partner_types_confirmation.sql (tabela),
+ *   20261224160000_backoffice_result_partner_types.sql (RPCs e a página na lista de log_access_event) e
+ *   20261224170000_created_by_banks_results.sql (created_by; versão atual da tabela e da RPC de cadastro).
  *   Abaixo, o resultado final.
  * =========================================================================
  * -- Tabela
@@ -56,6 +57,7 @@
  *   is_confirmed boolean not null default false,
  *   created_at timestamptz not null default now(),
  *   updated_at timestamptz not null default now(),
+ *   created_by text,
  *   updated_by text,
  *   constraint result_partner_types_pkey primary key (id),
  *   constraint unique_partner_message unique (partner_id, description),
@@ -80,6 +82,8 @@
  *   'Status nosso (status_types). Vazio e não confirmado = pendente; vazio e confirmado = ignorado.';
  * comment on column public.result_partner_types.is_confirmed is
  *   'false = pendente: a resposta chegou do parceiro e ninguém confirmou o status ainda.';
+ * comment on column public.result_partner_types.created_by is
+ *   'E-mail de quem cadastrou no backoffice. Vazio = dado inicial ou linha criada sozinha.';
  * comment on column public.result_partner_types.updated_by is
  *   'E-mail de quem alterou pela tela. Vazio = criado pelo sistema ou por migration.';
  *
@@ -287,8 +291,9 @@
  *     from public.result_partner_types where left(id, 4) = v_prefix;
  *
  *   begin
- *     insert into public.result_partner_types (id, partner_id, status_id, description, is_confirmed, updated_by)
- *     values (v_id, p_partner_id, p_status_id, v_description, true, lower(auth.email()));
+ *     insert into public.result_partner_types
+ *       (id, partner_id, status_id, description, is_confirmed, created_by, updated_by)
+ *     values (v_id, p_partner_id, p_status_id, v_description, true, lower(auth.email()), lower(auth.email()));
  *   exception
  *     when unique_violation then raise exception 'description_in_use';
  *   end;

@@ -621,7 +621,7 @@ serve(
             const infra = await infraPromise;
             return persistVisitData(
               sql, targetAction, finalVisitId, finalUpdateId, isNewVisit, isNewUpdate,
-              hasSignedEntity, payload, infra, categoryId ?? undefined,
+              hasSignedEntity, payload, infra,
               payload.origin_url, payload.target_url, orchestratorConfigId
             );
           };

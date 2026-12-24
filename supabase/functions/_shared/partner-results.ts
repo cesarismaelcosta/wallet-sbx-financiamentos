@@ -28,7 +28,7 @@
  *
  * [BANCO] SQL completo no topo de `src/routes/backoffice.results.lazy.tsx`
  *   result_partner_types (id, partner_id, status_id, description, result_id, is_confirmed, created_at, updated_at,
- *     updated_by); único por partner_id + description. Aqui só SELECT e INSERT (db_edge_worker).
+ *     created_by, updated_by); único por partner_id + description. Aqui só SELECT e INSERT (db_edge_worker).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude

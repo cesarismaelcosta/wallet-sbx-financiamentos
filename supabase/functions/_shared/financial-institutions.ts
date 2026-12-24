@@ -20,7 +20,7 @@
  * [BANCO] migration 20261224100000_financial_institution_partners.sql (SQL completo no topo de
  * `src/routes/backoffice.financial-institutions.lazy.tsx`)
  *   financial_institution_partners (id, partner_id, financial_institution_id, description, partner_name,
- *     is_active, created_at, updated_at, updated_by); único por partner_id + normalize_partner_description(description).
+ *     is_active, created_at, updated_at, created_by, updated_by); único por partner_id + normalize_partner_description(description).
  *   Permissão do db_edge_worker: SELECT e INSERT (não altera nem apaga).
  *
  * @author César Ismael Pereira da Costa

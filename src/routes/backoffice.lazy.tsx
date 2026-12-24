@@ -56,6 +56,8 @@ import {
   Gauge,
   Landmark,
   ClipboardCheck,
+  Tags,
+  Package,
   type LucideIcon,
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
@@ -118,7 +120,9 @@ const SCREENING_NAV = [
 const CONFIG_NAV = [
   { to: "/backoffice/alerts", label: "Alertas", icon: TriangleAlert },
   { to: "/backoffice/financial-institutions", label: "Bancos", icon: Landmark },
+  { to: "/backoffice/categories", label: "Categorias", icon: Tags },
   { to: "/backoffice/domains", label: "Domínios", icon: Globe },
+  { to: "/backoffice/products", label: "Produtos", icon: Package },
   { to: "/backoffice/results", label: "Resultados", icon: ClipboardCheck },
   { to: "/backoffice/routes", label: "Rotas", icon: Layers },
 ];

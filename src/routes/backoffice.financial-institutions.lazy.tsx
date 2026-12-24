@@ -32,8 +32,8 @@
  * quantas. Trocar a associação leva as simulações junto; desassociar deixa o banco delas vazio. "Ignorar" tira da
  * contagem de "Pendentes" o que não é banco.
  *
- * [QUEM ALTEROU] updated_by guarda o e-mail de quem salvou pela tela; aparece na edição do banco. Vazio = dado inicial
- * ou linha criada sozinha.
+ * [QUEM CRIOU E ALTEROU] created_by guarda o e-mail de quem cadastrou pela tela e updated_by o de quem salvou por
+ * último (aparece na edição do banco). Vazio = dado inicial ou linha criada sozinha.
  *
  * [WEBHOOKS] supabase/functions/financial-gateway-webhook
  * - FlowCredi: grava em simulations o banco de status mais avançado (o mesmo que define o status). Só recusas →
@@ -53,22 +53,25 @@
  * cadastrado. O salvar grava primeiro o banco e depois os códigos; se um código falhar, o painel fica aberto.
  *
  * [HISTÓRICO]
- * - 2026-12-24: criada; abas com contador, painel "Associar" e updated_by.
+ * - 2026-12-24: criada; abas com contador, painel "Associar", created_by e updated_by.
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
  * Migrations: 20261224100000_financial_institution_partners.sql (estrutura),
- *   20261224101000_financial_institutions_data.sql (correção dos bancos e associações conhecidas) e
- *   20261224110000_financial_institutions_updated_by.sql (updated_by e versão atual das RPCs). Abaixo, o resultado final.
+ *   20261224101000_financial_institutions_data.sql (correção dos bancos e associações conhecidas),
+ *   20261224110000_financial_institutions_updated_by.sql (updated_by e RPCs) e
+ *   20261224170000_created_by_banks_results.sql (created_by; versão atual das tabelas e das RPCs de cadastro).
+ *   Abaixo, o resultado final.
  * =========================================================================
- * create table public.financial_institutions (  -- já existia; updated_by é novo
+ * create table public.financial_institutions (  -- já existia; created_by e updated_by são novas
  *   id integer not null primary key,
  *   name text not null,
  *   logo_url text,
  *   is_active boolean default true,
  *   created_at timestamptz not null default now(),
  *   updated_at timestamptz not null default now(),
- *   updated_by text  -- e-mail de quem alterou pelo backoffice
+ *   created_by text,  -- e-mail de quem cadastrou no backoffice
+ *   updated_by text  -- e-mail de quem alterou por último no backoffice
  * );
  *
  * -- 1. Texto do parceiro sem acento, sem maiúscula e sem espaço nas pontas ("Itaú" = "ITAU")
@@ -94,7 +97,8 @@
  *   is_active boolean not null default true,
  *   created_at timestamptz not null default now(),
  *   updated_at timestamptz not null default now(),
- *   updated_by text,  -- e-mail de quem alterou pelo backoffice
+ *   created_by text,  -- e-mail de quem cadastrou no backoffice
+ *   updated_by text,  -- e-mail de quem alterou por último no backoffice
  *   constraint financial_institution_partners_pkey primary key (id),
  *   constraint financial_institution_partners_partner_id_fkey
  *     foreign key (partner_id) references public.partners (id),
@@ -219,8 +223,8 @@
  *   end if;
  *
  *   begin
- *     insert into public.financial_institutions (id, name, logo_url, is_active, updated_by)
- *     values (v_id, v_name, v_logo, true, lower(auth.email()));
+ *     insert into public.financial_institutions (id, name, logo_url, is_active, created_by, updated_by)
+ *     values (v_id, v_name, v_logo, true, lower(auth.email()), lower(auth.email()));
  *   exception
  *     when unique_violation then raise exception 'code_in_use';
  *   end;
@@ -345,8 +349,9 @@
  *   end if;
  *
  *   begin
- *     insert into public.financial_institution_partners (partner_id, financial_institution_id, description, partner_name, updated_by)
- *     values (p_partner_id, p_financial_institution_id, v_description, v_partner_name, lower(auth.email()))
+ *     insert into public.financial_institution_partners
+ *       (partner_id, financial_institution_id, description, partner_name, created_by, updated_by)
+ *     values (p_partner_id, p_financial_institution_id, v_description, v_partner_name, lower(auth.email()), lower(auth.email()))
  *     returning id into v_id;
  *   exception
  *     when unique_violation then raise exception 'description_in_use';

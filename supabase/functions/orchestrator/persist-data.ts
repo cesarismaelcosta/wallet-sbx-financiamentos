@@ -24,6 +24,10 @@
  *    (`public-gateway`) recebe o dono no login (`sbx-auth`); se já tiver dono, o INSERT não
  *    faz nada (`ON CONFLICT (visit_id) DO NOTHING`) e o dono original é mantido.
  *
+ * 5. {Categoria da oferta}:
+ *    Código da Superbid que não está em `category_types` não derruba a gravação
+ *    (`_shared/category-types.ts`): a oferta entra sem categoria e sai um alerta para cadastrar.
+ *
  * -------------------------------------------------------------------------
  * [BANCO] visit_entities — índice único (um dono por visita) — migração 20261128220000
  * -------------------------------------------------------------------------
@@ -37,6 +41,7 @@
 
 import { debugLog } from "../_shared/logger.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
+import { resolveCategoryId } from "../_shared/category-types.ts";
 import type { OrchestratorPayload, OriginDetails } from "../_shared/types.ts";
 import type { HydratedContext } from "../_shared/hydrate-data.ts";
 
@@ -54,13 +59,15 @@ export async function persistVisitData(
   // ============================================================================
   payload: OrchestratorPayload,
   origin: OriginDetails,
-  categoryId?: number,
   originUrl?: string,
   targetUrl?: string,
   orchestratorConfigId?: number | null
 ): Promise<{ visitId: string; visitUpdateId: string }> {
 
   try {
+    // Fora da transação: só lê (e avisa, quando a categoria não está cadastrada)
+    const categoryId = payload.offer?.offer_id ? await resolveCategoryId(payload.offer, { visitId: isNewVisit ? null : visitId }) : null;
+
     // Início da transação atômica: Tudo é gravado ou nada é gravado.
     return await sql.begin(async (t: any) => {
       
@@ -175,7 +182,7 @@ export async function persistVisitData(
                 offer_id, offer_description, offer_value, offer_details
               ) 
               VALUES (
-                ${visitId}, ${visitUpdateId}, ${categoryId || null}, ${payload.offer.subcategory_id ? Number(payload.offer.subcategory_id) : null}, 
+                ${visitId}, ${visitUpdateId}, ${categoryId}, ${payload.offer.subcategory_id ? Number(payload.offer.subcategory_id) : null}, 
                 ${payload.offer.subcategory || null}, ${payload.manager?.manager_name || null}, ${payload.manager ?? null}::jsonb, 
                 ${payload.seller?.seller_id || null}, ${payload.seller?.legal_name || null}, ${payload.seller?.trade_name || null}, 
                 ${payload.seller?.economic_group || null}, ${payload.seller ?? null}::jsonb, ${payload.event?.event_id || null}, 

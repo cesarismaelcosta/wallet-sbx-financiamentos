@@ -29,6 +29,9 @@ import { Route as ProdutosOfertasRouteImport } from './routes/produtos.ofertas'
 const BackofficeIndexLazyRouteImport = createFileRoute('/backoffice/')()
 const BackofficeAlertsLazyRouteImport = createFileRoute('/backoffice/alerts')()
 const BackofficeAuditLazyRouteImport = createFileRoute('/backoffice/audit')()
+const BackofficeCategoriesLazyRouteImport = createFileRoute(
+  '/backoffice/categories',
+)()
 const BackofficeConfigsLazyRouteImport = createFileRoute(
   '/backoffice/configs',
 )()
@@ -43,6 +46,9 @@ const BackofficeFinancialInstitutionsLazyRouteImport = createFileRoute(
 )()
 const BackofficeLoginLazyRouteImport = createFileRoute('/backoffice/login')()
 const BackofficeOriginLazyRouteImport = createFileRoute('/backoffice/origin')()
+const BackofficeProductsLazyRouteImport = createFileRoute(
+  '/backoffice/products',
+)()
 const BackofficeRateLimitLazyRouteImport = createFileRoute(
   '/backoffice/rate-limit',
 )()
@@ -182,6 +188,14 @@ const BackofficeAuditLazyRoute = BackofficeAuditLazyRouteImport.update({
 } as any).lazy(() =>
   import('./routes/backoffice.audit.lazy').then((d) => d.Route),
 )
+const BackofficeCategoriesLazyRoute =
+  BackofficeCategoriesLazyRouteImport.update({
+    id: '/categories',
+    path: '/categories',
+    getParentRoute: () => BackofficeRoute,
+  } as any).lazy(() =>
+    import('./routes/backoffice.categories.lazy').then((d) => d.Route),
+  )
 const BackofficeConfigsLazyRoute = BackofficeConfigsLazyRouteImport.update({
   id: '/configs',
   path: '/configs',
@@ -226,6 +240,13 @@ const BackofficeOriginLazyRoute = BackofficeOriginLazyRouteImport.update({
   getParentRoute: () => BackofficeRoute,
 } as any).lazy(() =>
   import('./routes/backoffice.origin.lazy').then((d) => d.Route),
+)
+const BackofficeProductsLazyRoute = BackofficeProductsLazyRouteImport.update({
+  id: '/products',
+  path: '/products',
+  getParentRoute: () => BackofficeRoute,
+} as any).lazy(() =>
+  import('./routes/backoffice.products.lazy').then((d) => d.Route),
 )
 const BackofficeRateLimitLazyRoute = BackofficeRateLimitLazyRouteImport.update({
   id: '/rate-limit',
@@ -436,12 +457,14 @@ export interface FileRoutesByFullPath {
   '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
+  '/backoffice/categories': typeof BackofficeCategoriesLazyRoute
   '/backoffice/configs': typeof BackofficeConfigsLazyRoute
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
   '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/origin': typeof BackofficeOriginLazyRoute
+  '/backoffice/products': typeof BackofficeProductsLazyRoute
   '/backoffice/rate-limit': typeof BackofficeRateLimitLazyRoute
   '/backoffice/reports': typeof BackofficeReportsLazyRoute
   '/backoffice/results': typeof BackofficeResultsLazyRoute
@@ -480,12 +503,14 @@ export interface FileRoutesByTo {
   '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
+  '/backoffice/categories': typeof BackofficeCategoriesLazyRoute
   '/backoffice/configs': typeof BackofficeConfigsLazyRoute
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
   '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/origin': typeof BackofficeOriginLazyRoute
+  '/backoffice/products': typeof BackofficeProductsLazyRoute
   '/backoffice/rate-limit': typeof BackofficeRateLimitLazyRoute
   '/backoffice/reports': typeof BackofficeReportsLazyRoute
   '/backoffice/results': typeof BackofficeResultsLazyRoute
@@ -528,12 +553,14 @@ export interface FileRoutesById {
   '/produtos/ofertas': typeof ProdutosOfertasRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
+  '/backoffice/categories': typeof BackofficeCategoriesLazyRoute
   '/backoffice/configs': typeof BackofficeConfigsLazyRoute
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
   '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/origin': typeof BackofficeOriginLazyRoute
+  '/backoffice/products': typeof BackofficeProductsLazyRoute
   '/backoffice/rate-limit': typeof BackofficeRateLimitLazyRoute
   '/backoffice/reports': typeof BackofficeReportsLazyRoute
   '/backoffice/results': typeof BackofficeResultsLazyRoute
@@ -577,12 +604,14 @@ export interface FileRouteTypes {
     | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
+    | '/backoffice/categories'
     | '/backoffice/configs'
     | '/backoffice/consults'
     | '/backoffice/domains'
     | '/backoffice/financial-institutions'
     | '/backoffice/login'
     | '/backoffice/origin'
+    | '/backoffice/products'
     | '/backoffice/rate-limit'
     | '/backoffice/reports'
     | '/backoffice/results'
@@ -621,12 +650,14 @@ export interface FileRouteTypes {
     | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
+    | '/backoffice/categories'
     | '/backoffice/configs'
     | '/backoffice/consults'
     | '/backoffice/domains'
     | '/backoffice/financial-institutions'
     | '/backoffice/login'
     | '/backoffice/origin'
+    | '/backoffice/products'
     | '/backoffice/rate-limit'
     | '/backoffice/reports'
     | '/backoffice/results'
@@ -668,12 +699,14 @@ export interface FileRouteTypes {
     | '/produtos/ofertas'
     | '/backoffice/alerts'
     | '/backoffice/audit'
+    | '/backoffice/categories'
     | '/backoffice/configs'
     | '/backoffice/consults'
     | '/backoffice/domains'
     | '/backoffice/financial-institutions'
     | '/backoffice/login'
     | '/backoffice/origin'
+    | '/backoffice/products'
     | '/backoffice/rate-limit'
     | '/backoffice/reports'
     | '/backoffice/results'
@@ -814,6 +847,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BackofficeAuditLazyRouteImport
       parentRoute: typeof BackofficeRoute
     }
+    '/backoffice/categories': {
+      id: '/backoffice/categories'
+      path: '/categories'
+      fullPath: '/backoffice/categories'
+      preLoaderRoute: typeof BackofficeCategoriesLazyRouteImport
+      parentRoute: typeof BackofficeRoute
+    }
     '/backoffice/configs': {
       id: '/backoffice/configs'
       path: '/configs'
@@ -854,6 +894,13 @@ declare module '@tanstack/react-router' {
       path: '/origin'
       fullPath: '/backoffice/origin'
       preLoaderRoute: typeof BackofficeOriginLazyRouteImport
+      parentRoute: typeof BackofficeRoute
+    }
+    '/backoffice/products': {
+      id: '/backoffice/products'
+      path: '/products'
+      fullPath: '/backoffice/products'
+      preLoaderRoute: typeof BackofficeProductsLazyRouteImport
       parentRoute: typeof BackofficeRoute
     }
     '/backoffice/rate-limit': {
@@ -1038,12 +1085,14 @@ interface BackofficeRouteChildren {
   BackofficeSandboxRoute: typeof BackofficeSandboxRoute
   BackofficeAlertsLazyRoute: typeof BackofficeAlertsLazyRoute
   BackofficeAuditLazyRoute: typeof BackofficeAuditLazyRoute
+  BackofficeCategoriesLazyRoute: typeof BackofficeCategoriesLazyRoute
   BackofficeConfigsLazyRoute: typeof BackofficeConfigsLazyRoute
   BackofficeConsultsLazyRoute: typeof BackofficeConsultsLazyRoute
   BackofficeDomainsLazyRoute: typeof BackofficeDomainsLazyRoute
   BackofficeFinancialInstitutionsLazyRoute: typeof BackofficeFinancialInstitutionsLazyRoute
   BackofficeLoginLazyRoute: typeof BackofficeLoginLazyRoute
   BackofficeOriginLazyRoute: typeof BackofficeOriginLazyRoute
+  BackofficeProductsLazyRoute: typeof BackofficeProductsLazyRoute
   BackofficeRateLimitLazyRoute: typeof BackofficeRateLimitLazyRoute
   BackofficeReportsLazyRoute: typeof BackofficeReportsLazyRoute
   BackofficeResultsLazyRoute: typeof BackofficeResultsLazyRoute
@@ -1060,6 +1109,7 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeSandboxRoute: BackofficeSandboxRoute,
   BackofficeAlertsLazyRoute: BackofficeAlertsLazyRoute,
   BackofficeAuditLazyRoute: BackofficeAuditLazyRoute,
+  BackofficeCategoriesLazyRoute: BackofficeCategoriesLazyRoute,
   BackofficeConfigsLazyRoute: BackofficeConfigsLazyRoute,
   BackofficeConsultsLazyRoute: BackofficeConsultsLazyRoute,
   BackofficeDomainsLazyRoute: BackofficeDomainsLazyRoute,
@@ -1067,6 +1117,7 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
     BackofficeFinancialInstitutionsLazyRoute,
   BackofficeLoginLazyRoute: BackofficeLoginLazyRoute,
   BackofficeOriginLazyRoute: BackofficeOriginLazyRoute,
+  BackofficeProductsLazyRoute: BackofficeProductsLazyRoute,
   BackofficeRateLimitLazyRoute: BackofficeRateLimitLazyRoute,
   BackofficeReportsLazyRoute: BackofficeReportsLazyRoute,
   BackofficeResultsLazyRoute: BackofficeResultsLazyRoute,

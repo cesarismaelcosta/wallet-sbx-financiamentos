@@ -88,6 +88,10 @@ Edge Functions principais:
   `simulation_updates` com `status_id`, `stage_id` e `simulation_details` (genérico). O painel do
   parceiro lê dali o que o webhook gravou (FlowCredi: lista de bancos em `simulation_details.banks`,
   mostrada como veio, sem tradução nossa).
+- Categorias da Superbid: `category_types` (`id` = código da Superbid, `product_id` = nosso produto), mantida na
+  tela **Categorias** (`/backoffice/categories`). Toda função que grava a categoria da oferta usa
+  `_shared/category-types.ts`: código sem cadastro grava sem categoria e gera um alerta, nunca derruba a visita
+  nem a simulação. O código aparece na aba Pendentes; ao cadastrar, a RPC corrige as que já chegaram.
 - De-para de status de parceiro: `result_partner_types` (`partner_id` + `description` = resposta do
   parceiro → `status_id`), mantida na tela **Resultados** (`/backoffice/results`). Toda função que recebe
   resposta de parceiro usa `_shared/partner-results.ts`. Situação: `is_confirmed` false = Pendente (com
@@ -172,6 +176,9 @@ Edge Functions principais:
      índices, restrições, valores padrão, identidade ou sequência (com o valor atual), gatilhos, RLS e
      políticas, permissões (`GRANT`) e comentários;
   5. confere que a quantidade de linhas é a mesma de antes.
+- **Tabela de cadastro do backoffice tem sempre as quatro colunas de controle, nesta ordem e no fim:** `created_at`,
+  `updated_at`, `created_by`, `updated_by`. A RPC de cadastro grava `created_by` e `updated_by`
+  (`lower(auth.email())`); as de alteração, só `updated_by`. Nunca criar só uma das duas.
 - Recriar tabela (ex.: posicionar coluna): copiar os dados antes de criar os triggers (não gera
   auditoria falsa), recriar tudo com os mesmos nomes, rodar em uma transação (`begin`/`commit`).
 - Restrições de valores (ex.: `CHECK` de ações de auditoria) acompanham os valores novos.

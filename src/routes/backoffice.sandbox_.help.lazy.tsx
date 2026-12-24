@@ -30,7 +30,7 @@
  *   chega ao banco). Em 17/12/2026: localização de volta pelo ipgeolocation.io,
  *   trava de envio dos e-mails e assinaturas internas. Em 23/12/2026: tela Origem
  *   (/backoffice/origin), tela Rate limit (/backoffice/rate-limit) e telas novas na log_access_event,
- *   tela Bancos (/backoffice/financial-institutions), tela Resultados (/backoffice/results), um PDF por aba, abas em carrossel, abas Ambiente novo, Alertas (textos do catálogo
+ *   tela Bancos (/backoffice/financial-institutions), tela Resultados (/backoffice/results), tela Categorias (/backoffice/categories), tela Produtos (/backoffice/products), um PDF por aba, abas em carrossel, abas Ambiente novo, Alertas (textos do catálogo
  *   `_shared/alert-catalog.ts`), Integrações externas, Crons e Como a Superbid chama a Wallet.
  *   Blocos de Cartão, Fandi e FlowCredi (aba Orquestrador e parceiros): simulação, o que fica em
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
@@ -2329,11 +2329,37 @@ $$);`} />,
                       <><b>Banco desconhecido:</b> a simulação é gravada com o banco vazio, o código entra sozinho na aba "Pendentes", com a data em que chegou e quantas simulações estão sem banco por causa dele, e sai um alerta (uma vez por banco). O código fica em <Code>simulation_details.financial_institution_partner_code</Code>.</>,
                       <><b>Associar:</b> na aba "Pendentes", clique em "Associar" na linha. No painel, escolha um banco já cadastrado ou use "Cadastrar banco novo", que abre o cadastro com o código preenchido. Ao salvar, as simulações e consultas que já chegaram com aquele código recebem o banco, e a tela mostra quantas.</>,
                       <><b>Ignorar:</b> para o que não é banco. O código sai da contagem e vai para o fim da lista; "Voltar" desfaz. Novas simulações com ele continuam sem banco.</>,
-                      <><b>Quem alterou:</b> a edição do banco mostra a data e o e-mail de quem salvou por último (<Code>updated_by</Code>). Sem e-mail: nunca alterado pela tela.</>,
+                      <><b>Quem cadastrou e quem alterou:</b> o cadastro pela tela grava o e-mail de quem criou (<Code>created_by</Code>). A edição do banco mostra a data e o e-mail de quem salvou por último (<Code>updated_by</Code>). Sem e-mail: nunca alterado pela tela.</>,
                       <><b>Logo:</b> uma imagem PNG, JPG ou WebP (até 5 MB) gera duas versões no bucket <Code>logos</Code>: <Code>{"<banco>_400_400.png"}</Code> para as telas e <Code>{"<banco>_email_96.png"}</Code> para os e-mails. Tamanho, borda e cor de fundo são ajustados com a prévia ao lado. O arquivo das telas é quadrado (a tela arredonda o canto); o de e-mail já sai com o canto arredondado e transparente. Logo trocada pode levar até 1 hora para aparecer.</>,
                       <><b>Retorno da FlowCredi (webhook):</b> a simulação recebe o banco de status mais avançado, o mesmo que define o status. Só recusas: o banco não muda.</>,
                       <><b>Retorno da Fandi (webhook):</b> o <Code>CodigoBacen</Code> só é gravado se for de um banco cadastrado; senão, a simulação fica sem banco e sai um alerta.</>,
                       <>O SQL da tabela, das RPCs e das políticas do bucket, explicado, fica no topo de <Code>backoffice.financial-institutions.lazy.tsx</Code>. O de-para nas funções fica em <Code>_shared/financial-institutions.ts</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Como funciona a tela Categorias?",
+                    a: <>Menu Configuração → Categorias (<Code>/backoffice/categories</Code>), só admin. Cadastra as categorias da Superbid (<Code>category_types</Code>) e diz qual é o nosso produto (<Code>product_types</Code>) para cada uma. O botão "Como cadastrar" abre o passo a passo.</>,
+                    bullets: [
+                      <><b>Abas:</b> "Cadastrados" e "Pendentes" (categorias que chegaram em ofertas e ainda não estão cadastradas). O número ao lado é a quantidade; em "Pendentes" ele fica azul quando há categoria para cadastrar. O botão "Nova categoria" aparece só em "Cadastrados".</>,
+                      <><b>Código:</b> tem que ser o mesmo da categoria na Superbid (sbX), que vem na oferta; com outro número, a categoria não é reconhecida. Não muda depois de cadastrado, e categoria não é apagada, porque visitas, simulações e rotas apontam para ela.</>,
+                      <><b>Nova categoria:</b> clique em "Nova categoria", preencha o código e o nome e escolha o produto (ou deixe "Sem produto"). As visitas e simulações que já chegaram com aquele código recebem a categoria, e a tela mostra quantas.</>,
+                      <><b>Editar:</b> troca o nome ou o produto. O nome novo aparece também nas visitas e simulações antigas.</>,
+                      <><b>Produto:</b> vale para a busca de lotes do produto (<Code>_shared/offer-query.ts</Code>) e para os parceiros marcados ao liberar um usuário (<Code>manage-backoffice-users</Code>).</>,
+                      <><b>Categoria desconhecida:</b> a visita e a simulação são gravadas sem categoria e sai um alerta com o código e o nome ("Categoria nova a cadastrar", grupo Operação), no máximo um por hora por categoria em cada instância. O código fica em <Code>offer_details.category_id</Code> e aparece em "Pendentes", com a data em que chegou.</>,
+                      <><b>Cadastrar uma pendente:</b> clique em "Cadastrar" na linha. O código e o nome já vêm preenchidos; escolha o produto e salve.</>,
+                      <><b>Quem cadastrou e quem alterou:</b> o cadastro pela tela grava o e-mail de quem criou (<Code>created_by</Code>). A edição mostra a data e o e-mail de quem salvou por último (<Code>updated_by</Code>). Sem e-mail: nunca alterado pela tela.</>,
+                      <>O SQL da tabela e das RPCs, explicado, fica no topo de <Code>backoffice.categories.lazy.tsx</Code>. A conferência da categoria nas funções fica em <Code>_shared/category-types.ts</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Como funciona a tela Produtos?",
+                    a: <>Menu Configuração → Produtos (<Code>/backoffice/products</Code>), só admin. Cadastra os nossos produtos (<Code>product_types</Code>). O botão "Como cadastrar" abre o passo a passo.</>,
+                    bullets: [
+                      <><b>Novo produto:</b> clique em "Novo produto" e preencha o nome, que não se repete. O código é dado pelo sistema, não muda, e produto não é apagado. O cadastro não cria a jornada no site.</>,
+                      <><b>Editar:</b> troca o nome, que aparece também nas simulações antigas.</>,
+                      <><b>Categorias do produto:</b> são ligadas em Configuração → Categorias.</>,
+                      <><b>Quem cadastrou e quem alterou:</b> o cadastro pela tela grava o e-mail de quem criou (<Code>created_by</Code>). A edição mostra a data e o e-mail de quem salvou por último (<Code>updated_by</Code>). Sem e-mail: nunca alterado pela tela.</>,
+                      <>O SQL da tabela e das RPCs, explicado, fica no topo de <Code>backoffice.products.lazy.tsx</Code>.</>,
                     ],
                   },
                   {
@@ -2350,7 +2376,7 @@ $$);`} />,
                       <><b>Editar:</b> em "Cadastrados", troca o status. Vale para as próximas simulações; as antigas ficam como estão. A resposta não é apagada e o texto não muda.</>,
                       <><b>Aprovação:</b> Pré-aprovado e Com ofertas saem do campo de aprovação do parceiro. A tabela não transforma uma recusa em aprovação nem o contrário.</>,
                       <><b>Dado pessoal:</b> CPF, CNPJ e e-mail que vierem na mensagem são mascarados antes de gravar e de alertar.</>,
-                      <><b>Quem alterou:</b> a edição mostra a data e o e-mail de quem salvou por último (<Code>updated_by</Code>). Sem e-mail: nunca alterado pela tela.</>,
+                      <><b>Quem cadastrou e quem alterou:</b> o cadastro pela tela grava o e-mail de quem criou (<Code>created_by</Code>). A edição mostra a data e o e-mail de quem salvou por último (<Code>updated_by</Code>). Sem e-mail: nunca alterado pela tela.</>,
                       <>O SQL da tabela e das RPCs, explicado, fica no topo de <Code>backoffice.results.lazy.tsx</Code>. O de-para nas funções fica em <Code>_shared/partner-results.ts</Code>.</>,
                     ],
                   },
