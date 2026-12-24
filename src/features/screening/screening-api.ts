@@ -408,7 +408,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   email_in_use: "Este e-mail já está cadastrado.",
   backoffice_user_required: "Esta pessoa não tem cadastro ativo no backoffice. Cadastre-a primeiro em Usuários do backoffice.",
   invalid_email: "Informe um e-mail válido.",
-  invalid_role: "Perfil inválido.",
+  invalid_role: "Cargo inválido.",
   invalid_sbx_login: "Login da Superbid inválido (2 a 100 caracteres, sem espaço).",
   sbx_login_in_use: "Este login da Superbid já está em outro usuário.",
   invalid_name: "Informe o nome (até 120 caracteres).",

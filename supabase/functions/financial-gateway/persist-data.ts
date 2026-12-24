@@ -681,7 +681,9 @@ export async function updateSimulationData(
           stage_id = ${stageId},
           result_partner_id = ${mainResultPartnerId},
           external_operation_id = ${bestConsult.external_operation_id},
-          simulation_details = ${gatewayResult}::jsonb,
+          -- O código do banco no parceiro (de-para) continua na simulação: é por ele que a tela Bancos corrige o banco
+          simulation_details = ${gatewayResult}::jsonb || jsonb_strip_nulls(jsonb_build_object(
+            'financial_institution_partner_code', simulation_details->>'financial_institution_partner_code')),
           raw_payload = ${ stripSecrets({ ...auditPayload, gateway_response: gatewayResult }) }::jsonb,
           updated_at = NOW()
         WHERE id = ${simulationId}

@@ -284,6 +284,13 @@ Regras:
   corpo (`GATE_ORIGIN_NOT_ALLOWED`). O Lovable sai sozinho em produção (`FRONTEND_URL` em `sbxos.com`) e segue aceito em
   homologação até ela ter endereço definitivo.
 - **Anexos de e-mail**: o `notification-gateway` só baixa `logos/<arquivo>` (bucket `logos`).
+- **Bancos** (tela `/backoffice/financial-institutions`): `simulations.financial_institution_id` é sempre o NOSSO banco
+  (`financial_institutions.id` = COMPE, ou 9001+ sem COMPE), nunca o código do parceiro. Toda função que recebe banco de
+  parceiro passa por `resolveInstitutions` (`_shared/financial-institutions.ts`), que usa o de-para
+  `financial_institution_partners`; nada de lista de bancos no código. Banco sem ligação → simulação gravada com o banco
+  vazio, código em `simulation_details.financial_institution_partner_code` e alerta; ao ligar na tela, a RPC corrige as
+  simulações. Logos: `<banco>_400_400.png` (telas, arquivo quadrado) e `<banco>_email_96.png` (e-mails, canto
+  arredondado no arquivo), enviadas pela tela.
 - **Fila de e-mail** (`notification_outbox`): `pending` → `processing` (dispatcher) → `sending`
   (gateway trava numa única operação antes de enviar; chamada repetida responde 409 sem enviar,
   migração 20261217180000) → sai da fila e vai para `notifications`. O dispatcher chama o gateway
@@ -291,7 +298,7 @@ Regras:
   `_shared/internal-signature.ts`) e o corpo leva só o `id`: nenhum dado do cliente na chamada.
   Status novo na fila: incluir no CHECK `notification_outbox_status_check`.
 - **Permissões de tabela** (migração 20261125100000, registro do banco real): `anon`/`authenticated`
-  sem acesso às tabelas de dados; as 8 de domínio só leitura; `backoffice_users` só leitura para
+  sem acesso às tabelas de dados; as 8 de domínio só leitura (`financial_institution_partners`, só `authenticated`); `backoffice_users` só leitura para
   `authenticated`. Tabela nova de dados: `revoke all … from anon, authenticated` na própria migration.
 - RPC que pode dar erro de banco previsível (ex.: registro repetido) devolve um código
   (`email_in_use`, `domain_in_use`), nunca a mensagem do Postgres; a tela traduz o código.

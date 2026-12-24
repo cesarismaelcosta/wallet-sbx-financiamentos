@@ -21,6 +21,7 @@ import { generateSignature } from "../_shared/crypto.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import type { OriginDetails } from "../_shared/types.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
+import { sendSystemAlert } from "../_shared/alert.ts";
 
 /** Simulação devolvida pela Fandi no webhook (PascalCase ou camelCase). */
 type FandiWebhookSimulacao = {
@@ -264,7 +265,27 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
   const codigoProposta = body.CodigoProposta || body.codigoProposta;
 
   const statusFinalId = bacenOriginal ? 1 : 2;
-  const financialInstId = bacenOriginal ? parseInt(bacenOriginal, 10) : null;
+  // CodigoBacen: só vale se for de um banco nosso (financial_institutions). Fora da tabela, a chave estrangeira
+  // recusaria a gravação inteira: grava sem o banco, guarda o código em simulation_details e avisa. Não entra no
+  // de-para, que é dos códigos internos da Fandi (outra numeração).
+  const bacenId = /^\d{1,9}$/.test(String(bacenOriginal ?? "").trim()) ? Number(bacenOriginal) : null;
+  const [knownBank] = bacenId ? await sql`select id from financial_institutions where id = ${bacenId}` : [];
+  const financialInstId: number | null = knownBank ? Number(knownBank.id) : null;
+  if (bacenOriginal && !knownBank) {
+    try {
+      await sendSystemAlert(supabase, {
+        alert: "financial_institution_unmapped",
+        context: "fandi-webhook: BANCO_NAO_CADASTRADO",
+        subject: "Alerta Fandi: banco do retorno não cadastrado ⚠️",
+        message: `O retorno da Fandi veio com o CodigoBacen ${String(bacenOriginal).slice(0, 20)}, que não está cadastrado. A simulação foi gravada sem o banco.
+
+O que fazer: no backoffice, abra Configuração › Bancos, clique em Novo banco e cadastre com esse código COMPE. Os próximos retornos já gravam o banco.`,
+        simulationId,
+      });
+    } catch (err: unknown) {
+      logError("fandi-webhook: alerta", err);
+    }
+  }
 
   const simulationDetails = {
     installments: s?.QuantidadeParcelas || s?.quantidadeParcelas,
@@ -272,6 +293,7 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
     requested_value: v?.Valor || v?.valor,
     installment_value: s?.ValorParcela || s?.valorParcela,
     financial_institution_name: s?.NomeIF || s?.nomeIF,
+    bacen_code: bacenOriginal ?? null,
     status_fandi: statusFinalId,
     updated_at: new Date().toISOString()
   };

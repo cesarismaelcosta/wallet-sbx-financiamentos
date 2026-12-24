@@ -3,12 +3,17 @@
  * @path src/routes/backoffice.screening-users.lazy.tsx
  *
  * Só pode ficar ativo aqui quem tem cadastro ativo em Usuários do backoffice [23/12/2026].
+ * Ao digitar o e-mail, a tela procura a pessoa nos usuários do backoffice (RPC get_backoffice_users_data, a
+ * mesma da tela Usuários) e mostra o nome. O campo Nome é bloqueado: vem sempre do backoffice e fica vazio
+ * para quem não tem cadastro ativo lá. Nesse caso, ao sair do campo E-mail e ao salvar, avisa por toast. O
+ * banco confere de novo (save_screening_user). Se a lista não carregar, não cadastra: pede para atualizar.
  * Quem entra no módulo /backoffice/screening (mesmo login Google do backoffice; em homol, SAML) e com qual perfil:
  * Visualizador (viewer: só consulta), Gerente (manager: aprova, retira, busca) e Administrador (admin:
  * também altera buscas e filtros). Admin do backoffice lista, cadastra, edita e ativa/inativa, e configura
  * o e-mail diário de cada pessoa: "Recebe o e-mail diário" (email_enabled; desligado mantém a
  * configuração) e dias, buscas e alertas no AlertSettingsEditor (o mesmo da tela Alertas).
- * Mesmo padrão visual da tela Domínios (cabeçalho, tabela em cartão, painel lateral de cadastro (FormSheet)).
+ * Tabela copiada da tela Usuários do backoffice (backoffice.users.lazy.tsx): mesmas colunas (Usuário com nome e
+ * e-mail, Cargo trocado na própria linha, Status, Ações), classes e textos. Mudou lá, mudar aqui.
  *
  * O cadastro e a edição mostram o aviso do grupo Wallet Produtos (AccessGroupNotice) [23/12/2026].
  *
@@ -142,8 +147,10 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { Mail, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight, UserCheck, UserRound, UserX } from "lucide-react";
+import { Mail, Pencil, Plus, RefreshCw, ShieldCheck, ToggleLeft, ToggleRight, UserRound, UserX } from "lucide-react";
 import { toast } from "sonner";
+import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
+import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -188,6 +195,24 @@ const toDraft = (u: ScreeningUser): Draft => ({
   last_digest_sent_at: u.last_digest_sent_at,
 });
 
+/** Usuário do backoffice, só com o que esta tela usa (o e-mail em minúsculas). */
+type BackofficePerson = { email: string; name: string; is_active: boolean };
+
+const ROLE_BADGE: Record<ScreeningRole, string> = {
+  admin: "bg-accent text-foreground font-medium",
+  manager: "bg-accent text-foreground font-medium",
+  viewer: "bg-accent text-muted-foreground font-normal",
+};
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+const isEmail = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
+
+/** O mesmo motivo que o banco devolve em backoffice_user_required, separado em sem cadastro e inativo. */
+const noBackofficeAccess = (person: BackofficePerson | undefined) =>
+  person
+    ? "Esta pessoa está inativa no backoffice. Ative-a primeiro em Usuários do backoffice."
+    : "Esta pessoa não tem acesso ao backoffice. Cadastre-a primeiro em Usuários do backoffice.";
+
 /** Payload do save (sem os campos só de leitura; sem sbx_login, que o banco mantém). */
 const toPayload = (d: Draft): Partial<ScreeningUser> => ({
   ...(d.id ? { id: d.id } : {}),
@@ -204,8 +229,9 @@ function ScreeningUsersPage() {
   const [searches, setSearches] = useState<ScreeningSearchOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [dialogError, setDialogError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  /** Usuários do backoffice, para achar o nome pelo e-mail. null = não carregou (só o banco confere). */
+  const [people, setPeople] = useState<BackofficePerson[] | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -220,32 +246,58 @@ function ScreeningUsersPage() {
     }
   }, []);
 
+  const loadPeople = useCallback(async () => {
+    const { data, error } = await supabase.rpc("get_backoffice_users_data");
+    const list = (data as { users?: BackofficePerson[] } | null)?.users;
+    setPeople(error || !list ? null : list.map((u) => ({ email: normalizeEmail(u.email), name: u.name ?? "", is_active: u.is_active })));
+  }, []);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadPeople();
+  }, [load, loadPeople]);
 
-  const open = (d: Draft) => {
-    setDialogError(null);
-    setDraft(d);
+  const findPerson = (email: string) => people?.find((p) => p.email === normalizeEmail(email));
+
+  /** Nome mostrado (campo bloqueado): o do backoffice, só para quem tem cadastro ativo lá. */
+  const shownName = (d: Draft) => {
+    if (!people) return d.name;
+    const person = findPerson(d.email);
+    return person?.is_active ? person.name : "";
   };
 
-  /** Cadastra ou edita (payload com id = edição). No painel, o erro fica acima do rodapé e o painel não fecha. */
+  /** Motivo de não poder ficar ativo no Screening, ou null (inativo pode ser salvo sem cadastro). */
+  const accessError = (d: Draft) => {
+    if (!d.is_active || !isEmail(normalizeEmail(d.email))) return null;
+    if (!people) return d.id ? null : "Não foi possível conferir o acesso ao backoffice. Clique em Atualizar e tente de novo.";
+    const person = findPerson(d.email);
+    return person?.is_active ? null : noBackofficeAccess(person);
+  };
+
+  /** Ao sair do campo E-mail. */
+  const checkEmail = (d: Draft) => {
+    const message = accessError(d);
+    if (message) toast.error(message);
+  };
+
+  const open = (d: Draft) => setDraft(d);
+
+  /** Cadastra ou edita (payload com id = edição). Erro: toast, e o painel não fecha. */
   const save = async (d: Draft, fromDialog: boolean) => {
-    const invalid = sendSettingsError(d);
+    const invalid = accessError(d) ?? sendSettingsError(d);
     if (invalid) {
-      if (fromDialog) setDialogError(invalid);
-      else toast.error(invalid);
+      toast.error(invalid);
       return;
     }
     setSaving(true);
     try {
-      await saveScreeningUser(toPayload(d));
+      // Sem cadastro ativo no backoffice (só inativo passa aqui), mantém o nome já gravado
+      await saveScreeningUser(toPayload({ ...d, name: shownName(d) || d.name }));
       toast.success(d.id ? "Usuário atualizado." : "Usuário cadastrado.");
       if (fromDialog) setDraft(null);
       await load();
     } catch (err) {
-      if (fromDialog) setDialogError((err as Error).message);
-      else toast.error((err as Error).message);
+      toast.error((err as Error).message);
     } finally {
       setSaving(false);
     }
@@ -256,7 +308,7 @@ function ScreeningUsersPage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-header-title">Usuários do Screening</h1>
-          <p className="text-sm text-muted-foreground">Quem acessa a pré-seleção de lotes, com qual perfil, e o e-mail diário de cada um.</p>
+          <p className="text-sm text-muted-foreground">Quem acessa a pré-seleção de lotes, com qual cargo, e o e-mail diário de cada um.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -265,59 +317,74 @@ function ScreeningUsersPage() {
             onClick={() => open({ email: "", name: "", role: "viewer", email_enabled: true, is_active: true, email_alerts: defaultEmailAlerts(), search_ids: [], send_days: [1, 2, 3, 4, 5, 6, 7] })}
             className="rounded-none border-border text-xs text-foreground shadow-xs hover:border-primary hover:bg-primary hover:text-primary-foreground"
           >
-            <Plus className="mr-2 h-4 w-4" /> Adicionar usuário
+            <Plus className="mr-2 h-4 w-4" /> Cadastrar Usuário
           </Button>
-          <Button size="sm" className="cta-gradient rounded-none border-0 text-xs text-white" onClick={() => void load()} disabled={loading}>
+          <Button size="sm" className="cta-gradient rounded-none border-0 text-xs text-white" onClick={() => { void load(); void loadPeople(); }} disabled={loading}>
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar
           </Button>
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-none border border-border bg-card shadow-xs">
+      <div className="overflow-hidden rounded-none border border-border bg-card shadow-xs">
+        <div className="overflow-x-auto w-full pb-2">
         <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              <th className="px-3 py-2.5">Nome</th>
-              <th className="px-3 py-2.5">E-mail</th>
-              <th className="px-3 py-2.5">Perfil</th>
-              <th className="px-3 py-2.5">Alertas</th>
-              <th className="px-3 py-2.5">Status</th>
-              <th className="px-3 py-2.5">Liberado por</th>
-              <th className="w-40 px-3 py-2.5 text-right">Ações</th>
+          <thead className="border-b border-border bg-accent text-left text-muted-foreground uppercase tracking-wider text-[10px]">
+            <tr>
+              <th className="px-3 py-2.5 font-semibold">Usuário</th>
+              <th className="px-3 py-2.5 font-semibold">Cargo</th>
+              <th className="px-3 py-2.5 font-semibold">Alertas</th>
+              <th className="px-3 py-2.5 font-semibold">Status</th>
+              <th className="px-3 py-2.5 font-semibold">Liberado por</th>
+              <th className="px-3 py-2.5 text-right font-semibold">Ações</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={7} className="p-6"><div className="animate-pulse space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-4 w-full bg-neutral-200 dark:bg-neutral-800" />)}</div></td></tr>
+              <tr><td colSpan={6} className="p-6"><div className="animate-pulse space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-4 w-full bg-neutral-200 dark:bg-neutral-800" />)}</div></td></tr>
             ) : users.length === 0 ? (
-              <tr><td colSpan={7} className="p-10 text-center text-xs text-muted-foreground">Nenhum usuário cadastrado.</td></tr>
+              <tr><td colSpan={6} className="p-10 text-center text-xs text-muted-foreground">Nenhum usuário cadastrado.</td></tr>
             ) : (
               users.map((u) => {
                 const summary = alertsSummary(u.email_alerts);
                 return (
-                  <tr key={u.id} className="border-b border-border transition-colors hover:bg-muted">
-                    <td className="px-3 py-2.5 font-medium text-foreground">{u.name || "—"}</td>
-                    <td className="px-3 py-2.5 text-foreground">{u.email}</td>
-                    <td className="px-3 py-2.5 text-foreground">{ROLE_LABELS[u.role]}</td>
-                    <td className="cursor-help px-3 py-2.5 text-muted-foreground" title={u.email_enabled ? summary.detail : "E-mail diário desligado (a configuração fica guardada)."}>
+                  <tr key={u.id} className="border-b border-border hover:bg-muted transition-colors group">
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <div className="font-medium text-foreground">{u.name || "—"}</div>
+                      <div className="text-[11px] text-muted-foreground">{u.email}</div>
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <Select value={u.role} onValueChange={(v) => void save({ ...toDraft(u), role: v as ScreeningRole }, false)} disabled={saving}>
+                        <SelectTrigger className={`h-7 w-36 text-[10px] uppercase tracking-wider rounded-none border-none focus:ring-0 shadow-none ${ROLE_BADGE[u.role]}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-none border-border text-xs">
+                          {(["admin", "manager", "viewer"] as const).map((role) => (
+                            <SelectItem key={role} value={role} className="rounded-none cursor-pointer text-xs">{ROLE_LABELS[role]}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </td>
+                    <td className="cursor-help px-3 py-2.5 whitespace-nowrap text-muted-foreground" title={u.email_enabled ? summary.detail : "E-mail diário desligado (a configuração fica guardada)."}>
                       {u.email_enabled ? summary.short : <span>Não recebe <span className="text-[10px]">({summary.short})</span></span>}
                     </td>
-                    <td className="px-3 py-2.5">
-                      <span className={`inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${u.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
-                        {u.is_active ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <span className={`inline-flex items-center gap-1 rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${u.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
+                        {u.is_active ? <ShieldCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}
                         {u.is_active ? "Ativo" : "Inativo"}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 text-muted-foreground">
+                    <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">
                       {u.granted_by || "—"}{u.granted_at ? ` · ${new Date(u.granted_at).toLocaleDateString("pt-BR")}` : ""}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                      <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs font-medium text-foreground hover:bg-accent" onClick={() => open(toDraft(u))}>
-                        <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-1">
+                      <Button variant="ghost" size="sm" className="rounded-none hover:bg-accent text-foreground font-medium text-xs h-8" onClick={() => open(toDraft(u))}>
+                        <GradientIcon icon={Pencil} size={12} className="mr-1" /> Editar
                       </Button>
-                      <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs font-medium text-foreground hover:bg-accent" disabled={saving} onClick={() => void save({ ...toDraft(u), is_active: !u.is_active }, false)}>
+                      <Button variant="ghost" size="sm" className="rounded-none hover:bg-accent text-foreground font-medium text-xs h-8" disabled={saving} onClick={() => void save({ ...toDraft(u), is_active: !u.is_active }, false)}>
                         {u.is_active ? <><ToggleLeft className="mr-1 h-4 w-4 text-destructive" /> Inativar</> : <><ToggleRight className="mr-1 h-4 w-4 text-success" /> Ativar</>}
                       </Button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -325,6 +392,7 @@ function ScreeningUsersPage() {
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Cadastro / edição */}
@@ -332,10 +400,10 @@ function ScreeningUsersPage() {
         open={!!draft}
         onClose={() => setDraft(null)}
         section="Screening"
-        title={draft?.id ? "Editar usuário" : "Adicionar usuário"}
+        title={draft?.id ? "Editar usuário" : "Cadastrar usuário"}
         description="Acesso ao módulo Screening e configuração do e-mail diário."
-        error={dialogError}
         saving={saving}
+        submitLabel={draft?.id ? "Salvar" : "Cadastrar"}
         submitDisabled={!draft}
         onSubmit={() => draft && void save(draft, true)}
       >
@@ -345,14 +413,14 @@ function ScreeningUsersPage() {
             <FormSheetSection title="Acesso" icon={<UserRound className="h-3.5 w-3.5" />}>
               <div className="space-y-1">
                 <Label className="text-xs text-foreground">E-mail *</Label>
-                <Input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} type="email" className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+                <Input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value, name: "" })} onBlur={() => checkEmail(draft)} type="email" className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs text-foreground">Nome</Label>
-                <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} maxLength={200} className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
+                <Input value={shownName(draft)} disabled className="rounded-none border-border text-xs focus-visible:ring-1 focus-visible:ring-foreground" />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-foreground">Perfil</Label>
+                <Label className="text-xs text-foreground">Cargo</Label>
                 <Select value={draft.role} onValueChange={(v) => setDraft({ ...draft, role: v as ScreeningRole })}>
                   <SelectTrigger className="h-10 rounded-none border-border text-xs focus:ring-1 focus:ring-foreground"><SelectValue /></SelectTrigger>
                   <SelectContent className="rounded-none">

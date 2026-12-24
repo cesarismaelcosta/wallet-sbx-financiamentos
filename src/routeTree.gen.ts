@@ -38,6 +38,9 @@ const BackofficeConsultsLazyRouteImport = createFileRoute(
 const BackofficeDomainsLazyRouteImport = createFileRoute(
   '/backoffice/domains',
 )()
+const BackofficeFinancialInstitutionsLazyRouteImport = createFileRoute(
+  '/backoffice/financial-institutions',
+)()
 const BackofficeLoginLazyRouteImport = createFileRoute('/backoffice/login')()
 const BackofficeOriginLazyRouteImport = createFileRoute('/backoffice/origin')()
 const BackofficeRateLimitLazyRouteImport = createFileRoute(
@@ -197,6 +200,16 @@ const BackofficeDomainsLazyRoute = BackofficeDomainsLazyRouteImport.update({
 } as any).lazy(() =>
   import('./routes/backoffice.domains.lazy').then((d) => d.Route),
 )
+const BackofficeFinancialInstitutionsLazyRoute =
+  BackofficeFinancialInstitutionsLazyRouteImport.update({
+    id: '/financial-institutions',
+    path: '/financial-institutions',
+    getParentRoute: () => BackofficeRoute,
+  } as any).lazy(() =>
+    import('./routes/backoffice.financial-institutions.lazy').then(
+      (d) => d.Route,
+    ),
+  )
 const BackofficeLoginLazyRoute = BackofficeLoginLazyRouteImport.update({
   id: '/login',
   path: '/login',
@@ -416,6 +429,7 @@ export interface FileRoutesByFullPath {
   '/backoffice/configs': typeof BackofficeConfigsLazyRoute
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
+  '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/origin': typeof BackofficeOriginLazyRoute
   '/backoffice/rate-limit': typeof BackofficeRateLimitLazyRoute
@@ -458,6 +472,7 @@ export interface FileRoutesByTo {
   '/backoffice/configs': typeof BackofficeConfigsLazyRoute
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
+  '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/origin': typeof BackofficeOriginLazyRoute
   '/backoffice/rate-limit': typeof BackofficeRateLimitLazyRoute
@@ -504,6 +519,7 @@ export interface FileRoutesById {
   '/backoffice/configs': typeof BackofficeConfigsLazyRoute
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
+  '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/origin': typeof BackofficeOriginLazyRoute
   '/backoffice/rate-limit': typeof BackofficeRateLimitLazyRoute
@@ -551,6 +567,7 @@ export interface FileRouteTypes {
     | '/backoffice/configs'
     | '/backoffice/consults'
     | '/backoffice/domains'
+    | '/backoffice/financial-institutions'
     | '/backoffice/login'
     | '/backoffice/origin'
     | '/backoffice/rate-limit'
@@ -593,6 +610,7 @@ export interface FileRouteTypes {
     | '/backoffice/configs'
     | '/backoffice/consults'
     | '/backoffice/domains'
+    | '/backoffice/financial-institutions'
     | '/backoffice/login'
     | '/backoffice/origin'
     | '/backoffice/rate-limit'
@@ -638,6 +656,7 @@ export interface FileRouteTypes {
     | '/backoffice/configs'
     | '/backoffice/consults'
     | '/backoffice/domains'
+    | '/backoffice/financial-institutions'
     | '/backoffice/login'
     | '/backoffice/origin'
     | '/backoffice/rate-limit'
@@ -798,6 +817,13 @@ declare module '@tanstack/react-router' {
       path: '/domains'
       fullPath: '/backoffice/domains'
       preLoaderRoute: typeof BackofficeDomainsLazyRouteImport
+      parentRoute: typeof BackofficeRoute
+    }
+    '/backoffice/financial-institutions': {
+      id: '/backoffice/financial-institutions'
+      path: '/financial-institutions'
+      fullPath: '/backoffice/financial-institutions'
+      preLoaderRoute: typeof BackofficeFinancialInstitutionsLazyRouteImport
       parentRoute: typeof BackofficeRoute
     }
     '/backoffice/login': {
@@ -992,6 +1018,7 @@ interface BackofficeRouteChildren {
   BackofficeConfigsLazyRoute: typeof BackofficeConfigsLazyRoute
   BackofficeConsultsLazyRoute: typeof BackofficeConsultsLazyRoute
   BackofficeDomainsLazyRoute: typeof BackofficeDomainsLazyRoute
+  BackofficeFinancialInstitutionsLazyRoute: typeof BackofficeFinancialInstitutionsLazyRoute
   BackofficeLoginLazyRoute: typeof BackofficeLoginLazyRoute
   BackofficeOriginLazyRoute: typeof BackofficeOriginLazyRoute
   BackofficeRateLimitLazyRoute: typeof BackofficeRateLimitLazyRoute
@@ -1012,6 +1039,8 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeConfigsLazyRoute: BackofficeConfigsLazyRoute,
   BackofficeConsultsLazyRoute: BackofficeConsultsLazyRoute,
   BackofficeDomainsLazyRoute: BackofficeDomainsLazyRoute,
+  BackofficeFinancialInstitutionsLazyRoute:
+    BackofficeFinancialInstitutionsLazyRoute,
   BackofficeLoginLazyRoute: BackofficeLoginLazyRoute,
   BackofficeOriginLazyRoute: BackofficeOriginLazyRoute,
   BackofficeRateLimitLazyRoute: BackofficeRateLimitLazyRoute,

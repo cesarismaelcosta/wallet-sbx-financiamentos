@@ -93,7 +93,6 @@ function DominiosPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [newDomain, setNewDomain] = useState("");
   const [adding, setAdding] = useState(false);
-  const [addError, setAddError] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -111,17 +110,15 @@ function DominiosPage() {
 
   function openAdd() {
     setNewDomain("");
-    setAddError(null);
     setDialogOpen(true);
   }
 
   async function handleAdd() {
     if (!newDomain.trim()) {
-      setAddError("Informe o domínio.");
+      toast.error("Informe o domínio.");
       return;
     }
     setAdding(true);
-    setAddError(null);
 
     // ✨ [ZERO-TRUST]: Criação via RPC
     const { error } = await supabase.rpc('create_backoffice_domain', {
@@ -130,8 +127,8 @@ function DominiosPage() {
     setAdding(false);
 
     if (error) {
-      // Só mensagem amigável (nunca o texto do banco); fica no painel, que não fecha
-      setAddError(error.message === "domain_in_use" ? "Este domínio já está cadastrado." : "Erro ao adicionar domínio.");
+      // Só mensagem amigável (nunca o texto do banco); o painel não fecha
+      toast.error(error.message === "domain_in_use" ? "Este domínio já está cadastrado." : "Erro ao adicionar domínio.");
     } else {
       toast.success("Domínio adicionado!");
       setNewDomain("");
@@ -230,7 +227,6 @@ function DominiosPage() {
         section="Configuração"
         title="Adicionar domínio"
         description="Domínio de e-mail que pode pedir acesso ao backoffice."
-        error={addError}
         saving={adding}
         submitLabel="Adicionar"
         onSubmit={() => void handleAdd()}

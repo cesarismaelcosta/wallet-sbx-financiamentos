@@ -29,6 +29,9 @@
  *  - banco principal da simulação: o status mais avançado; empate (ex.: dois aprovados) → o de
  *    maior prazo e, nele, a menor taxa de juros (provisório: o critério pedido é o CET, que a
  *    FlowCredi não informa em nenhuma API). O id da linha do de-para vai em result_partner_id;
+ *  - banco da simulação (simulations.financial_institution_id) = o desse status principal, pelo de-para
+ *    financial_institution_partners (_shared/financial-institutions.ts). Banco sem ligação → vazio, com o código em
+ *    simulation_details.financial_institution_partner_code e alerta. Só recusas → o banco não muda;
  *  - evento já processado (mesmo `id`, que não muda nas retentativas) é ignorado;
  *  - só grava quando o quadro dos bancos muda (status, etapa, valores, taxas, proposta; a hora
  *    `updatedAt` sozinha não conta): uma linha em simulation_updates com a resposta INTEIRA de
@@ -49,6 +52,7 @@ import { sql } from "../_shared/db.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import type { AlertKey } from "../_shared/alert-catalog.ts";
+import { normalizeInstitution, resolveInstitutions } from "../_shared/financial-institutions.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { STATUS, STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
@@ -157,6 +161,13 @@ export function pickWinner<T extends { status_id: number; termMonths: number | n
   }
   return mapped[0] ?? null;
 }
+
+/** Status de quem não seguiu adiante: se só há bancos assim, o banco da simulação não muda. */
+const REFUSED: number[] = [STATUS.RECUSADA, STATUS.NEGADO, STATUS.CANCELADA, STATUS.FALHA];
+
+/** Banco como a FlowCredi mandou: o código e, sem ele, o nome. */
+const bankKey = (b: { bankCode?: string | null; bankName?: string | null }) =>
+  String(b.bankCode ?? "").trim() || String(b.bankName ?? "").trim();
 
 /** Compara em tempo constante (o tempo não varia conforme o ponto da diferença). */
 function safeCompare(a: string, b: string): boolean {
@@ -290,15 +301,27 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   const mapped = banks
     .map((b) => {
       const m = statusMap.get(String(b.status ?? "").trim());
-      return m ? { ...m, termMonths: b.termMonths ?? null, rate: b.annualNominalRate ?? null } : null;
+      return m ? { ...m, termMonths: b.termMonths ?? null, rate: b.annualNominalRate ?? null, bank: bankKey(b) } : null;
     })
-    .filter((m): m is StatusMapRow & { termMonths: number | null; rate: number | null } => !!m);
+    .filter((m): m is StatusMapRow & { termMonths: number | null; rate: number | null; bank: string } => !!m);
   const unknownCodes = Array.from(new Set(
     banks.map((b) => String(b.status ?? "").trim()).filter((c) => !statusMap.has(c)),
   ));
   const winner = pickWinner(mapped);
   const statusId = winner ? winner.status_id : Number(sim.status_id);
   const resultPartnerId = winner ? winner.id : sim.result_partner_id ?? null;
+
+  // Banco da simulação = o do status mais avançado (o mesmo `winner`). De-para em financial_institution_partners:
+  // banco novo vira linha "a ligar" (com alerta) e a simulação fica sem banco até a ligação na tela Bancos.
+  // Só recusas, ou nenhum status conhecido → o banco que estava na simulação não muda.
+  const institutions = await resolveInstitutions(
+    createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey()),
+    FLOWCREDI_PARTNER_ID,
+    banks.map((b) => ({ description: bankKey(b), partnerName: b.bankName })),
+    { simulationId: sim.id },
+  );
+  const bankCode = winner && winner.bank && !REFUSED.includes(winner.status_id) ? winner.bank : null;
+  const institutionId = bankCode ? institutions.get(normalizeInstitution(bankCode))?.id ?? null : null;
 
   const infra = await captureInfrastructure(req);
   // Etapa do status (espelho de status_types.stage_id em STAGE_OF_STATUS; sem etapa própria → Proposta)
@@ -334,6 +357,14 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
         ${infra}::jsonb, ${details}::jsonb, ${rawPayload}::jsonb
       )`;
     await t`update simulations set status_id = ${statusId}, stage_id = ${stageId}, result_partner_id = ${resultPartnerId}, updated_at = now() where id = ${sim.id}`;
+    if (bankCode) {
+      await t`
+        update simulations set
+          financial_institution_id = ${institutionId},
+          simulation_details = coalesce(simulation_details, '{}'::jsonb)
+            || jsonb_build_object('financial_institution_partner_code', ${bankCode}::text)
+        where id = ${sim.id}`;
+    }
     return true;
   });
 

@@ -4,7 +4,7 @@
 -- Sem dados de clientes ou de movimento (simulações, visitas, logs, outbox).
 --
 -- Tabelas: product_types, partners, stage_types, status_types, result_types,
--- result_partner_types, financial_institutions, category_types, orchestrator_configs,
+-- result_partner_types, financial_institutions, financial_institution_partners, category_types, orchestrator_configs,
 -- allowed_email_domains. As cidades do IBGE (screening_municipalities) ficam num arquivo próprio,
 -- supabase/seed_municipalities.sql: rodar logo depois deste.
 --
@@ -123,14 +123,32 @@ select * from json_populate_recordset(null::public.financial_institutions, '[{"i
  {"id":77,"name":"Inter","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/inter_400_400.png","is_active":true,"created_at":"2026-10-18T21:33:09.445165+00:00","updated_at":"2026-10-18T21:33:09.445165+00:00"}, 
  {"id":104,"name":"Caixa","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/caixa_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:27.070137+00:00"}, 
  {"id":237,"name":"Bradesco","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bradesco_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:30.141965+00:00"}, 
- {"id":262,"name":"Banco PSA","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/stellantis_400_400.png","is_active":true,"created_at":"2026-05-05T00:36:20.178484+00:00","updated_at":"2026-06-25T15:24:32.747552+00:00"}, 
- {"id":326,"name":"Omini - Teste código Paraty","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/omini_400_400.png","is_active":true,"created_at":"2026-07-25T21:12:13.196436+00:00","updated_at":"2026-09-05T20:56:28.977045+00:00"}, 
+ {"id":330,"name":"Bari","logo_url":null,"is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":341,"name":"Itaú","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/itau_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:35.534473+00:00"}, 
  {"id":342,"name":"Creditas","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/creditas_400_400.png","is_active":true,"created_at":"2026-06-09T21:12:18.792197+00:00","updated_at":"2026-06-25T15:24:39.352122+00:00"}, 
  {"id":378,"name":"BBC","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bbc_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:43.300894+00:00"}, 
- {"id":385,"name":"Omini","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/omini_400_400.png","is_active":true,"created_at":"2026-08-04T16:02:25.522386+00:00","updated_at":"2026-08-04T16:02:40.778146+00:00"}, 
- {"id":414,"name":"BV","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bv_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:47.038606+00:00"}, 
- {"id":422,"name":"Safra","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/safra_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:50.311323+00:00"}]');
+ {"id":413,"name":"BV","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bv_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
+ {"id":422,"name":"Safra","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/safra_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:50.311323+00:00"}, 
+ {"id":573,"name":"Oxy","logo_url":null,"is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
+ {"id":655,"name":"BV (Votorantim)","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bv_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
+ {"id":707,"name":"Daycoval","logo_url":null,"is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
+ {"id":9001,"name":"Kavak","logo_url":null,"is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
+ {"id":9002,"name":"Oncar","logo_url":null,"is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}]');
+-- De-para dos bancos: description = o que o parceiro manda (código, ou nome quando só vem o nome)
+insert into public.financial_institution_partners (partner_id, financial_institution_id, description, partner_name)
+values
+  (2, 413, '326', 'BV'),
+  (3, 237, 'Bradesco', null),
+  (3, 104, 'Caixa', null),
+  (3, 77, 'Inter', null),
+  (3, 341, 'Itaú', null),
+  (3, 33, 'Santander', null),
+  (3, 330, 'BARI', null),
+  (3, 707, 'DAYCOVAL', null),
+  (3, 573, 'OXY', null),
+  (3, 413, 'BV', null),
+  (3, 9001, 'KAVAK', null),
+  (3, 9002, 'ONCAR', null);
 insert into public.category_types overriding system value
 select * from json_populate_recordset(null::public.category_types, '[{"id":10,"name":"Carros & Motos","product_id":2,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
  {"id":11,"name":"Caminhões & Ônibus","product_id":5,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 

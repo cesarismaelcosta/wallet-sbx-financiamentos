@@ -15,7 +15,7 @@
  *   "Status/Etapa parceiro" é o que a FlowCredi mandou (ex. APROVADO/PRE_ANALISE); o motivo
  *   vai na caixa "Retorno do Parceiro / Motivo", igual à Fandi. Código sem linha no de-para:
  *   Status "Sem de-para". A tradução é feita na tela, então vale também para avisos gravados
- *   antes do de-para. Sem logo: a FlowCredi devolve bancos fora de financial_institutions.
+ *   antes do de-para. Sem logo neste quadro.
  * - Lead: envio à FlowCredi (consulta com status Enviado).
  * Dados vindos de get_backoffice_simulation_details.
  *

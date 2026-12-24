@@ -7,7 +7,8 @@
  * ativa/inativa (sem exclusão). Cada destinatário escolhe dias, buscas e alertas (AlertSettingsEditor).
  * Regras de envio (screening-daily): só nos dias marcados (o aviso de falha sai todo dia); "novos"
  * desde o último envio da pessoa; mesmo e-mail aqui e em Usuários = um e-mail só, com os alertas somados.
- * Mesmo padrão visual da tela Usuários (cabeçalho, tabela em cartão). Cadastro e edição no painel lateral
+ * Tabela copiada da tela Usuários do backoffice (nome e e-mail numa coluna só, Status, Ações); textos do
+ * cadastro iguais aos da tela Alertas do Sistema. Cadastro e edição no painel lateral
  * do backoffice (FormSheet, padrão dos painéis do Screening).
  *
  * Banco (migração 20261207100000; só admin do backoffice, is_current_user_backoffice_admin):
@@ -22,8 +23,9 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Mail, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight, UserCheck, UserRound, UserX } from "lucide-react";
+import { Mail, Pencil, Plus, RefreshCw, ShieldCheck, ToggleLeft, ToggleRight, UserRound, UserX } from "lucide-react";
 import { toast } from "sonner";
+import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -81,7 +83,6 @@ function ScreeningAlertsPage() {
   const [searches, setSearches] = useState<ScreeningSearchOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [dialogError, setDialogError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
@@ -107,17 +108,13 @@ function ScreeningAlertsPage() {
     [recipients],
   );
 
-  const open = (d: Draft) => {
-    setDialogError(null);
-    setDraft(d);
-  };
+  const open = (d: Draft) => setDraft(d);
 
-  /** Cadastra ou edita. No painel, o erro fica acima do rodapé e o painel não fecha. */
+  /** Cadastra ou edita. Erro: toast, e o painel não fecha. */
   const save = async (d: Draft, fromDialog: boolean) => {
     const invalid = sendSettingsError(d);
     if (invalid) {
-      if (fromDialog) setDialogError(invalid);
-      else toast.error(invalid);
+      toast.error(invalid);
       return;
     }
     setSaving(true);
@@ -127,8 +124,7 @@ function ScreeningAlertsPage() {
       if (fromDialog) setDraft(null);
       await load();
     } catch (err) {
-      if (fromDialog) setDialogError((err as Error).message);
-      else toast.error((err as Error).message);
+      toast.error((err as Error).message);
     } finally {
       setSaving(false);
     }
@@ -148,7 +144,7 @@ function ScreeningAlertsPage() {
             onClick={() => open(emptyDraft())}
             className="rounded-none border-border text-xs text-foreground shadow-xs hover:border-primary hover:bg-primary hover:text-primary-foreground"
           >
-            <Plus className="mr-2 h-4 w-4" /> Novo destinatário
+            <Plus className="mr-2 h-4 w-4" /> Cadastrar E-mail
           </Button>
           <Button size="sm" className="cta-gradient rounded-none border-0 text-xs text-white" onClick={() => void load()} disabled={loading}>
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar
@@ -156,52 +152,54 @@ function ScreeningAlertsPage() {
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-none border border-border bg-card shadow-xs">
+      <div className="overflow-hidden rounded-none border border-border bg-card shadow-xs">
+        <div className="overflow-x-auto w-full pb-2">
         <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              <th className="px-3 py-2.5">Nome</th>
-              <th className="px-3 py-2.5">E-mail</th>
-              <th className="px-3 py-2.5">Buscas</th>
-              <th className="px-3 py-2.5">Dias</th>
-              <th className="px-3 py-2.5">Alertas</th>
-              <th className="px-3 py-2.5">Último envio</th>
-              <th className="px-3 py-2.5">Situação</th>
-              <th className="w-40 px-3 py-2.5 text-right">Ações</th>
+          <thead className="border-b border-border bg-accent text-left text-muted-foreground uppercase tracking-wider text-[10px]">
+            <tr>
+              <th className="px-3 py-2.5 font-semibold">Destinatário</th>
+              <th className="px-3 py-2.5 font-semibold">Buscas</th>
+              <th className="px-3 py-2.5 font-semibold">Dias</th>
+              <th className="px-3 py-2.5 font-semibold">Alertas</th>
+              <th className="px-3 py-2.5 font-semibold">Último envio</th>
+              <th className="px-3 py-2.5 font-semibold">Status</th>
+              <th className="px-3 py-2.5 text-right font-semibold">Ações</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={8} className="p-6"><div className="animate-pulse space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-4 w-full bg-neutral-200 dark:bg-neutral-800" />)}</div></td></tr>
+              <tr><td colSpan={7} className="p-6"><div className="animate-pulse space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-4 w-full bg-neutral-200 dark:bg-neutral-800" />)}</div></td></tr>
             ) : rows.length === 0 ? (
-              <tr><td colSpan={8} className="p-10 text-center text-xs text-muted-foreground">Nenhum destinatário cadastrado.</td></tr>
+              <tr><td colSpan={7} className="p-10 text-center text-xs text-muted-foreground">Nenhum destinatário cadastrado.</td></tr>
             ) : (
               rows.map((r) => {
                 const summary = alertsSummary(r.email_alerts);
                 return (
-                  <tr key={r.id} className="border-b border-border transition-colors hover:bg-muted">
-                    <td className="max-w-56 px-3 py-2.5">
-                      <div className="font-medium text-foreground">{r.name}</div>
-                      {r.note && <div className="truncate text-[11px] text-muted-foreground" title={r.note}>{r.note}</div>}
+                  <tr key={r.id} className="border-b border-border hover:bg-muted transition-colors group">
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <div className="whitespace-nowrap font-medium text-foreground">{r.name}</div>
+                      <div className="whitespace-nowrap text-[11px] text-muted-foreground">{r.email}</div>
+                      {r.note && <div className="max-w-56 truncate text-[11px] text-muted-foreground" title={r.note}>{r.note}</div>}
                     </td>
-                    <td className="px-3 py-2.5 text-foreground">{r.email}</td>
-                    <td className="px-3 py-2.5 text-muted-foreground">{searchIdsLabel(r.search_ids, searches)}</td>
-                    <td className="px-3 py-2.5 text-muted-foreground">{sendDaysLabel(r.send_days)}</td>
-                    <td className="cursor-help px-3 py-2.5 text-muted-foreground" title={summary.detail}>{summary.short}</td>
-                    <td className="px-3 py-2.5 text-muted-foreground">{r.last_digest_sent_at ? formatDateTime(r.last_digest_sent_at) : "—"}</td>
-                    <td className="px-3 py-2.5">
-                      <span className={`inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${r.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
-                        {r.is_active ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}
+                    <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">{searchIdsLabel(r.search_ids, searches)}</td>
+                    <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">{sendDaysLabel(r.send_days)}</td>
+                    <td className="cursor-help px-3 py-2.5 whitespace-nowrap text-muted-foreground" title={summary.detail}>{summary.short}</td>
+                    <td className="px-3 py-2.5 whitespace-nowrap text-muted-foreground">{r.last_digest_sent_at ? formatDateTime(r.last_digest_sent_at) : "—"}</td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <span className={`inline-flex items-center gap-1 rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${r.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
+                        {r.is_active ? <ShieldCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}
                         {r.is_active ? "Ativo" : "Inativo"}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                      <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs font-medium text-foreground hover:bg-accent" onClick={() => open(toDraft(r))}>
-                        <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-1">
+                      <Button variant="ghost" size="sm" className="rounded-none hover:bg-accent text-foreground font-medium text-xs h-8" onClick={() => open(toDraft(r))}>
+                        <GradientIcon icon={Pencil} size={12} className="mr-1" /> Editar
                       </Button>
-                      <Button variant="ghost" size="sm" className="h-7 rounded-none px-2 text-xs font-medium text-foreground hover:bg-accent" disabled={saving} onClick={() => void save({ ...toDraft(r), is_active: !r.is_active }, false)}>
+                      <Button variant="ghost" size="sm" className="rounded-none hover:bg-accent text-foreground font-medium text-xs h-8" disabled={saving} onClick={() => void save({ ...toDraft(r), is_active: !r.is_active }, false)}>
                         {r.is_active ? <><ToggleLeft className="mr-1 h-4 w-4 text-destructive" /> Inativar</> : <><ToggleRight className="mr-1 h-4 w-4 text-success" /> Ativar</>}
                       </Button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -209,6 +207,7 @@ function ScreeningAlertsPage() {
             )}
           </tbody>
         </table>
+        </div>
       </div>
 
       {/* Cadastro / edição */}
@@ -218,8 +217,8 @@ function ScreeningAlertsPage() {
         section="Screening"
         title={draft?.id ? "Editar destinatário" : "Novo destinatário"}
         description="Recebe o e-mail diário do Screening sem ter acesso ao módulo."
-        error={dialogError}
         saving={saving}
+        submitLabel={draft?.id ? "Salvar" : "Cadastrar"}
         submitDisabled={!draft}
         onSubmit={() => draft && void save(draft, true)}
       >

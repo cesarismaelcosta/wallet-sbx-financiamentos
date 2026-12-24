@@ -47,7 +47,7 @@
 import { Consultation, Entity, SimulationPayload, JourneyRules } from "../_shared/types.ts";
 import { STATUS } from "../_shared/types.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
-import { sql } from "../_shared/db.ts";
+import { normalizeInstitution, resolveInstitutions, type ResolvedInstitution } from "../_shared/financial-institutions.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import type { AlertKey } from "../_shared/alert-catalog.ts";
@@ -503,36 +503,19 @@ export async function flowSimulate(req: FlowSimRequest): Promise<FlowSimItem[]> 
 // BANCOS, CONSULTAS E PARCELAS
 // =========================================================================
 
-/** Nome do banco na FlowCredi → código do banco (financial_institutions.id). */
-const BANK_CODES: Record<string, number> = {
-  "banco do brasil": 1,
-  santander: 33,
-  inter: 77,
-  caixa: 104,
-  bradesco: 237,
-  itau: 341,
-};
-const normBank = (n: string) => String(n ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+const FLOWCREDI_PARTNER_ID = 3;
+/** Home e Car Equity vêm com o nome da própria FlowCredi: não é banco, não entra no de-para. */
+const OWN_NAMES = new Set(["flow", "flowcredi"]);
+const normBank = normalizeInstitution;
 
-type Institution = { id: number; logo_url: string | null };
-
-/** Busca id e logo dos bancos devolvidos (uma consulta por chamada). Falha → sem logo. */
-async function loadInstitutions(items: FlowSimItem[]): Promise<Map<string, Institution>> {
-  const byBank = new Map<string, Institution>();
-  const ids = [...new Set(items.map((it) => BANK_CODES[normBank(it.banco)]).filter((v): v is number => !!v))];
-  if (ids.length === 0) return byBank;
-  try {
-    // Linhas do postgres.js chegam como Row genérico: tipadas pelas colunas do select
-    const rows = (await sql`select id, logo_url from financial_institutions where id in ${sql(ids)} and is_active = true`) as unknown as { id: number | string; logo_url: string | null }[];
-    const byId = new Map<number, Institution>(rows.map((r) => [Number(r.id), { id: Number(r.id), logo_url: r.logo_url ?? null }]));
-    for (const it of items) {
-      const inst = byId.get(BANK_CODES[normBank(it.banco)]);
-      if (inst) byBank.set(normBank(it.banco), inst);
-    }
-  } catch (err: unknown) {
-    debugLog("⚠️ [FlowCredi] Falha ao buscar financial_institutions:", (err as Error)?.message);
-  }
-  return byBank;
+/**
+ * Banco nosso (id e logo) de cada nome devolvido, pelo de-para `financial_institution_partners`. Banco novo é
+ * criado como "a ligar" e gera alerta; falha → sem banco e sem logo (`_shared/financial-institutions.ts`).
+ */
+function loadInstitutions(items: FlowSimItem[]): Promise<Map<string, ResolvedInstitution>> {
+  const names = items.map((it) => it.banco).filter((n) => !OWN_NAMES.has(normBank(n)));
+  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
+  return resolveInstitutions(supabase, FLOWCREDI_PARTNER_ID, names.map((description) => ({ description })));
 }
 
 /** Converte uma simulação da FlowCredi em uma linha de consulta (simulation_consults). */
@@ -555,7 +538,7 @@ function applySchedule(consult: FlowConsultation, schedule: FlowParcela[]) {
   }
 }
 
-function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSelected: boolean, message: string | null, inst?: Institution, renda?: number, visivel = true): Consultation {
+function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSelected: boolean, message: string | null, inst?: ResolvedInstitution, renda?: number, visivel = true): Consultation {
   const consult: FlowConsultation = {
     status_id: statusId,
     is_selected: isSelected,
@@ -563,6 +546,7 @@ function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSel
     message,
     financial_institution_id: inst?.id ?? null,
     financial_institution_name: it.banco,
+    financial_institution_partner_code: OWN_NAMES.has(normBank(it.banco)) ? null : it.banco,
     requested_value: valorImovel,
     down_payment_amount: it.valorEntrada,
     down_payment_percentage: valorImovel > 0 ? Math.round((it.valorEntrada / valorImovel) * 10000) / 100 : null,

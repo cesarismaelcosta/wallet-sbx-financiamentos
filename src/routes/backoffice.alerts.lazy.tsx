@@ -276,7 +276,6 @@ function AlertsPage() {
   const [isSaving, setIsSaving] = useState(false);
   
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [draftError, setDraftError] = useState<string | null>(null);
   const [groupsOpen, setGroupsOpen] = useState(false);
 
   const isAdmin = backofficeUser?.role === "admin";
@@ -296,7 +295,6 @@ function AlertsPage() {
   }
 
   function openDraft(next: Draft) {
-    setDraftError(null);
     setDraft(next);
   }
 
@@ -304,15 +302,14 @@ function AlertsPage() {
     setDraft((d) => d && { ...d, categories: ALERT_GROUP_CODES.filter((g) => (g === group ? checked : d.categories.includes(g))) });
   }
 
-  /** Cadastra ou edita. Os erros ficam no painel (acima do rodapé) e o painel não fecha. */
+  /** Cadastra ou edita. Erro: toast, e o painel não fecha. */
   async function handleSave(d: Draft) {
     const name = d.name.trim();
     const email = d.email.toLowerCase().trim();
-    if (!name || !email) return setDraftError("Preencha o nome e o e-mail.");
-    if (!/^[^\s@;,]+@[^\s@;,]+\.[^\s@;,]+$/.test(email)) return setDraftError(ALERT_ERRORS.invalid_email);
-    if (!d.categories.length) return setDraftError(ALERT_ERRORS.invalid_categories);
+    if (!name || !email) return void toast.error("Preencha o nome e o e-mail.");
+    if (!/^[^\s@;,]+@[^\s@;,]+\.[^\s@;,]+$/.test(email)) return void toast.error(ALERT_ERRORS.invalid_email);
+    if (!d.categories.length) return void toast.error(ALERT_ERRORS.invalid_categories);
 
-    setDraftError(null);
     setIsSaving(true);
     try {
       const args = { p_name: name, p_email: email, p_categories: d.categories };
@@ -322,7 +319,7 @@ function AlertsPage() {
       setDraft(null);
       load();
     } catch (caught: unknown) {
-      setDraftError((caught as Error).message);
+      toast.error((caught as Error).message);
     } finally {
       setIsSaving(false);
     }
@@ -456,7 +453,6 @@ function AlertsPage() {
         section="Configuração"
         title={draft?.id ? "Editar destinatário" : "Novo destinatário"}
         description="Membro da equipe técnica que recebe os alertas dos grupos escolhidos."
-        error={draftError}
         saving={isSaving}
         submitLabel={draft?.id ? "Salvar" : "Cadastrar"}
         submitDisabled={!draft}

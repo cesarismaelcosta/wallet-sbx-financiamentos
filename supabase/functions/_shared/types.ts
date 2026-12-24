@@ -277,6 +277,8 @@ export interface Consultation {
   // Barramento Financeiro Específico desta Consulta
   financial_institution_id: number | null;
   financial_institution_name: string | null;
+  /** Banco como o parceiro mandou (código ou nome): liga a simulação ao de-para `financial_institution_partners`. */
+  financial_institution_partner_code?: string | null;
   requested_value: number | null;
   down_payment_amount: number | null;
   down_payment_percentage: number | null;

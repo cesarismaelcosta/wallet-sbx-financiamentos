@@ -34,6 +34,7 @@ import { STATUS } from "../_shared/types.ts";
 import { generateSignature } from '../_shared/crypto.ts';
 import { generateUserEmailNotificationHtml } from "./fandi-notifications.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
+import { normalizeInstitution, resolveInstitutions } from "../_shared/financial-institutions.ts";
 import { debugLog } from "../_shared/logger.ts";
 import { validateOfferMarginBounds } from "../_shared/simulation-bounds.ts";
 
@@ -320,12 +321,21 @@ export async function processSimulationFandi(
   const isAprovada = retSimulacao?.preAprovado === true;
   const isNegadaNegocio = !hasRetorno && !!simResult.message;
 
-  // 4.2 Consolidação de Dados
+  // 4.2 Banco: o código da Fandi é dela (não é COMPE). O de-para diz qual é o nosso banco; sem ligação, a
+  // simulação é gravada com o banco vazio. O código original segue para a inclusão (instituicaoFinanceiraId).
+  const codigoBanco = retSimulacao?.institucional?.instituicaoFinanceiraId;
+  const bancoFandi = codigoBanco != null && String(codigoBanco).trim() !== "" ? String(codigoBanco).trim() : null;
+  const bancos = bancoFandi
+    ? await resolveInstitutions(supabase, Number(payload.partner_id), [{ description: bancoFandi, partnerName: retSimulacao?.institucional?.nomeInstituicao }], { visitId: payload.visit_id })
+    : null;
+
+  // 4.3 Consolidação de Dados
   const dadosSimulacao = {
     status_id: (isAprovada ? STATUS.PRE_APROVADO : (isNegadaNegocio ? STATUS.NEGADO : STATUS.FALHA)) as number,
     pre_aprovado: isAprovada,
     mensagem: simResult.message || (isAprovada ? "Aprovada" : "Negada"),
-    financial_institution_id: retSimulacao?.institucional?.instituicaoFinanceiraId ?? null,
+    financial_institution_id: bancos?.get(normalizeInstitution(bancoFandi))?.id ?? null,
+    financial_institution_partner_code: bancoFandi,
     financial_institution_name: retSimulacao?.institucional?.nomeInstituicao ?? null,
     requested_value: simulation.requested_value || null,
     down_payment_amount: retSimulacao?.valorEntrada ?? simulation.down_payment_amount,
@@ -351,6 +361,7 @@ export async function processSimulationFandi(
       message: dadosSimulacao.mensagem,
       financial_institution_id: dadosSimulacao.financial_institution_id,
       financial_institution_name: dadosSimulacao.financial_institution_name,
+      financial_institution_partner_code: dadosSimulacao.financial_institution_partner_code,
       requested_value: dadosSimulacao.requested_value,
       down_payment_amount: dadosSimulacao.down_payment_amount,
       down_payment_percentage: ((Number(dadosSimulacao.down_payment_amount) || 0) / (dadosSimulacao.requested_value || 1)) * 100,
@@ -451,6 +462,7 @@ export async function processSimulationFandi(
     message: dadosSimulacao.mensagem,
     financial_institution_id: dadosSimulacao.financial_institution_id,
     financial_institution_name: dadosSimulacao.financial_institution_name,
+    financial_institution_partner_code: dadosSimulacao.financial_institution_partner_code,
     requested_value: dadosSimulacao.requested_value,
     down_payment_amount: dadosSimulacao.down_payment_amount,
     down_payment_percentage: ((Number(dadosSimulacao.down_payment_amount) || 0) / (dadosSimulacao.requested_value || 1)) * 100,

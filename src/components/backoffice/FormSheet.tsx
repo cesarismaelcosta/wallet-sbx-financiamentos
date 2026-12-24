@@ -8,7 +8,8 @@
  * - corpo que rola, em blocos (FormSheetSection);
  * - rodapé fixo: "Cancelar" (contorno) e a ação principal (azul), lado a lado.
  * Usado nos cadastros de Domínios, Usuários do backoffice e Screening › Alertas e Usuários.
- * Só apresentação: quem valida e salva é a tela (e o banco, de novo).
+ * Só apresentação: quem valida e salva é a tela (e o banco, de novo). Erro do salvar: toast.error, como no
+ * resto do backoffice; o painel continua aberto.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -39,7 +40,6 @@ export function FormSheet({
   title,
   description,
   children,
-  error,
   saving,
   submitLabel = "Salvar",
   submitDisabled,
@@ -53,8 +53,6 @@ export function FormSheet({
   title: string;
   description?: ReactNode;
   children: ReactNode;
-  /** Erro do salvar, mostrado acima do rodapé. */
-  error?: string | null;
   saving?: boolean;
   submitLabel?: string;
   submitDisabled?: boolean;
@@ -79,12 +77,6 @@ export function FormSheet({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto p-6 text-xs">{children}</div>
-
-        {error && (
-          <div role="alert" className="shrink-0 border-t border-destructive/30 bg-destructive/5 px-6 py-3 text-xs font-medium text-destructive">
-            {error}
-          </div>
-        )}
 
         <div className="shrink-0 flex items-center gap-3 border-t border-border bg-card p-4 shadow-xs">
           {footer ?? (
