@@ -30,7 +30,7 @@
  *    maior prazo e, nele, a menor taxa de juros (provisório: o critério pedido é o CET, que a
  *    FlowCredi não informa em nenhuma API). O id da linha do de-para vai em result_partner_id;
  *  - banco da simulação (simulations.financial_institution_id) = o desse status principal, pelo de-para
- *    financial_institution_partners (_shared/financial-institutions.ts). Banco sem ligação → vazio, com o código em
+ *    financial_institution_partners (_shared/financial-institutions.ts). Banco sem associação → vazio, com o código em
  *    simulation_details.financial_institution_partner_code e alerta. Só recusas → o banco não muda;
  *  - evento já processado (mesmo `id`, que não muda nas retentativas) é ignorado;
  *  - só grava quando o quadro dos bancos muda (status, etapa, valores, taxas, proposta; a hora
@@ -312,7 +312,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   const resultPartnerId = winner ? winner.id : sim.result_partner_id ?? null;
 
   // Banco da simulação = o do status mais avançado (o mesmo `winner`). De-para em financial_institution_partners:
-  // banco novo vira linha "a ligar" (com alerta) e a simulação fica sem banco até a ligação na tela Bancos.
+  // banco novo vira linha "a associar" (com alerta) e a simulação fica sem banco até a associação na tela Bancos.
   // Só recusas, ou nenhum status conhecido → o banco que estava na simulação não muda.
   const institutions = await resolveInstitutions(
     createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey()),

@@ -162,10 +162,10 @@ export const ALERTS = {
   },
   financial_institution_unmapped: {
     group: "OPERATION",
-    name: "Banco novo sem ligação",
+    name: "Banco novo a associar",
     source: "_shared/financial-institutions.ts e financial-gateway-webhook/fandi-service.ts",
     when: "Um parceiro manda um banco que não está em financial_institution_partners (uma vez por banco novo), ou o retorno da Fandi traz um CodigoBacen que não está em financial_institutions (a cada retorno).",
-    action: "Abrir Configuração › Bancos, cadastrar o banco se ele ainda não existir e ligar o código do parceiro a ele. As simulações que já chegaram com esse código são corrigidas na hora. Se o e-mail falar em CodigoBacen, basta cadastrar o banco com esse número; a simulação que já chegou continua sem banco.",
+    action: "Abrir Configuração › Bancos, aba Pendentes, clicar em Associar e escolher o banco ou cadastrar um novo. As simulações que já chegaram com esse código são corrigidas na hora. Se o e-mail falar em CodigoBacen, basta cadastrar o banco com esse número; a simulação que já chegou continua sem banco.",
   },
   gate_offer_error: {
     group: "OPERATION",

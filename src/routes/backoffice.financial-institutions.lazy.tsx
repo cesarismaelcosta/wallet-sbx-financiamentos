@@ -7,7 +7,7 @@
  * - financial_institutions: o NOSSO banco. `id` = código COMPE (Banco Central) ou número interno a partir de
  *   9001, quando o banco não tem COMPE. É o que fica em simulations e simulation_consults.
  * - financial_institution_partners: o de-para. Como cada parceiro chama o banco (`description`) e a qual banco
- *   nosso ele corresponde (`financial_institution_id`; vazio = "a ligar").
+ *   nosso ele corresponde (`financial_institution_id`; vazio = "a associar").
  *
  * [POR QUE EXISTE O DE-PARA]
  * O código do parceiro não é COMPE: na Fandi, 326 é o BV (COMPE 413). A FlowCredi manda só o nome na simulação
@@ -16,19 +16,28 @@
  * gravação da simulação inteira.
  *
  * [QUANDO A SIMULAÇÃO CHEGA] supabase/functions/_shared/financial-institutions.ts
- * 1. Texto já ligado → grava o nosso banco.
- * 2. Texto desconhecido → cria a linha "a ligar", manda um alerta (financial_institution_unmapped, uma vez por
+ * 1. Texto já associado → grava o nosso banco.
+ * 2. Texto desconhecido → cria a linha "a associar", manda um alerta (financial_institution_unmapped, uma vez por
  *    banco) e grava a simulação com o banco vazio. Nunca bloqueia a simulação.
  * 3. O texto do parceiro fica em simulation_details.financial_institution_partner_code.
  * O nome da própria FlowCredi (Home e Car Equity) não é banco e não entra no de-para.
  *
- * [QUANDO O ADMIN LIGA] a RPC atualiza as simulações e consultas que chegaram com aquele texto; a tela mostra
- * quantas. Trocar a ligação leva as simulações junto; desligar deixa o banco delas vazio. "Ignorar" tira da
- * lista "A ligar" o que não é banco.
+ * [ABAS] Cadastrados (todos) · Pendentes (códigos sem banco, com a data em que chegaram e quantas simulações estão
+ * sem banco por causa deles; ignorados no fim, fora da contagem) · Sem logo (recorte de Cadastrados). O botão de
+ * instruções muda com a aba: Como cadastrar, Como associar, Como atualizar. "Novo banco" só em Cadastrados. O contador fica azul só
+ * quando há código pendente. "Associar" abre o painel: escolher um banco já cadastrado ou cadastrar um novo com o
+ * código preenchido.
+ *
+ * [QUANDO O ADMIN ASSOCIA] a RPC atualiza as simulações e consultas que chegaram com aquele texto; a tela mostra
+ * quantas. Trocar a associação leva as simulações junto; desassociar deixa o banco delas vazio. "Ignorar" tira da
+ * contagem de "Pendentes" o que não é banco.
+ *
+ * [QUEM ALTEROU] updated_by guarda o e-mail de quem salvou pela tela; aparece na edição do banco. Vazio = dado inicial
+ * ou linha criada sozinha.
  *
  * [WEBHOOKS] supabase/functions/financial-gateway-webhook
  * - FlowCredi: grava em simulations o banco de status mais avançado (o mesmo que define o status). Só recusas →
- *   o banco não muda. Banco sem ligação → vazio, com o texto guardado.
+ *   o banco não muda. Banco sem associação → vazio, com o texto guardado.
  * - Fandi: CodigoBacen só é gravado se existir em financial_institutions; senão, vazio e alerta. Não entra no
  *   de-para, que é dos códigos internos da Fandi.
  *
@@ -44,20 +53,22 @@
  * cadastrado. O salvar grava primeiro o banco e depois os códigos; se um código falhar, o painel fica aberto.
  *
  * [HISTÓRICO]
- * - 2026-12-24: criada.
+ * - 2026-12-24: criada; abas com contador, painel "Associar" e updated_by.
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
- * Migrations: 20261224100000_financial_institution_partners.sql (estrutura, abaixo) e
- *   20261224101000_financial_institutions_data.sql (correção dos bancos e ligações conhecidas)
+ * Migrations: 20261224100000_financial_institution_partners.sql (estrutura),
+ *   20261224101000_financial_institutions_data.sql (correção dos bancos e associações conhecidas) e
+ *   20261224110000_financial_institutions_updated_by.sql (updated_by e versão atual das RPCs). Abaixo, o resultado final.
  * =========================================================================
- * create table public.financial_institutions (  -- já existia, sem mudança
+ * create table public.financial_institutions (  -- já existia; updated_by é novo
  *   id integer not null primary key,
  *   name text not null,
  *   logo_url text,
  *   is_active boolean default true,
  *   created_at timestamptz not null default now(),
- *   updated_at timestamptz not null default now()
+ *   updated_at timestamptz not null default now(),
+ *   updated_by text  -- e-mail de quem alterou pelo backoffice
  * );
  *
  * -- 1. Texto do parceiro sem acento, sem maiúscula e sem espaço nas pontas ("Itaú" = "ITAU")
@@ -83,6 +94,7 @@
  *   is_active boolean not null default true,
  *   created_at timestamptz not null default now(),
  *   updated_at timestamptz not null default now(),
+ *   updated_by text,  -- e-mail de quem alterou pelo backoffice
  *   constraint financial_institution_partners_pkey primary key (id),
  *   constraint financial_institution_partners_partner_id_fkey
  *     foreign key (partner_id) references public.partners (id),
@@ -103,7 +115,7 @@
  * comment on table public.financial_institution_partners is
  *   'De-para dos bancos: como cada parceiro chama o banco e a qual financial_institutions ele corresponde.';
  * comment on column public.financial_institution_partners.financial_institution_id is
- *   'Banco nosso. Vazio = a ligar (linha criada sozinha quando chega um banco novo).';
+ *   'Banco nosso. Vazio = a associar (linha criada sozinha quando chega um banco novo).';
  * comment on column public.financial_institution_partners.description is
  *   'O que o parceiro mandou: o código, ou o nome quando só vem o nome.';
  * comment on column public.financial_institution_partners.partner_name is
@@ -126,22 +138,47 @@
  * as $$
  * declare
  *   v_actor record;
+ *   v_waiting jsonb;
  * begin
  *   select * into v_actor from public.current_backoffice_actor();
  *   if v_actor.role is null or v_actor.role != 'admin' then
  *     return jsonb_build_object('institutions', '[]'::jsonb, 'mappings', '[]'::jsonb, 'partners', '[]'::jsonb);
  *   end if;
  *
+ *   -- Simulações sem banco por causa de cada código a associar (na simulação ou em alguma consulta dela)
+ *   with pending as (
+ *     select m.id, m.partner_id, public.normalize_partner_description(m.description) as code
+ *       from public.financial_institution_partners m
+ *      where m.financial_institution_id is null
+ *   ), waiting as (
+ *     select p.id, s.id as simulation_id
+ *       from pending p
+ *       join public.simulations s on s.partner_id = p.partner_id
+ *      where s.financial_institution_id is null
+ *        and public.normalize_partner_description(s.simulation_details ->> 'financial_institution_partner_code') = p.code
+ *     union
+ *     select p.id, s.id
+ *       from pending p
+ *       join public.simulations s on s.partner_id = p.partner_id
+ *       join public.simulation_consults c on c.simulation_id = s.id
+ *      where c.financial_institution_id is null
+ *        and public.normalize_partner_description(c.simulation_details ->> 'financial_institution_partner_code') = p.code
+ *   )
+ *   select coalesce(jsonb_object_agg(t.id, t.total), '{}'::jsonb) into v_waiting
+ *     from (select id, count(*) as total from waiting group by id) t;
+ *
  *   return jsonb_build_object(
  *     'institutions', coalesce((
  *       select jsonb_agg(jsonb_build_object(
- *         'id', fi.id, 'name', fi.name, 'logo_url', fi.logo_url, 'is_active', coalesce(fi.is_active, false)
+ *         'id', fi.id, 'name', fi.name, 'logo_url', fi.logo_url, 'is_active', coalesce(fi.is_active, false),
+ *         'updated_at', fi.updated_at, 'updated_by', fi.updated_by
  *       ) order by fi.name, fi.id) from public.financial_institutions fi), '[]'::jsonb),
  *     'mappings', coalesce((
  *       select jsonb_agg(jsonb_build_object(
  *         'id', m.id, 'partner_id', m.partner_id, 'financial_institution_id', m.financial_institution_id,
  *         'description', m.description, 'partner_name', m.partner_name, 'is_active', m.is_active,
- *         'created_at', m.created_at
+ *         'created_at', m.created_at,
+ *         'simulations_count', coalesce((v_waiting ->> m.id::text)::integer, 0)
  *       ) order by m.partner_id, m.description) from public.financial_institution_partners m), '[]'::jsonb),
  *     'partners', coalesce((
  *       select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name)
@@ -182,8 +219,8 @@
  *   end if;
  *
  *   begin
- *     insert into public.financial_institutions (id, name, logo_url, is_active)
- *     values (v_id, v_name, v_logo, true);
+ *     insert into public.financial_institutions (id, name, logo_url, is_active, updated_by)
+ *     values (v_id, v_name, v_logo, true, lower(auth.email()));
  *   exception
  *     when unique_violation then raise exception 'code_in_use';
  *   end;
@@ -212,7 +249,7 @@
  *     raise exception 'invalid_logo';
  *   end if;
  *
- *   update public.financial_institutions set name = v_name, logo_url = v_logo where id = p_id;
+ *   update public.financial_institutions set name = v_name, logo_url = v_logo, updated_by = lower(auth.email()) where id = p_id;
  *   if not found then
  *     raise exception 'not_found';
  *   end if;
@@ -231,7 +268,7 @@
  *   if v_actor.role is null or v_actor.role != 'admin' then
  *     raise exception 'forbidden';
  *   end if;
- *   update public.financial_institutions set is_active = coalesce(p_active, false) where id = p_id;
+ *   update public.financial_institutions set is_active = coalesce(p_active, false), updated_by = lower(auth.email()) where id = p_id;
  *   if not found then
  *     raise exception 'not_found';
  *   end if;
@@ -241,7 +278,7 @@
  * -- Uso interno das duas RPCs abaixo: corrige o banco das simulações que já chegaram com esse texto.
  * -- O texto do parceiro fica em simulation_details.financial_institution_partner_code: em cada consulta
  * -- (simulation_consults) e na simulação (o banco principal, também quando vem do webhook).
- * -- Só mexe em quem ainda está com a ligação anterior (p_old_id; vazio = a ligar).
+ * -- Só mexe em quem ainda está com a ligação anterior (p_old_id; vazio = a associar).
  * create or replace function public.apply_financial_institution_partner(p_id uuid, p_old_id integer)
  * returns integer
  * language plpgsql security definer
@@ -308,8 +345,8 @@
  *   end if;
  *
  *   begin
- *     insert into public.financial_institution_partners (partner_id, financial_institution_id, description, partner_name)
- *     values (p_partner_id, p_financial_institution_id, v_description, v_partner_name)
+ *     insert into public.financial_institution_partners (partner_id, financial_institution_id, description, partner_name, updated_by)
+ *     values (p_partner_id, p_financial_institution_id, v_description, v_partner_name, lower(auth.email()))
  *     returning id into v_id;
  *   exception
  *     when unique_violation then raise exception 'description_in_use';
@@ -346,7 +383,8 @@
  *
  *   begin
  *     update public.financial_institution_partners
- *        set partner_name = v_partner_name, financial_institution_id = p_financial_institution_id
+ *        set partner_name = v_partner_name, financial_institution_id = p_financial_institution_id,
+ *            updated_by = lower(auth.email())
  *      where id = p_id;
  *   exception
  *     when foreign_key_violation then raise exception 'not_found';
@@ -367,7 +405,7 @@
  *   if v_actor.role is null or v_actor.role != 'admin' then
  *     raise exception 'forbidden';
  *   end if;
- *   update public.financial_institution_partners set is_active = coalesce(p_active, false) where id = p_id;
+ *   update public.financial_institution_partners set is_active = coalesce(p_active, false), updated_by = lower(auth.email()) where id = p_id;
  *   if not found then
  *     raise exception 'not_found';
  *   end if;
@@ -428,7 +466,7 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { ImageUp, Landmark, Link2, ListChecks, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight, UserCheck, UserX } from "lucide-react";
+import { CircleCheck, CircleX, ImageUp, Landmark, Link2, ListChecks, Pencil, Plus, RefreshCw, ToggleLeft, ToggleRight } from "lucide-react";
 import { toast } from "sonner";
 
 import { BankLogoEditor } from "@/components/backoffice/BankLogoEditor";
@@ -438,6 +476,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Badge } from "@/design-system/sbx-design-system-9f1c03/components/ui/badge";
 import { useAuth } from "@/integrations/auth/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -449,7 +488,7 @@ export const Route = createLazyFileRoute("/backoffice/financial-institutions")({
   component: FinancialInstitutionsPage,
 });
 
-type Institution = { id: number; name: string; logo_url: string | null; is_active: boolean };
+type Institution = { id: number; name: string; logo_url: string | null; is_active: boolean; updated_at: string; updated_by: string | null };
 type Mapping = {
   id: string;
   partner_id: number;
@@ -457,17 +496,27 @@ type Mapping = {
   description: string;
   partner_name: string | null;
   is_active: boolean;
+  created_at: string;
+  /** Simulações sem banco por causa deste código (só enquanto está pendente). */
+  simulations_count: number;
 };
 type Partner = { id: number; name: string };
 type PageData = { institutions: Institution[]; mappings: Mapping[]; partners: Partner[] };
 
-/** Linha do de-para no painel. `id` = já existe; `linked` = ligada a este banco ao salvar. */
+/** Linha do de-para no painel. `id` = já existe; `linked` = associada a este banco ao salvar. */
 type MappingDraft = { key: string; id?: string; partnerId: string; description: string; partnerName: string; linked: boolean };
 /** Painel do banco. `id` = edição. */
 type Draft = { id?: number; code: string; noCode: boolean; name: string; logoUrl: string | null; mappings: MappingDraft[] };
 
 /** Primeiro número interno: banco sem COMPE (o mesmo da RPC de cadastro). */
 const FIRST_INTERNAL_ID = 9001;
+/** Abas e o botão de instruções de cada uma. "Sem logo" é um recorte de "Cadastrados": o mesmo banco aparece nas duas. */
+const TABS = [
+  { key: "banks", label: "Cadastrados", guide: "Como cadastrar" },
+  { key: "pending", label: "Pendentes", guide: "Como associar" },
+  { key: "no_logo", label: "Sem logo", guide: "Como atualizar" },
+] as const;
+type TabKey = (typeof TABS)[number]["key"];
 const EMPTY: PageData = { institutions: [], mappings: [], partners: [] };
 const NONE = "none";
 const FIELD = "rounded-none border-border text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-foreground focus-visible:ring-1 focus-visible:ring-foreground";
@@ -485,7 +534,7 @@ const RPC_ERRORS: Record<string, string> = {
   invalid_description: "Preencha o código ou o nome que o parceiro manda.",
   invalid_partner_name: "O nome no parceiro passa de 200 letras.",
   invalid_institution: "Escolha o banco.",
-  description_in_use: "Este parceiro já tem este código cadastrado. Procure na lista ou em \"A ligar\".",
+  description_in_use: "Este parceiro já tem este código cadastrado. Procure em \"Cadastrados\" ou em \"Pendentes\".",
   not_found: "O registro não existe mais. Atualize a lista.",
 };
 
@@ -502,6 +551,7 @@ const fetchPage = async () =>
   (await callRpc<PageData | null>("get_backoffice_financial_institutions", {}, "Não foi possível carregar os bancos.")) ?? EMPTY;
 
 const fixedText = (count: number) => (count > 0 ? ` ${count === 1 ? "1 simulação corrigida" : `${count} simulações corrigidas`}.` : "");
+const formatDateTime = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 const codeLabel = (id: number) => (id >= FIRST_INTERNAL_ID ? "Sem COMPE" : String(id).padStart(3, "0"));
 const toMappingDraft = (m: Mapping): MappingDraft => ({
   key: m.id, id: m.id, partnerId: String(m.partner_id), description: m.description, partnerName: m.partner_name ?? "", linked: true,
@@ -541,6 +591,7 @@ function FinancialInstitutionsPage() {
 
   const [data, setData] = useState<PageData>(EMPTY);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<TabKey>("banks");
   const [saving, setSaving] = useState(false);
   /** Muda a cada logo salva, para o navegador não mostrar a imagem antiga do cache. */
   const [version, setVersion] = useState(0);
@@ -566,8 +617,17 @@ function FinancialInstitutionsPage() {
   useEffect(() => { void load(); }, [load]);
 
   const partnerName = (id: number) => data.partners.find((p) => p.id === id)?.name ?? `Parceiro ${id}`;
-  // Sem banco: primeiro os "a ligar", depois os ignorados
+  // Sem banco: primeiro os pendentes, depois os ignorados (que não entram na contagem da aba)
   const unlinked = data.mappings.filter((m) => m.financial_institution_id === null).sort((a, b) => Number(b.is_active) - Number(a.is_active));
+
+  const guideTitle = TABS.find((t) => t.key === tab)?.guide ?? "";
+  const banks = tab === "no_logo" ? data.institutions.filter((i) => !i.logo_url) : data.institutions;
+  const counts: Record<TabKey, number> = {
+    banks: data.institutions.length,
+    pending: unlinked.filter((m) => m.is_active).length,
+    no_logo: data.institutions.filter((i) => !i.logo_url).length,
+  };
+  const editing = data.institutions.find((i) => i.id === draft?.id);
 
   function openDraft(next: Draft) {
     setLogo(null);
@@ -622,7 +682,7 @@ function FinancialInstitutionsPage() {
     return supabase.storage.from(LOGO_BUCKET).getPublicUrl(slug + LOGO_VARIANTS.screen.suffix).data.publicUrl;
   }
 
-  /** Salva as ligações do banco. Devolve quantas simulações foram corrigidas. */
+  /** Salva as associações do banco. Devolve quantas simulações foram corrigidas. */
   async function saveMappings(mappings: MappingDraft[], institutionId: number): Promise<number> {
     let fixed = 0;
     for (const m of mappings) {
@@ -654,7 +714,7 @@ function FinancialInstitutionsPage() {
     toast.error(`O banco foi salvo, mas um código de parceiro não: ${message}`);
   }
 
-  /** Salva o banco (financial_institutions) e as ligações (financial_institution_partners). */
+  /** Salva o banco (financial_institutions) e as associações (financial_institution_partners). */
   async function handleSave(d: Draft) {
     const code = Number(d.code);
     const name = d.name.trim();
@@ -692,8 +752,8 @@ function FinancialInstitutionsPage() {
     setSaving(true);
     try {
       const fixed = await callRpc<number>("update_backoffice_financial_institution_partner",
-        { p_id: m.id, p_partner_name: m.partner_name, p_financial_institution_id: Number(linkTo) }, "Erro ao ligar o banco.");
-      toast.success(`Banco ligado: ${m.partner_name || m.description}.${fixedText(fixed)}`);
+        { p_id: m.id, p_partner_name: m.partner_name, p_financial_institution_id: Number(linkTo) }, "Erro ao associar o banco.");
+      toast.success(`Código associado: ${m.partner_name || m.description}.${fixedText(fixed)}`);
       setLinking(null);
       void load();
     } catch (caught: unknown) {
@@ -724,9 +784,9 @@ function FinancialInstitutionsPage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={() => setGuideOpen(true)} className={OUTLINE}>
-            <ListChecks className="mr-2 h-4 w-4" /> Como cadastrar
+            <ListChecks className="mr-2 h-4 w-4" /> {guideTitle}
           </Button>
-          {isAdmin && (
+          {isAdmin && tab === "banks" && (
             <Button variant="outline" size="sm" onClick={() => openDraft(newDraft())} className={OUTLINE}>
               <Plus className="mr-2 h-4 w-4" /> Novo banco
             </Button>
@@ -737,30 +797,59 @@ function FinancialInstitutionsPage() {
         </div>
       </div>
 
-      {/* Códigos que os parceiros mandaram e ainda não têm banco (e os ignorados) */}
-      {unlinked.length > 0 && (
+      {/* Abas: mesmo desenho das situações do Screening; contador azul só quando há código pendente */}
+      <div className="flex gap-1 overflow-x-auto whitespace-nowrap border-b border-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors ${
+              tab === t.key ? "border-brand-accent font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {/* Antes de carregar: só o nome (piscando), sem "0" */}
+            <span className={data === EMPTY ? "animate-pulse" : ""}>{t.label}</span>
+            {data !== EMPTY && (
+              <Badge variant={t.key === "pending" && counts.pending > 0 ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
+                {counts[t.key].toLocaleString("pt-BR")}
+              </Badge>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {/* Pendentes: códigos que os parceiros mandaram e ainda não têm banco (os ignorados ficam no fim) */}
+      {tab === "pending" && (
         <div className="flex flex-col overflow-hidden rounded-none border border-border bg-card shadow-xs">
           <div className="w-full overflow-x-auto pb-2">
             <table className="w-full text-xs">
               <thead>
                 <tr className="whitespace-nowrap border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <th className="w-[240px] px-4 py-2.5">Código a ligar</th>
+                  <th className="w-[240px] px-4 py-2.5">Código no parceiro</th>
                   <th className="px-4 py-2.5">Parceiro</th>
+                  <th className="px-4 py-2.5">Chegou em</th>
+                  <th className="px-4 py-2.5">Simulações</th>
                   <th className="w-[100px] px-4 py-2.5">Status</th>
                   <th className="px-4 py-2.5 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody>
+                {unlinked.length === 0 && !loading && (
+                  <tr><td colSpan={6} className="p-8 text-center text-xs text-muted-foreground">Nenhum código pendente.</td></tr>
+                )}
                 {unlinked.map((m) => (
-                  <tr key={m.id} className="border-b border-border transition-colors hover:bg-muted">
+                  <tr key={m.id} className={`border-b border-border transition-colors hover:bg-muted ${m.is_active ? "" : "opacity-60"}`}>
                     <td className="px-4 py-2.5">
                       <div className="font-medium text-foreground">{m.description}</div>
                       {m.partner_name && <div className="text-[11px] text-muted-foreground">{m.partner_name}</div>}
                     </td>
                     <td className="px-4 py-2.5 text-foreground">{partnerName(m.partner_id)}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-foreground">{formatDateTime(m.created_at)}</td>
+                    <td className="px-4 py-2.5 text-foreground">{m.simulations_count.toLocaleString("pt-BR")}</td>
                     <td className="whitespace-nowrap px-4 py-2.5">
                       <span className={`inline-flex items-center rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${m.is_active ? "bg-warning/10 text-warning" : "bg-muted text-muted-foreground"}`}>
-                        {m.is_active ? "A ligar" : "Ignorado"}
+                        {m.is_active ? "Pendente" : "Ignorado"}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-right">
@@ -768,10 +857,10 @@ function FinancialInstitutionsPage() {
                         <div className="flex justify-end gap-1">
                           {m.is_active && (
                             <Button variant="ghost" size="sm" className={ROW_BUTTON} onClick={() => { setLinkTo(NONE); setLinking(m); }}>
-                              <Link2 className="mr-1 h-3.5 w-3.5" /> Ligar
+                              <Link2 className="mr-1 h-3.5 w-3.5" /> Associar
                             </Button>
                           )}
-                          <Button variant="ghost" size="sm" className={ROW_BUTTON} onClick={() => void runToggle("toggle_backoffice_financial_institution_partner", m.id, !m.is_active, m.is_active ? "Código ignorado." : "Código de volta em \"A ligar\".")}>
+                          <Button variant="ghost" size="sm" className={ROW_BUTTON} onClick={() => void runToggle("toggle_backoffice_financial_institution_partner", m.id, !m.is_active, m.is_active ? "Código ignorado." : "Código de volta em \"Pendentes\".")}>
                             {m.is_active ? <><ToggleLeft className="mr-1 h-4 w-4 text-destructive" /> Ignorar</> : <><ToggleRight className="mr-1 h-4 w-4 text-success" /> Voltar</>}
                           </Button>
                         </div>
@@ -785,106 +874,133 @@ function FinancialInstitutionsPage() {
         </div>
       )}
 
-      <div className="flex flex-col overflow-hidden rounded-none border border-border bg-card shadow-xs">
-        <div className="w-full overflow-x-auto pb-2">
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="whitespace-nowrap border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <th className="w-[240px] px-4 py-2.5">Banco</th>
-                <th className="w-[110px] px-4 py-2.5">COMPE</th>
-                <th className="px-4 py-2.5">Código nos parceiros</th>
-                <th className="w-[100px] px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.institutions.length === 0 && !loading && (
-                <tr><td colSpan={5} className="p-8 text-center text-xs text-muted-foreground">Nenhum banco cadastrado.</td></tr>
-              )}
-              {data.institutions.map((i) => {
-                const mappings = data.mappings.filter((m) => m.financial_institution_id === i.id);
-                return (
-                  <tr key={i.id} className="border-b border-border transition-colors hover:bg-muted">
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <div className="flex items-center gap-3">
-                        <BankLogo url={i.logo_url} name={i.name} version={version} />
-                        <div>
-                          <div className="font-medium text-foreground">{i.name}</div>
-                          {!i.logo_url && <div className="text-[11px] text-muted-foreground">Sem logo</div>}
+      {tab !== "pending" && (
+        <div className="flex flex-col overflow-hidden rounded-none border border-border bg-card shadow-xs">
+          <div className="w-full overflow-x-auto pb-2">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="whitespace-nowrap border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <th className="w-[240px] px-4 py-2.5">Banco</th>
+                  <th className="w-[110px] px-4 py-2.5">COMPE</th>
+                  <th className="px-4 py-2.5">Código nos parceiros</th>
+                  <th className="w-[100px] px-4 py-2.5">Status</th>
+                  <th className="px-4 py-2.5 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {banks.length === 0 && !loading && (
+                  <tr><td colSpan={5} className="p-8 text-center text-xs text-muted-foreground">{tab === "no_logo" ? "Todos os bancos têm logo." : "Nenhum banco cadastrado."}</td></tr>
+                )}
+                {banks.map((i) => {
+                  const mappings = data.mappings.filter((m) => m.financial_institution_id === i.id);
+                  return (
+                    <tr key={i.id} className="border-b border-border transition-colors hover:bg-muted">
+                      <td className="whitespace-nowrap px-4 py-2.5">
+                        <div className="flex items-center gap-3">
+                          <BankLogo url={i.logo_url} name={i.name} version={version} />
+                          <div>
+                            <div className="font-medium text-foreground">{i.name}</div>
+                            {!i.logo_url && <div className="text-[11px] text-muted-foreground">Sem logo</div>}
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-foreground">
-                      {codeLabel(i.id)}
-                      {i.id >= FIRST_INTERNAL_ID && <div className="text-[11px] text-muted-foreground">Interno {i.id}</div>}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex flex-col items-start gap-1">
-                        {mappings.length === 0 && <span className="inline-flex items-center rounded-none bg-accent px-2 py-0.5 text-[10px] font-medium text-muted-foreground">Nenhum</span>}
-                        {mappings.map((m) => (
-                          <span key={m.id} className="inline-flex items-center rounded-none bg-accent px-2 py-0.5 text-[10px] font-medium text-foreground">
-                            {partnerName(m.partner_id)}: {m.description}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5">
-                      <span className={`inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${i.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
-                        {i.is_active ? <UserCheck className="h-3 w-3" /> : <UserX className="h-3 w-3" />}
-                        {i.is_active ? "Ativo" : "Inativo"}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-right">
-                      {isAdmin && (
-                        <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="sm" className={ROW_BUTTON} onClick={() => openDraft(editDraft(i))}>
-                            <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
-                          </Button>
-                          <Button variant="ghost" size="sm" className={ROW_BUTTON} onClick={() => void runToggle("toggle_backoffice_financial_institution", i.id, !i.is_active, `Banco ${i.is_active ? "inativado" : "ativado"}: ${i.name}.`)}>
-                            {i.is_active ? <><ToggleLeft className="mr-1 h-4 w-4 text-destructive" /> Inativar</> : <><ToggleRight className="mr-1 h-4 w-4 text-success" /> Ativar</>}
-                          </Button>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-foreground">
+                        {codeLabel(i.id)}
+                        {i.id >= FIRST_INTERNAL_ID && <div className="text-[11px] text-muted-foreground">Interno {i.id}</div>}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex flex-col items-start gap-1">
+                          {mappings.length === 0 && <span className="inline-flex items-center rounded-none bg-accent px-2 py-0.5 text-[10px] font-medium text-muted-foreground">Nenhum</span>}
+                          {mappings.map((m) => (
+                            <span key={m.id} className="inline-flex items-center rounded-none bg-accent px-2 py-0.5 text-[10px] font-medium text-foreground">
+                              {partnerName(m.partner_id)}: {m.description}
+                            </span>
+                          ))}
                         </div>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5">
+                        <span className={`inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${i.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"}`}>
+                          {i.is_active ? <CircleCheck className="h-3 w-3" /> : <CircleX className="h-3 w-3" />}
+                          {i.is_active ? "Ativo" : "Inativo"}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right">
+                        {isAdmin && (
+                          <div className="flex justify-end gap-1">
+                            <Button variant="ghost" size="sm" className={ROW_BUTTON} onClick={() => openDraft(editDraft(i))}>
+                              <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
+                            </Button>
+                            <Button variant="ghost" size="sm" className={ROW_BUTTON} onClick={() => void runToggle("toggle_backoffice_financial_institution", i.id, !i.is_active, `Banco ${i.is_active ? "inativado" : "ativado"}: ${i.name}.`)}>
+                              {i.is_active ? <><ToggleLeft className="mr-1 h-4 w-4 text-destructive" /> Inativar</> : <><ToggleRight className="mr-1 h-4 w-4 text-success" /> Ativar</>}
+                            </Button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Orientação (só leitura) */}
-      <FormSheet
-        open={guideOpen}
-        onClose={() => setGuideOpen(false)}
-        section="Configuração"
-        title="Como cadastrar"
-        description="O que preencher em cada passo e o que acontece quando chega um banco desconhecido."
-      >
-        <FormSheetSection title="1. Banco" icon={<Landmark className="h-3.5 w-3.5" />}>
-          <p className="text-muted-foreground">Código COMPE (o número do banco no Banco Central) e nome. Se o banco não tem COMPE, marque a opção e o sistema dá um número interno, a partir de {FIRST_INTERNAL_ID}.</p>
-        </FormSheetSection>
-        <FormSheetSection title="2. Logo" icon={<ImageUp className="h-3.5 w-3.5" />}>
-          <p className="text-muted-foreground">Uma imagem gera duas versões: {LOGO_VARIANTS.screen.dimensions} para as telas e {LOGO_VARIANTS.email.dimensions} para os e-mails. Ajuste tamanho, borda e cor de fundo e confira a prévia antes de salvar. Logo trocado pode levar até 1 hora para aparecer para todos.</p>
-        </FormSheetSection>
-        <FormSheetSection title="3. Código nos parceiros" icon={<Link2 className="h-3.5 w-3.5" />}>
-          <p className="text-muted-foreground">Cada parceiro chama o banco do seu jeito, por um código dele ou só pelo nome. Cadastre esse texto no banco certo. Não é o COMPE.</p>
-        </FormSheetSection>
-        <FormSheetSection title="Banco desconhecido" icon={<ListChecks className="h-3.5 w-3.5" />}>
-          <p className="text-muted-foreground">Quando um parceiro manda um banco sem ligação, a simulação é gravada sem banco, sai um alerta e o código aparece em "A ligar". Ao ligar, as simulações que já chegaram com ele são corrigidas. Use "Ignorar" para o que não é banco.</p>
-        </FormSheetSection>
+      {/* Instruções da aba aberta (só leitura) */}
+      <FormSheet open={guideOpen} onClose={() => setGuideOpen(false)} section="Configuração" title={guideTitle} description="Passo a passo desta aba.">
+        {tab === "banks" && (
+          <>
+            <FormSheetSection title="1. Banco" icon={<Landmark className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">Clique em "Novo banco". Preencha o código COMPE (o número do banco no Banco Central) e o nome. Se o banco não tem COMPE, marque a opção e o sistema dá um número interno, a partir de {FIRST_INTERNAL_ID}.</p>
+            </FormSheetSection>
+            <FormSheetSection title="2. Logo" icon={<ImageUp className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">Uma imagem gera duas versões: {LOGO_VARIANTS.screen.dimensions} para as telas e {LOGO_VARIANTS.email.dimensions} para os e-mails. Ajuste tamanho, borda e cor de fundo e confira a prévia antes de salvar. Logo trocado pode levar até 1 hora para aparecer para todos.</p>
+            </FormSheetSection>
+            <FormSheetSection title="3. Código nos parceiros" icon={<Link2 className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">Cada parceiro chama o banco do seu jeito, por um código dele ou só pelo nome. Cadastre esse texto no banco certo. Não é o COMPE.</p>
+            </FormSheetSection>
+          </>
+        )}
+        {tab === "pending" && (
+          <>
+            <FormSheetSection title="O que é um pendente" icon={<ListChecks className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">É um código que o parceiro mandou e que ainda não tem banco nosso. A simulação é gravada sem banco e sai um alerta por e-mail.</p>
+            </FormSheetSection>
+            <FormSheetSection title="1. Banco já cadastrado" icon={<Link2 className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">Clique em "Associar" na linha, escolha o banco na lista e confirme. As simulações que já chegaram com este código são corrigidas na hora.</p>
+            </FormSheetSection>
+            <FormSheetSection title="2. Banco novo" icon={<Plus className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">Se o banco não está na lista, use "Cadastrar banco novo" no mesmo painel. O código do parceiro já vem preenchido.</p>
+            </FormSheetSection>
+            <FormSheetSection title="3. Não é banco" icon={<ToggleLeft className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">Clique em "Ignorar". O código sai da contagem e vai para o fim da lista. "Voltar" desfaz.</p>
+            </FormSheetSection>
+          </>
+        )}
+        {tab === "no_logo" && (
+          <>
+            <FormSheetSection title="1. Abra o banco" icon={<Pencil className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">Clique em "Editar" na linha do banco.</p>
+            </FormSheetSection>
+            <FormSheetSection title="2. Escolha a imagem" icon={<ImageUp className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">PNG, JPG ou WebP, de até 5 MB. Se outro banco já usa o mesmo logo, escolha em "Ou use o logo de outro banco".</p>
+            </FormSheetSection>
+            <FormSheetSection title="3. Confira e salve" icon={<CircleCheck className="h-3.5 w-3.5" />}>
+              <p className="text-muted-foreground">Uma imagem gera duas versões: {LOGO_VARIANTS.screen.dimensions} para as telas e {LOGO_VARIANTS.email.dimensions} para os e-mails. Ajuste tamanho, borda e cor de fundo e confira a prévia antes de salvar. Logo trocado pode levar até 1 hora para aparecer para todos. Ao salvar, o banco sai desta aba.</p>
+            </FormSheetSection>
+          </>
+        )}
       </FormSheet>
 
-      {/* Ligar um código que chegou do parceiro */}
+      {/* Associar um código que chegou do parceiro */}
       <FormSheet
         open={!!linking}
         onClose={() => setLinking(null)}
         section="Configuração"
-        title="Ligar banco"
-        description="Diga qual é o nosso banco. As simulações que já chegaram com este código são corrigidas na hora."
+        title="Associar banco"
+        description="Escolha o banco na lista ou cadastre um novo. As simulações que já chegaram com este código são corrigidas na hora."
         saving={saving}
-        submitLabel="Ligar"
+        submitLabel="Associar"
+        submitDisabled={linkTo === NONE}
         onSubmit={() => linking && void handleLink(linking)}
       >
         {linking && (
@@ -894,7 +1010,7 @@ function FinancialInstitutionsPage() {
                 {partnerName(linking.partner_id)}: <b className="font-medium">{linking.description}</b>{linking.partner_name ? ` · ${linking.partner_name}` : ""}
               </p>
             </FormSheetSection>
-            <FormSheetSection title="Nosso banco" icon={<Landmark className="h-3.5 w-3.5" />}>
+            <FormSheetSection title="Banco já cadastrado" icon={<Landmark className="h-3.5 w-3.5" />}>
               <Select value={linkTo} onValueChange={setLinkTo}>
                 <SelectTrigger aria-label="Nosso banco" className={TRIGGER}><SelectValue /></SelectTrigger>
                 <SelectContent className="rounded-none border-border">
@@ -904,10 +1020,12 @@ function FinancialInstitutionsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-[11px] text-muted-foreground">
-                Não está na lista?{" "}
-                <button type="button" className="cursor-pointer text-foreground underline" onClick={() => openDraft(newDraft(linking))}>Cadastrar banco novo com este código</button>
-              </p>
+            </FormSheetSection>
+            <FormSheetSection title="O banco não está na lista?" icon={<Plus className="h-3.5 w-3.5" />}>
+              <p className="text-[11px] text-muted-foreground">Abre o cadastro com este código já preenchido. Preencha o COMPE, confira o nome e envie o logo.</p>
+              <Button type="button" variant="outline" size="sm" className={OUTLINE} onClick={() => openDraft(newDraft(linking))}>
+                <Plus className="mr-2 h-4 w-4" /> Cadastrar banco novo
+              </Button>
             </FormSheetSection>
           </>
         )}
@@ -960,6 +1078,9 @@ function FinancialInstitutionsPage() {
                 <Label htmlFor="bank-name" className="text-xs text-foreground">Nome *</Label>
                 <Input id="bank-name" maxLength={120} value={draft.name} placeholder="Ex.: Itaú" onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={FIELD} />
               </div>
+              {editing && (
+                <p className="text-[11px] text-muted-foreground">Alterado em {formatDateTime(editing.updated_at)}{editing.updated_by ? ` por ${editing.updated_by}` : ""}</p>
+              )}
             </FormSheetSection>
 
             <FormSheetSection title="2. Logo" icon={<ImageUp className="h-3.5 w-3.5" />}>
@@ -1037,10 +1158,10 @@ function FinancialInstitutionsPage() {
                       ? patchMapping(m.key, { linked: !m.linked })
                       : setDraft({ ...draft, mappings: draft.mappings.filter((x) => x.key !== m.key) }))}
                   >
-                    {!m.id ? "Remover" : m.linked ? "Desligar deste banco" : "Manter ligado"}
+                    {!m.id ? "Remover" : m.linked ? "Desassociar deste banco" : "Manter associado"}
                   </button>
                   {m.id && !m.linked && (
-                    <p className="text-[11px] text-foreground">Ao salvar, este código volta para "A ligar" e as simulações dele ficam sem banco até a nova ligação.</p>
+                    <p className="text-[11px] text-foreground">Ao salvar, este código volta para "Pendentes" e as simulações dele ficam sem banco até a nova associação.</p>
                   )}
                 </div>
               ))}

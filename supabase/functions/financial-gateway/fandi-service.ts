@@ -321,7 +321,7 @@ export async function processSimulationFandi(
   const isAprovada = retSimulacao?.preAprovado === true;
   const isNegadaNegocio = !hasRetorno && !!simResult.message;
 
-  // 4.2 Banco: o código da Fandi é dela (não é COMPE). O de-para diz qual é o nosso banco; sem ligação, a
+  // 4.2 Banco: o código da Fandi é dela (não é COMPE). O de-para diz qual é o nosso banco; sem associação, a
   // simulação é gravada com o banco vazio. O código original segue para a inclusão (instituicaoFinanceiraId).
   const codigoBanco = retSimulacao?.institucional?.instituicaoFinanceiraId;
   const bancoFandi = codigoBanco != null && String(codigoBanco).trim() !== "" ? String(codigoBanco).trim() : null;

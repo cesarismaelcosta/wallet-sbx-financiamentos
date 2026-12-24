@@ -510,7 +510,7 @@ const normBank = normalizeInstitution;
 
 /**
  * Banco nosso (id e logo) de cada nome devolvido, pelo de-para `financial_institution_partners`. Banco novo é
- * criado como "a ligar" e gera alerta; falha → sem banco e sem logo (`_shared/financial-institutions.ts`).
+ * criado como "a associar" e gera alerta; falha → sem banco e sem logo (`_shared/financial-institutions.ts`).
  */
 function loadInstitutions(items: FlowSimItem[]): Promise<Map<string, ResolvedInstitution>> {
   const names = items.map((it) => it.banco).filter((n) => !OWN_NAMES.has(normBank(n)));

@@ -287,8 +287,8 @@ Regras:
 - **Bancos** (tela `/backoffice/financial-institutions`): `simulations.financial_institution_id` é sempre o NOSSO banco
   (`financial_institutions.id` = COMPE, ou 9001+ sem COMPE), nunca o código do parceiro. Toda função que recebe banco de
   parceiro passa por `resolveInstitutions` (`_shared/financial-institutions.ts`), que usa o de-para
-  `financial_institution_partners`; nada de lista de bancos no código. Banco sem ligação → simulação gravada com o banco
-  vazio, código em `simulation_details.financial_institution_partner_code` e alerta; ao ligar na tela, a RPC corrige as
+  `financial_institution_partners`; nada de lista de bancos no código. Banco sem associação → simulação gravada com o banco
+  vazio, código em `simulation_details.financial_institution_partner_code` e alerta; ao associar na tela (aba "Pendentes"), a RPC corrige as
   simulações. Logos: `<banco>_400_400.png` (telas, arquivo quadrado) e `<banco>_email_96.png` (e-mails, canto
   arredondado no arquivo), enviadas pela tela.
 - **Fila de e-mail** (`notification_outbox`): `pending` → `processing` (dispatcher) → `sending`

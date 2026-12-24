@@ -6,11 +6,11 @@
  * `financial_institution_partners` diz a qual `financial_institutions.id` (COMPE, ou 9001+ quando o banco não
  * tem COMPE) esse texto corresponde. Nada fixo no código: banco novo = linha nova na tabela.
  *
- * [BANCO NOVO]: texto sem linha → cria a linha sem ligação ("a ligar"), manda um alerta
+ * [BANCO NOVO]: texto sem linha → cria a linha sem banco ("a associar"), manda um alerta
  * (`financial_institution_unmapped`) e a simulação é gravada com o banco vazio. O texto do parceiro vai em
- * `simulation_details.financial_institution_partner_code`; ao ligar o banco na tela
+ * `simulation_details.financial_institution_partner_code`; ao associar o banco na tela
  * /backoffice/financial-institutions, as simulações que chegaram com ele são corrigidas.
- * O e-mail traz uma instrução curta de como ligar ou cadastrar o banco na tela.
+ * O e-mail traz uma instrução curta de como associar ou cadastrar o banco na tela.
  * O alerta sai uma vez por banco: só quem cria a linha avisa (índice único + ON CONFLICT DO NOTHING).
  *
  * [NUNCA BLOQUEIA]: falha aqui (banco fora, tabela ainda não criada) não derruba a simulação: volta sem banco.
@@ -20,7 +20,7 @@
  * [BANCO] migration 20261224100000_financial_institution_partners.sql (SQL completo no topo de
  * `src/routes/backoffice.financial-institutions.lazy.tsx`)
  *   financial_institution_partners (id, partner_id, financial_institution_id, description, partner_name,
- *     is_active, created_at, updated_at); único por partner_id + normalize_partner_description(description).
+ *     is_active, created_at, updated_at, updated_by); único por partner_id + normalize_partner_description(description).
  *   Permissão do db_edge_worker: SELECT e INSERT (não altera nem apaga).
  *
  * @author César Ismael Pereira da Costa
@@ -34,7 +34,7 @@ import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 /** O que o parceiro mandou: o código (ou o nome, quando só vem o nome) e o nome que acompanha o código. */
 export type PartnerInstitution = { description: string; partnerName?: string | null };
-/** Banco nosso. `id` nulo = ainda não ligado. `logo_url` só de banco ativo. */
+/** Banco nosso. `id` nulo = ainda não associado. `logo_url` só de banco ativo. */
 export type ResolvedInstitution = { id: number | null; logo_url: string | null };
 
 type MappingRow = { description: string; institution_id: number | string | null; logo_url: string | null };
@@ -98,11 +98,11 @@ export async function resolveInstitutions(
       const { data: partner } = await supabase.from("partners").select("name").eq("id", partnerId).maybeSingle();
       await sendSystemAlert(supabase, {
         alert: "financial_institution_unmapped",
-        context: "financial-institutions: BANCO_SEM_LIGACAO",
-        subject: "Alerta: banco novo sem ligação ⚠️",
-        message: `O parceiro ${partner?.name ?? partnerId} mandou um banco que ainda não está ligado a um banco nosso: ${list}. A simulação foi gravada sem o banco.
+        context: "financial-institutions: BANCO_A_ASSOCIAR",
+        subject: "Alerta: banco novo a associar ⚠️",
+        message: `O parceiro ${partner?.name ?? partnerId} mandou um banco que ainda não está associado a um banco nosso: ${list}. A simulação foi gravada sem o banco.
 
-O que fazer: no backoffice, abra Configuração › Bancos. O código está como "A ligar": clique em Ligar e escolha o banco. Se ele não existir, use "Cadastrar banco novo com este código". As simulações que já chegaram são corrigidas na hora.`,
+O que fazer: no backoffice, abra Configuração › Bancos, aba "Pendentes", e clique em Associar. Escolha o banco ou, se ele não existir, use "Cadastrar banco novo". As simulações que já chegaram são corrigidas na hora.`,
         visitId: context.visitId ?? null,
         simulationId: context.simulationId ?? null,
       });
