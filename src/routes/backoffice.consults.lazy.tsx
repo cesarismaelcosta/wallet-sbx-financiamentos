@@ -30,6 +30,9 @@
  *   cirúrgica pelos RPCs `get_backoffice_consults` e `get_backoffice_consult_details`.
  *   O esquema de tabelas financeiras agora encontra-se 100% oculto da aba Network (F12).
  *
+ * [EXPORTAR EXCEL]: traz a lista inteira, não só a página da tela: busca pela mesma RPC da lista, em lotes de 200
+ * (máximo da RPC), com os mesmos filtros e a mesma permissão. O filtro de status vale para a lista inteira.
+ *
  * =========================================================================
  * ⚙️ DEPENDÊNCIA DE INFRAESTRUTURA (POSTGRESQL RPCs)
  * =========================================================================
@@ -331,6 +334,64 @@ export function useIsMobile() {
   return isMobile;
 }
 
+/** Lote do Exportar Excel: o máximo que a RPC da lista devolve por chamada. */
+const EXPORT_BATCH_SIZE = 200;
+
+/** Situação da linha, pela ação gravada na visita. */
+function getVisitStatus(r: Record<string, unknown>): string {
+  const act = (String(r.action ?? "")).toUpperCase();
+  if (act.includes("SIMULATE")) return "SIMULAÇÃO";
+  if (act.includes("CONSULT")) return "CONSULTA";
+  if (act.includes("REDIRECT")) return "PARCEIRO";
+  return "CONSULTA";
+}
+
+/** Linha da lista a partir do JSON da RPC (na página e no Exportar Excel). */
+function toConsultRow(u: Record<string, unknown>): ConsultRow {
+  const entity = safeArray(u.visit_entities)[0] || null;
+
+  const visitOffers = safeArray(u.visit_offers as VisitOfferRow[] | VisitOfferRow | null);
+  let updateOffers = visitOffers.filter((o) => o.visit_update_id === u.row_id);
+
+  // Se a busca pelo update não retornou nada, varre a raiz por legado (ofertas sem update_id gravado)
+  if (updateOffers.length === 0) {
+    updateOffers = visitOffers.filter((o) => !o.visit_update_id);
+  }
+
+  const sortedOffers = updateOffers.sort(
+    (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime(),
+  );
+
+  let eventPayload = {};
+  if (typeof u.raw_payload === "string") {
+    try {
+      eventPayload = JSON.parse(u.raw_payload);
+    } catch (e) {
+      // raw_payload não é JSON válido: mantém o objeto vazio
+    }
+  } else {
+    eventPayload = u.raw_payload || {};
+  }
+
+  return {
+    id: u.id,
+    row_id: u.row_id,
+    created_at: u.created_at,
+    action: u.action,
+    utm_source: u.utm_source,
+    state: u.state,
+    visit_entities: entity,
+    visit_offers: sortedOffers[0] || {},
+    all_offers: sortedOffers,
+    partner_id: u.partner_id,
+    product_id: u.product_id,
+    partners: u.partners,
+    product_types: u.product_types,
+    raw_payload: eventPayload,
+    has_contact: Boolean(u.has_contact),
+  } as ConsultRow; // montada a partir do JSON da função
+}
+
 function ConsultsPage() {
   const { backofficeUser } = useAuth();
   const isMobile = useIsMobile();
@@ -392,6 +453,7 @@ function ConsultsPage() {
   const [totalPages, setTotalPages] = useState(0);
   const PAGE_SIZE = 50;
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     if (!backofficeUser) return;
@@ -404,42 +466,46 @@ function ConsultsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando os filtros mudam
   }, [search, selectedPartners, selectedProducts, dateRange, customRange]);
 
+  /** Uma parte da lista, com os filtros da tela (usada pela página e pelo Exportar Excel). */
+  const fetchConsults = (limit: number, offset: number) => {
+    let p_date_from: string | null = null;
+    let p_date_to: string | null = null;
+
+    if (dateRange === "30") {
+      const d = new Date();
+      d.setDate(d.getDate() - 30);
+      p_date_from = d.toISOString();
+    } else if (dateRange === "90") {
+      const d = new Date();
+      d.setDate(d.getDate() - 90);
+      p_date_from = d.toISOString();
+    } else if (dateRange === "custom" && customRange?.from && customRange?.to) {
+      p_date_from = customRange.from.toISOString();
+      p_date_to = customRange.to.toISOString();
+    }
+
+    // =========================================================================
+    // [ENTERPRISE ZERO-TRUST]: Consulta de Listagem via RPC do PostgreSQL
+    // =========================================================================
+    return supabase.rpc("get_backoffice_consults", {
+      // [LGPD]: a lista traz o CPF mascarado -- a busca por nome/CPF é feita no banco.
+      p_search: search.trim() !== "" ? search.trim() : null,
+      p_limit: limit,
+      p_offset: offset,
+      p_date_from,
+      p_date_to,
+      p_partner_ids: selectedPartners.length > 0 ? selectedPartners.map(Number) : null,
+      p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null,
+    } as RpcArgs<"get_backoffice_consults">);
+  };
+
   async function load(targetPage: number) {
     if (!backofficeUser) return;
     setLoading(true);
     try {
       const offset = targetPage * PAGE_SIZE;
 
-      let p_date_from: string | null = null;
-      let p_date_to: string | null = null;
-
-      if (dateRange === "30") {
-        const d = new Date();
-        d.setDate(d.getDate() - 30);
-        p_date_from = d.toISOString();
-      } else if (dateRange === "90") {
-        const d = new Date();
-        d.setDate(d.getDate() - 90);
-        p_date_from = d.toISOString();
-      } else if (dateRange === "custom" && customRange?.from && customRange?.to) {
-        p_date_from = customRange.from.toISOString();
-        p_date_to = customRange.to.toISOString();
-      }
-
-      // =========================================================================
-      // [ENTERPRISE ZERO-TRUST]: Consulta de Listagem via RPC do PostgreSQL
-      // =========================================================================
-      const { data: rpcData, error: rpcError } = await supabase.rpc("get_backoffice_consults", {
-        // [LGPD]: a lista traz o CPF mascarado -- a busca por nome/CPF é feita no banco.
-        p_search: search.trim() !== "" ? search.trim() : null,
-        p_limit: PAGE_SIZE + 1,
-        p_offset: offset,
-        p_date_from,
-        p_date_to,
-        p_partner_ids: selectedPartners.length > 0 ? selectedPartners.map(Number) : null,
-        p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null,
-      } as RpcArgs<"get_backoffice_consults">);
-
+      const { data: rpcData, error: rpcError } = await fetchConsults(PAGE_SIZE + 1, offset);
       if (rpcError) throw new Error(rpcError.message);
 
       const visitsData = (rpcData as Record<string, unknown>[] | null) || [];
@@ -459,53 +525,10 @@ function ConsultsPage() {
       // descobrir quais visitas tiveram contato. Corrigido: get_backoffice_consults
       // agora já devolve "has_contact" calculado internamente (mesmo escopo da
       // CTE principal), eliminando essa última leitura direta na tela.
-      const normalized = slicedData.map((u: Record<string, unknown>) => {
-        const entity = safeArray(u.visit_entities)[0] || null;
-
-        const visitOffers = safeArray(u.visit_offers as VisitOfferRow[] | VisitOfferRow | null);
-        let updateOffers = visitOffers.filter((o) => o.visit_update_id === u.row_id);
-
-        // Se a busca pelo update não retornou nada, varre a raiz por legado (ofertas sem update_id gravado)
-        if (updateOffers.length === 0) {
-          updateOffers = visitOffers.filter((o) => !o.visit_update_id);
-        }
-
-        const sortedOffers = updateOffers.sort(
-          (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime(),
-        );
-
-        let eventPayload = {};
-        if (typeof u.raw_payload === "string") {
-          try {
-            eventPayload = JSON.parse(u.raw_payload);
-          } catch (e) {
-            // raw_payload não é JSON válido: mantém o objeto vazio
-          }
-        } else {
-          eventPayload = u.raw_payload || {};
-        }
-
-        return {
-          id: u.id,
-          row_id: u.row_id,
-          created_at: u.created_at,
-          action: u.action,
-          utm_source: u.utm_source,
-          state: u.state,
-          visit_entities: entity,
-          visit_offers: sortedOffers[0] || {},
-          all_offers: sortedOffers,
-          partner_id: u.partner_id,
-          product_id: u.product_id,
-          partners: u.partners,
-          product_types: u.product_types,
-          raw_payload: eventPayload,
-          has_contact: Boolean(u.has_contact),
-        };
-      });
+      const normalized = slicedData.map(toConsultRow);
 
       // [LGPD]: o filtro de busca agora é aplicado no banco (p_search).
-      setRows(normalized as ConsultRow[]); // linhas montadas acima a partir do JSON da função
+      setRows(normalized);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       toast.error(msg || "Falha ao carregar listagem.");
@@ -613,14 +636,6 @@ function ConsultsPage() {
     }
   }
 
-  function getVisitStatus(r: Record<string, unknown>): string {
-    const act = (String(r.action ?? "")).toUpperCase();
-    if (act.includes("SIMULATE")) return "SIMULAÇÃO";
-    if (act.includes("CONSULT")) return "CONSULTA";
-    if (act.includes("REDIRECT")) return "PARCEIRO";
-    return "CONSULTA";
-  }
-
   const statusOptions = ["SIMULAÇÃO", "CONSULTA", "PARCEIRO"];
   const handleSelectStatus = (status: string) => {
     if (status === "Todas") {
@@ -653,37 +668,54 @@ function ConsultsPage() {
   }, [rows, selectedStatus]);
 
   const handleExportExcel = async () => {
-    if (!filtered || filtered.length === 0) {
-      toast.error("Não há dados.");
-      return;
+    setExporting(true);
+    try {
+      const all = new Map<string, ConsultRow>(); // por linha: consulta nova durante a busca não repete outra
+      for (let offset = 0; ; offset += EXPORT_BATCH_SIZE) {
+        const { data, error } = await fetchConsults(EXPORT_BATCH_SIZE, offset);
+        if (error) throw error;
+        const batch = ((data as Record<string, unknown>[] | null) || []).map(toConsultRow);
+        batch.forEach((r) => all.set(String(r.row_id), r));
+        if (batch.length < EXPORT_BATCH_SIZE) break;
+      }
+      const toExport = [...all.values()].filter((r) => selectedStatus.length === 0 || selectedStatus.includes(getVisitStatus(r)));
+      if (toExport.length === 0) {
+        toast.error("Não há dados para exportar.");
+        return;
+      }
+      const XLSX = await import("xlsx");
+      const dataToExport = toExport.map((r) => {
+        const created = formatDate(r.created_at);
+        const entity = r.visit_entities || {};
+        const offer = r.visit_offers || {};
+        return {
+          ID: r.id,
+          Data: `${created.d} ${created.h}`,
+          Cliente: entity.name || "—",
+          Documento: entity.document || "—",
+          Telefone: entity.phone || "—",
+          "E-mail": entity.email || "—",
+          Produto: r.product_types?.name || "—",
+          Situação: getVisitStatus(r),
+          Parceiro: r.partners?.name || "—",
+          "UTM Source": r.utm_source || "—",
+          UF: r.state || "—",
+          "Descrição da Oferta": offer.offer_description || "—",
+          "Valor da Oferta": offer.offer_value || 0,
+          Organizador: offer.manager_name || "—",
+          Vendedor: offer.legal_name || "—",
+        };
+      });
+      const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Consultas");
+      XLSX.writeFile(workbook, `Monitor_Consultas_${new Date().toISOString().split("T")[0]}.xlsx`);
+    } catch (err: unknown) {
+      const msg = (err as { message?: string } | null)?.message || String(err);
+      toast.error(`Erro ao exportar consultas: ${msg}`);
+    } finally {
+      setExporting(false);
     }
-    const XLSX = await import("xlsx");
-    const dataToExport = filtered.map((r) => {
-      const created = formatDate(r.created_at);
-      const entity = r.visit_entities || {};
-      const offer = r.visit_offers || {};
-      return {
-        ID: r.id,
-        Data: `${created.d} ${created.h}`,
-        Cliente: entity.name || "—",
-        Documento: entity.document || "—",
-        Telefone: entity.phone || "—",
-        "E-mail": entity.email || "—",
-        Produto: r.product_types?.name || "—",
-        Situação: getVisitStatus(r),
-        Parceiro: r.partners?.name || "—",
-        "UTM Source": r.utm_source || "—",
-        UF: r.state || "—",
-        "Descrição da Oferta": offer.offer_description || "—",
-        "Valor da Oferta": offer.offer_value || 0,
-        Organizador: offer.manager_name || "—",
-        Vendedor: offer.legal_name || "—",
-      };
-    });
-    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Consultas");
-    XLSX.writeFile(workbook, `Monitor_Consultas_${new Date().toISOString().split("T")[0]}.xlsx`);
   };
 
   const handlePrintSheet = () => {
@@ -710,14 +742,11 @@ function ConsultsPage() {
             Acompanhe acessos, consultas, redirecionamentos e conversões em tempo real.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={handleExportExcel}
-            className="rounded-none border-border text-foreground transition-colors shadow-xs hover:bg-primary hover:text-primary-foreground hover:border-primary"
-          >
-            <Download className="mr-2 h-4 w-4" /> Exportar Excel
-          </Button>
+        <div className="flex items-center gap-4">
+          <button type="button" onClick={handleExportExcel} disabled={exporting} className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brand-accent underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50">
+            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            Exportar Excel
+          </button>
           <Button onClick={() => load(0)} disabled={loading} className="cta-gradient border-0 rounded-none text-white">
             <RefreshCw className={`mr-2 h-4 w-4 shrink-0 ${loading ? "animate-spin" : ""}`} /> Atualizar
           </Button>

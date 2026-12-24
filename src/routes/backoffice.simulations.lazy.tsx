@@ -27,6 +27,9 @@
  * - RBAC SERVER-SIDE: O frontend não injeta mais os escopos (p_allowed_*). O próprio
  *   banco valida o JWT e restringe o acesso.
  *
+ * [EXPORTAR EXCEL]: traz a lista inteira, não só a página da tela: busca pela mesma RPC da lista, em lotes de 200
+ * (máximo da RPC), com os mesmos filtros e a mesma permissão. O filtro de status vale para a lista inteira.
+ *
  * =========================================================================
  * ⚙️ DEPENDÊNCIA DE INFRAESTRUTURA (POSTGRESQL RPCs)
  * =========================================================================
@@ -333,6 +336,14 @@ function getPeriodDates(range: string, custom?: DateRange) {
   return { p_from: null, p_to: null };
 }
 
+/** Lote do Exportar Excel: o máximo que a RPC da lista devolve por chamada. */
+const EXPORT_BATCH_SIZE = 200;
+
+/** Filtro de status da tela (na página e no Exportar Excel). */
+function filterByStatus(list: SimulationRow[], selectedStatus: string[]): SimulationRow[] {
+  return list.filter((r) => selectedStatus.length === 0 || selectedStatus.includes(r.status_types?.name ?? "—"));
+}
+
 function SimulationsPage() {
   const { backofficeUser } = useAuth();
   const isMobile = useIsMobile();
@@ -395,6 +406,7 @@ function SimulationsPage() {
   const [totalPages, setTotalPages] = useState(0);
   const PAGE_SIZE = 50;
   const [loading, setLoading] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     if (!backofficeUser) return;
@@ -402,6 +414,16 @@ function SimulationsPage() {
     return () => clearTimeout(timeoutId);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando os filtros mudam
   }, [search, selectedPartners, selectedProducts, dateRange, customRange]);
+
+  /** Uma parte da lista, com os filtros da tela (usada pela página e pelo Exportar Excel). */
+  const fetchSimulations = (limit: number, offset: number) =>
+    supabase.rpc('get_backoffice_simulations', {
+      p_limit: limit,
+      p_offset: offset,
+      p_search: search.trim() || null,
+      p_partner_ids: selectedPartners.length > 0 ? selectedPartners.map(Number) : null,
+      p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null
+    } as RpcArgs<"get_backoffice_simulations">);
 
   async function load(targetPage: number) {
     setLoading(true);
@@ -416,13 +438,7 @@ function SimulationsPage() {
       }
 
       const [{ data: simData, error: simError }, { data: statusData }] = await Promise.all([
-        supabase.rpc('get_backoffice_simulations', {
-          p_limit: PAGE_SIZE + 1,
-          p_offset: offset,
-          p_search: search.trim() || null,
-          p_partner_ids: selectedPartners.length > 0 ? selectedPartners.map(Number) : null,
-          p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null
-        } as RpcArgs<"get_backoffice_simulations">),
+        fetchSimulations(PAGE_SIZE + 1, offset),
         supabase.from("status_types").select("name")
       ]);
 
@@ -479,12 +495,7 @@ function SimulationsPage() {
     setSelectedStatus((prev) => (prev.includes(status) ? prev.filter((s) => s !== status) : [...prev, status]));
   };
 
-  const filtered = useMemo(() => {
-    return rows.filter((r) => {
-      const statusName = r.status_types?.name ?? "—";
-      return selectedStatus.length === 0 || selectedStatus.includes(statusName);
-    });
-  }, [rows, selectedStatus]);
+  const filtered = useMemo(() => filterByStatus(rows, selectedStatus), [rows, selectedStatus]);
 
   async function handleSelectSimulation(row: SimulationRow) {
     setDetailLoading(true);
@@ -512,27 +523,44 @@ function SimulationsPage() {
   }
 
   const handleExportExcel = async () => {
-    if (!filtered || filtered.length === 0) { toast.error("Não há dados na tela para exportar."); return; }
-    const XLSX = await import("xlsx");
-    const dataToExport = filtered.map((sim) => {
-      const bank = sim.financial_institutions;
-      const created = formatDate(sim.created_at);
-      const rawOffer = safeArray<Record<string, unknown>>(sim.simulation_offers);
-      const offerRow: OfferView = { ...rawOffer[0], category_types: safeArray(rawOffer[0]?.category_types as OfferView["category_types"])[0] || null };
-      const eventoFull = offerRow?.event_description ? `[${offerRow?.event_id || "—"}] ${offerRow?.event_description}` : "—";
-      return {
-        ID: sim.id, Data: `${created.d} ${created.h}`, Cliente: sim.name || "—", Documento: sim.document || "—",
-        Telefone: sim.phone || "—", "E-mail": sim.email || "—", Estágio: sim.stage_types?.name || "—", Produto: sim.product_types?.name || "—",
-        Status: sim.status_types?.name || "—", "Parceiro Origem": sim.partners?.name || "—", "Banco Destino": bank?.name || "—",
-        "Valor Financiado": sim.financed_amount || 0, "Valor Parcela": sim.installment_value || 0, "Qtd Parcelas": sim.installments || 0,
-        "Descrição da Oferta": offerRow?.offer_description || "—", "Oferta ID": offerRow?.offer_id || "—", "Valor da Oferta": offerRow?.offer_value || 0,
-        Evento: eventoFull, Organizador: offerRow?.manager_name || "—", "Vendedor": offerRow?.legal_name || "—", "Seller ID": offerRow?.seller_id || "—",
-      };
-    });
-    const worksheet = XLSX.utils.json_to_sheet(dataToExport);
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Simulações");
-    XLSX.writeFile(workbook, `Monitor_Simulacoes_${new Date().toISOString().split("T")[0]}.xlsx`);
+    setExporting(true);
+    try {
+      const all = new Map<string, SimulationRow>(); // por id: linha nova durante a busca não repete outra
+      for (let offset = 0; ; offset += EXPORT_BATCH_SIZE) {
+        const { data, error } = await fetchSimulations(EXPORT_BATCH_SIZE, offset);
+        if (error) throw error;
+        const batch = (Array.isArray(data) ? data : []) as SimulationRow[];
+        batch.forEach((sim) => all.set(sim.id, sim));
+        if (batch.length < EXPORT_BATCH_SIZE) break;
+      }
+      const toExport = filterByStatus([...all.values()], selectedStatus);
+      if (toExport.length === 0) { toast.error("Não há dados para exportar."); return; }
+      const XLSX = await import("xlsx");
+      const dataToExport = toExport.map((sim) => {
+        const bank = sim.financial_institutions;
+        const created = formatDate(sim.created_at);
+        const rawOffer = safeArray<Record<string, unknown>>(sim.simulation_offers);
+        const offerRow: OfferView = { ...rawOffer[0], category_types: safeArray(rawOffer[0]?.category_types as OfferView["category_types"])[0] || null };
+        const eventoFull = offerRow?.event_description ? `[${offerRow?.event_id || "—"}] ${offerRow?.event_description}` : "—";
+        return {
+          ID: sim.id, Data: `${created.d} ${created.h}`, Cliente: sim.name || "—", Documento: sim.document || "—",
+          Telefone: sim.phone || "—", "E-mail": sim.email || "—", Estágio: sim.stage_types?.name || "—", Produto: sim.product_types?.name || "—",
+          Status: sim.status_types?.name || "—", "Parceiro Origem": sim.partners?.name || "—", "Banco Destino": bank?.name || "—",
+          "Valor Financiado": sim.financed_amount || 0, "Valor Parcela": sim.installment_value || 0, "Qtd Parcelas": sim.installments || 0,
+          "Descrição da Oferta": offerRow?.offer_description || "—", "Oferta ID": offerRow?.offer_id || "—", "Valor da Oferta": offerRow?.offer_value || 0,
+          Evento: eventoFull, Organizador: offerRow?.manager_name || "—", "Vendedor": offerRow?.legal_name || "—", "Seller ID": offerRow?.seller_id || "—",
+        };
+      });
+      const worksheet = XLSX.utils.json_to_sheet(dataToExport);
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, "Simulações");
+      XLSX.writeFile(workbook, `Monitor_Simulacoes_${new Date().toISOString().split("T")[0]}.xlsx`);
+    } catch (err: unknown) {
+      const msg = (err as { message?: string } | null)?.message || String(err);
+      toast.error(`Erro ao exportar simulações: ${msg}`);
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handlePrintSheet = () => {
@@ -551,8 +579,11 @@ function SimulationsPage() {
           <h1 className="page-header-title">Monitor de Simulações</h1>
           <p className="text-sm text-muted-foreground">Acompanhe simulações, análises e aprovações em tempo real.</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={handleExportExcel} className="rounded-none border-border text-foreground transition-colors shadow-xs hover:bg-primary hover:text-primary-foreground hover:border-primary"><Download className="mr-2 h-4 w-4" /> Exportar Excel</Button>
+        <div className="flex items-center gap-4">
+          <button type="button" onClick={handleExportExcel} disabled={exporting} className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brand-accent underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50">
+            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            Exportar Excel
+          </button>
           <Button onClick={() => load(0)} disabled={loading} className="cta-gradient border-0 rounded-none text-white"><RefreshCw className={`mr-2 h-4 w-4 shrink-0 ${loading ? "animate-spin" : ""}`} /> Atualizar</Button>
         </div>
       </div>
