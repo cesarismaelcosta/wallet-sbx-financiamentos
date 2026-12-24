@@ -36,7 +36,7 @@
  *   Blocos de Cartão, Fandi e FlowCredi (aba Orquestrador e parceiros): simulação, o que fica em
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
- *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Exportar Excel com a lista inteira.
+ *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -1296,7 +1296,10 @@ $$);`} />,
                       <><b>Jornadas:</b> <Code>emprestimos.*</Code> (Home Equity, Car Equity), <Code>financiamentos.*</Code> (Imóveis, Veículos, Simulação), <Code>parcelamento.*</Code> (Cartão) e <Code>seguros.*</Code> (Seguro Auto). Estas exigem login.</>,
                       <><b>Login do cliente:</b> <Code>/accounts/signin</Code>.</>,
                       <><b>Backoffice:</b> <Code>backoffice.*.lazy.tsx</Code> (alertas, auditoria, configurações, domínios, origem, rate limit, relatórios, rotas, simulações, usuários).</>,
-                      <><b>Exportar Excel (Simulações e Consultas):</b> traz a lista inteira com os filtros escolhidos, não só a página aberta. Vale a mesma permissão da lista, e documento, telefone e e-mail saem mascarados.</>,
+                      <><b>Excel (Simulações e Consultas):</b> traz a lista inteira com os filtros escolhidos, não só a página aberta. Vale a mesma permissão da lista, e documento, telefone e e-mail saem mascarados.</>,
+                      <><b>Relatório Publicações:</b> em Operação › Relatórios, cartão "Publicações", botão "Visualizar". Escolha o mês de referência, Ofertas ou Eventos, a categoria (as três começam marcadas; clique para desmarcar ou marcar, e fica sempre pelo menos uma) e Dia (o mês), Semana (as semanas do mês) ou Mês (12 meses até o escolhido).</>,
+                      <><b>Publicações, como conta:</b> "no ar" são as ofertas "Habilitado" e "Habilitado com erro" do Screening, contadas em cada dia, da entrada até a saída (encerrada, retirada ou fim da oferta). Na semana e no mês, cada uma conta uma vez. Evento com ofertas em mais de uma categoria marcada também conta uma vez. Cada barra é dividida em tons de azul, um por categoria, com o total em cima. "Com simulação" inclui toda oferta simulada na categoria, publicada pelo Screening ou não. A lista das mais simuladas usa o período do gráfico e mostra de 10 a 100 linhas, ou todas. O Excel traz os números do gráfico e a lista completa. Quem tem perfil viewer vê só as simulações dos parceiros e produtos liberados.</>,
+                      <><b>Publicações, no código:</b> <Code>src/features/reports/PublicationsReport.tsx</Code> e RPC <Code>get_backoffice_report_publications</Code> (só leitura). Categoria nova no relatório entra nos dois.</>,
                       <><b>Sandbox e esta ajuda:</b> <Code>/backoffice/sandbox</Code> e <Code>/backoffice/sandbox/help</Code>, só para admin do backoffice. Abrem em nova aba pelo menu Configuração.</>,
                       <>O arquivo <Code>src/routeTree.gen.ts</Code> é gerado pelo <Code>npm run dev</Code>; rota nova ou apagada só aparece depois dele.</>,
                     ],

@@ -181,7 +181,7 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState, useRef } from "react";
-import { RefreshCw, Search, Filter, Download, ChevronDown, ChevronLeft, ChevronRight, Printer, Loader2, Calendar as CalendarIcon, Camera } from "lucide-react";
+import { RefreshCw, Search, Filter, FileSpreadsheet, ChevronDown, ChevronLeft, ChevronRight, Printer, Loader2, Calendar as CalendarIcon, Camera } from "lucide-react";
 import { DateRange } from "react-day-picker";
 import { useAuth } from "@/integrations/auth/AuthContext";
 
@@ -334,7 +334,7 @@ export function useIsMobile() {
   return isMobile;
 }
 
-/** Lote do Exportar Excel: o máximo que a RPC da lista devolve por chamada. */
+/** Lote do botão Excel: o máximo que a RPC da lista devolve por chamada. */
 const EXPORT_BATCH_SIZE = 200;
 
 /** Situação da linha, pela ação gravada na visita. */
@@ -346,7 +346,7 @@ function getVisitStatus(r: Record<string, unknown>): string {
   return "CONSULTA";
 }
 
-/** Linha da lista a partir do JSON da RPC (na página e no Exportar Excel). */
+/** Linha da lista a partir do JSON da RPC (na página e no botão Excel). */
 function toConsultRow(u: Record<string, unknown>): ConsultRow {
   const entity = safeArray(u.visit_entities)[0] || null;
 
@@ -466,7 +466,7 @@ function ConsultsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando os filtros mudam
   }, [search, selectedPartners, selectedProducts, dateRange, customRange]);
 
-  /** Uma parte da lista, com os filtros da tela (usada pela página e pelo Exportar Excel). */
+  /** Uma parte da lista, com os filtros da tela (usada pela página e pelo botão Excel). */
   const fetchConsults = (limit: number, offset: number) => {
     let p_date_from: string | null = null;
     let p_date_to: string | null = null;
@@ -744,8 +744,8 @@ function ConsultsPage() {
         </div>
         <div className="flex items-center gap-4">
           <button type="button" onClick={handleExportExcel} disabled={exporting} className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brand-accent underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50">
-            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-            Exportar Excel
+            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+            Excel
           </button>
           <Button onClick={() => load(0)} disabled={loading} className="cta-gradient border-0 rounded-none text-white">
             <RefreshCw className={`mr-2 h-4 w-4 shrink-0 ${loading ? "animate-spin" : ""}`} /> Atualizar
