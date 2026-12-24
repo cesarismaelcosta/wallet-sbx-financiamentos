@@ -19,7 +19,7 @@
  * =========================================================================
  *
  * ============================================================================
- * [BANCO] RPC da tela (migração 20261224210000_report_publications_categories.sql)
+ * [BANCO] RPC da tela (migração 20261224240000_report_publications_ok_accepts.sql)
  * ============================================================================
  * create or replace function public.get_backoffice_report_publications(
  *   p_month date default null, p_view text default 'offers', p_category text default 'carros,caminhoes,imoveis', p_period text default 'day'
@@ -29,10 +29,12 @@
  * as $$
  * declare
  *   c_tz constant text := 'America/Sao_Paulo';
+ *   c_no_live constant jsonb := '{"live":0,"live_by":{},"live_ok":0,"live_ok_by":{},"live_error":0,"live_error_by":{}}';
  *   v_actor record;
  *   v_partners jsonb;
  *   v_products jsonb;
  *   v_month date := date_trunc('month', coalesce(p_month, (now() at time zone c_tz)::date))::date;
+ *   v_last_week timestamp := date_trunc('week', least(v_month::timestamp + interval '1 month' - interval '1 day', now() at time zone c_tz));
  *   v_keys text[] := string_to_array(p_category, ',');
  *   v_categories integer[];
  *   v_result jsonb;
@@ -61,14 +63,15 @@
  *   end if;
  *
  *   with bars as (
- *     -- dia: o mês; semana: as semanas (segunda a domingo) que tocam o mês; mês: 12 meses até o escolhido
+ *     -- dia: o mês; semana: 30 semanas (segunda a domingo) até a última do mês, ou até a atual; mês: 24 meses até o escolhido
  *     select g::date as bar_start,
  *            case p_period when 'day' then g::date when 'week' then g::date + 6
  *                 else (g + interval '1 month')::date - 1 end as bar_end
  *       from generate_series(
- *         case p_period when 'day' then v_month::timestamp when 'week' then date_trunc('week', v_month::timestamp)
- *              else v_month::timestamp - interval '11 months' end,
- *         case p_period when 'month' then v_month::timestamp else v_month::timestamp + interval '1 month' - interval '1 day' end,
+ *         case p_period when 'day' then v_month::timestamp when 'week' then v_last_week - interval '29 weeks'
+ *              else v_month::timestamp - interval '23 months' end,
+ *         case p_period when 'month' then v_month::timestamp when 'week' then v_last_week
+ *              else v_month::timestamp + interval '1 month' - interval '1 day' end,
  *         case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
  *       ) g
  *   ),
@@ -88,6 +91,9 @@
  *   ),
  *   live as (
  *     select case p_view when 'offers' then o.offer_id else o.event_id end as code, q.search_key as category,
+ *            -- OK = tag de financiamento e "Aceita financiamento" = Sim na última leitura do Screening; faltando um = erro
+ *            coalesce((o.offer_data->'financing'->>'keyword')::boolean and (o.offer_data->'financing'->>'accepts')::boolean,
+ *                     o.status = 'enabled') as is_ok,
  *            (s.entered_at at time zone c_tz)::date as first_day,
  *            (least(s.disabled_at,
  *                   case when o.closed_at >= s.entered_at then o.closed_at end,
@@ -97,6 +103,21 @@
  *       join public.screening_offers o on o.id = s.screening_offer_id
  *       join public.screening_searches q on q.id = o.search_id
  *      where s.entered_at is not null and q.search_key = any (v_keys)
+ *   ),
+ *   -- por barra: total (live), OK (live_ok) e erro (live_error). O código conta uma vez em cada um e,
+ *   -- com ofertas em mais de uma categoria, entra numa só, para a soma das partes ser o total
+ *   live_codes as (
+ *     select b.bar_start, k.kind, l.code, min(l.category) as category
+ *       from bars b
+ *       join live l on l.first_day <= b.bar_end and l.last_day >= b.bar_start
+ *       cross join lateral (values ('live'), (case when l.is_ok then 'live_ok' else 'live_error' end)) k(kind)
+ *      where l.code is not null
+ *      group by b.bar_start, k.kind, l.code
+ *   ),
+ *   live_counts as (
+ *     select x.bar_start, x.kind, sum(x.n) as total, jsonb_object_agg(x.category, x.n) as by_category
+ *       from (select bar_start, kind, category, count(*) as n from live_codes group by bar_start, kind, category) x
+ *      group by x.bar_start, x.kind
  *   ),
  *   simulated as (
  *     select case p_view when 'offers' then nullif(so.offer_id, '') else nullif(so.event_id, '') end as code,
@@ -117,16 +138,11 @@
  *     'first_month', (select date_trunc('month', coalesce(min(created_at), now()) at time zone c_tz)::date
  *                       from public.screening_offer_updates where operation = 'ENABLE'),
  *     'current_month', date_trunc('month', now() at time zone c_tz)::date,
- *     'bars', (select jsonb_agg(jsonb_build_object(
+ *     'bars', (select jsonb_agg(c_no_live || coalesce((select jsonb_object_agg(lc.kind, lc.total) || jsonb_object_agg(lc.kind || '_by', lc.by_category)
+ *                                                  from live_counts lc where lc.bar_start = b.bar_start), '{}'::jsonb) || jsonb_build_object(
  *         'start', b.bar_start, 'end', b.bar_end,
- *         'live', (select count(distinct l.code) from live l where l.first_day <= b.bar_end and l.last_day >= b.bar_start),
- *         -- partes da barra, por categoria; evento em mais de uma fica numa só, para a soma ser o total
- *         'live_by', (select coalesce(jsonb_object_agg(c.category, c.n), '{}'::jsonb) from (
- *             select f.category, count(*) as n from (
- *               select l.code, min(l.category) as category from live l
- *                where l.code is not null and l.first_day <= b.bar_end and l.last_day >= b.bar_start group by l.code
- *             ) f group by f.category) c),
  *         'simulated', (select count(distinct m.code) from simulated m where m.day between b.bar_start and b.bar_end),
+ *         -- partes da barra, por categoria
  *         'simulated_by', (select coalesce(jsonb_object_agg(c.category, c.n), '{}'::jsonb) from (
  *             select f.category, count(*) as n from (
  *               select m.code, min(m.category) as category from simulated m
@@ -156,7 +172,7 @@
 
 import { useState } from "react";
 import { createLazyFileRoute } from "@tanstack/react-router";
-import { ArrowRight, ChartColumn } from "lucide-react";
+import { ArrowRight, Tags } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PublicationsReport } from "@/features/reports/PublicationsReport";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
@@ -180,7 +196,7 @@ function RelatoriosPage() {
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <div className="group rounded-none border border-border bg-card p-5 transition-all hover:-translate-y-0.5 hover:border-muted-foreground hover:shadow-sm">
-          <GradientIcon icon={ChartColumn} size={24} />
+          <GradientIcon icon={Tags} size={24} />
           <h3 className="mt-4 text-sm font-medium text-foreground">Publicações</h3>
           <p className="mt-1 text-xs text-muted-foreground leading-relaxed">Ofertas e eventos com financiamento no ar e com simulação.</p>
           <div className="mt-5 flex items-center gap-2">

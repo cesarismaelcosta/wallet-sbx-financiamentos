@@ -3,11 +3,14 @@
  * @path src/features/reports/PublicationsReport.tsx
  *
  * Aberto pelo cartão "Publicações" de /backoffice/reports.
- *  1. No ar: ofertas ou eventos com financiamento habilitado pelo Screening ("Habilitado" e "Habilitado com
- *     erro"), contados em cada dia, semana ou mês em que estiveram no ar.
+ *  1. No ar: ofertas ou eventos com financiamento habilitado pelo Screening, contados em cada dia, semana ou mês
+ *     em que estiveram no ar. Situação: OK = tag de financiamento e "Aceita financiamento" = Sim
+ *     (o botão aparece na Superbid); Erro = falta um dos dois; Total = os dois grupos. Vale a última leitura do Screening.
  *  2. Com simulação: ofertas ou eventos com pelo menos uma simulação, publicados pelo Screening ou não.
  *  3. Mais simuladas: lista do mesmo período do gráfico, com a quantidade de linhas à escolha.
- * Dia = o mês de referência; Semana = as semanas (segunda a domingo) que tocam o mês; Mês = 12 meses até ele.
+ * Dia = o mês de referência; Semana = 30 semanas (segunda a domingo) até a última dele,
+ * ou até a atual; Mês = 24 meses até ele. Semana e Mês começam
+ * na primeira barra com número.
  * Categoria: uma ou mais, com as três marcadas ao abrir; clique marca ou desmarca, e sempre fica pelo menos uma.
  * Barras empilhadas: um tom de azul por categoria marcada e o total em cima. Evento em mais de uma categoria
  * entra numa só, para a soma das partes ser o total.
@@ -35,8 +38,12 @@ type Period = "day" | "week" | "month";
 /** Barra do gráfico; `start` e `end` em AAAA-MM-DD; `_by` = o total dividido por categoria (search_key). */
 type ReportBar = {
   start: string; end: string; live: number; simulated: number;
-  live_by: Record<string, number>; simulated_by: Record<string, number>;
+  live_ok: number; live_error: number;
+  live_by: Record<string, number>; live_ok_by: Record<string, number>; live_error_by: Record<string, number>;
+  simulated_by: Record<string, number>;
 };
+/** Números que o gráfico mostra; a divisão por categoria é o mesmo nome com `_by`. */
+type BarKey = "live" | "live_ok" | "live_error" | "simulated";
 type TopRow = { code: string; offer: string | null; event: string | null; simulations: number };
 type ReportData = { month: string; first_month: string; current_month: string; bars: ReportBar[]; top: TopRow[] };
 
@@ -44,6 +51,13 @@ const VIEWS: { key: View; label: string }[] = [{ key: "offers", label: "Ofertas"
 /** `key` = search_key da busca do Screening; `color` = tom de azul da categoria no gráfico. */
 const CATEGORIES = [{ key: "carros", label: "Carros", icon: Car, color: "hsl(var(--chart-1))" }, { key: "caminhoes", label: "Caminhões", icon: Truck, color: "hsl(var(--chart-3))" }, { key: "imoveis", label: "Imóveis", icon: Building2, color: "hsl(var(--chart-4))" }];
 const PERIODS: { key: Period; label: string }[] = [{ key: "day", label: "Dia" }, { key: "week", label: "Semana" }, { key: "month", label: "Mês" }];
+/** Situação das ofertas no ar: tag de financiamento e "Aceita financiamento" = Sim = OK. */
+const SITUATIONS: { key: BarKey; label: string }[] = [{ key: "live", label: "Total" }, { key: "live_ok", label: "OK" }, { key: "live_error", label: "Erro" }];
+const SITUATION_HINT: Partial<Record<BarKey, string>> = {
+  live: "OK e com erro, do dia em que entrou ao dia em que saiu.",
+  live_ok: 'Com a tag e "Aceita financiamento" = Sim, do dia em que entrou ao dia em que saiu.',
+  live_error: 'Falta a tag ou "Aceita financiamento" = Sim: o botão não aparece na Superbid.',
+};
 const ALL_ROWS = "all";
 const ROW_OPTIONS = ["10", "20", "30", "40", "50", "100", ALL_ROWS];
 const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
@@ -52,7 +66,7 @@ const TRIGGER = "rounded-none border-border text-xs focus:ring-1 focus:ring-fore
 /** Botões quadrados e juntos; o escolhido fica com o degradê azul do app (--gradient-accent). */
 // Gaveta estreita: a fonte e o espaço diminuem; abaixo de 240px, a opção com ícone mostra só o ícone.
 const TOGGLE_GROUP = "grid w-full auto-cols-fr grid-flow-col gap-0 border border-border bg-card xl:w-fit";
-const TOGGLE = "h-11 min-w-0 gap-1.5 rounded-none border-l border-border px-3 text-xs first:border-l-0 @max-[350px]:px-2 @max-[350px]:text-[11px] @max-[300px]:gap-1 @max-[300px]:px-1 @max-[260px]:text-[10px] xl:h-[34px] data-[state=on]:bg-[image:var(--gradient-accent)] data-[state=on]:text-white data-[state=on]:hover:text-white";
+const TOGGLE = "h-11 min-w-0 gap-1.5 rounded-none border-l border-border px-3 text-xs first:border-l-0 @max-[350px]:px-2 @max-[350px]:text-[11px] @max-[300px]:gap-1 @max-[300px]:px-1 @max-[260px]:text-[10px] xl:h-[34px] xl:px-2.5 data-[state=on]:bg-[image:var(--gradient-accent)] data-[state=on]:text-white data-[state=on]:hover:text-white";
 const FILTER_LABEL = "mb-1 block text-xs font-medium text-muted-foreground";
 const LINK_ACTION = "inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brand-accent underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50";
 
@@ -60,10 +74,10 @@ const monthLabel = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]}/${is
 const dayMonth = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const number = (n: number) => n.toLocaleString("pt-BR");
 
-/** Texto do eixo de cada barra. */
+/** Texto do eixo de cada barra; na semana, só o dia em que começa. */
 function barLabel(bar: ReportBar, period: Period): string {
   if (period === "day") return String(Number(bar.start.slice(8, 10)));
-  return period === "month" ? monthLabel(bar.start) : `${dayMonth(bar.start)} a ${dayMonth(bar.end)}`;
+  return period === "month" ? monthLabel(bar.start) : dayMonth(bar.start);
 }
 
 /** Meses da lista, do atual ao primeiro com publicação. */
@@ -124,13 +138,22 @@ function MultiChoice({ label, value, list, onChange }: {
   );
 }
 
+/** Semana e Mês: tira as barras sem número antes da primeira com dado. Dia mostra o mês inteiro. */
+function fromFirstData(bars: ReportBar[], period: Period, value: (bar: ReportBar) => number): ReportBar[] {
+  return period === "day" ? bars : bars.slice(Math.max(bars.findIndex((b) => value(b) > 0), 0));
+}
+
+/** Largura mínima de cada barra (px), para o texto de baixo caber; no celular o gráfico rola para o lado. */
+const BAR_WIDTH: Record<Period, number> = { day: 20, week: 30, month: 38 };
+
 function ChartPanel({ title, hint, empty, bars, categories, dataKey, period }: {
-  title: string; hint: string; empty: string; bars: ReportBar[]; categories: typeof CATEGORIES; dataKey: "live" | "simulated"; period: Period;
+  title: string; hint?: string; empty: string; bars: ReportBar[]; categories: typeof CATEGORIES; dataKey: BarKey; period: Period;
 }) {
-  const data = bars.map((b) => {
+  const data = fromFirstData(bars, period, (b) => b[dataKey]).map((b) => {
     const by = b[`${dataKey}_by`];
     // Parte do topo: a última categoria com valor. O total sai nela, porque parte zerada não mostra rótulo.
-    return { label: barLabel(b, period), total: b[dataKey], by, top: categories.filter((c) => by[c.key] > 0).at(-1)?.key };
+    const label = barLabel(b, period);
+    return { label, tip: period === "week" ? `${label} a ${dayMonth(b.end)}` : label, total: b[dataKey], by, top: categories.filter((c) => by[c.key] > 0).at(-1)?.key };
   });
   return (
     <section className="min-w-0 border border-border bg-card p-5">
@@ -142,7 +165,7 @@ function ChartPanel({ title, hint, empty, bars, categories, dataKey, period }: {
             {categories.map((c) => <li key={c.key} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5" style={{ background: c.color }} />{c.label}</li>)}
           </ul>
           <div className="mt-4 overflow-x-auto">
-            <div className={`h-64 ${period === "week" ? "min-w-[480px]" : "min-w-[640px]"}`}>
+            <div className="h-64" style={{ minWidth: data.length * BAR_WIDTH[period] }}>
               <ResponsiveContainer width="100%" height="100%">
                 {/* key: refaz o gráfico ao trocar categorias; sem isso a que volta vai para o topo da pilha, fora de ordem */}
                 <BarChart key={categories.map((c) => c.key).join()} data={data} margin={{ top: 18, right: 4, left: 0, bottom: 0 }}>
@@ -154,7 +177,7 @@ function ChartPanel({ title, hint, empty, bars, categories, dataKey, period }: {
                     if (!active || !d) return null;
                     return (
                       <div className="border border-border bg-card px-3 py-2 text-xs text-foreground">
-                        <p className="font-medium">{d.label}</p>
+                        <p className="font-medium">{d.tip}</p>
                         {categories.map((c) => <p key={c.key} className="mt-1 flex items-center gap-1.5"><span className="h-2 w-2" style={{ background: c.color }} />{c.label}: {number(d.by[c.key] ?? 0)}</p>)}
                         {categories.length > 1 && <p className="mt-1 font-semibold">Total: {number(d.total)}</p>}
                       </div>
@@ -182,6 +205,7 @@ export function PublicationsReport({ onBack }: { onBack: () => void }) {
   const [view, setView] = useState<View>("offers");
   const [categories, setCategories] = useState(CATEGORIES.map((c) => c.key));
   const [period, setPeriod] = useState<Period>("day");
+  const [situation, setSituation] = useState<BarKey>("live_ok");
   const [rowLimit, setRowLimit] = useState("20");
   /** Resposta com os filtros que a geraram: os títulos acompanham os números. */
   const [report, setReport] = useState<{ data: ReportData; view: View; categories: string[]; period: Period } | null>(null);
@@ -203,7 +227,7 @@ export function PublicationsReport({ onBack }: { onBack: () => void }) {
   const shown = CATEGORIES.filter((c) => report?.categories.includes(c.key));
   const categoryLabel = shown.map((c) => c.label).join(", ");
   const refMonth = report ? monthLabel(report.data.month) : "";
-  const range = report?.period === "month" ? `12 meses até ${refMonth}` : report?.period === "week" ? `semanas de ${refMonth}` : refMonth;
+  const range = report?.period === "month" ? `até 24 meses, terminando em ${refMonth}` : report?.period === "week" ? `até 30 semanas, terminando em ${refMonth}` : refMonth;
   const suffix = `${categoryLabel} · ${range}`;
   const top = report?.data.top ?? [];
   const rows = rowLimit === ALL_ROWS ? top : top.slice(0, Number(rowLimit));
@@ -215,9 +239,9 @@ export function PublicationsReport({ onBack }: { onBack: () => void }) {
     try {
       const XLSX = await import("xlsx");
       const book = XLSX.utils.book_new();
-      const bars = report.data.bars.map((b) => ({
+      const bars = fromFirstData(report.data.bars, report.period, (b) => b.live + b.simulated).map((b) => ({
         Início: b.start.split("-").reverse().join("/"), Fim: b.end.split("-").reverse().join("/"),
-        [`${noun} no ar`]: b.live, [`${noun} com simulação`]: b.simulated,
+        [`${noun} no ar`]: b.live, "OK": b.live_ok, "Erro": b.live_error, [`${noun} com simulação`]: b.simulated,
       }));
       XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(bars), "Por período");
       const headers = report.view === "events" ? ["Código", "Evento", "Simulações"] : ["Código", "Oferta", "Evento", "Simulações"];
@@ -245,6 +269,7 @@ export function PublicationsReport({ onBack }: { onBack: () => void }) {
       <Choice label="Ver" value={view} list={VIEWS} onChange={setView} />
       <MultiChoice label="Categoria" value={categories} list={CATEGORIES} onChange={setCategories} />
       <Choice label="Período" value={period} list={PERIODS} onChange={setPeriod} />
+      <Choice label="Situação" value={situation} list={SITUATIONS} onChange={setSituation} />
     </>
   );
 
@@ -267,9 +292,9 @@ export function PublicationsReport({ onBack }: { onBack: () => void }) {
         <Button variant="outline" onClick={() => setMobileFilterOpen(true)} className="h-11 w-full justify-start gap-2 rounded-none border-border bg-card text-foreground shadow-xs hover:border-primary hover:bg-primary hover:text-primary-foreground xl:hidden">
           <GradientIcon icon={Filter} size={16} /> Filtros
         </Button>
-        <div className="hidden items-end gap-4 xl:flex">
+        <div className="relative hidden flex-wrap items-end gap-3 xl:flex">
           {filters}
-          {loading && <Loader2 className="mb-2 h-4 w-4 animate-spin text-muted-foreground" aria-label="Carregando" />}
+          {loading && <Loader2 className="absolute right-0 top-0 h-4 w-4 animate-spin text-muted-foreground" aria-label="Carregando" />}
         </div>
       </div>
       <Sheet open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
@@ -284,8 +309,8 @@ export function PublicationsReport({ onBack }: { onBack: () => void }) {
       {report && (
         <div className={`space-y-4 ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
           <ChartPanel
-            title={`${noun} no ar · ${suffix}`} hint="Com financiamento habilitado, do dia em que entrou ao dia em que saiu."
-            empty="Nenhuma publicação no período." bars={report.data.bars} categories={shown} dataKey="live" period={report.period}
+            title={`${noun} no ar · ${suffix}`} hint={SITUATION_HINT[situation]}
+            empty="Nenhuma publicação no período." bars={report.data.bars} categories={shown} dataKey={situation} period={report.period}
           />
           <ChartPanel
             title={`${noun} com simulação · ${suffix}`} hint={`Com pelo menos uma simulação, ${report.view === "events" ? "publicados" : "publicadas"} pelo Screening ou não.`}

@@ -35,7 +35,8 @@
  *    na primeira página sem lote novo (`save_screening_offers` conta "new").
  * 3. closed (só completa, e só com a listagem lida inteira: até MAX_PAGES páginas, sem parar
  *    antes): lotes não vistos nesta execução (`get_screening_missing_offers`) → gravados como
- *    encerrados com closed_reason "not_listed" (sem consulta pelo id).
+ *    encerrados com closed_reason "not_listed", depois de consultados pelo id: o que ainda está
+ *    aberto (ex.: a Superbid mudou o tipo) é regravado e segue aberto.
  * [FINANCIAMENTO] (itens A/F, migração 20261206170000) cada lote lido manda a palavra
  * (has_financing_keyword), "Aceita financiamento" (accepts_financing: grupo financiamento,
  * aceitafinanciamento = Sim) e o Código Fipe da Superbid (superbid_fipe_code: codigofipe). O banco
@@ -247,19 +248,15 @@
  * grant execute on function public.save_screening_offers(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] save_screening_offer — migração 20261205280000; na 20261206110000 a chamada de
- *   get_screening_exclusion_reasons passa também v_old.fipe_value (troca por texto, conferida)
- *   Na 20261206170000 (troca por texto, conferida): financiamento (accepts_financing,
- *   superbid_fipe_code → offer_data.financing {keyword, accepts, fipe_code, missing, read_at}),
- *   situação enabled_error, motivos guardados nos habilitados e closed_reason no histórico
- *   (HIDE com reason ou CLOSE). O texto abaixo é o da 20261205280000.
+ * [BANCO] save_screening_offer — migração 20261224220000 (texto inteiro abaixo, igual ao do banco):
+ *   lote que vem aberto em outra busca passa para ela e, se estava encerrado, reabre.
  * -------------------------------------------------------------------------
  * create or replace function public.save_screening_offer(p_run_id uuid, p_search_id uuid, p_offer jsonb)
  * returns jsonb
  * language plpgsql
  * volatile security definer
  * set search_path to 'public', 'pg_temp'
- * as $$
+ * as $function$
  * declare
  *   v_run public.screening_runs%rowtype;
  *   v_search public.screening_searches%rowtype;
@@ -287,6 +284,13 @@
  *   v_id uuid;
  *   v_text text;
  *   v_terms jsonb;
+ *   v_accepts boolean;
+ *   v_fipe_code text;
+ *   v_on boolean;
+ *   v_target text;
+ *   v_missing text[] := '{}';
+ *   v_fin jsonb;
+ *   v_closed_reason text;
  * begin
  *   -- Execução e busca
  *   select * into v_run from public.screening_runs where id = p_run_id;
@@ -313,6 +317,7 @@
  *     v_has_keyword := coalesce((p_offer->>'has_financing_keyword')::boolean, false);
  *     v_is_closed := coalesce((p_offer->>'is_closed')::boolean, false);
  *     v_data_complete := coalesce((p_offer->>'data_complete')::boolean, false);
+ *     v_accepts := coalesce((p_offer->>'accepts_financing')::boolean, false);
  *   exception when others then
  *     return jsonb_build_object('ok', false, 'error', 'invalid_offer');
  *   end;
@@ -334,8 +339,8 @@
  *
  *   select * into v_old from public.screening_offers where offer_id = v_offer_id;
  *   v_exists := found;
- *   -- O lote é de uma busca só (o primeiro que achou)
- *   if v_exists and v_old.search_id <> p_search_id then
+ *   -- O lote é de uma busca só. Veio aberto em outra: a Superbid mudou o tipo dele, e ele passa para ela
+ *   if v_exists and v_old.search_id <> p_search_id and v_is_closed then
  *     return jsonb_build_object('ok', true, 'skipped', 'other_search', 'status', v_old.status);
  *   end if;
  *   -- Lote conhecido: campo que não veio (ex.: lote encerrado, fora da listagem) fica com o valor gravado
@@ -367,7 +372,8 @@
  *             || ' | ' || coalesce(p_offer->>'description', v_old.description, '');
  *   v_reasons := public.get_screening_exclusion_reasons(p_search_id, v_manager_id, v_seller_id,
  *                                                       v_manufacture_year, v_model_year, v_subcategory_id, v_text,
- *                                                       coalesce(nullif(p_offer->>'offer_value', '')::numeric, v_old.offer_value));
+ *                                                       coalesce(nullif(p_offer->>'offer_value', '')::numeric, v_old.offer_value), v_old.fipe_value,
+ *                                                       coalesce(p_offer->'offer_data'->'channel', v_old.offer_data->'channel'));
  *
  *   -- Cidade (sem o " - UF" que a Superbid acrescenta), UF (deduzida pelo nome se vier vazia e o nome
  *   -- for único no país) e distância até a capital da UF: locate_screening_city
@@ -397,17 +403,40 @@
  *     v_alerts := v_alerts || jsonb_build_array(jsonb_build_object('type', 'year_missing'));
  *   end if;
  *
+ *   -- Financiamento (A/F): ligado = palavra ou "Aceita financiamento" = Sim; completo = palavra + Sim
+ *   -- + Código Fipe (só nas buscas com tabela FIPE). Ligado e incompleto = Habilitado com erro.
+ *   v_fipe_code := nullif(btrim(coalesce(p_offer->>'superbid_fipe_code', '')), '');
+ *   v_closed_reason := left(nullif(btrim(coalesce(p_offer->>'closed_reason', '')), ''), 50);
+ *   v_on := v_has_keyword or v_accepts;
+ *   if not v_has_keyword then v_missing := array_append(v_missing, 'keyword'); end if;
+ *   if not v_accepts then v_missing := array_append(v_missing, 'accepts'); end if;
+ *   if v_search.fipe_vehicle_type is not null and v_fipe_code is null then
+ *     v_missing := array_append(v_missing, 'fipe_code');
+ *   end if;
+ *   v_target := case when cardinality(v_missing) = 0 then 'enabled' else 'enabled_error' end;
+ *   -- Motor antigo (sem accepts_financing): só a palavra, sem "Habilitado com erro"
+ *   if not (p_offer ? 'accepts_financing') then
+ *     v_on := v_has_keyword;
+ *     v_target := 'enabled';
+ *     v_missing := '{}';
+ *   end if;
+ *   -- Lote lido na listagem (com os campos de financiamento): guarda em offer_data.financing
+ *   if p_offer ? 'accepts_financing' then
+ *     v_fin := jsonb_build_object('keyword', v_has_keyword, 'accepts', v_accepts, 'fipe_code', v_fipe_code,
+ *                                'missing', to_jsonb(v_missing), 'read_at', now());
+ *   end if;
+ *
  *   -- Situação
  *   if not v_exists then
- *     if v_has_keyword then v_status := 'enabled'; v_operation := 'ENABLE';
+ *     if v_on then v_status := v_target; v_operation := 'ENABLE';
  *     elsif cardinality(v_reasons) > 0 then v_status := 'excluded'; v_operation := 'EXCLUDE';
  *     else v_status := 'preselected'; v_operation := 'PRESELECT';
  *     end if;
  *   else
  *     v_status := v_old.status;
- *     if v_has_keyword and v_old.status <> 'enabled' then
- *       v_status := 'enabled'; v_operation := 'ENABLE';
- *     elsif not v_has_keyword and v_old.status = 'enabled' then
+ *     if v_on and v_old.status is distinct from v_target then
+ *       v_status := v_target; v_operation := 'ENABLE';
+ *     elsif not v_on and v_old.status in ('enabled', 'enabled_error') then
  *       v_status := 'disabled'; v_operation := 'DISABLE';
  *     elsif v_old.status = 'preselected' and cardinality(v_reasons) > 0 then
  *       v_status := 'excluded'; v_operation := 'EXCLUDE';
@@ -439,10 +468,11 @@
  *       v_seller_id, left(p_offer->>'seller_name', 200), v_subcategory_id, left(p_offer->>'subcategory_name', 200),
  *       v_manufacture_year, v_model_year, nullif(p_offer->>'offer_value', '')::numeric(14, 2),
  *       left(v_city, 120), v_state, v_distance, nullif(p_offer->>'end_date', '')::timestamptz,
- *       coalesce(p_offer->'offer_data', '{}'::jsonb), p_offer->>'description', v_alerts,
+ *       coalesce(p_offer->'offer_data', '{}'::jsonb) || case when v_fin is null then '{}'::jsonb else jsonb_build_object('financing', v_fin) end,
+ *       p_offer->>'description', v_alerts,
  *       v_data_complete, case when v_data_complete then now() end,
- *       v_status, case when v_status = 'excluded' then v_reasons else '{}' end,
- *       case when v_status = 'enabled' then now() end, case when v_hide then now() end,
+ *       v_status, case when v_status in ('excluded', 'enabled', 'enabled_error') then v_reasons else '{}' end,
+ *       case when v_operation = 'ENABLE' then now() end, case when v_hide then now() end,
  *       case when v_is_closed then now() end, nullif(p_offer->>'visits', '')::integer,
  *       public.screening_matched_terms(v_terms),
  *       public.screening_mileage_from_text(v_text)
@@ -451,6 +481,7 @@
  *   else
  *     v_id := v_old.id;
  *     update public.screening_offers set
+ *       search_id = p_search_id,
  *       event_id = coalesce(nullif(p_offer->>'event_id', '')::bigint, event_id),
  *       event_description = coalesce(left(p_offer->>'event_description', 500), event_description),
  *       is_private_event = v_is_private,
@@ -472,7 +503,9 @@
  *       end_date = coalesce(nullif(p_offer->>'end_date', '')::timestamptz, end_date),
  *       -- Oferta completa e descrição: só troca quando vierem (a Edge Function pula a busca completa
  *       -- de lote já completo e atualizado)
- *       offer_data = case when p_offer ? 'offer_data' then p_offer->'offer_data' else offer_data end,
+ *       offer_data = (case when p_offer ? 'offer_data' then p_offer->'offer_data' else offer_data end)
+ *                    || case when coalesce(v_fin, offer_data->'financing') is null then '{}'::jsonb
+ *                         else jsonb_build_object('financing', coalesce(v_fin, offer_data->'financing')) end,
  *       description = case when p_offer ? 'description' then p_offer->>'description' else description end,
  *       -- Sem alertas na entrada: mantém os da Edge Function já gravados e refaz os do banco
  *       alerts = case when p_offer ? 'alerts' then v_alerts
@@ -482,7 +515,7 @@
  *       data_complete = data_complete or v_data_complete,
  *       fetched_at = case when v_data_complete then now() else fetched_at end,
  *       status = v_status,
- *       exclusion_reasons = case when v_status = 'excluded' then v_reasons else '{}' end,
+ *       exclusion_reasons = case when v_status in ('excluded', 'enabled', 'enabled_error') then v_reasons else '{}' end,
  *       enabled_at = case when v_operation = 'ENABLE' then now() else enabled_at end,
  *       hidden_at = case when v_hide then now() else hidden_at end,
  *       closed_at = case when v_is_closed then coalesce(closed_at, now()) else null end,
@@ -496,18 +529,27 @@
  *     values (v_id, v_operation, case when v_exists then v_old.status end, v_status, 'system',
  *             jsonb_build_object('run_id', p_run_id)
  *             || case when v_status = 'excluded' then jsonb_build_object('exclusion_reasons', to_jsonb(v_reasons))
+ *                     else '{}'::jsonb end
+ *             || case when v_status = 'enabled_error' then jsonb_build_object('missing', to_jsonb(v_missing))
  *                     else '{}'::jsonb end);
  *   end if;
  *   if v_hide then
  *     insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
- *     values (v_id, 'HIDE', v_status, v_status, 'system', jsonb_build_object('run_id', p_run_id));
+ *     values (v_id, 'HIDE', v_status, v_status, 'system',
+ *             jsonb_build_object('run_id', p_run_id) || case when v_closed_reason is null then '{}'::jsonb
+ *                     else jsonb_build_object('reason', v_closed_reason) end);
+ *   end if;
+ *   -- Encerrado sem sumir da tela (Habilitado, Aprovado, Retirado...): registro CLOSE com o motivo
+ *   if v_is_closed and v_exists and v_old.closed_at is null and not v_hide and v_closed_reason is not null then
+ *     insert into public.screening_offer_updates (screening_offer_id, operation, previous_status, status, actor, details)
+ *     values (v_id, 'CLOSE', v_status, v_status, 'system', jsonb_build_object('run_id', p_run_id, 'reason', v_closed_reason));
  *   end if;
  *
  *   return jsonb_build_object('ok', true, 'status', v_status, 'operation', v_operation, 'hidden', v_hide,
  *                             'is_new', not v_exists,
- *                             'exclusion_reasons', to_jsonb(case when v_status = 'excluded' then v_reasons else '{}' end));
+ *                             'exclusion_reasons', to_jsonb(case when v_status in ('excluded', 'enabled', 'enabled_error') then v_reasons else '{}' end));
  * end;
- * $$;
+ * $function$;
  * revoke execute on function public.save_screening_offer(uuid, uuid, jsonb) from public, anon, authenticated;
  * grant execute on function public.save_screening_offer(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
@@ -990,7 +1032,7 @@ async function fetchOffersPage(filter: string, keyword: string | null, pageNumbe
 }
 
 /** Lotes abertos entre os ids pedidos (consulta pelo id, sem `searchType`: pega evento privado). */
-async function fetchOffersByIds(offerIds: number[]): Promise<RawOffer[]> {
+async function fetchOffersByIds(offerIds: number[], keyword: string | null = null): Promise<RawOffer[]> {
   const params = new URLSearchParams({
     portalId: "[2,15]",
     locale: "pt_BR",
@@ -1000,6 +1042,7 @@ async function fetchOffersByIds(offerIds: number[]): Promise<RawOffer[]> {
     pageSize: String(offerIds.length),
     requestOrigin: "marketplace",
   });
+  if (keyword) params.append("keyword", keyword);
   const data = await fetchUpstream(params);
   const offers = Array.isArray(data.offers) ? data.offers : [];
   return offers.filter((offer) => isOpenOffer(offer as unknown as UpstreamOfferStatusFields));
@@ -1163,6 +1206,27 @@ function startSearch(progress: RunProgress, searches: ScreeningSearch[], index: 
   progress.list_found = 0;
 }
 
+/**
+ * Relê os lotes pelo id e grava os que estão abertos, com a palavra de financiamento conferida também pelo id
+ * (a lista da palavra só traz os tipos da busca). Devolve os ids que não estão mais abertos.
+ */
+async function saveOpenOffersByIds(runId: string, search: ScreeningSearch, ids: number[], counts: ScreeningCounts): Promise<number[]> {
+  const closed: number[] = [];
+  for (let i = 0; i < ids.length; i += RECHECK_BATCH) {
+    const batch = ids.slice(i, i + RECHECK_BATCH);
+    const offers = await fetchOffersByIds(batch);
+    const withKeyword = offers.length > 0 && search.financing_keyword
+      ? new Set((await fetchOffersByIds(offers.map((raw) => Number(raw.id)), search.financing_keyword)).map((raw) => String(raw.id)))
+      : new Set<string>();
+    if (offers.length > 0) {
+      await saveOffers(runId, search.id, offers.map((raw) => buildSavePayload(raw, withKeyword.has(String(raw.id)), search.alert_terms || [])), counts);
+    }
+    const open = new Set(offers.map((raw) => String(raw.id)));
+    closed.push(...batch.filter((id) => !open.has(String(id))));
+  }
+  return closed;
+}
+
 /** Faz uma unidade de trabalho (uma página, a conferência dos encerrados ou dos vencidos) da busca atual. */
 async function runUnit(runId: string, search: ScreeningSearch, progress: RunProgress, searches: ScreeningSearch[], deadline: number): Promise<void> {
   const counts = progress.counts;
@@ -1192,11 +1256,7 @@ async function runUnit(runId: string, search: ScreeningSearch, progress: RunProg
       select public.get_screening_enabled_offers(${runId}::uuid, ${search.id}::uuid, ${pgIds(progress.keyword_ids.map(Number))}::bigint[]) as r`;
     const result = (row?.r ?? {}) as DbResult & { offer_ids?: number[] };
     if (result.ok !== true) throw new Error(`GET_SCREENING_ENABLED_OFFERS_${result.error || "failed"}`);
-    const ids = (result.offer_ids ?? []).map(Number);
-    for (let i = 0; i < ids.length; i += RECHECK_BATCH) {
-      const offers = await fetchOffersByIds(ids.slice(i, i + RECHECK_BATCH));
-      await saveOffers(runId, search.id, offers.map((raw) => buildSavePayload(raw, false, alertTerms)), counts);
-    }
+    await saveOpenOffersByIds(runId, search, (result.offer_ids ?? []).map(Number), counts);
     progress.phase = "list";
     progress.page = 1;
     progress.pages_total = null;
@@ -1227,8 +1287,9 @@ async function runUnit(runId: string, search: ScreeningSearch, progress: RunProg
   }
 
   if (progress.phase === "closed") {
-    // Só na completa, com a listagem lida inteira e sem erro: lote não visto nesta execução saiu
-    // do site (alguém antecipou o encerramento) → encerrado, motivo "not_listed"
+    // Só na completa, com a listagem lida inteira e sem erro: lote não visto nesta execução é
+    // consultado pelo id. Fora do site (alguém antecipou o encerramento) → encerrado, motivo
+    // "not_listed"; ainda aberto (mudou de tipo) → regravado, segue aberto
     if (!progress.list_complete || counts.errors > 0) {
       debugLog(`[screening] ${search.search_key}: listagem incompleta; nenhum lote encerrado por ausência.`);
       progress.phase = "expire";
@@ -1243,8 +1304,15 @@ async function runUnit(runId: string, search: ScreeningSearch, progress: RunProg
         progress.phase = "expire";
         return;
       }
-      await saveOffers(runId, search.id, missing.map((offerId) => ({ offer_id: offerId, is_closed: true, closed_reason: "not_listed" })), counts);
+      const closed = await saveOpenOffersByIds(runId, search, missing.map(Number), counts);
+      if (closed.length > 0) {
+        await saveOffers(runId, search.id, closed.map((offerId) => ({ offer_id: offerId, is_closed: true, closed_reason: "not_listed" })), counts);
+      }
       counts.closed_checked += missing.length;
+      if (counts.errors > 0) {
+        progress.phase = "expire"; // lote que não gravou voltaria sempre na lista
+        return;
+      }
     }
     return; // tempo da etapa: a próxima continua a fase closed
   }
