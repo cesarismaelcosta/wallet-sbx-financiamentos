@@ -5,7 +5,7 @@
  *
  * @description
  * Esta página atua como o centro nervoso operacional do Backoffice. Ela carrega,
- * processa e renderiza dados consolidados sobre as operações de crédito e
+ * processa e renderiza dados consolidados sobre as operações de serviços financeiros e
  * interações de topo de funil (visitas) geradas pelo Financial Hub.
  *
  * Arquitetura otimizada:

@@ -32,9 +32,6 @@ const BackofficeAuditLazyRouteImport = createFileRoute('/backoffice/audit')()
 const BackofficeCategoriesLazyRouteImport = createFileRoute(
   '/backoffice/categories',
 )()
-const BackofficeConfigsLazyRouteImport = createFileRoute(
-  '/backoffice/configs',
-)()
 const BackofficeConsultsLazyRouteImport = createFileRoute(
   '/backoffice/consults',
 )()
@@ -196,13 +193,6 @@ const BackofficeCategoriesLazyRoute =
   } as any).lazy(() =>
     import('./routes/backoffice.categories.lazy').then((d) => d.Route),
   )
-const BackofficeConfigsLazyRoute = BackofficeConfigsLazyRouteImport.update({
-  id: '/configs',
-  path: '/configs',
-  getParentRoute: () => BackofficeRoute,
-} as any).lazy(() =>
-  import('./routes/backoffice.configs.lazy').then((d) => d.Route),
-)
 const BackofficeConsultsLazyRoute = BackofficeConsultsLazyRouteImport.update({
   id: '/consults',
   path: '/consults',
@@ -458,7 +448,6 @@ export interface FileRoutesByFullPath {
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
   '/backoffice/categories': typeof BackofficeCategoriesLazyRoute
-  '/backoffice/configs': typeof BackofficeConfigsLazyRoute
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
   '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
@@ -504,7 +493,6 @@ export interface FileRoutesByTo {
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
   '/backoffice/categories': typeof BackofficeCategoriesLazyRoute
-  '/backoffice/configs': typeof BackofficeConfigsLazyRoute
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
   '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
@@ -554,7 +542,6 @@ export interface FileRoutesById {
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
   '/backoffice/categories': typeof BackofficeCategoriesLazyRoute
-  '/backoffice/configs': typeof BackofficeConfigsLazyRoute
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
   '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
@@ -605,7 +592,6 @@ export interface FileRouteTypes {
     | '/backoffice/alerts'
     | '/backoffice/audit'
     | '/backoffice/categories'
-    | '/backoffice/configs'
     | '/backoffice/consults'
     | '/backoffice/domains'
     | '/backoffice/financial-institutions'
@@ -651,7 +637,6 @@ export interface FileRouteTypes {
     | '/backoffice/alerts'
     | '/backoffice/audit'
     | '/backoffice/categories'
-    | '/backoffice/configs'
     | '/backoffice/consults'
     | '/backoffice/domains'
     | '/backoffice/financial-institutions'
@@ -700,7 +685,6 @@ export interface FileRouteTypes {
     | '/backoffice/alerts'
     | '/backoffice/audit'
     | '/backoffice/categories'
-    | '/backoffice/configs'
     | '/backoffice/consults'
     | '/backoffice/domains'
     | '/backoffice/financial-institutions'
@@ -852,13 +836,6 @@ declare module '@tanstack/react-router' {
       path: '/categories'
       fullPath: '/backoffice/categories'
       preLoaderRoute: typeof BackofficeCategoriesLazyRouteImport
-      parentRoute: typeof BackofficeRoute
-    }
-    '/backoffice/configs': {
-      id: '/backoffice/configs'
-      path: '/configs'
-      fullPath: '/backoffice/configs'
-      preLoaderRoute: typeof BackofficeConfigsLazyRouteImport
       parentRoute: typeof BackofficeRoute
     }
     '/backoffice/consults': {
@@ -1086,7 +1063,6 @@ interface BackofficeRouteChildren {
   BackofficeAlertsLazyRoute: typeof BackofficeAlertsLazyRoute
   BackofficeAuditLazyRoute: typeof BackofficeAuditLazyRoute
   BackofficeCategoriesLazyRoute: typeof BackofficeCategoriesLazyRoute
-  BackofficeConfigsLazyRoute: typeof BackofficeConfigsLazyRoute
   BackofficeConsultsLazyRoute: typeof BackofficeConsultsLazyRoute
   BackofficeDomainsLazyRoute: typeof BackofficeDomainsLazyRoute
   BackofficeFinancialInstitutionsLazyRoute: typeof BackofficeFinancialInstitutionsLazyRoute
@@ -1110,7 +1086,6 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeAlertsLazyRoute: BackofficeAlertsLazyRoute,
   BackofficeAuditLazyRoute: BackofficeAuditLazyRoute,
   BackofficeCategoriesLazyRoute: BackofficeCategoriesLazyRoute,
-  BackofficeConfigsLazyRoute: BackofficeConfigsLazyRoute,
   BackofficeConsultsLazyRoute: BackofficeConsultsLazyRoute,
   BackofficeDomainsLazyRoute: BackofficeDomainsLazyRoute,
   BackofficeFinancialInstitutionsLazyRoute:
