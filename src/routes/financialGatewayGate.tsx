@@ -79,8 +79,16 @@ const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
 };
 
 export const Route = createFileRoute("/financialGatewayGate")({
-  // Página interna: fora do Google
-  head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
+  // Página interna: fora do Google.
+  head: () => ({ meta: [
+    { title: "Retorno da simulação | Wallet sbX" },
+    { name: "description", content: "Retorno da simulação de financiamento na Wallet sbX." },
+    { property: "og:title", content: "Retorno da simulação | Wallet sbX" },
+    { property: "og:description", content: "Retorno da simulação de financiamento na Wallet sbX." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary_large_image" },
+    { name: "robots", content: "noindex, nofollow" },
+  ] }),
   validateSearch: (search: Record<string, unknown>): SearchSchema => ({
     status: search.status as string | undefined,
     code: search.code as string | undefined,
