@@ -3,6 +3,7 @@
  * @fileoverview Wallet SBX Financiamentos — Origem das visitas (Backoffice)
  * @module Backoffice/Origin
  * @route /backoffice/origin
+ * @path src/routes/backoffice.origin.lazy.tsx
  *
  * @description
  * Mostra de onde vêm as visitas ao site (tabela `visits`, anônimas e logadas), por País,
@@ -140,6 +141,7 @@
  * Ao mudar a RPC: migration nova, SQL e versão atualizados aqui.
  *
  * Histórico da tela:
+ * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 23/12/2026: criada. Títulos de bloco, legenda e filtro do celular no padrão do Dashboard.
  * ============================================================================
  */
@@ -206,6 +208,7 @@ const TABLE_MONTHS = 6;
 /** Datas da RPC vêm como AAAA-MM-DD; a hora fixa evita a troca de dia pelo fuso. */
 const parseDay = (day: string) => new Date(`${day}T00:00:00`);
 
+/** Dia no formato dd/mm/aa, a partir do AAAA-MM-DD da RPC. Usado no período mostrado nos gráficos. */
 const formatDay = (day: string) =>
   parseDay(day).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" });
 
@@ -252,6 +255,7 @@ function groupRows(rows: OriginRow[], level: OriginLevel): OriginGroup[] {
   return [...groups.values()];
 }
 
+/** Total de visitas da origem nos 6 meses da tabela. Em rankForTable, tira quem não teve visita e desempata a ordem. */
 const sumMonths = (group: OriginGroup) => group.monthCounts.reduce((sum, count) => sum + count, 0);
 
 /** Origens do período dos gráficos, em ordem decrescente. */
@@ -514,6 +518,11 @@ function ChartsSkeleton() {
 // ============================================================================
 // TELA
 // ============================================================================
+/**
+ * Tela Origem: gráficos e tabela das visitas por País, UF e Município.
+ * Faz uma busca por mês de referência (RPC get_backoffice_visit_origins). Trocar País ou UF só refaz a conta com os dados
+ * já carregados; gráficos e tabela têm escolhas separadas, e trocar o País limpa a UF.
+ */
 function OriginPage() {
   const [data, setData] = useState<OriginData | null>(null);
   const [loading, setLoading] = useState(true);

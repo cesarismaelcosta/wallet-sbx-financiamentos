@@ -198,6 +198,7 @@
  * ============================================================================
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 25/12/2026: SQL do cabeçalho mostra o grant select de category_types para o db_edge_worker (v92); comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  *
  * @author César Ismael Pereira da Costa
@@ -271,15 +272,26 @@ async function callRpc<T = void>(name: string, args: Record<string, unknown>, fa
   if (error) throw new Error(RPC_ERRORS[error.message] || fallback);
   return data as T;
 }
+/**
+ * Busca tudo o que a tela mostra, em uma chamada só (RPC get_backoffice_category_types): categorias cadastradas,
+ * pendentes e a lista de produtos. Se o banco não devolver nada, a tela abre com as listas vazias.
+ */
 const fetchPage = async () =>
   (await callRpc<PageData | null>("get_backoffice_category_types", {}, "Não foi possível carregar as categorias.")) ?? EMPTY;
 
+/** Data e hora no padrão do Brasil (dd/mm/aaaa hh:mm), usada em "Chegou em" e em "Alterado em". */
 const formatDateTime = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+/** Número com a palavra no singular ou no plural (ex.: "1 visita", "3 visitas"). Usado no aviso de itens corrigidos. */
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("pt-BR")} ${n === 1 ? one : many}`;
 /** Visitas e simulações que tinham chegado com o código antes do cadastro. */
 const fixedText = ({ visits, simulations }: { visits: number; simulations: number }) =>
   visits + simulations > 0 ? ` Corrigidas: ${plural(visits, "visita", "visitas")} e ${plural(simulations, "simulação", "simulações")}.` : "";
 
+/**
+ * Tela Categorias, com duas abas: "Cadastrados" e "Pendentes" (códigos que chegaram em ofertas e ainda não têm cadastro).
+ * Os botões de cadastrar e editar só aparecem para admin; a RPC confere a permissão de novo.
+ * Ao cadastrar, o banco corrige as visitas e simulações que já tinham chegado com o código; o aviso diz quantas foram.
+ */
 function CategoriesPage() {
   const { backofficeUser } = useAuth();
   const isAdmin = backofficeUser?.role?.toLowerCase() === "admin";

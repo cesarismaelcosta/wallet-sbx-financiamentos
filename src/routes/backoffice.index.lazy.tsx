@@ -2,6 +2,7 @@
  * ============================================================================
  * @fileoverview Wallet SBX Financiamentos — Dashboard do Backoffice
  * @route /backoffice
+ * @path src/routes/backoffice.index.lazy.tsx
  *
  * @description
  * Esta página atua como o centro nervoso operacional do Backoffice. Ela carrega,
@@ -150,7 +151,10 @@
  *   get_dashboard_simulations_raw, get_dashboard_visits_raw e get_dashboard_contact_count: o e-mail
  *   do token só vale com public.is_current_user_backoffice() (case when ... then auth.jwt() ->> 'email' end).
  *
+ * [LGPD] Nas duas RPCs de lista, 'document' é document_fingerprint (md5 dos dígitos), só para contar CPFs únicos.
+ *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL das três RPCs igual ao do banco (v104).
  */
 
@@ -405,6 +409,12 @@ function DashboardPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando os filtros mudam
   }, [dateRange, customRange, selectedPartners, selectedProducts, backofficeUser]);
 
+  /**
+   * Busca simulações e visitas do período ao mesmo tempo (get_dashboard_simulations_raw e get_dashboard_visits_raw) e
+   * calcula na tela os cartões, os rankings e as séries por dia.
+   * Parceiro e produto: as simulações já vêm filtradas do banco; as visitas são filtradas aqui, porque a RPC de visitas
+   * só recebe as datas. Os contatos vêm de getUniqueContactCount.
+   */
   async function load() {
     setLoading(true);
     setError(null);

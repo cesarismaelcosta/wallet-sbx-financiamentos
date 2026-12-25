@@ -3,6 +3,7 @@
  * @fileoverview Consulta e Gestão de Rotas / Orchestrator (Backoffice)
  * @module Backoffice/OrchestratorConfigs
  * @route /backoffice/routes
+ * @path src/routes/backoffice.routes.lazy.tsx
  *
  * @description
  * Este módulo atua como o painel central de governança e inspeção das rotas e
@@ -174,6 +175,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: orchestrator_configs com home_offer_filter e offer_query_keyword depois de home_order e com created_by e
  *   updated_by no fim; save_backoffice_orchestrator_config grava os dois (v103).
  * ============================================================================
@@ -386,7 +388,6 @@ function ListInput({ value, onCommit, upper = false }: { value?: string[]; onCom
   );
 }
 
-/** Linhas chave → valores (ex.: tipo de imóvel → %, subcategoria → limites). */
 /** Nome das subcategorias da Superbid usadas nos limites de imóveis (product.subCategory). */
 const SUBCATEGORY_NAMES: Record<string, string> = {
   "*": "Demais subcategorias",
@@ -396,6 +397,7 @@ const SUBCATEGORY_NAMES: Record<string, string> = {
   "11713": "Terrenos",
 };
 
+/** Linhas chave → valores (ex.: tipo de imóvel → %, subcategoria → limites). */
 function RowsBuilder<T extends Record<string, number | string | undefined>>({
   title, keyLabel, columns, value, onChange, addLabel, description, help,
 }: {
@@ -561,6 +563,11 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
   );
 }
 
+/**
+ * [SUB-COMPONENTE DE CONSTRUTOR] Edita um termo de consentimento da rota.
+ * As palavras entre {chaves} no texto viram links: endereço da web, balão de ajuda ou termo oficial do parceiro.
+ * Ao mudar o texto, o link de cada palavra que continua nele é mantido. Não salva: devolve o termo em `onUpdate`.
+ */
 function ConsentItemBuilder({ consent, onUpdate, onRemove }: { consent: DraftConsent; onUpdate: (c: DraftConsent) => void; onRemove: () => void; }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -1269,6 +1276,10 @@ function OrchestratorConfigsBackofficePage() {
 
   useEffect(() => { load(); }, []);
 
+  /**
+   * Duplica uma rota: remove os identificadores do original (`id` e `created_at`) e abre o Editor de Rotas.
+   * Sem `id`, salvar cria uma rota nova; até lá, nada é gravado.
+   */
   const handleDuplicateRoute = (config: OrchestratorRow) => {
     const { id, created_at, ...rest } = config;
     setEditingConfig(rest);
@@ -1336,6 +1347,10 @@ function OrchestratorConfigsBackofficePage() {
   const productsList = useMemo(() => Object.entries(productsMap).map(([id, name]) => ({ id, name })), [productsMap]);
   const categoriesList = useMemo(() => Object.entries(categoriesMap).map(([id, name]) => ({ id, name })), [categoriesMap]);
 
+  /**
+   * Imprime a ficha da rota aberta. Copia a ficha escondida (`printRef`) e os estilos da página para um iframe invisível,
+   * espera meio segundo para os estilos carregarem, abre a impressão e remove o iframe.
+   */
   const handlePrintSheet = () => {
     if (!printRef.current) return;
     const iframe = document.createElement("iframe");

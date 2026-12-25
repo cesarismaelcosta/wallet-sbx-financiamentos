@@ -33,6 +33,7 @@
  *   get_screening_session() -> jsonb { email, name, role } ou { error }
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: assinatura da RPC get_screening_session (atalho do Screening no rodapé) no cabeçalho.
  * 
  * @author César Ismael Pereira da Costa
@@ -272,6 +273,10 @@ function BackofficeLayout() {
     ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`.toUpperCase()
     : (nameParts[0] || "?").slice(0, 2).toUpperCase();
 
+  /**
+   * Helper de renderização de links da barra lateral: ícone e nome, com destaque na página atual.
+   * O clique também fecha o menu do celular.
+   */
   const renderNavItem = (item: { to: string; label: string; icon: LucideIcon }) => {
     const active = pathname === item.to;
     const Icon = item.icon;
@@ -296,6 +301,10 @@ function BackofficeLayout() {
     );
   };
 
+  /**
+   * Template unificado do conteúdo da barra lateral (Sidebar / Drawer Mobile).
+   * Só um grupo do menu fica aberto por vez.
+   */
   const sidebarContent = (
     <div className="flex h-full flex-col bg-sidebar">
       <div className="flex h-16 items-center border-b border-sidebar-border px-5">

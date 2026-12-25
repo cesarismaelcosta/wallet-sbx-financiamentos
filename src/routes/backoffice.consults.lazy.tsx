@@ -2,7 +2,7 @@
  * ============================================================================
  * @fileoverview Monitor de Consultas e Visitas (Backoffice Otimizado)
  * @module Backoffice/Consults
- * @path src/routes/backoffice/consults.lazy.tsx
+ * @path src/routes/backoffice.consults.lazy.tsx
  *
  * =========================================================================
  * 🤖 GEMINI ARCHITECTURE SPECIFICATION: OLAP TEMPORAL DETERMINISM
@@ -244,6 +244,7 @@
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL completo de get_backoffice_consults, igual ao do banco (v105).
  * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho; a RPC get_backoffice_consults deixa de aceitar
  *   service_role (v100).
@@ -472,6 +473,7 @@ function toConsultRow(u: Record<string, unknown>): ConsultRow {
   } as ConsultRow; // montada a partir do JSON da função
 }
 
+/** Tela Consultas e Visitas: totais, lista com filtros, painel de detalhe, Excel e impressão da ficha. */
 function ConsultsPage() {
   const { backofficeUser } = useAuth();
   const isMobile = useIsMobile();
@@ -579,6 +581,11 @@ function ConsultsPage() {
     } as RpcArgs<"get_backoffice_consults">);
   };
 
+  /**
+   * Busca uma página da lista (50 linhas). Pede 51: se a 51ª vier, existe próxima página.
+   * Os filtros e a permissão por parceiro e produto são aplicados no banco (RPC get_backoffice_consults).
+   * A Situação não vai ao banco: é filtrada na tela, só sobre a página carregada.
+   */
   async function load(targetPage: number) {
     if (!backofficeUser) return;
     setLoading(true);
@@ -747,6 +754,10 @@ function ConsultsPage() {
     return { filtered: resultFiltered, totals: t };
   }, [rows, selectedStatus]);
 
+  /**
+   * Exporta para Excel a lista inteira, e não só a página da tela: busca em lotes de 200, com os mesmos filtros da lista.
+   * A Situação é filtrada depois, sobre tudo o que veio. A biblioteca xlsx só é carregada no clique (importação dinâmica).
+   */
   const handleExportExcel = async () => {
     setExporting(true);
     try {
@@ -798,6 +809,10 @@ function ConsultsPage() {
     }
   };
 
+  /**
+   * Imprime a ficha da consulta aberta. Copia a ficha escondida (`printRef`) e os estilos da página para um iframe
+   * temporário, espera meio segundo para os estilos carregarem, abre a impressão e remove o iframe.
+   */
   const handlePrintSheet = () => {
     if (!printRef.current) return;
     const iframe = document.createElement("iframe");

@@ -139,6 +139,7 @@
  * ============================================================================
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 25/12/2026: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  *
  * @author César Ismael Pereira da Costa
@@ -194,11 +195,17 @@ async function callRpc<T = void>(name: string, args: Record<string, unknown>, fa
   if (error) throw new Error(RPC_ERRORS[error.message] || fallback);
   return data as T;
 }
+/** Busca os produtos na RPC get_backoffice_product_types. Se o banco não devolver nada, a lista fica vazia. */
 const fetchProducts = async () =>
   (await callRpc<Product[] | null>("get_backoffice_product_types", {}, "Não foi possível carregar os produtos.")) ?? [];
 
+/** Data e hora no padrão do Brasil (dd/mm/aaaa hh:mm), usada em "Alterado em", no painel de edição. */
 const formatDateTime = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
+/**
+ * Tela Produtos: cadastra um produto ou muda o nome de um que já existe. O código é dado pelo sistema.
+ * Os botões só aparecem para admin; a RPC confere a permissão de novo.
+ */
 function ProductsPage() {
   const { backofficeUser } = useAuth();
   const isAdmin = backofficeUser?.role?.toLowerCase() === "admin";

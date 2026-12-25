@@ -13,6 +13,7 @@
  * do backoffice (FormSheet, padrão dos painéis do Screening).
  *
  * [HISTÓRICO]
+ * - 2026-12-25: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 2026-12-25: passa a ser a única lista; quem recebia pelo cadastro de usuário foi cadastrado aqui.
  *
  * Banco (migração 20261207100000; só admin do backoffice, is_current_user_backoffice_admin):
@@ -60,11 +61,19 @@ export const Route = createLazyFileRoute("/backoffice/screening-alerts")({
 
 type Draft = ScreeningSendSettings & { id?: string; name: string; email: string; note: string; is_active: boolean; last_digest_sent_at?: string | null };
 
+/**
+ * Valores iniciais de "novo destinatário": ativo, envio de segunda a sexta, alertas padrão (defaultEmailAlerts) e
+ * nenhuma busca marcada, que vale como todas.
+ */
 const emptyDraft = (): Draft => ({
   name: "", email: "", note: "", is_active: true,
   email_alerts: defaultEmailAlerts(), search_ids: [], send_days: [1, 2, 3, 4, 5],
 });
 
+/**
+ * Destinatário salvo → campos do painel, trocando o que está vazio no banco por valor vazio de tela.
+ * `last_digest_sent_at` (último envio) é só para mostrar: toPayload não o manda de volta.
+ */
 const toDraft = (r: ScreeningRecipient): Draft => ({
   id: r.id, name: r.name, email: r.email, note: r.note ?? "", is_active: r.is_active,
   email_alerts: r.email_alerts ?? {}, search_ids: r.search_ids ?? [], send_days: r.send_days ?? [],
@@ -82,6 +91,10 @@ const toPayload = (d: Draft): Partial<ScreeningRecipient> => ({
 // [2] TELA
 // =========================================================================
 
+/**
+ * Tela Alertas do Screening: quem recebe o e-mail diário. Os ativos vêm primeiro e, dentro de cada grupo, por nome.
+ * Cadastro e edição são no painel lateral; "Ativar" e "Inativar" gravam direto da lista. Não há exclusão.
+ */
 function ScreeningAlertsPage() {
   const [recipients, setRecipients] = useState<ScreeningRecipient[]>([]);
   const [searches, setSearches] = useState<ScreeningSearchOption[]>([]);

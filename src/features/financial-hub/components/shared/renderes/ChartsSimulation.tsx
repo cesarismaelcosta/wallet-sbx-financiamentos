@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: SimulationCharts (Módulo de Gráficos de Simulação)
+ * @path src/features/financial-hub/components/shared/renderes/ChartsSimulation.tsx
  * 
  * ============================================================================
  * [ARQUITETURA E RESPONSIVIDADE - ZERO-RADIUS & NEUTRAL PURITY]
@@ -16,6 +17,9 @@
  * 3. Margens Dinâmicas (`right`): No desktop, a margem direita do BarChart expande 
  *    para 130px para abrigar valores monetários longos (ex: R$ 2.164.871) sem cortar.
  *    No mobile, encolhe para 60px para otimizar o espaço da tela.
+ *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  */
 
 import { Loader2 } from "lucide-react";
@@ -55,6 +59,10 @@ type DailyPoint = { day: string; count: number };
 /** Indicadores usados aqui (o painel do backoffice manda o objeto completo). */
 type SimChartKpis = { byStatus?: ChartItem[]; byProduct?: ChartItem[]; byPartner?: ChartItem[] };
 
+/**
+ * Gráficos de simulação do Dashboard: evolução por dia e, abaixo, por status, produto e parceiro.
+ * Só desenha: os números chegam prontos da tela do Dashboard.
+ */
 export default function SimulationCharts({
   loading,
   simKpis,

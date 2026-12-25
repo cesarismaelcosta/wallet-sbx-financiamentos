@@ -3,6 +3,7 @@
  * @fileoverview Gerenciamento de Usuários (Backoffice)
  * @module Backoffice/Users
  * @route /backoffice/users
+ * @path src/routes/backoffice.users.lazy.tsx
  *
  * @description
  * Gerencia a interface de administração e RBAC (Role-Based Access Control) dos 
@@ -211,6 +212,7 @@
  *   execute function public.inactivate_user_alerts();
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL completo de get_backoffice_user_history, igual ao do banco (v105).
  * - 25/12/2026: created_by em backoffice_users; inactivate_user_alerts grava updated_by nos alertas do sistema (v103).
  * ============================================================================
@@ -300,6 +302,10 @@ const MANAGE_ERRORS: Record<string, string> = {
   database_error: "Erro ao gravar. Tente novamente.",
 };
 
+/**
+ * Chama a Edge Function manage-backoffice-users, que faz as gravações desta tela. Quem confere a permissão é a função, que
+ * grava com o Service Role, fora do RLS. Em erro HTTP, troca o código que vem na resposta pelo texto de MANAGE_ERRORS.
+ */
 async function callManage(payload: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke("manage-backoffice-users", { body: payload });
   if (error) {
@@ -367,6 +373,10 @@ function UsuariosPage() {
 
   const isAdmin = backofficeUser?.role === "admin";
 
+  /**
+   * Carrega os dados da tela: usuários, domínios permitidos, parceiros e produtos (RPC get_backoffice_users_data) e, pela
+   * Edge Function, os pedidos de acesso. Se os pedidos falharem, a lista de usuários aparece mesmo assim.
+   */
   async function load() {
     setLoading(true);
     
@@ -507,6 +517,10 @@ function UsuariosPage() {
     });
   };
 
+  /**
+   * Cadastra um usuário ou aprova um pedido de acesso: o painel é o mesmo, e `approvingRequest` diz qual dos dois é.
+   * Admin e manager recebem todos os parceiros e produtos ("*"); viewer, só os marcados.
+   */
   async function handleRegister() {
     if (registerData.emailPrefix.includes("@")) {
       toast.error("O prefixo não deve conter o caractere @.");
@@ -612,6 +626,10 @@ function UsuariosPage() {
     }
   }
 
+  /**
+   * Ativa ou desativa um usuário específico. Impede a auto-desativação.
+   * Ao inativar alguém que é o último destinatário ativo dos alertas do sistema, avisa que a pessoa continua recebendo.
+   */
   async function toggleActive(u: BackofficeUserRow) {
     if (backofficeUser?.email?.toLowerCase() === u.email.toLowerCase()) {
       toast.error("Você não pode inativar seu próprio usuário.");
@@ -629,6 +647,10 @@ function UsuariosPage() {
       toast.error(e.message || "Erro ao atualizar status"); }
   }
 
+  /**
+   * Atualiza a role de um usuário via Edge Function. Ao virar admin ou manager, passa a ter todos os parceiros e
+   * produtos ("*"). Ao virar viewer, o pedido não mexe nas permissões que já tinha.
+   */
   async function changeRole(u: BackofficeUserRow, newRole: Role) {
     try {
       const payload: Record<string, unknown> = { action: "set_role", id: u.id, role: newRole };

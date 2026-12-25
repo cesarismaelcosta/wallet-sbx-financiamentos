@@ -53,6 +53,7 @@
  * cadastrado. O salvar grava primeiro o banco e depois os códigos; se um código falhar, o painel fica aberto.
  *
  * [HISTÓRICO]
+ * - 2026-12-25: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 2026-12-24: criada; abas com contador, painel "Associar", created_by e updated_by.
  * - 2026-12-25: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  *
@@ -549,16 +550,35 @@ async function callRpc<T = void>(name: string, args: Record<string, unknown>, fa
   if (error) throw new Error(RPC_ERRORS[error.message] || fallback);
   return data as T;
 }
+/**
+ * Busca tudo o que a tela mostra, em uma chamada só (RPC get_backoffice_financial_institutions): os bancos, os códigos
+ * dos parceiros e a lista de parceiros. Se o banco de dados não devolver nada, a tela abre com as listas vazias.
+ */
 const fetchPage = async () =>
   (await callRpc<PageData | null>("get_backoffice_financial_institutions", {}, "Não foi possível carregar os bancos.")) ?? EMPTY;
 
+/** Final do aviso de sucesso, com quantas simulações foram corrigidas. Vazio quando nenhuma foi. */
 const fixedText = (count: number) => (count > 0 ? ` ${count === 1 ? "1 simulação corrigida" : `${count} simulações corrigidas`}.` : "");
+/** Data e hora no padrão do Brasil (dd/mm/aaaa hh:mm), usada em "Chegou em" e em "Alterado em". */
 const formatDateTime = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+/**
+ * Código do banco como aparece na tela: COMPE com 3 dígitos (ex.: "001"). De 9001 em diante o número é interno nosso,
+ * de banco que não tem COMPE, e por isso aparece "Sem COMPE" no lugar dele.
+ */
 const codeLabel = (id: number) => (id >= FIRST_INTERNAL_ID ? "Sem COMPE" : String(id).padStart(3, "0"));
+/**
+ * Código de parceiro já salvo → linha editável do painel. O `id` diz a saveMappings que é para atualizar, e não criar.
+ * `linked` começa ligado; desligado, o código é separado do banco ao salvar.
+ */
 const toMappingDraft = (m: Mapping): MappingDraft => ({
   key: m.id, id: m.id, partnerId: String(m.partner_id), description: m.description, partnerName: m.partner_name ?? "", linked: true,
 });
 
+/**
+ * Logo do banco na lista. Sem logo, mostra as 3 primeiras letras do nome.
+ * `version` vai no fim do endereço porque o arquivo novo pode ter o mesmo nome do antigo: sem isso, o navegador
+ * continuaria mostrando a imagem guardada no cache.
+ */
 function BankLogo({ url, name, version }: { url: string | null; name: string; version: number }) {
   return (
     <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[6px]">
@@ -587,6 +607,12 @@ function SavedLogo({ url, variant, version }: { url: string; variant: LogoVarian
   );
 }
 
+/**
+ * Tela Bancos, com três abas: cadastrados, pendentes (códigos de parceiro sem banco) e bancos sem logo.
+ * Em pendentes, os ignorados ficam no fim da lista e não entram no contador da aba.
+ * Ao salvar, a ordem é: logo, banco e, por último, os códigos dos parceiros. Se o logo falhar, o cadastro não muda. Se um
+ * código falhar, o banco já está salvo: o painel continua aberto, em edição, só com o que faltou.
+ */
 function FinancialInstitutionsPage() {
   const { backofficeUser } = useAuth();
   const isAdmin = backofficeUser?.role?.toLowerCase() === "admin";

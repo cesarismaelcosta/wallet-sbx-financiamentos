@@ -3,6 +3,7 @@
  * @fileoverview Wallet SBX Financiamentos — Rate limit (Backoffice)
  * @module Backoffice/RateLimit
  * @route /backoffice/rate-limit
+ * @path src/routes/backoffice.rate-limit.lazy.tsx
  *
  * @description
  * Lista os estouros do limite de chamadas de todas as Edge Functions, do site e do
@@ -159,6 +160,7 @@
  * Ao mudar uma RPC: migration nova, SQL e versão atualizados aqui.
  *
  * Histórico da tela:
+ * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 23/12/2026: criada.
  * ============================================================================
  */
@@ -261,6 +263,7 @@ const EVENT_LABEL: Record<string, string> = {
 // HELPERS
 // ============================================================================
 
+/** Separa a data (dd/mm/aa) da hora (com segundos), porque a tela mostra uma em cada linha. */
 function formatDateTime(iso: string) {
   const date = new Date(iso);
   return {
@@ -582,6 +585,11 @@ function IpTransactionsPanel({ block, onClose }: { block: BlockRow | null; onClo
 // ============================================================================
 // TELA
 // ============================================================================
+/**
+ * Tela Rate limit: lista as chamadas barradas por passar do limite. Período, busca e página são resolvidos no banco
+ * (RPC get_backoffice_rate_limit_blocks); trocar o período ou a busca volta para a primeira página.
+ * `reloadKey` só existe para o botão "Atualizar": mudar o número refaz a busca com os mesmos filtros.
+ */
 function RateLimitPage() {
   const [result, setResult] = useState<BlocksResult | null>(null);
   const [loading, setLoading] = useState(true);

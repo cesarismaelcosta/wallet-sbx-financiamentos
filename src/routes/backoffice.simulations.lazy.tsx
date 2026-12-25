@@ -198,7 +198,14 @@
  *     -> table(total, com_condicoes, leads_enviados, pre_aprovadas, volume)
  *   get_backoffice_simulation_details(p_simulation_id uuid) -> jsonb
  *
+ * [LGPD] get_backoffice_simulation_details só devolve registro dentro do escopo (parceiros e produtos) do usuário logado
+ *   e registra quem abriu o detalhe. log_pii_view grava 1 linha em login_history_details por registro aberto (uma vez por
+ *   registro em cada entrada no menu; reabrir no mesmo grupo não duplica): quem, registro, hash do CPF, IP e UA, ligada à
+ *   última página visitada pelo usuário (linha 'page_view' do menu onde ele está). Só cria linha em login_history, com o
+ *   evento 'pii_view', quando não há nenhum 'page_view' da pessoa.
+ *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL de get_backoffice_simulations e get_backoffice_simulation_details igual ao do banco (v104).
  * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
  *
@@ -378,6 +385,7 @@ function filterByStatus(list: SimulationRow[], selectedStatus: string[]): Simula
   return list.filter((r) => selectedStatus.length === 0 || selectedStatus.includes(r.status_types?.name ?? "—"));
 }
 
+/** Tela Simulações: totais, lista com filtros, painel de detalhe, Excel e impressão da ficha. */
 function SimulationsPage() {
   const { backofficeUser } = useAuth();
   const isMobile = useIsMobile();
@@ -459,6 +467,13 @@ function SimulationsPage() {
       p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null
     } as RpcArgs<"get_backoffice_simulations">);
 
+  /**
+   * Busca uma página da lista (50 linhas). Pede 51: se a 51ª vier, existe próxima página.
+   * Busca, parceiro e produto são filtrados no banco (RPC get_backoffice_simulations), que também aplica a permissão.
+   * Usuário viewer sem nenhum parceiro ou produto liberado vê a lista vazia, sem ir ao banco.
+   * Traz junto os nomes de status_types, para as opções do filtro de status.
+   * O filtro Período não entra aqui, porque a RPC não recebe datas: ele só vale para os totais (loadStats).
+   */
   async function load(targetPage: number) {
     setLoading(true);
     try {
@@ -529,8 +544,13 @@ function SimulationsPage() {
     setSelectedStatus((prev) => (prev.includes(status) ? prev.filter((s) => s !== status) : [...prev, status]));
   };
 
+  /** Linhas que aparecem na tela. O filtro de status é local: vale só sobre a página carregada. */
   const filtered = useMemo(() => filterByStatus(rows, selectedStatus), [rows, selectedStatus]);
 
+  /**
+   * Abre o painel na hora, com os dados da linha, e depois completa com a RPC get_backoffice_simulation_details.
+   * O banco só devolve registro dentro do escopo do usuário e registra quem abriu (ver a nota [LGPD] do cabeçalho).
+   */
   async function handleSelectSimulation(row: SimulationRow) {
     setDetailLoading(true);
     setActiveSimulation(row);
@@ -556,6 +576,10 @@ function SimulationsPage() {
     }
   }
 
+  /**
+   * Exporta para Excel a lista inteira, e não só a página da tela: busca em lotes de 200, com os mesmos filtros da lista.
+   * O status é filtrado depois, sobre tudo o que veio. A biblioteca xlsx só é carregada no clique (importação dinâmica).
+   */
   const handleExportExcel = async () => {
     setExporting(true);
     try {
@@ -597,6 +621,10 @@ function SimulationsPage() {
     }
   };
 
+  /**
+   * Imprime a ficha da simulação aberta. Copia a ficha escondida (`printRef`) e os estilos da página para um iframe
+   * temporário, espera meio segundo para os estilos carregarem, abre a impressão e remove o iframe.
+   */
   const handlePrintSheet = () => {
     if (!printRef.current) return;
     const iframe = document.createElement("iframe");

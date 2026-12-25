@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: TrafficCharts (Módulo de Gráficos de Tráfego/Acessos)
+ * @path src/features/financial-hub/components/shared/renderes/ChartsTraffic.tsx
  * 
  * ============================================================================
  * [ARQUITETURA E RESPONSIVIDADE - ZERO-RADIUS & NEUTRAL PURITY]
@@ -13,6 +14,9 @@
  * 3. Neutral Purity: Extinção da paleta roxa, utilizando os tons `neutral-900` 
  *    a `neutral-300` para consistência analítica no painel administrativo.
  * 4. Margens Dinâmicas (`right`): Ajustadas dinamicamente para não cortar labels.
+ *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  */
 
 import { Loader2 } from "lucide-react";
@@ -48,6 +52,10 @@ type DailyPoint = { day: string; count: number };
 /** Indicadores usados aqui (o painel do backoffice manda o objeto completo). */
 type TrafficChartKpis = { bySource?: ChartItem[]; byAction?: ChartItem[]; byProduct?: ChartItem[] };
 
+/**
+ * Gráficos de acesso do Dashboard: evolução por dia e, abaixo, por origem (UTM), ação e produto visitado.
+ * Só desenha: os números chegam prontos da tela do Dashboard.
+ */
 export default function TrafficCharts({
   loading,
   visitKpis,

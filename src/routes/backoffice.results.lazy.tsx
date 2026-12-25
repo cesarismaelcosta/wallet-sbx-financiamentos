@@ -397,6 +397,7 @@
  * grant execute on function public.toggle_backoffice_result_partner_type(varchar, boolean) to authenticated;
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 25/12/2026: alerta por resposta (alert_enabled e alert_action): seção "3. Alerta" no painel, ícone na lista e os
  *   dois campos nas RPCs de leitura, cadastro e edição.
  * - 25/12/2026: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no
@@ -485,13 +486,25 @@ async function callRpc<T = void>(name: string, args: Record<string, unknown>, fa
   if (error) throw new Error(RPC_ERRORS[error.message] || fallback);
   return data as T;
 }
+/**
+ * Busca tudo o que a tela mostra, em uma chamada só (RPC get_backoffice_result_partner_types): as respostas dos parceiros,
+ * os nossos status e a lista de parceiros. Se o banco não devolver nada, a tela abre com as listas vazias.
+ */
 const fetchPage = async () =>
   (await callRpc<PageData | null>("get_backoffice_result_partner_types", {}, "Não foi possível carregar os resultados.")) ?? EMPTY;
 
+/** Final do aviso de sucesso, com quantas simulações foram corrigidas. Vazio quando nenhuma foi. */
 const fixedText = (count: number) => (count > 0 ? ` ${count === 1 ? "1 simulação corrigida" : `${count} simulações corrigidas`}.` : "");
+/** Data e hora no padrão do Brasil (dd/mm/aaaa hh:mm), usada em "Chegou em" e em "Alterado em". */
 const formatDateTime = (iso: string) => new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+/** Nome do status com a etapa entre parênteses, na lista de escolha. Sem etapa, só o nome. */
 const statusLabel = (s: Status) => (s.stage_name ? `${s.name} (${s.stage_name})` : s.name);
 
+/**
+ * Tela Resultados, com duas abas. "Cadastrados": respostas confirmadas e com o nosso status.
+ * "Pendentes": as que ainda não foram confirmadas ou estão sem status; as ignoradas ficam no fim e fora do contador.
+ * Associar um status a uma pendente corrige as simulações que já tinham chegado com ela; o aviso diz quantas foram.
+ */
 function ResultsPage() {
   const { backofficeUser } = useAuth();
   const isAdmin = backofficeUser?.role?.toLowerCase() === "admin";

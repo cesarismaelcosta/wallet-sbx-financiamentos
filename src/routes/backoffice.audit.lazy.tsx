@@ -3,6 +3,7 @@
  * @fileoverview Monitor de Auditoria e Segurança (Backoffice Otimizado)
  * @module Backoffice/Audit
  * @route /backoffice/audit
+ * @path src/routes/backoffice.audit.lazy.tsx
  *
  * @description
  * Torre de controle de logs de acesso e eventos de autenticação. Utiliza paginação
@@ -96,7 +97,12 @@
  *   get_backoffice_simulation_details(p_simulation_id uuid) -> jsonb
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
+ * [LGPD] RPC get_backoffice_access_summary(p_detail_id uuid) -> jsonb: só admin. Lê login_history_details
+ *   (record_type/record_id) e devolve o resumo MASCARADO do registro acessado (mask_document/mask_phone/mask_email),
+ *   usado pelo AccessDetailPanel. Tabela login_history_details: FK login_history_id, RLS admin.
+ *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL de get_backoffice_audit igual ao do banco (v104).
  * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
  */
@@ -193,6 +199,10 @@ function getEventDateTime(row: LoginRow) {
   return Number.isNaN(parsed.getTime()) ? row.created_at : parsed.toISOString();
 }
 
+/**
+ * Transforma o filtro Período em data inicial e final, num lugar só: a lista e os totais usam as mesmas datas.
+ * "all" devolve as duas vazias (sem limite); um número são os últimos N dias até agora.
+ */
 function getPeriodDates(period: string, customRange?: DateRange) {
   if (period === "custom" && customRange?.from && customRange?.to) {
     return { p_from: customRange.from.toISOString(), p_to: customRange.to.toISOString() };
@@ -749,6 +759,22 @@ function StatCard({ label, value, tone = "default", highlight = false }: {
 // =========================================================================
 // [LGPD] PAINEL LATERAL DE ACESSO A DADOS PESSOAIS (evento `pii_view`)
 // =========================================================================
+/** Registro mascarado devolvido por get_backoffice_access_summary (cliente + simulação/consulta). */
+type AccessSummaryRecord = EntityDisplay &
+  SimulationRow & {
+    name?: string | null;
+    offer?: OfferDisplay | null;
+    partner?: string | null;
+    product?: string | null;
+  };
+
+type AccessSummary = {
+  record_type?: string; // "consult" | "simulation"
+  record_id?: string;
+  record?: AccessSummaryRecord;
+  error?: string;
+};
+
 /**
  * @component AccessDetailPanel
  * @description Painel lateral aberto ao clicar numa linha "Acesso a dados pessoais".
@@ -769,22 +795,6 @@ function StatCard({ label, value, tone = "default", highlight = false }: {
  * clicada (row.details) — ex.: a entrada no menu Simulações e as simulações abertas
  * a partir dela (migração 20260930190300).
  */
-/** Registro mascarado devolvido por get_backoffice_access_summary (cliente + simulação/consulta). */
-type AccessSummaryRecord = EntityDisplay &
-  SimulationRow & {
-    name?: string | null;
-    offer?: OfferDisplay | null;
-    partner?: string | null;
-    product?: string | null;
-  };
-
-type AccessSummary = {
-  record_type?: string; // "consult" | "simulation"
-  record_id?: string;
-  record?: AccessSummaryRecord;
-  error?: string;
-};
-
 function AccessDetailPanel({
   row, onClose,
 }: {

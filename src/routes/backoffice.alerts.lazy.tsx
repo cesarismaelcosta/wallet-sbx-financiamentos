@@ -18,6 +18,7 @@
  * usuário (inactivate_user_alerts, SQL em backoffice.users.lazy.tsx) fica com quem inativou o usuário.
  *
  * [HISTÓRICO]
+ * - 2026-12-25: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 2026-12-25: created_by e updated_by na tabela e nas RPCs de gravação (v103).
  * - 2026-12-23: alertas por grupo (coluna alert_categories), edição e painel dos grupos. Antes, a
  *   coluna alert_category era sempre 'ALL' e todos recebiam tudo.
@@ -288,6 +289,7 @@ function GroupAlerts({ group }: { group: AlertGroup }) {
   );
 }
 
+/** [COMPONENTE PRINCIPAL] Tela Alertas do sistema: lista, cadastra, edita, ativa ou inativa e exclui os destinatários. */
 function AlertsPage() {
   const { backofficeUser } = useAuth();
   
@@ -300,6 +302,10 @@ function AlertsPage() {
 
   const isAdmin = backofficeUser?.role === "admin";
 
+  /**
+   * Busca os destinatários na RPC get_backoffice_alerts, dos mais recentes para os mais antigos.
+   * Quem não é admin recebe a lista vazia do banco.
+   */
   async function load() {
     setLoading(true);
     // ✨ [ZERO-TRUST]: Leitura via RPC
@@ -345,6 +351,7 @@ function AlertsPage() {
     }
   }
 
+  /** Altera o status (is_active) de um destinatário, interrompendo ou retomando o recebimento dos e-mails de alerta. */
   async function toggleActive(r: AlertRecipientRow) {
     try {
       await callRpc("toggle_backoffice_alert", { p_id: r.id, p_active: !r.is_active }, "Erro ao atualizar status.");
@@ -355,6 +362,7 @@ function AlertsPage() {
     }
   }
 
+  /** Exclui o destinatário de vez (Hard Delete), depois de pedir confirmação. Para só parar o envio, usar "Inativar". */
   async function handleDelete(id: string) {
     if (!confirm("Tem certeza que deseja excluir este destinatário?")) return;
     try {
