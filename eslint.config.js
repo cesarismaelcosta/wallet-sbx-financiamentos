@@ -27,6 +27,25 @@ export default tseslint.config(
       // Regras que o ESLint 10 passou a ligar sozinho; desligadas para manter o mesmo critério.
       "no-useless-assignment": "off",
       "preserve-caught-error": "off",
+      // [SECURITY - Zero LocalStorage]: tokens e telemetria nunca persistem em disco.
+      // Use @/services/session (Cookie HttpOnly em PROD / sessionStorage em DEV).
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "localStorage",
+          message:
+            "Zero LocalStorage: use @/services/session (Cookie HttpOnly em PROD / sessionStorage em DEV).",
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "window",
+          property: "localStorage",
+          message:
+            "Zero LocalStorage: use @/services/session (Cookie HttpOnly em PROD / sessionStorage em DEV).",
+        },
+      ],
     },
   },
   eslintPluginPrettier,
