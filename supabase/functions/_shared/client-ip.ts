@@ -1,5 +1,7 @@
 /**
- * @file _shared/client-ip.ts
+ * @fileoverview IP do cliente — IP real de quem usa o site, assinado nas chamadas entre funções
+ * @path supabase/functions/_shared/client-ip.ts
+ *
  * @description IP real do usuário em chamadas internas (function → function).
  *
  * [F7/F22/F40]: quando `financial-gateway-gate` e `sbx-auth` chamam o
@@ -15,6 +17,9 @@
  *
  * Segredo: `SIGNING_SECRET` (ver `signing-secret.ts`), com prefixo de
  * domínio próprio para não colidir com outros usos da mesma chave.
+ *
+ * Histórico:
+ * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
 import { getSigningSecret } from "./signing-secret.ts";

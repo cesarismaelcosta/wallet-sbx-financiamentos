@@ -16,6 +16,9 @@
  * 3. Selo de Ambiente Protegido: Retorna o `environment` blindado dentro do token, 
  *    impedindo adulterações por query params.
  *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v111). Nada muda no funcionamento.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  * @version 4.2.0 (Chave pública não é sessão, reconhecida pelo conteúdo)
@@ -39,6 +42,13 @@ export interface AuthContext {
   environment: "staging" | "production";
 }
 
+/**
+ * Valida a sessão do usuário pelo token enviado na requisição, só pela assinatura (não consulta o banco).
+ *
+ * @param req - Objeto de requisição HTTP original.
+ * @returns Token de sessão, usuário e ambiente, lidos de dentro do token.
+ * @throws {Error} UNAUTHORIZED (sem token) ou SESSION_EXPIRED (token inválido ou vencido), no começo da mensagem.
+ */
 export async function validateRequest(req: Request): Promise<AuthContext> {
   // -----------------------------------------------------------------------
   // FASE 1: EXTRAÇÃO HÍBRIDA DO TOKEN DE SESSÃO

@@ -9,13 +9,16 @@
  *
  * [MUDANÇAS ARQUITETURAIS - REFATORAÇÃO DE PERFORMANCE (Thin Payload)]:
  * 1. {I/O Free}: O Gatekeeper NÃO faz mais chamadas de rede (Fetch Upstream).
- * 2. {Strict Ownership}: A validação foca no cruzamento do JWT contra as 
+ * 2. {Strict Ownership}: A validação foca no cruzamento do JWT contra as
  *    entidades já materializadas pela hidratação no servidor.
  *
  * [CORREÇÕES v6.1.0]:
- * 1. {mode: "verify" | "link"}: `validateSimulationIntegrity` ganhou modo 
+ * 1. {mode: "verify" | "link"}: `validateSimulationIntegrity` ganhou modo
  *    tolerante a consistência eventual para o primeiro vínculo da oferta.
  * 2. {Skip vazio}: Otimização Fast Path para requisições vazias.
+ *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v111). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
@@ -81,12 +84,27 @@ export function validateOfferAccess(args: {
 
 export type IntegrityMode = "verify" | "link";
 
+/**
+ * @function validateSimulationIntegrity
+ * @description Gatekeeper Financeiro (Autônomo).
+ *               Garante que a simulação manipulada no payload pertence à jornada.
+ *               - Cenário A (Simulação Nova): Cruza payload contra a Visita (visits).
+ *               - Cenário B (Reuso): Cruza payload contra a Simulação (simulation_offers).
+ *               Sem simulação, cliente nem oferta no payload, não há o que cruzar e a validação é dispensada.
+ *
+ * @param {SupabaseClient} supabase - Cliente do Supabase (Service Role).
+ * @param {string} visitId - ID obrigatório da visita atual.
+ * @param {Object} payload - Objeto com { simulation_id, entity_id, offer_id }.
+ * @param {IntegrityMode} mode - "verify" recusa oferta que não está ligada à visita ou à simulação; "link" aceita,
+ *        porque a oferta pode ainda estar sendo gravada.
+ * @throws {Error} - Lança INVALID_RELATIONSHIP em caso de fraude, ou VISIT_NOT_FOUND se a visita não existir.
+ */
 export async function validateSimulationIntegrity(
   supabase: SupabaseClient,
   visitId: string,
   payload: {
     simulation_id?: string | null;
-    entity_id: string; 
+    entity_id: string;
     offer_id?: string | null;
   },
   mode: IntegrityMode = "verify",
@@ -128,7 +146,7 @@ export async function validateSimulationIntegrity(
         }
       }
     }
-    return; 
+    return;
   }
 
   debugLog(`[Gatekeeper] Simulação Existente [${simulation_id}] (mode=${mode}). Validando escudo Cross-Tampering.`);
@@ -137,7 +155,7 @@ export async function validateSimulationIntegrity(
     .from('simulations')
     .select('id, visit_id, entity_id, simulation_offers(offer_id)')
     .eq('id', simulation_id)
-    .eq('visit_id', visitId) 
+    .eq('visit_id', visitId)
     .single();
 
   if (simError || !sim) {

@@ -1,5 +1,6 @@
 /**
  * @fileoverview Registro Central de Contratos de Borda (Perimeter Contract Registry)
+ * @path supabase/functions/_shared/registry.ts
  * @module _shared/registry
  *
  * ============================================================================
@@ -167,6 +168,9 @@
  *   nunca enviam `Origin`. Por isso `notification-dispatcher` usa
  *   `origin: 'self'` como camada extra, mas depende de `requiresHmac` para a
  *   proteção real.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro

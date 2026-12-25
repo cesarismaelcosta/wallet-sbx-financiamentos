@@ -27,6 +27,7 @@
  *
  * [HISTÓRICO]
  * - 2026-12-25: só `screening_recipients`; sai o tipo "usuário" (rodapé, agrupamento e envio marcado).
+ * - 2026-12-25: comentários nas funções que não tinham (v111). Nada muda no funcionamento.
  *
  * -------------------------------------------------------------------------
  * [BANCO] só db_edge_worker e service_role executam
@@ -244,6 +245,7 @@ const MISSING: Record<string, string> = {
 // [2] HTML
 // =========================================================================
 
+/** Texto seguro para o HTML do e-mail: os dados do lote vêm da Superbid e nunca entram como código. */
 const esc = (value: unknown): string =>
   String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -252,9 +254,11 @@ const esc = (value: unknown): string =>
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 
+/** Valor em reais; sem valor, "—". */
 const money = (v: number | null) =>
   v === null || v === undefined ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
+/** Data e hora em Brasília (DD/MM HH:MM); vazia ou inválida = texto vazio. */
 const dateBr = (iso: string | null) => {
   if (!iso) return "";
   const d = new Date(iso);
@@ -295,6 +299,7 @@ function superbidUrl(card: DigestCard): string {
 
 /** Só fotos https do servidor de imagens da Superbid entram no e-mail (a URL vem do lote). */
 const PHOTO_HOST = "ms.sbwebservices.net";
+/** URL da foto, se for https e do servidor de imagens da Superbid; senão, `null` (o card sai sem foto). */
 function safePhoto(url: string | null): string | null {
   try {
     const u = new URL(url || "");
@@ -304,7 +309,9 @@ function safePhoto(url: string | null): string | null {
   }
 }
 
+/** Quilometragem com ponto de milhar ("85.000 km"); sem valor ou zero = vazio. */
 const km = (v: number | null) => (v ? `${Number(v).toLocaleString("pt-BR")} km` : "");
+/** Distância até a capital do estado: menos de 1 km = "Capital"; sem valor = vazio. */
 const distance = (v: number | null) =>
   v === null || v === undefined ? "" : Number(v) < 1 ? "Capital" : `${Number(v).toLocaleString("pt-BR")} km da capital`;
 
@@ -322,11 +329,17 @@ function fipeLine(card: DigestCard): string {
   return `<div>FIPE pendente</div>`;
 }
 
+/** Uma linha do card. Sem conteúdo, não gera a linha. Recebe HTML: o texto já deve ter passado por `esc`. */
 const line = (html: string, style = "") => (html ? `<div style="margin-top:2px;${style}">${html}</div>` : "");
 
 /** Nome do lote em até 3 linhas do card: tira pontuação do fim e corta na palavra com "..." (o Gmail não aceita line-clamp). */
 const TITLE_MAX = 75;
+/** Tira espaço e pontuação soltos no fim do nome do lote. */
 const trimTitleEnd = (t: string) => t.trim().replace(/[\s,;:.\-–(]+$/, "");
+/**
+ * Nome do lote com até 75 letras (`TITLE_MAX`), cortado no fim de uma palavra e com "...". Sem nome,
+ * "Produto sem descrição".
+ */
 function cardTitle(title: string | null): string {
   const s = trimTitleEnd((title || "Produto sem descrição").replace(/\s+/g, " "));
   if (s.length <= TITLE_MAX) return s;
@@ -389,6 +402,7 @@ function cardsGrid(cards: DigestCard[]): string {
   return `<div style="margin-top:8px">${cards.map((c) => cardHtml(c)).join("")}</div>`;
 }
 
+/** Título de um grupo de lotes no e-mail. */
 const h4 = (text: string) =>
   `<h4 class="gh" style="margin:22px 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#171717">${esc(text)}</h4>`;
 
@@ -440,6 +454,7 @@ ${body}
 </table></td></tr></table></body></html>`;
 }
 
+/** Parágrafo de texto do e-mail. */
 const para = (text: string) => `<p style="font-size:15px;line-height:1.6;color:#525252;margin:0 0 10px;">${esc(text)}</p>`;
 
 /** Busca que não terminou (status diferente de success). */

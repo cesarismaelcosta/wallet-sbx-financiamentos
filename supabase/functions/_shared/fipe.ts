@@ -19,6 +19,9 @@
  *   not_found = sem marca/modelo/ano na FIPE (ex.: semirreboque, que a FIPE não cobre).
  * Não lança: erro de rede vira `not_found` com o motivo `source_unavailable`.
  *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v111). Nada muda no funcionamento.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -74,6 +77,7 @@ const BRAND_ALIASES: Record<string, string[]> = {
 // =========================================================================
 
 // "×" (sinal de vezes, usado na FIPE em "4×2") vira "X"
+/** Texto sem acento e em maiúsculas, para comparar o título do lote com os nomes da FIPE. */
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/×/g, "x").toUpperCase();
 
 /** Tração (4X2, 4X4, 6X2, 6X4, 8X2…) do texto, ou null. */
@@ -81,6 +85,7 @@ const traction = (s: string): string | null => {
   const m = /(^|[^0-9])([2-8])\s*X\s*([2-8])(?![0-9])/.exec(norm(s));
   return m ? `${m[2]}X${m[3]}` : null;
 };
+/** Só letras e números, sem espaço nem pontuação: "11-180", "11.180" e "11180" ficam iguais. */
 const flat = (s: string) => norm(s).replace(/[^A-Z0-9]/g, "");
 
 /** Marca do título e as palavras do modelo logo depois dela. */
@@ -104,6 +109,10 @@ function parseTitle(title: string): { brandKey: string; tokens: string[] } | nul
 
 const cache = new Map<string, { at: number; value: unknown }>();
 
+/**
+ * Chama a fonte e devolve o JSON, com espera de até 8 s. Resposta com erro HTTP vira exceção.
+ * `cacheable`: guarda a resposta por 24 h na memória da função, para gastar menos do limite diário da API.
+ */
 async function getJson(url: string, init?: RequestInit, cacheable = false): Promise<unknown> {
   if (cacheable) {
     const hit = cache.get(url + (init?.body ?? ""));
@@ -143,6 +152,7 @@ const parallelum: Source = {
 /** Site oficial: POST de formulário; precisa do código da tabela do mês. */
 const FIPE_TYPE: Record<FipeVehicleType, string> = { cars: "1", trucks: "3" };
 const FIPE_TYPE_NAME: Record<FipeVehicleType, string> = { cars: "carro", trucks: "caminhao" };
+/** Consulta do site oficial da FIPE, no formato que a página dele envia. Fica em memória, salvo `cacheable` = false. */
 async function fipePost(path: string, body: Record<string, string>, cacheable = true): Promise<unknown> {
   return await getJson(`${FIPE_SITE}/${path}`, {
     method: "POST",
@@ -150,6 +160,7 @@ async function fipePost(path: string, body: Record<string, string>, cacheable = 
     body: new URLSearchParams(body).toString(),
   }, cacheable);
 }
+/** Código da tabela mais recente, a primeira da lista do site. Todas as consultas do site pedem esse código. */
 async function fipeTable(): Promise<string> {
   const list = (await fipePost("ConsultarTabelaDeReferencia", {})) as { Codigo: number }[];
   return String(list[0].Codigo);
@@ -190,6 +201,12 @@ const fipeSite: Source = {
 // [4] BUSCA
 // =========================================================================
 
+/**
+ * Busca o lote pelo título em uma fonte: acha a marca, os modelos com o nome parecido e, entre eles, os do ano.
+ * Um candidato = `found`; vários = `options`; nenhum = `not_found`, com o motivo (marca, modelo ou ano).
+ * Os modelos são testados do mais parecido para o menos (até 8), porque o mais parecido pode não ter o ano do lote.
+ * Erro de rede não é tratado aqui: sobe para `lookupFipe`, que tenta a outra fonte.
+ */
 async function lookupWith(src: Source, type: FipeVehicleType, title: string, year: number, description = ""): Promise<FipeLookup> {
   const base = { source: src.name, brand: null, search: null, candidates: [] as FipeCandidate[] };
   const parsed = parseTitle(title);
@@ -312,6 +329,7 @@ export async function lookupFipeByCode(type: FipeVehicleType, code: string, year
   return null;
 }
 
+/** A outra tabela da FIPE (carros ↔ caminhões), tentada quando o lote não está na primeira. */
 const otherType = (t: FipeVehicleType): FipeVehicleType => (t === "cars" ? "trucks" : "cars");
 
 /**

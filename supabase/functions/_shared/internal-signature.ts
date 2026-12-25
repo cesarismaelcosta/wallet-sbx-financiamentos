@@ -1,5 +1,7 @@
 /**
- * @file _shared/internal-signature.ts
+ * @fileoverview Assinatura interna — assina e confere chamadas de uma Edge Function para outra
+ * @path supabase/functions/_shared/internal-signature.ts
+ *
  * @description Assinatura de chamadas internas entre Edge Functions (function -> function).
  *
  * Usa a mesma chave das outras assinaturas internas (`SIGNING_SECRET`, ver `signing-secret.ts`),
@@ -11,6 +13,9 @@
  * - Validade de 60 s (mesma folga do IP assinado em `client-ip.ts`).
  * Cabeçalhos: `x-internal-ts` e `x-internal-sig`. Nenhum segredo trafega.
  * Nunca registrar a assinatura nem a chave em log.
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho completo e comentários nas funções que não tinham (v111). Nada muda no funcionamento.
  */
 
 import { getSigningSecret } from "./signing-secret.ts";
@@ -21,16 +26,22 @@ export type InternalScope = "notify";
 const VERSION = "v1";
 const TOLERANCE_SECONDS = 60;
 
+/** Bytes em texto hexadecimal, o formato em que a assinatura vai no cabeçalho. */
 function toHex(buffer: ArrayBuffer): string {
   return Array.from(new Uint8Array(buffer))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 }
 
+/** Resumo SHA-256 do corpo. É ele que entra na mensagem assinada, no lugar do corpo inteiro. */
 async function sha256Hex(text: string): Promise<string> {
   return toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 }
 
+/**
+ * Assina a mensagem com o `SIGNING_SECRET` (HMAC-SHA256).
+ * Sem o secret, devolve `null`: quem envia para com erro e quem recebe recusa a chamada.
+ */
 async function hmacHex(message: string): Promise<string | null> {
   const secret = getSigningSecret();
   if (!secret) return null;
@@ -44,6 +55,10 @@ async function hmacHex(message: string): Promise<string | null> {
   return toHex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message)));
 }
 
+/**
+ * Compara as duas assinaturas até o fim, sem parar na primeira diferença: o tempo de resposta
+ * não ajuda ninguém a adivinhar a assinatura certa.
+ */
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -51,6 +66,7 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/** Monta a mensagem assinada. Quem envia e quem recebe usam esta mesma função, para o formato nunca divergir. */
 async function messageFor(scope: InternalScope, ts: string, body: string): Promise<string> {
   return `${scope}:${VERSION}|${ts}|${await sha256Hex(body)}`;
 }

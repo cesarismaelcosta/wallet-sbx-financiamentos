@@ -1,5 +1,6 @@
 /**
  * @fileoverview INFRAESTRUTURA DE DADOS (sbX Core)
+ * @path supabase/functions/_shared/infrastructure.ts
  * ============================================================================
  * Módulo de Telemetria e Captura de Ambiente.
  * ============================================================================
@@ -22,6 +23,9 @@
  *    `x-forwarded-*`); país, estado e cidade vêm do item 3. Sem resposta do serviço, gravam "N/A".
  *    No BANCO (PostgREST, ex.: RPC `log_access_event` chamada pelo navegador) o `cf-ipcountry` chega
  *    e o país é gravado na hora; o teste de 2026-09-17 citado abaixo foi feito lá, não nas funções.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Claude

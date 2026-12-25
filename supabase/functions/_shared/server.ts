@@ -1,5 +1,6 @@
 /**
  * @fileoverview Interceptador Global de Borda (Middleware de Segurança & Gateway)
+ * @path supabase/functions/_shared/server.ts
  * @module _shared/server
  *
  * ============================================================================
@@ -64,6 +65,9 @@
  * continua sendo passado, mas fica com `auth`/`rawBody` ausentes, e o
  * handler simplesmente não declara o segundo parâmetro — chamar uma função
  * JS com um argumento a mais do que ela declara é inofensivo.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
 import { FUNCTION_CONFIGS } from "./registry.ts";

@@ -1,4 +1,7 @@
 /**
+ * @fileoverview Banco — conexão direta com o Postgres pelo usuário `db_edge_worker`, compartilhada pelas funções
+ * @path supabase/functions/_shared/db.ts
+ *
  * SETUP DE INFRAESTRUTURA (uma vez por ambiente; passo a passo completo no "Roteiro de um
  * ambiente novo" da Ajuda do Sandbox, itens 1 e 1.1):
  *
@@ -78,6 +81,9 @@
  *
  * -- Rotação de senha (ex: exposição acidental): passo 3.1 (c) + (d) -- os
  * -- dois lados (ALTER ROLE e secret) precisam ficar sincronizados.
+ *
+ * Histórico:
+ * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
 // 🛡️ [SBXW-31 FIX]: versão fixa (era sem versão — resolvia sempre para a

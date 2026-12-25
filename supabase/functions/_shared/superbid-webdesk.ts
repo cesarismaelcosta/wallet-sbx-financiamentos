@@ -18,6 +18,9 @@
  * (codigofipe = FIPE encontrada no Screening); desligar grava só aceitafinanciamento = Não.
  * - Sair: `logout` encerra a sessão no Keycloak (POST /logout com o refresh token).
  *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v111). Nada muda no funcionamento.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -81,6 +84,10 @@ export async function refreshToken(env: SuperbidEnv, refresh: string) {
   return await tokenRequest(env, { grant_type: "refresh_token", refresh_token: refresh });
 }
 
+/**
+ * Pede o token ao login da Superbid (Keycloak); serve para o primeiro token e para a renovação.
+ * Recusa ou resposta sem token vira o erro `superbid_login_failed` (401). O token não é gravado.
+ */
 async function tokenRequest(env: SuperbidEnv, params: Record<string, string>) {
   const res = await fetch(`${SUPERBID_URLS[env].sso}/token`, {
     method: "POST",
@@ -118,6 +125,7 @@ export async function fetchOffer(env: SuperbidEnv, offerId: number) {
   };
 }
 
+/** Cabeçalhos das chamadas ao Webdesk: o token da pessoa e o `agent` que o próprio Webdesk envia. */
 function webdeskHeaders(token: string) {
   return { Authorization: `Bearer ${token}`, Accept: "*/*", "Content-Type": "application/json", agent: "webdesk-inventory" };
 }

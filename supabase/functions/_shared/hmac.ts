@@ -1,5 +1,6 @@
 /**
  * @fileoverview Assinatura dos jobs do cron (HMAC, sem segredo em texto)
+ * @path supabase/functions/_shared/hmac.ts
  * @module _shared/hmac
  *
  * ============================================================================
@@ -30,6 +31,9 @@
  * Quem usa: `notification-dispatcher`, `log-access` e `screening-daily`
  * (pelo wrapper `withSecurity`, `requiresHmac` em `registry.ts`), e a
  * continuação do screening (`signCronCall` em `screening-run.ts`).
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
  * @version 2.0.0

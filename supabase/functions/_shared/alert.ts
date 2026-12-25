@@ -1,4 +1,7 @@
 /**
+ * @fileoverview Alertas técnicos — monta o e-mail e grava na fila para os destinatários do grupo do alerta
+ * @path supabase/functions/_shared/alert.ts
+ *
  * =========================================================================
  * UTILITY: CENTRALIZED SYSTEM ALERTS
  * =========================================================================
@@ -26,6 +29,9 @@
  * rodam do mesmo lado do servidor — o que exigia um segredo estático só
  * pra essa travessia de rede desnecessária. Isso foi eliminado: quem roda
  * em processo (as engines) chama a função direto.
+ *
+ * Histórico:
+ * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
 import { debugLog } from "./logger.ts";

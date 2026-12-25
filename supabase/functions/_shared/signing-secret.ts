@@ -1,5 +1,7 @@
 /**
- * @file _shared/signing-secret.ts
+ * @fileoverview Chave de assinatura — lê o secret `SIGNING_SECRET`, usado nas assinaturas internas
+ * @path supabase/functions/_shared/signing-secret.ts
+ *
  * @description Chave única das assinaturas internas das Edge Functions.
  *
  * Uma chave só, com um prefixo (domínio) diferente para cada uso, para uma assinatura nunca valer
@@ -13,6 +15,9 @@
  * ANTES de publicar as funções: sem ele, `s2s.ts` derruba a função no boot (fail-closed).
  * Trocar o valor desloga todo mundo e invalida as visitas anônimas em andamento.
  * Nunca registrar o valor em log.
+ *
+ * Histórico:
+ * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
 /** Nome do secret das assinaturas internas. */

@@ -1,4 +1,16 @@
 /**
+ * @fileoverview Tipos compartilhados — formatos de dados usados por mais de uma Edge Function
+ * @path supabase/functions/_shared/types.ts
+ *
+ * Origem da visita, cliente, lote, visita (orchestrator), simulação, consentimento e o que o login devolve.
+ * Além dos tipos, guarda os números das etapas (`STAGE`), dos status (`STATUS`) e a etapa de cada status
+ * (`STAGE_OF_STATUS`), que repetem os ids das tabelas do banco.
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho do arquivo (v111). Nada muda no funcionamento.
+ */
+
+/**
  * @interface OriginDetails
  * @description Padronização dos dados de infraestrutura e origem (Origin-Tracing).
  */

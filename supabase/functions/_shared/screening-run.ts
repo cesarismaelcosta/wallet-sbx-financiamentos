@@ -867,6 +867,7 @@
  * - 25/12/2026: SQL de save_screening_offers e get_screening_exclusion_reasons igual ao do banco (v104).
  * - 25/12/2026: screening_runs com mode depois de trigger_type e progress antes de counts; só a ordem das colunas (v103).
  * - 25/12/2026: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
+ * - 25/12/2026: volta do comentário antigo de `buildSavePayload` (v111). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -1145,6 +1146,7 @@ function eventChannel(raw: RawOffer): { ids: number[]; names: string[] } {
   return { ids, names };
 }
 
+/** Dados do lote para `save_screening_offers` (o banco decide situação e motivos). */
 function buildSavePayload(raw: RawOffer, hasKeyword: boolean, alertTerms: string[]): Record<string, unknown> {
   const groups = raw.product?.template?.groups || [];
   const description = raw.offerDescription?.offerDescription || raw.product?.shortDesc || "";

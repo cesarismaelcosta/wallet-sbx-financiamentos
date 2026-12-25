@@ -48,6 +48,7 @@
  *   criado uma vez; regra de nunca bloquear escrita aqui.
  * - 25/12/2026: alerta ligado por resposta na tela Resultados (`alertPartnerResult`), no lugar dos dois alertas da
  *   Fandi que estavam no código.
+ * - 25/12/2026: comentário na função `toResult` (v111). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -83,6 +84,10 @@ export const partnerResultText = (value: unknown): string =>
     .slice(0, 500)
     .trim();
 
+/**
+ * Linha do banco no formato usado no código. O status vira número (o banco pode devolver texto) e continua vazio
+ * quando a linha não tem status.
+ */
 const toResult = (row: ResultRow): PartnerResult => ({
   id: row.id, status_id: row.status_id == null ? null : Number(row.status_id), is_confirmed: row.is_confirmed === true,
   alert_enabled: row.alert_enabled === true, alert_action: row.alert_action ?? null,

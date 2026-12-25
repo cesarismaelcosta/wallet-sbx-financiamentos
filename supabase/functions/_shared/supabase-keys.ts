@@ -1,5 +1,7 @@
 /**
- * @file _shared/supabase-keys.ts
+ * @fileoverview Chaves da Supabase — lê a chave secreta e a pública (formato novo) nas Edge Functions
+ * @path supabase/functions/_shared/supabase-keys.ts
+ *
  * @description Chaves de API da Supabase usadas pelas Edge Functions (formato novo) [2026-12-17].
  *
  * A Supabase coloca sozinha, em toda Edge Function, dois secrets com as chaves novas:
@@ -17,6 +19,9 @@
  * painel em Settings → API Keys.
  * Nunca registrar o valor em log nem enviar ao navegador (a secreta ignora o RLS).
  * A chave nova não é JWT: entre funções vai no cabeçalho `apikey`, nunca como `Authorization: Bearer`.
+ *
+ * Histórico:
+ * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
 /** Nome do secret com as chaves secretas (JSON). */

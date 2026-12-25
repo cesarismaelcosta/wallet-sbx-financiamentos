@@ -37,6 +37,9 @@
  * ida ao banco. Nenhuma mudança de assinatura, contrato de retorno ou nos
  * chamadores desta função.
  *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v111). Nada muda no funcionamento.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  * @version 2.0.0
@@ -105,6 +108,11 @@ export function isPrivateEventBlocked(rules: JourneyRules | null | undefined, is
   return isPrivateEvent === true && rules?.allow_private_events === false;
 }
 
+/**
+ * @description Resolve a configuração ativa da jornada por ordem de especificidade.
+ * NUNCA lança: devolve `EMPTY_CONFIG` quando não há match ou a consulta falha, deixando a decisão
+ * de "bloquear ou seguir" para o chamador.
+ */
 export async function resolveOrchestratorConfigs(args: {
   supabase: SupabaseClient;
   eventId?: string | number | null;
