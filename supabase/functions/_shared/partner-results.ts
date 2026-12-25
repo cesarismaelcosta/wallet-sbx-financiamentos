@@ -11,8 +11,14 @@
  * - Cadastrado (`is_confirmed` true, com status): é o status que vale.
  * - Ignorado (`is_confirmed` true, sem status): não conta para o status e não gera alerta.
  *
- * [RESPOSTA NOVA]: cria a linha pendente e manda um alerta (`bank_status_unmapped`), uma vez por resposta. Na
- * tela /backoffice/results, aba Pendentes, o admin associa o status e as simulações que esperavam são corrigidas.
+ * [RESPOSTA NOVA]: cria a linha pendente e manda um alerta (`bank_status_unmapped`). No máximo um alerta por hora
+ * por parceiro (`claim_rate_limit_alert`, vale para todas as instâncias, como em `_shared/rate-limit.ts`): mensagem
+ * com parte variável (número, valor, data) vira linha nova a cada vez, e sem limite seria um e-mail por mensagem.
+ * As que chegam na mesma hora ficam na aba Pendentes da tela /backoffice/results, onde o admin associa o status e
+ * as simulações que esperavam são corrigidas.
+ *
+ * [NUNCA BLOQUEIA]: quem chama trata a falha e grava sem a resposta (`result_partner_id` vazio, status do código),
+ * mesma regra de `financial-institutions.ts` e `category-types.ts`.
  *
  * [APROVAÇÃO NÃO VEM DO TEXTO]: Pré-aprovado e Com ofertas saem do campo de aprovação do parceiro. A tabela não
  * transforma uma recusa em aprovação nem o contrário (`statusFromTable`); a mesma regra está na RPC
@@ -29,9 +35,16 @@
  * [BANCO] SQL completo no topo de `src/routes/backoffice.results.lazy.tsx`
  *   result_partner_types (id, partner_id, status_id, description, result_id, is_confirmed, created_at, updated_at,
  *     created_by, updated_by); único por partner_id + description. Aqui só SELECT e INSERT (db_edge_worker).
+ *   O alerta usa o cliente de serviço do módulo, criado uma vez.
+ *
+ * Histórico:
+ * - 24/12/2026: criação (resposta nova vira linha pendente, com alerta).
+ * - 25/12/2026: limite do alerta com `claim_rate_limit_alert` (um por hora por parceiro); cliente de serviço criado
+ *   uma vez; regra de nunca bloquear escrita aqui.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
+ * @version 1.1.0 (mesmo padrão dos outros de-paras)
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -108,23 +121,34 @@ export async function findOrCreatePartnerResult(
   });
 }
 
-/** E-mail de resposta nova (uma vez por resposta: só quem cria a linha avisa). Falha aqui não muda nada. */
+/** Cliente de serviço do alerta, criado uma vez (mesmo padrão de `_shared/rate-limit.ts`). */
+const alertClient = (() => {
+  try {
+    return createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), { auth: { persistSession: false } });
+  } catch {
+    return null;
+  }
+})();
+
+/** E-mail de resposta nova: no máximo um por hora por parceiro, em todas as instâncias. Falha aqui não muda nada. */
 export async function alertNewPartnerResults(
   partnerId: number,
   descriptions: string[],
   context: { simulationId?: string | null; visitId?: string | null } = {},
 ): Promise<void> {
-  if (descriptions.length === 0) return;
+  if (descriptions.length === 0 || !alertClient) return;
   try {
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
-    const { data: partner } = await supabase.from("partners").select("name").eq("id", partnerId).maybeSingle();
-    await sendSystemAlert(supabase, {
+    const { data: claimed, error } = await alertClient.rpc("claim_rate_limit_alert", { p_bucket_key: `bank_status_unmapped:${partnerId}` });
+    if (error) throw error;
+    if (claimed !== true) return;
+    const { data: partner } = await alertClient.from("partners").select("name").eq("id", partnerId).maybeSingle();
+    await sendSystemAlert(alertClient, {
       alert: "bank_status_unmapped",
       context: "partner-results: RESULTADO_A_ASSOCIAR",
       subject: "Alerta: resposta de parceiro a associar ⚠️",
       message: `O parceiro ${partner?.name ?? partnerId} mandou uma resposta que ainda não está associada a um status nosso: ${descriptions.map(partnerResultText).join("; ")}.
 
-O que fazer: no backoffice, abra Configuração › Resultados, aba "Pendentes", clique em Associar e escolha o status. As simulações que já chegaram são corrigidas na hora.`,
+O que fazer: no backoffice, abra Configuração › Resultados, aba "Pendentes", clique em Associar e escolha o status. As simulações que já chegaram são corrigidas na hora. Respostas novas da próxima hora não geram outro e-mail: confira a aba Pendentes.`,
       simulationId: context.simulationId ?? null,
       visitId: context.visitId ?? null,
     });

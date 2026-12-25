@@ -42,6 +42,9 @@
  * --- AMBIENTE ---
  * orchestrator_configs.integration_details.partner_environment: "staging" | "production"
  * (ausente = production). O token da secret FLOWCREDI_API_KEY precisa ser do mesmo ambiente.
+ *
+ * --- HISTÓRICO ---
+ * - 25/12/2026: `loadInstitutions` chama `resolveInstitutions` sem o cliente (o módulo cria o seu).
  */
 
 import { Consultation, Entity, SimulationPayload, JourneyRules } from "../_shared/types.ts";
@@ -514,8 +517,7 @@ const normBank = normalizeInstitution;
  */
 function loadInstitutions(items: FlowSimItem[]): Promise<Map<string, ResolvedInstitution>> {
   const names = items.map((it) => it.banco).filter((n) => !OWN_NAMES.has(normBank(n)));
-  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
-  return resolveInstitutions(supabase, FLOWCREDI_PARTNER_ID, names.map((description) => ({ description })));
+  return resolveInstitutions(FLOWCREDI_PARTNER_ID, names.map((description) => ({ description })));
 }
 
 /** Converte uma simulação da FlowCredi em uma linha de consulta (simulation_consults). */

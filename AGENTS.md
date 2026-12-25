@@ -306,6 +306,10 @@ Regras:
   vazio, código em `simulation_details.financial_institution_partner_code` e alerta; ao associar na tela (aba "Pendentes"), a RPC corrige as
   simulações. Logos: `<banco>_400_400.png` (telas, arquivo quadrado) e `<banco>_email_96.png` (e-mails, canto
   arredondado no arquivo), enviadas pela tela.
+- **De-paras nas Edge Functions** (`_shared/financial-institutions.ts`, `partner-results.ts`, `category-types.ts`):
+  mesmo padrão nos três. Leitura e gravação com `sql` (`db_edge_worker`); alerta com o cliente de serviço criado
+  uma vez no módulo; nunca bloqueia (falha grava sem a informação e segue); limite de alerta repetido com
+  `claim_rate_limit_alert` (vale para todas as instâncias), nunca só na memória. De-para novo segue o mesmo padrão.
 - **Fila de e-mail** (`notification_outbox`): `pending` → `processing` (dispatcher) → `sending`
   (gateway trava numa única operação antes de enviar; chamada repetida responde 409 sem enviar,
   migração 20261217180000) → sai da fila e vai para `notifications`. O dispatcher chama o gateway

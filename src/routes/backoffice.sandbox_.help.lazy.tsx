@@ -37,6 +37,8 @@
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
  *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
+ *   Em 25/12/2026: limite dos alertas de resposta nova (um por hora por parceiro) e de categoria nova (um por hora
+ *   por categoria) contado para todas as instâncias.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -2371,7 +2373,7 @@ $$);`} />,
                       <><b>Nova categoria:</b> clique em "Nova categoria", preencha o código e o nome e escolha o produto (ou deixe "Sem produto"). As visitas e simulações que já chegaram com aquele código recebem a categoria, e a tela mostra quantas.</>,
                       <><b>Editar:</b> troca o nome ou o produto. O nome novo aparece também nas visitas e simulações antigas.</>,
                       <><b>Produto:</b> vale para a busca de lotes do produto (<Code>_shared/offer-query.ts</Code>) e para os parceiros marcados ao liberar um usuário (<Code>manage-backoffice-users</Code>).</>,
-                      <><b>Categoria desconhecida:</b> a visita e a simulação são gravadas sem categoria e sai um alerta com o código e o nome ("Categoria nova a cadastrar", grupo Operação), no máximo um por hora por categoria em cada instância. O código fica em <Code>offer_details.category_id</Code> e aparece em "Pendentes", com a data em que chegou.</>,
+                      <><b>Categoria desconhecida:</b> a visita e a simulação são gravadas sem categoria e sai um alerta com o código e o nome ("Categoria nova a cadastrar", grupo Operação), no máximo um por hora por categoria, contado para todas as instâncias. O código fica em <Code>offer_details.category_id</Code> e aparece em "Pendentes", com a data em que chegou.</>,
                       <><b>Cadastrar uma pendente:</b> clique em "Cadastrar" na linha. O código e o nome já vêm preenchidos; escolha o produto e salve.</>,
                       <><b>Quem cadastrou e quem alterou:</b> o cadastro pela tela grava o e-mail de quem criou (<Code>created_by</Code>). A edição mostra a data e o e-mail de quem salvou por último (<Code>updated_by</Code>). Sem e-mail: nunca alterado pela tela.</>,
                       <>O SQL da tabela e das RPCs, explicado, fica no topo de <Code>backoffice.categories.lazy.tsx</Code>. A conferência da categoria nas funções fica em <Code>_shared/category-types.ts</Code>.</>,
@@ -2396,7 +2398,7 @@ $$);`} />,
                       <><b>Abas:</b> "Cadastrados" (respostas com o nosso status e a etapa) e "Pendentes" (respostas que chegaram e ninguém confirmou). O número ao lado é a quantidade; em "Pendentes" ele fica azul quando há resposta para resolver. O botão "Novo resultado" aparece só em "Cadastrados". As duas listas vêm ordenadas por parceiro, que é a primeira coluna.</>,
                       <><b>Mensagem nova:</b> a simulação é gravada com o status que o sistema deu, e a mensagem entra em "Pendentes" com esse status na coluna "Sugestão". Confirme ou escolha outro.</>,
                       <><b>Código de banco novo:</b> entra em "Pendentes" sem sugestão e não conta para o status da simulação até ser associado.</>,
-                      <><b>Alerta:</b> cada resposta nova gera um e-mail, uma vez só ("Resposta de parceiro a associar", grupo Operação).</>,
+                      <><b>Alerta:</b> resposta nova gera um e-mail ("Resposta de parceiro a associar", grupo Operação), no máximo um por hora por parceiro, contado para todas as instâncias. As que chegam no mesmo intervalo ficam na aba Pendentes.</>,
                       <><b>Associar:</b> clique em "Associar" na linha, escolha o status e confirme. As simulações que já chegaram com a resposta são corrigidas na hora, e a tela mostra quantas. No caso dos bancos, a simulação volta a seguir o banco de status mais avançado do último aviso. A que já andou para outro status não muda.</>,
                       <><b>Ignorar:</b> só para resposta sem sugestão. Sai da contagem, vai para o fim da lista e não gera novo alerta; "Voltar" desfaz.</>,
                       <><b>Editar:</b> em "Cadastrados", troca o status. Vale para as próximas simulações; as antigas ficam como estão. A resposta não é apagada e o texto não muda.</>,

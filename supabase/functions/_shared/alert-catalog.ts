@@ -16,6 +16,8 @@
  * [HISTÓRICO]
  * - 2026-12-23: criado. Antes, todo alerta ia para todos os destinatários (categoria 'ALL').
  * - 2026-12-23: campo `action` (o que fazer ao receber), mostrado na Ajuda do Sandbox. Não vai no e-mail.
+ * - 2026-12-25: `bank_status_unmapped` (um por hora por parceiro) e `category_unmapped` (um por hora por
+ *   categoria) passam a contar o limite para todas as instâncias (`claim_rate_limit_alert`).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -157,7 +159,7 @@ export const ALERTS = {
     group: "OPERATION",
     name: "Resposta de parceiro a associar",
     source: "_shared/partner-results.ts",
-    when: "Um parceiro manda uma mensagem ou um código de status que não está em result_partner_types (uma vez por resposta nova).",
+    when: "Um parceiro manda uma mensagem ou um código de status que não está em result_partner_types. No máximo um por hora por parceiro, para todas as instâncias.",
     action: "Confirmar com o parceiro o que a resposta significa. Abrir Configuração › Resultados, aba Pendentes, clicar em Associar e escolher o status. As simulações que já chegaram são corrigidas na hora. Até lá, a mensagem fica com o status sugerido pelo sistema e o código de banco não conta para o status.",
   },
   financial_institution_unmapped: {
@@ -171,7 +173,7 @@ export const ALERTS = {
     group: "OPERATION",
     name: "Categoria nova a cadastrar",
     source: "_shared/category-types.ts",
-    when: "Uma oferta traz uma categoria da Superbid que não está em category_types. No máximo um por hora por categoria em cada instância.",
+    when: "Uma oferta traz uma categoria da Superbid que não está em category_types. No máximo um por hora por categoria, para todas as instâncias.",
     action: "Abrir Configuração › Categorias, aba Pendentes, clicar em Cadastrar na linha e escolher o produto. As visitas e simulações que já chegaram sem categoria são corrigidas na hora.",
   },
   gate_offer_error: {

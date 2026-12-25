@@ -22,15 +22,32 @@
  *   financial_institution_partners (id, partner_id, financial_institution_id, description, partner_name,
  *     is_active, created_at, updated_at, created_by, updated_by); único por partner_id + normalize_partner_description(description).
  *   Permissão do db_edge_worker: SELECT e INSERT (não altera nem apaga).
+ *   O alerta usa o cliente de serviço do módulo, criado uma vez (mesmo padrão de `_shared/rate-limit.ts`).
+ *
+ * Histórico:
+ * - 24/12/2026: criação (de-para dos bancos, banco novo "a associar" com alerta).
+ * - 25/12/2026: cliente de serviço do alerta criado uma vez no módulo, como em `partner-results.ts` e
+ *   `category-types.ts`; quem chama não passa mais o cliente.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
+ * @version 1.1.0 (mesmo padrão dos outros de-paras)
  */
 
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sql } from "./db.ts";
 import { logError } from "./logger.ts";
 import { sendSystemAlert } from "./alert.ts";
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getSupabaseSecretKey } from "./supabase-keys.ts";
+
+/** Cliente de serviço do alerta, criado uma vez (mesmo padrão de `_shared/rate-limit.ts`). */
+const alertClient = (() => {
+  try {
+    return createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), { auth: { persistSession: false } });
+  } catch {
+    return null;
+  }
+})();
 
 /** O que o parceiro mandou: o código (ou o nome, quando só vem o nome) e o nome que acompanha o código. */
 export type PartnerInstitution = { description: string; partnerName?: string | null };
@@ -48,7 +65,6 @@ export const normalizeInstitution = (value: unknown): string =>
  * (`normalizeInstitution`). Descrição vazia é ignorada.
  */
 export async function resolveInstitutions(
-  supabase: SupabaseClient,
   partnerId: number,
   items: PartnerInstitution[],
   context: { visitId?: string | null; simulationId?: string | null } = {},
@@ -92,11 +108,11 @@ export async function resolveInstitutions(
     logError("financial-institutions: de-para do banco", err, { partnerId });
   }
 
-  if (created.length > 0) {
+  if (created.length > 0 && alertClient) {
     const list = created.map((c) => (c.partnerName ? `${c.description} (${c.partnerName})` : c.description)).join(", ");
     try {
-      const { data: partner } = await supabase.from("partners").select("name").eq("id", partnerId).maybeSingle();
-      await sendSystemAlert(supabase, {
+      const { data: partner } = await alertClient.from("partners").select("name").eq("id", partnerId).maybeSingle();
+      await sendSystemAlert(alertClient, {
         alert: "financial_institution_unmapped",
         context: "financial-institutions: BANCO_A_ASSOCIAR",
         subject: "Alerta: banco novo a associar ⚠️",

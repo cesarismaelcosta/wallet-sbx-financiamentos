@@ -47,10 +47,12 @@
  *    tela Configuração › Resultados, com alerta.
  * 10. {Categoria da oferta}: código da Superbid que não está em `category_types` não derruba a gravação
  *    (`_shared/category-types.ts`): a oferta entra sem categoria e sai um alerta para cadastrar.
+ * 11. {Resultado nunca bloqueia} [2026-12-25]: falha no de-para da resposta (`resolvePartnerResult`) grava a
+ *    simulação sem `result_partner_id`, com o status do código, como os de-paras de banco e de categoria.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
- * @version 2.2.0 (Zero-Trust Persistency, PII-lean Audit, Backoffice Compat + Performance)
+ * @version 2.3.0 (de-para da resposta do parceiro não bloqueia a gravação)
  */
 
 import { sql } from './../_shared/db.ts';
@@ -203,6 +205,8 @@ async function persistCollateral(t: any, simulationId: string | number, payload:
  * Mensagem cadastrada → o status da tabela vale no lugar do status do código, já na resposta ao site: `consult`
  * é o mesmo objeto da resposta. Aprovação (Pré-aprovado, Com ofertas) é sempre do código.
  * Roda com `sql` (fora da transação principal) para a trava do parceiro durar só esta gravação.
+ * Nunca bloqueia (25/12/2026): falha aqui grava a simulação sem a resposta (`result_partner_id` vazio, status do
+ * código), como os de-paras de banco e de categoria.
  */
 async function resolvePartnerResult(
   partnerId: number,
@@ -218,7 +222,7 @@ async function resolvePartnerResult(
     return result.id;
   } catch (error) {
     logError("resolvePartnerResult: falha ao gravar a resposta do parceiro", error);
-    throw error; // Propaga para abortar a gravação de forma limpa
+    return null; // Grava sem a resposta, com o status do código
   }
 }
 

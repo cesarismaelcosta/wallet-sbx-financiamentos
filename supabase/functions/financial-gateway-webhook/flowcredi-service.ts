@@ -45,6 +45,10 @@
  * ausente ou recusada pela API de Bancos, 401/403, as duas com alerta) e 500 em outra falha
  * nossa (a FlowCredi tenta de novo). Erros no log com logError (sem dados pessoais).
  *
+ * Histórico:
+ * - 25/12/2026: `resolveInstitutions` sem o cliente (o módulo cria o seu); alerta de resposta nova com limite de
+ *   um por hora por parceiro (`_shared/partner-results.ts`).
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -330,7 +334,6 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   // banco novo vira linha "a associar" (com alerta) e a simulação fica sem banco até a associação na tela Bancos.
   // Só recusas, ou nenhum status conhecido → o banco que estava na simulação não muda.
   const institutions = await resolveInstitutions(
-    createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey()),
     FLOWCREDI_PARTNER_ID,
     banks.map((b) => ({ description: bankKey(b), partnerName: b.bankName })),
     { simulationId: sim.id },

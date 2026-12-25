@@ -15,6 +15,7 @@
  *    saída de falhas de rede/API, enxugando dezenas de linhas repetitivas.
  * 4. {Síncrono por Negócio}: A Inclusão (Passo 5) é mantida síncrona intencionalmente
  *    para garantir que a proposta conste no CRM do lojista antes do feedback ao cliente.
+ * 5. {De-para dos bancos} [25/12/2026]: `resolveInstitutions` não recebe mais o cliente; o módulo cria o seu.
  * 
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
@@ -326,7 +327,7 @@ export async function processSimulationFandi(
   const codigoBanco = retSimulacao?.institucional?.instituicaoFinanceiraId;
   const bancoFandi = codigoBanco != null && String(codigoBanco).trim() !== "" ? String(codigoBanco).trim() : null;
   const bancos = bancoFandi
-    ? await resolveInstitutions(supabase, Number(payload.partner_id), [{ description: bancoFandi, partnerName: retSimulacao?.institucional?.nomeInstituicao }], { visitId: payload.visit_id })
+    ? await resolveInstitutions(Number(payload.partner_id), [{ description: bancoFandi, partnerName: retSimulacao?.institucional?.nomeInstituicao }], { visitId: payload.visit_id })
     : null;
 
   // 4.3 Consolidação de Dados
