@@ -11,6 +11,9 @@
  * Só apresentação: quem valida e salva é a tela (e o banco, de novo). Erro do salvar: toast.error, como no
  * resto do backoffice; o painel continua aberto.
  *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -33,6 +36,14 @@ export function FormSheetSection({ title, icon, children }: { title: string; ico
   );
 }
 
+/**
+ * Painel lateral do backoffice, usado nos cadastros e nos guias "Como cadastrar".
+ * Rodapé, conforme o que a tela informa:
+ * - `footer`: mostra esse conteúdo no lugar dos botões;
+ * - `onSubmit`: "Cancelar" e o botão principal (`submitLabel`);
+ * - nenhum dos dois: só "Fechar".
+ * Enquanto salva (`saving`), os botões ficam desligados e o painel não fecha, nem clicando fora.
+ */
 export function FormSheet({
   open,
   onClose,

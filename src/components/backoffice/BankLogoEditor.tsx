@@ -9,6 +9,9 @@
  * canto já arredondado.
  * Só apresentação: quem envia e salva é a tela Bancos.
  *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -21,9 +24,11 @@ import { SliderCustomizado } from "@/features/financial-hub/components/shared/Sl
 import { drawLogo, LOGO_VARIANT_KEYS, LOGO_VARIANTS, resetDraft, type LogoAdjust, type LogoDraft, type LogoVariant } from "@/lib/bank-logo";
 
 const LIMIT = 50;
+/** Limita a posição do logo entre -50 e 50 (% do lado do quadrado; 0 = centro), ao arrastar ou usar as setas. */
 const clamp = (value: number) => Math.max(-LIMIT, Math.min(LIMIT, value));
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
+/** Um controle deslizante, com o nome à esquerda e o valor em % à direita. Serve para "Tamanho do logo" e "Borda". */
 function Adjust({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
   return (
     <div className="space-y-1">
@@ -36,6 +41,12 @@ function Adjust({ label, value, min, max, onChange }: { label: string; value: nu
   );
 }
 
+/**
+ * Quadro de uma versão da logo (Tela ou E-mail): os controles de tamanho e borda e a prévia ao lado.
+ * A prévia usa `drawLogo`, o mesmo desenho do arquivo enviado; por isso o que se vê é o que será salvo.
+ * Para mover o logo: arrastar na prévia ou, com ela selecionada, as setas do teclado (1% por toque).
+ * Não guarda o ajuste: devolve o novo valor em `onChange`.
+ */
 function VariantEditor({ draft, variant, onChange }: { draft: LogoDraft; variant: LogoVariant; onChange: (adjust: LogoAdjust) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<{ x: number; y: number; from: LogoAdjust } | null>(null);
@@ -94,6 +105,12 @@ function VariantEditor({ draft, variant, onChange }: { draft: LogoDraft; variant
   );
 }
 
+/**
+ * Editor de logo do cadastro de Bancos: cor de fundo, "Desfazer ajustes" e um quadro para cada versão.
+ * A cor de fundo vale para as duas versões; tamanho, borda e posição são de cada uma.
+ * Escolher uma cor desliga `extend`: a borda deixa de continuar a imagem e passa a usar a cor.
+ * Só edita o rascunho (`draft`); quem gera os arquivos e salva é a tela de Bancos.
+ */
 export function BankLogoEditor({ draft, onChange }: { draft: LogoDraft; onChange: (draft: LogoDraft) => void }) {
   return (
     <div className="space-y-3">

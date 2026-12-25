@@ -5,6 +5,7 @@
  * Usado por FunnelReport.tsx e PublicationsReport.tsx: mudou aqui, muda nos dois.
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
  * - 25/12/2026: criação (v97): moldura, filtros e gráfico de barras tirados de PublicationsReport.tsx, para servir
  *   também ao Funil.
  *
@@ -37,8 +38,14 @@ export const TOGGLE = "h-11 min-w-0 gap-1.5 rounded-none border-l border-border 
 export const FILTER_LABEL = "mb-1 block text-xs font-medium text-muted-foreground";
 export const LINK_ACTION = "inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brand-accent underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50";
 
+/**
+ * Mês e ano curtos de uma data AAAA-MM-DD: "2026-12-01" → "dez/26". Corta o texto em vez de usar Date, para o fuso
+ * horário não mudar o dia.
+ */
 export const monthLabel = (iso: string) => `${MONTHS[Number(iso.slice(5, 7)) - 1]}/${iso.slice(2, 4)}`;
+/** Dia e mês de uma data AAAA-MM-DD: "2026-12-25" → "25/12". Também corta o texto, pelo mesmo motivo. */
 export const dayMonth = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+/** Número com o ponto de milhar do Brasil: 1234 → "1.234". */
 export const number = (n: number) => n.toLocaleString("pt-BR");
 
 /** Texto do eixo de cada barra; na semana, só o dia em que começa. */
@@ -61,6 +68,10 @@ export function monthOptions(first: string, current: string): string[] {
 /** Botões de escolha única, todos da mesma largura, com o nome do grupo em cima. */
 export type Option<T extends string> = { key: T; label: string; icon?: LucideIcon };
 
+/**
+ * Monta os botões de filtro, usados na escolha única (Choice) e na múltipla (MultiChoice, em PublicationsReport.tsx).
+ * Em gaveta com até 240px, a opção com ícone mostra só o ícone; o nome continua para leitor de tela e ao passar o mouse.
+ */
 export function options<T extends string>(list: Option<T>[]) {
   return list.map((o) => (
     <ToggleGroupItem key={o.key} value={o.key} title={o.label} className={TOGGLE}>

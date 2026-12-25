@@ -214,6 +214,7 @@
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
  * - 25/12/2026: criação (v97): visitas, um funil por grupo de produto, consultas por período e uma tabela por grupo;
  *   em Consultaram, o número passa a dizer "visitas · % do total" (v98); gráfico Consultas Cartão (v99).
  *
@@ -272,17 +273,27 @@ const CARD_SERIES = [{ key: "card", label: "Cartão de Crédito", color: "hsl(va
 const NO_CONSULTS: Consults = { total: 0, visits: 0, users: 0, pages: 0 };
 const VISIT_COLOR = "hsl(var(--chart-2))";
 
+/** Colunas que o grupo mostra na tabela e no Excel: só as dos passos dele (ex.: Seguros só tem "Foram ao parceiro"). */
 const groupColumns = (group: Group) => COLUMNS.filter((c) => group.steps.some((s) => s.key === c.step));
 /** Texto da data na tabela: dia/mês; na semana, o primeiro e o último dia; no mês, mês/ano. */
 const dateLabel = (bar: { start: string; end: string }, period: Period) =>
   period === "month" ? monthLabel(bar.start) : period === "week" ? `${dayMonth(bar.start)} a ${dayMonth(bar.end)}` : dayMonth(bar.start);
 /** Nome curto do produto nos botões e no gráfico: "Fin. Carros" → "Carros". */
 const shortName = (name: string) => name.replace(/^(Fin\.|Seguro)\s+/, "");
+/** Soma um número (ex.: "consults") de todos os itens da lista: produtos do quadro ou linhas da tabela. */
 const sum = (list: Counts[], key: keyof Counts) => list.reduce((total, p) => total + p[key], 0);
+/** Número com vírgula e quantidade fixa de casas decimais (ex.: 2 → "2,0"). */
 const decimal = (n: number, digits = 1) => n.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+/** Média de `a` por `b`, já em texto (ex.: páginas por visita). Sem base (`b` = 0), mostra "—" em vez de dividir por zero. */
 const ratio = (a: number, b: number, digits = 1) => (b > 0 ? decimal(a / b, digits) : "—");
+/** Quanto `a` representa de `b`, já em texto (ex.: "37,5%"). Sem base (`b` = 0), mostra "—". */
 const percent = (a: number, b: number) => (b > 0 ? `${decimal((a / b) * 100)}%` : "—");
 
+/**
+ * Busca o relatório na RPC get_backoffice_report_funnel (SQL no cabeçalho), que devolve só contagens.
+ * `month` nulo = mês atual, decidido pelo banco. Os três filtros são aplicados no banco, não na tela.
+ * Em erro, lança uma mensagem genérica, que a tela mostra em toast; o detalhe do banco não aparece para o usuário.
+ */
 async function fetchReport(month: string | null, period: Period, origin: Origin): Promise<ReportData> {
   const rpc = supabase.rpc.bind(supabase) as unknown as (
     fn: string, args: Record<string, unknown>,
@@ -322,6 +333,10 @@ function useProducts(all: Product[]) {
 
 type SmallOption<T> = { key: T; label: string; icon?: LucideIcon };
 const SMALL_GROUP = "flex w-fit max-w-full gap-0 border border-border bg-card";
+/**
+ * Monta os botões pequenos de SmallChoice e SmallToggle. Em quadro estreito (até 290px), some o ícone e fica o texto,
+ * cortado se não couber; o nome inteiro aparece ao passar o mouse.
+ */
 const smallItems = <T extends string | number>(list: SmallOption<T>[]) => list.map((o) => (
   <ToggleGroupItem key={o.key} value={String(o.key)} title={o.label} className={SMALL_TOGGLE}>
     {o.icon && <o.icon className="h-3 w-3 shrink-0 @max-[290px]:hidden" strokeWidth={1.5} />}
@@ -359,6 +374,10 @@ function SmallToggle<T extends string | number>({ label, list, value, onChange }
   );
 }
 
+/**
+ * Botões para marcar os produtos de um grupo, com nome curto e ícone. `selected` são os marcados; `onChange` recebe os
+ * ids que ficaram marcados. Com um produto só, os botões não aparecem (regra do SmallToggle).
+ */
 function ProductToggle({ label, products, selected, onChange }: {
   label: string; products: Product[]; selected: Product[]; onChange: (ids: number[]) => void;
 }) {
@@ -366,6 +385,12 @@ function ProductToggle({ label, products, selected, onChange }: {
   return <SmallToggle label={`Produtos de ${label}`} list={list} value={selected.map((p) => p.id)} onChange={onChange} />;
 }
 
+/**
+ * Quadro com o funil de um grupo no mês de referência: Consultas e, abaixo, os passos do grupo.
+ * Soma só os produtos marcados no próprio quadro. A barra e o percentual de todo passo são sobre as consultas, e não
+ * sobre o passo anterior. Produto sem consulta no mês fica fora, menos nos grupos com `showAll` (Seguros).
+ * O filtro Período não muda este quadro: ele é sempre do mês.
+ */
 function GroupPanel({ group, products: list, month }: { group: Group; products: Product[]; month: string }) {
   const all = group.showAll ? list : list.filter((p) => p.consults > 0);
   const { products, select } = useProducts(all);
@@ -455,6 +480,12 @@ function GroupTable({ group, products: all, bars, period, range }: {
   );
 }
 
+/**
+ * Tela do relatório Funil, aberta pelo cartão de /backoffice/reports; `onBack` volta para os cartões.
+ * Mês, Período e Origem buscam de novo no banco. Os botões de grupo e de produto só mudam o que aparece, sem nova busca.
+ * Se um filtro muda antes de a resposta chegar, a resposta antiga é descartada.
+ * O Excel segue os três filtros, mas não os botões: traz a aba Visitas e uma aba por grupo, com todos os produtos.
+ */
 export function FunnelReport({ onBack }: { onBack: () => void }) {
   const [month, setMonth] = useState<string | null>(null); // null = mês atual, até a primeira resposta
   const [period, setPeriod] = useState<Period>("day");

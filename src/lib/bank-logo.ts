@@ -18,6 +18,9 @@
  *
  * Usado por src/components/backoffice/BankLogoEditor.tsx e src/routes/backoffice.financial-institutions.lazy.tsx.
  *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -68,6 +71,11 @@ export function slugOfUrl(url: string | null | undefined): string | null {
 /** Endereço da versão de e-mail a partir do endereço da tela. */
 export const emailLogoUrl = (url: string) => url.replace(/_400_400\.png$/, LOGO_VARIANTS.email.suffix);
 
+/**
+ * Abre uma imagem a partir do endereço e espera carregar; se não abrir, lança o texto do erro.
+ * `anonymous` é para imagem que já está no bucket (outro domínio): sem isso, o navegador não deixa ler os pixels nem
+ * gerar o arquivo. O arquivo escolhido no computador não precisa.
+ */
 function loadImage(src: string, anonymous = false): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
@@ -80,9 +88,19 @@ function loadImage(src: string, anonymous = false): Promise<HTMLImageElement> {
 
 type Rgba = [number, number, number, number];
 const WORK_SIDE = 1200;
+/** Um canal de cor (0 a 255) em dois dígitos hexadecimais: 10 → "0a". Monta a cor de fundo no formato #rrggbb. */
 const hex = (value: number) => Math.round(value).toString(16).padStart(2, "0");
+/**
+ * Diferença entre duas cores, de 0 (iguais) a 255: vale o canal que mais mudou (vermelho, verde, azul ou transparência).
+ * Serve para achar o filete claro da beirada e para saber se a beirada é lisa.
+ */
 const distance = (a: Rgba, b: Rgba) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+/** Valor do meio da lista em ordem crescente. Usada no lugar da média porque poucos valores fora do comum não a alteram. */
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[values.length >> 1];
+/**
+ * Cor predominante de um contorno: o valor do meio de cada canal. Alguns pixels de desenho encostados na beirada não
+ * mudam o resultado.
+ */
 const medianColor = (colors: Rgba[]) => [0, 1, 2, 3].map((i) => median(colors.map((c) => c[i]))) as Rgba;
 
 /** Cores de um contorno da imagem, a `inset` pixels da beirada, em volta toda. */
@@ -199,6 +217,10 @@ export function suggestedAdjust(image: HTMLCanvasElement): Record<LogoVariant, L
   };
 }
 
+/**
+ * Transforma a imagem aberta no rascunho do editor: limpa (cleanImage), sugere fundo, tamanho e borda, e guarda o fundo
+ * sugerido para o "Desfazer ajustes". Usada pelo arquivo escolhido e pela logo já cadastrada.
+ */
 function toDraft(source: HTMLImageElement): LogoDraft {
   const clean = cleanImage(source);
   return { ...clean, suggested: { background: clean.background, extend: clean.extend }, adjust: suggestedAdjust(clean.image) };

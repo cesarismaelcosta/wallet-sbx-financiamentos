@@ -15,6 +15,7 @@
  * a tela abre (lazy), para o Recharts ficar fora do pacote inicial.
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
  * - 23/12/2026: criado junto com a tela /backoffice/origin. Ordem das cores ajustada para o tema
  *   escuro.
  */
@@ -43,6 +44,10 @@ const seriesColors = colorOrder.map((index) => `hsl(var(--chart-${index}))`);
 const repeatedColors = colorOrder.map((index) => `hsl(var(--chart-${index}) / 0.5)`);
 const othersColor = "hsl(var(--muted-foreground) / 0.4)";
 
+/**
+ * Cor da origem pela posição na barra (0 = a maior). As 5 primeiras usam as cores do tema; da 6ª em diante,
+ * as mesmas 5 voltam mais claras.
+ */
 const colorAt = (index: number) =>
   (index < seriesColors.length ? seriesColors : repeatedColors)[index % seriesColors.length];
 
@@ -83,6 +88,11 @@ function buildPareto(series: OriginSeries[]) {
   return stacks;
 }
 
+/**
+ * Desenha um cartão por item de `charts` (País, UF e Município), um embaixo do outro.
+ * Recebe os números já somados pela tela Origem; aqui só separa os 70% e "Outros" (buildPareto) e monta as barras.
+ * Todos os gráficos usam os mesmos `days`; `dayCounts` de cada origem segue essa ordem.
+ */
 export default function OriginCharts({
   loading,
   charts,

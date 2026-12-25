@@ -11,6 +11,9 @@
  * Só monta o valor; quem salva é a tela (save_screening_recipient), e o banco
  * valida de novo (screening_valid_email_alerts, invalid_days, invalid_searches).
  *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -61,11 +64,17 @@ export function sendSettingsError(value: ScreeningSendSettings): string | null {
   return null;
 }
 
+/** Classes de CSS dos botões de dia da semana: azul quando o dia está marcado (`on`), contorno quando não está. */
 const chip = (on: boolean) =>
   `h-7 min-w-10 cursor-pointer rounded-none border px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
     on ? "border-[#2246A7] bg-[#2246A7] text-white" : "border-border bg-card text-foreground hover:border-foreground"
   }`;
 
+/**
+ * Editor do e-mail diário de um destinatário: dias de envio, buscas e alertas (regras no cabeçalho).
+ * Não guarda nem salva nada: cada mudança devolve o valor inteiro em `onChange`, e quem salva é a tela Alertas.
+ * Sem nenhum dia marcado, mostra o erro; quem impede de salvar é a tela, com `sendSettingsError`.
+ */
 export function AlertSettingsEditor({ value, searches, onChange, disabled, lastSentAt }: {
   value: ScreeningSendSettings;
   searches: ScreeningSearchOption[];

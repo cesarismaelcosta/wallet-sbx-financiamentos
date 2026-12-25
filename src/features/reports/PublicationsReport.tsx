@@ -169,6 +169,7 @@
  * grant execute on function public.get_backoffice_report_publications(date, text, text, text) to authenticated;
  *
  * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
  * - 25/12/2026: SQL da RPC get_backoffice_report_publications vem para este arquivo; antes estava na rota (v104).
  * - 25/12/2026: filtros, moldura e gráfico passam a vir de ./report-ui.tsx (v97). Nada muda na tela.
  *
@@ -213,6 +214,11 @@ const SITUATION_HINT: Partial<Record<BarKey, string>> = {
 const ALL_ROWS = "all";
 const ROW_OPTIONS = ["10", "20", "30", "40", "50", "100", ALL_ROWS];
 
+/**
+ * Busca o relatório na RPC get_backoffice_report_publications (SQL no cabeçalho).
+ * `month` nulo = mês atual, decidido pelo banco. As categorias marcadas vão numa lista separada por vírgula.
+ * Em erro, lança uma mensagem genérica, que a tela mostra em toast; o detalhe do banco não aparece para o usuário.
+ */
 async function fetchReport(month: string | null, view: View, categories: string[], period: Period): Promise<ReportData> {
   const rpc = supabase.rpc.bind(supabase) as unknown as (
     fn: string, args: Record<string, unknown>,
@@ -239,6 +245,13 @@ function MultiChoice({ label, value, list, onChange }: {
 /** Número escolhido de cada barra, com a divisão por categoria. */
 const chartBars = (bars: ReportBar[], key: BarKey) => bars.map((b) => ({ start: b.start, end: b.end, total: b[key], by: b[`${key}_by`] }));
 
+/**
+ * Tela do relatório Publicações, aberta pelo cartão de /backoffice/reports; `onBack` volta para os cartões.
+ * Mês, Ver, Categoria e Período buscam de novo no banco. Situação só troca o número do gráfico "no ar", e "Mostrar" só
+ * limita as linhas da lista: os dois usam o que já foi carregado.
+ * Se um filtro muda antes de a resposta chegar, a resposta antiga é descartada.
+ * O Excel traz Total, OK e Erro e a lista inteira, sem depender de Situação nem de "Mostrar".
+ */
 export function PublicationsReport({ onBack }: { onBack: () => void }) {
   const [month, setMonth] = useState<string | null>(null); // null = mês atual, até a primeira resposta
   const [view, setView] = useState<View>("offers");
