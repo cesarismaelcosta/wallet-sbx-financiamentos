@@ -804,6 +804,9 @@
  * $$;
  * revoke execute on function public.normalize_screening_name(text) from public, anon, authenticated;
  *
+ * Histórico:
+ * - 25/12/2026: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */

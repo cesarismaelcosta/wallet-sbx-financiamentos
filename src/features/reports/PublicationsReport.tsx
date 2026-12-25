@@ -19,6 +19,9 @@
  *
  * [BANCO] RPC get_backoffice_report_publications: SQL no comentário da rota, src/routes/backoffice.reports.lazy.tsx.
  *
+ * Histórico:
+ * - 25/12/2026: filtros, moldura e gráfico passam a vir de ./report-ui.tsx (v97). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */

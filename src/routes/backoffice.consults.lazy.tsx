@@ -168,6 +168,19 @@
  * $$;
  * ============================================================================
  *
+ * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
+ * supabase/migrations/20261217210000_baseline.sql):
+ *   get_backoffice_consults(p_limit int default 50, p_offset int default 0, p_date_from timestamptz default null,
+ *     p_date_to timestamptz default null, p_partner_ids int[] default null, p_product_ids int[] default null,
+ *     p_search text default null) -> jsonb
+ *   visit_stats(p_from timestamptz default null, p_to timestamptz default null, p_partner_ids bigint[] default null,
+ *     p_product_ids int[] default null, p_search text default null, p_status text[] default null)
+ *     -> table(total, consultas, sites_parceiros, simulacoes)
+ *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
+ *
+ * Histórico:
+ * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  *

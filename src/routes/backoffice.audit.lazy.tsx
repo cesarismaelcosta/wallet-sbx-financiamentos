@@ -52,6 +52,19 @@
  *   '%', '\%'), '_', '\_') || '%'.
  * $$;
  * ============================================================================
+ *
+ * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
+ * supabase/migrations/20261217210000_baseline.sql):
+ *   audit_login_stats(p_from timestamptz default null, p_to timestamptz default null, p_status text default 'all',
+ *     p_event text default 'all', p_search text default null)
+ *     -> table(total, sucessos, falhas, bloqueios, emails_unicos)
+ *   get_backoffice_audit(p_limit int default 50, p_offset int default 0, p_date_from timestamptz default null,
+ *     p_date_to timestamptz default null, p_status text default 'all', p_event text default 'all', p_search text default null) -> jsonb
+ *   get_backoffice_simulation_details(p_simulation_id uuid) -> jsonb
+ *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
+ *
+ * Histórico:
+ * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
  */
 
 import { createLazyFileRoute } from "@tanstack/react-router";

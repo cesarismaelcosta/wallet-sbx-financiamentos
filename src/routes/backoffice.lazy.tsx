@@ -27,6 +27,13 @@
  *    Tela nova no backoffice: incluir a rota na lista da RPC log_access_event; fora dela, a
  *    Auditoria grava "/backoffice/unknown_route".
  * ============================================================================
+ *
+ * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
+ * supabase/migrations/20261217210000_baseline.sql):
+ *   get_screening_session() -> jsonb { email, name, role } ou { error }
+ *
+ * Histórico:
+ * - 25/12/2026: assinatura da RPC get_screening_session (atalho do Screening no rodapé) no cabeçalho.
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro

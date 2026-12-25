@@ -176,6 +176,10 @@
  * revoke execute on function public.claim_rate_limit_alert(text) from public, anon, authenticated;
  * grant execute on function public.claim_rate_limit_alert(text) to db_edge_worker;   -- service_role já tinha
  *
+ * Histórico:
+ * - 25/12/2026: SQL do cabeçalho mostra claim_rate_limit_alert como security definer, com execute para o
+ *   db_edge_worker (v92); comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude

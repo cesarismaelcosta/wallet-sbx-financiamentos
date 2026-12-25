@@ -213,6 +213,10 @@
  * revoke all on function public.get_backoffice_report_funnel(date, text, text) from public, anon;
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
+ * Histórico:
+ * - 25/12/2026: criação (v97): visitas, um funil por grupo de produto, consultas por período e uma tabela por grupo;
+ *   em Consultaram, o número passa a dizer "visitas · % do total" (v98); gráfico Consultas Cartão (v99).
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */

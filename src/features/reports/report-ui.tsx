@@ -4,6 +4,10 @@
  *
  * Usado por FunnelReport.tsx e PublicationsReport.tsx: mudou aqui, muda nos dois.
  *
+ * Histórico:
+ * - 25/12/2026: criação (v97): moldura, filtros e gráfico de barras tirados de PublicationsReport.tsx, para servir
+ *   também ao Funil.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */

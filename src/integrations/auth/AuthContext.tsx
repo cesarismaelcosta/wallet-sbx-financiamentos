@@ -71,6 +71,14 @@
  * END;
  * $$;
  * =========================================================================
+ *
+ * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
+ * supabase/migrations/20261217210000_baseline.sql):
+ *   log_access_event(p_event text, p_success boolean default true, p_origin_page text default null,
+ *     p_origin_function text default null, p_failure_reason text default null) -> void
+ *
+ * Histórico:
+ * - 25/12/2026: assinatura da RPC log_access_event no cabeçalho.
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro

@@ -168,6 +168,18 @@
  * $$;
  * ============================================================================
  *
+ * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
+ * supabase/migrations/20261217210000_baseline.sql):
+ *   get_backoffice_simulations(p_limit int default 50, p_offset int default 0, p_search text default null,
+ *     p_partner_ids int[] default null, p_product_ids int[] default null) -> jsonb
+ *   simulation_stats(p_from timestamptz default null, p_to timestamptz default null, p_partner_ids bigint[] default null,
+ *     p_product_ids int[] default null, p_search text default null, p_status text[] default null)
+ *     -> table(total, com_condicoes, leads_enviados, pre_aprovadas, volume)
+ *   get_backoffice_simulation_details(p_simulation_id uuid) -> jsonb
+ *
+ * Histórico:
+ * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
+ *
  * @author César Ismael Pereira da Costa
  *
  * [BANCO] migração 20261123140000 — só sessão de login Google libera dados do backoffice:

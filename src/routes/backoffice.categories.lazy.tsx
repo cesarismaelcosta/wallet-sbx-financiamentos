@@ -197,6 +197,9 @@
  * grant execute on function public.update_backoffice_category_type(integer, text, integer) to authenticated;
  * ============================================================================
  *
+ * Histórico:
+ * - 25/12/2026: SQL do cabeçalho mostra o grant select de category_types para o db_edge_worker (v92); comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */

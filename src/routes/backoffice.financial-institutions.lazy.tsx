@@ -54,6 +54,7 @@
  *
  * [HISTÓRICO]
  * - 2026-12-24: criada; abas com contador, painel "Associar", created_by e updated_by.
+ * - 2026-12-25: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo

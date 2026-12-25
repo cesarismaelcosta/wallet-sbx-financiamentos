@@ -169,6 +169,10 @@
  *
  * revoke all on function public.get_backoffice_report_publications(date, text, text, text) from public, anon;
  * grant execute on function public.get_backoffice_report_publications(date, text, text, text) to authenticated;
+ *
+ * Histórico:
+ * - 25/12/2026: cartão Funil, antes de Publicações (v97); RPC do Funil documentada em
+ *   src/features/reports/FunnelReport.tsx; comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  */
 
 import { useState } from "react";
