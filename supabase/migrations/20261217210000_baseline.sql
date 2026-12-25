@@ -7,6 +7,8 @@
 -- is_current_user_backoffice_admin, e o comentário de current_screening_actor e get_screening_session.
 -- Conferido contra o banco de DEV: as funções com o mesmo corpo (as que diferem só em maiúsculas, espaços e
 -- comentários ficam na versão de homologação). NUNCA rodar em homologação ou produção.
+-- 25/12/2026: 15 funções do Screening (12 RPCs de tela, current_screening_actor e as duas do e-mail diário)
+-- ficam só com postgres e authenticated; handle_updated_at (função de gatilho) só com postgres.
 --
 -- O que tem: tudo do schema public (43 tabelas, 124 funções, 43 políticas de RLS,
 -- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
@@ -8895,7 +8897,6 @@ GRANT ALL ON FUNCTION "public"."current_backoffice_actor"() TO "authenticated";
 
 REVOKE ALL ON FUNCTION "public"."current_screening_actor"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."current_screening_actor"() TO "authenticated";
-GRANT ALL ON FUNCTION "public"."current_screening_actor"() TO "service_role";
 
 
 
@@ -9051,7 +9052,6 @@ GRANT ALL ON FUNCTION "public"."get_dashboard_visits_raw"("p_start" timestamp wi
 
 REVOKE ALL ON FUNCTION "public"."get_screening_config"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_screening_config"() TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_screening_config"() TO "service_role";
 
 
 
@@ -9092,7 +9092,6 @@ GRANT ALL ON FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p
 
 REVOKE ALL ON FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" "uuid", "p_days" integer, "p_expired" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" "uuid", "p_days" integer, "p_expired" boolean) TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" "uuid", "p_days" integer, "p_expired" boolean) TO "service_role";
 
 
 
@@ -9104,19 +9103,16 @@ GRANT ALL ON FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid",
 
 REVOKE ALL ON FUNCTION "public"."get_screening_offer_detail"("p_screening_offer_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_screening_offer_detail"("p_screening_offer_id" "uuid") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_screening_offer_detail"("p_screening_offer_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_screening_offers"("p_search_id" "uuid", "p_status" "text", "p_expired" boolean, "p_page" integer, "p_page_size" integer, "p_order" "text", "p_terms" "text"[], "p_event_id" bigint, "p_manager_id" bigint, "p_seller_id" "text", "p_channel" "text", "p_origin" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_screening_offers"("p_search_id" "uuid", "p_status" "text", "p_expired" boolean, "p_page" integer, "p_page_size" integer, "p_order" "text", "p_terms" "text"[], "p_event_id" bigint, "p_manager_id" bigint, "p_seller_id" "text", "p_channel" "text", "p_origin" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_screening_offers"("p_search_id" "uuid", "p_status" "text", "p_expired" boolean, "p_page" integer, "p_page_size" integer, "p_order" "text", "p_terms" "text"[], "p_event_id" bigint, "p_manager_id" bigint, "p_seller_id" "text", "p_channel" "text", "p_origin" "text") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."get_screening_recipients"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_screening_recipients"() TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_screening_recipients"() TO "service_role";
 
 
 
@@ -9128,7 +9124,6 @@ GRANT ALL ON FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") TO 
 
 REVOKE ALL ON FUNCTION "public"."get_screening_runs"("p_limit" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_screening_runs"("p_limit" integer) TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_screening_runs"("p_limit" integer) TO "service_role";
 
 
 
@@ -9149,8 +9144,6 @@ GRANT ALL ON FUNCTION "public"."get_screening_users"() TO "authenticated";
 
 
 REVOKE ALL ON FUNCTION "public"."handle_updated_at"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."handle_updated_at"() TO "authenticated";
-GRANT ALL ON FUNCTION "public"."handle_updated_at"() TO "service_role";
 
 
 
@@ -9254,13 +9247,11 @@ GRANT ALL ON FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload"
 
 REVOKE ALL ON FUNCTION "public"."save_screening_blocked_seller"("p_search_id" "uuid", "p_seller_id" "text", "p_seller_name" "text", "p_reason" "text", "p_is_active" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."save_screening_blocked_seller"("p_search_id" "uuid", "p_seller_id" "text", "p_seller_name" "text", "p_reason" "text", "p_is_active" boolean) TO "authenticated";
-GRANT ALL ON FUNCTION "public"."save_screening_blocked_seller"("p_search_id" "uuid", "p_seller_id" "text", "p_seller_name" "text", "p_reason" "text", "p_is_active" boolean) TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."save_screening_event_review"("p_event_id" bigint, "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."save_screening_event_review"("p_event_id" bigint, "p_reason" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."save_screening_event_review"("p_event_id" bigint, "p_reason" "text") TO "service_role";
 
 
 
@@ -9272,7 +9263,6 @@ GRANT ALL ON FUNCTION "public"."save_screening_financing"("p_screening_offer_id"
 
 REVOKE ALL ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_manager_id" bigint, "p_manager_name" "text", "p_is_active" boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_manager_id" bigint, "p_manager_name" "text", "p_is_active" boolean) TO "authenticated";
-GRANT ALL ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_manager_id" bigint, "p_manager_name" "text", "p_is_active" boolean) TO "service_role";
 
 
 
@@ -9290,7 +9280,6 @@ GRANT ALL ON FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id
 
 REVOKE ALL ON FUNCTION "public"."save_screening_offer_review"("p_screening_offer_id" "uuid", "p_action" "text", "p_reason" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."save_screening_offer_review"("p_screening_offer_id" "uuid", "p_action" "text", "p_reason" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."save_screening_offer_review"("p_screening_offer_id" "uuid", "p_action" "text", "p_reason" "text") TO "service_role";
 
 
 
@@ -9308,13 +9297,11 @@ GRANT ALL ON FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_p
 
 REVOKE ALL ON FUNCTION "public"."save_screening_recipient"("p_payload" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."save_screening_recipient"("p_payload" "jsonb") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."save_screening_recipient"("p_payload" "jsonb") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."save_screening_search"("p_payload" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."save_screening_search"("p_payload" "jsonb") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."save_screening_search"("p_payload" "jsonb") TO "service_role";
 
 
 
@@ -9325,7 +9312,6 @@ GRANT ALL ON FUNCTION "public"."save_screening_user"(p_payload jsonb) TO "authen
 
 REVOKE ALL ON FUNCTION "public"."screening_default_email_alerts"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."screening_default_email_alerts"() TO "authenticated";
-GRANT ALL ON FUNCTION "public"."screening_default_email_alerts"() TO "service_role";
 
 
 
@@ -9369,7 +9355,6 @@ REVOKE ALL ON FUNCTION "public"."screening_term_matches"("p_terms" "text"[], "p_
 
 REVOKE ALL ON FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") TO "service_role";
 
 
 
