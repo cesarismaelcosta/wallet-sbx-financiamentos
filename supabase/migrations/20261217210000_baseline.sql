@@ -1,16 +1,12 @@
 -- =============================================================================
 -- BASELINE DE DEV — estrutura completa do banco Wallet sbX, numa versão única
 --
--- 25/12/2026 (v100): o baseline de homologação (v100, SHA-256 f66c6fb5...) com as 7 funções de login
+-- 25/12/2026 (v103): o baseline de homologação (v103, SHA-256 ac96ccc7...) com as 7 funções de login
 -- trocadas pela versão do banco de DEV (login Google, sem SAML): check_user_role, current_backoffice_actor,
 -- current_screening_actor, get_backoffice_session, get_screening_session, is_current_user_backoffice e
 -- is_current_user_backoffice_admin, e o comentário de current_screening_actor e get_screening_session.
 -- Conferido contra o banco de DEV: as funções com o mesmo corpo (as que diferem só em maiúsculas, espaços e
 -- comentários ficam na versão de homologação). NUNCA rodar em homologação ou produção.
--- 25/12/2026: 15 funções do Screening (12 RPCs de tela, current_screening_actor e as duas do e-mail diário)
--- ficam só com postgres e authenticated; handle_updated_at (função de gatilho) só com postgres.
--- 25/12/2026: apagada log_simulation_status_change (função de gatilho sem lógica e sem gatilho; o histórico de
--- status fica em simulation_updates).
 --
 -- O que tem: tudo do schema public (43 tabelas, 123 funções, 43 políticas de RLS,
 -- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
@@ -26,6 +22,14 @@
 --   aplicada: supabase migration repair 20261217210000 --status applied
 --
 -- Igual à estrutura do banco de homologação em 25/12/2026.
+-- 25/12/2026: 15 funções do Screening (12 RPCs de tela, current_screening_actor e as duas do e-mail diário)
+-- ficam só com postgres e authenticated; handle_updated_at (função de gatilho) só com postgres.
+-- 25/12/2026: apagada log_simulation_status_change (função de gatilho sem lógica e sem gatilho; o histórico de
+-- status fica em simulation_updates).
+-- 25/12/2026: 7 tabelas com as colunas na ordem certa e as de controle no fim: created_by em backoffice_users,
+-- screening_users e screening_searches; created_by e updated_by em allowed_email_domains,
+-- notification_alert_recipients e orchestrator_configs; screening_runs só na ordem. As 9 funções que gravam nelas
+-- guardam quem criou e quem alterou.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -485,8 +489,9 @@ begin
   end if;
 
   begin
-    insert into public.notification_alert_recipients (name, email, alert_categories, is_active)
-    values (v_name, v_email, array(select distinct c from unnest(p_categories) c order by c), true);
+    insert into public.notification_alert_recipients (name, email, alert_categories, is_active, created_by, updated_by)
+    values (v_name, v_email, array(select distinct c from unnest(p_categories) c order by c), true,
+            lower(auth.email()), lower(auth.email()));
   exception
     when unique_violation then raise exception 'email_in_use';
     when check_violation then raise exception 'invalid_categories';
@@ -565,7 +570,8 @@ begin
   end if;
 
   begin
-    insert into public.allowed_email_domains (domain, is_active) values (p_domain, true);
+    insert into public.allowed_email_domains (domain, is_active, created_by, updated_by)
+    values (p_domain, true, lower(auth.email()), lower(auth.email()));
   exception when unique_violation then
     raise exception 'domain_in_use';
   end;
@@ -3414,7 +3420,7 @@ begin
     -- Uma alteração por vez, como em toggle_backoffice_alert; o último ativo continua ativo
     lock table public.notification_alert_recipients in share row exclusive mode;
     update public.notification_alert_recipients r
-       set is_active = false
+       set is_active = false, updated_by = new.updated_by
      where r.is_active and lower(r.email) in (lower(old.email), lower(new.email))
        and exists (select 1 from public.notification_alert_recipients o
                     where o.is_active and lower(o.email) not in (lower(old.email), lower(new.email)));
@@ -3983,13 +3989,14 @@ begin
       page_configs = p_payload->'page_configs',
       consent_configs = p_payload->'consent_configs',
       page_faqs = p_payload->'page_faqs',
-      updated_at = now()
+      updated_at = now(),
+      updated_by = lower(auth.email())
     where id = (p_payload->>'id')::bigint;
   else
     insert into orchestrator_configs (
       lookup_id, config_type, entity_type, page_url, integration_method, partner_id, is_active,
       home_key, home_status, home_order, home_offer_filter, offer_query_keyword, is_integrated,
-      integration_details, rules, page_configs, consent_configs, page_faqs
+      integration_details, rules, page_configs, consent_configs, page_faqs, created_by, updated_by
     ) values (
       (p_payload->>'lookup_id')::bigint, p_payload->>'config_type', p_payload->>'entity_type', p_payload->>'page_url',
       p_payload->>'integration_method', (p_payload->>'partner_id')::bigint, coalesce((p_payload->>'is_active')::boolean, true),
@@ -3997,7 +4004,8 @@ begin
       nullif(p_payload->>'home_order', '')::int, nullif(trim(p_payload->>'home_offer_filter'), ''),
       nullif(trim(p_payload->>'offer_query_keyword'), ''),
       coalesce((p_payload->>'is_integrated')::boolean, true), p_payload->'integration_details', p_payload->'rules',
-      p_payload->'page_configs', p_payload->'consent_configs', p_payload->'page_faqs'
+      p_payload->'page_configs', p_payload->'consent_configs', p_payload->'page_faqs',
+      lower(auth.email()), lower(auth.email())
     );
   end if;
 end;
@@ -4956,11 +4964,11 @@ begin
     else
       insert into public.screening_searches (search_key, name, offer_filter, max_age_years, max_mileage_km, min_offer_value,
         fipe_vehicle_type, min_fipe_percent, max_damaged_items, exclude_bad_engine, allowed_subcategory_ids, alert_terms, exclusion_terms,
-        max_capital_distance_km, is_active, updated_by, allowed_channel_ids, allow_no_channel)
+        max_capital_distance_km, is_active, created_by, updated_by, allowed_channel_ids, allow_no_channel)
       values (lower(btrim(p_payload->>'search_key')), btrim(p_payload->>'name'), btrim(p_payload->>'offer_filter'),
               v_max_age, v_max_km, v_min_value, v_fipe_type, v_min_fipe, v_max_damaged,
               coalesce((p_payload->>'exclude_bad_engine')::boolean, false), v_subcats, v_terms, v_excl, v_distance,
-              coalesce((p_payload->>'is_active')::boolean, false), v_actor.email,
+              coalesce((p_payload->>'is_active')::boolean, false), v_actor.email, v_actor.email,
               v_channels, coalesce((p_payload->>'allow_no_channel')::boolean, true))
       returning id into v_id;
     end if;
@@ -5042,9 +5050,9 @@ begin
         return jsonb_build_object('ok', false, 'error', 'not_found');
       end if;
     else
-      insert into public.screening_users (email, name, sbx_login, role, is_active, granted_by, updated_by)
+      insert into public.screening_users (email, name, sbx_login, role, is_active, granted_by, created_by, updated_by)
       values (v_email, nullif(left(btrim(coalesce(p_payload->>'name', '')), 200), ''), v_login, v_role,
-              coalesce((p_payload->>'is_active')::boolean, true), v_admin, v_admin)
+              coalesce((p_payload->>'is_active')::boolean, true), v_admin, v_admin, v_admin)
       returning id into v_id;
     end if;
   exception
@@ -5638,7 +5646,9 @@ begin
     raise exception 'last_active_recipient';
   end if;
 
-  update public.notification_alert_recipients set is_active = coalesce(p_active, false) where id = p_id;
+  update public.notification_alert_recipients
+     set is_active = coalesce(p_active, false), updated_by = lower(auth.email())
+   where id = p_id;
 end;
 $$;
 
@@ -5658,7 +5668,7 @@ BEGIN
       RAISE EXCEPTION 'forbidden';
   END IF;
 
-  UPDATE allowed_email_domains SET is_active = p_active, updated_at = NOW() WHERE id = p_id; 
+  UPDATE allowed_email_domains SET is_active = p_active, updated_at = NOW(), updated_by = lower(auth.email()) WHERE id = p_id; 
 END; 
 $$;
 
@@ -5769,7 +5779,8 @@ begin
     update public.notification_alert_recipients
        set name = v_name,
            email = v_email,
-           alert_categories = array(select distinct c from unnest(p_categories) c order by c)
+           alert_categories = array(select distinct c from unnest(p_categories) c order by c),
+           updated_by = lower(auth.email())
      where id = p_id;
     if not found then
       raise exception 'not_found';
@@ -6048,11 +6059,20 @@ CREATE TABLE IF NOT EXISTS "public"."allowed_email_domains" (
     "domain" "text" NOT NULL,
     "is_active" boolean DEFAULT true,
     "created_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL
+    "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    "created_by" "text",
+    "updated_by" "text"
 );
 
 
 ALTER TABLE "public"."allowed_email_domains" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."allowed_email_domains"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial.';
+
+
+
+COMMENT ON COLUMN "public"."allowed_email_domains"."updated_by" IS 'E-mail de quem alterou por último no backoffice. Vazio = nunca alterado pela tela.';
 
 
 CREATE TABLE IF NOT EXISTS "public"."backoffice_access_requests" (
@@ -6106,11 +6126,15 @@ CREATE TABLE IF NOT EXISTS "public"."backoffice_users" (
     "allowed_products" "jsonb" DEFAULT '[]'::"jsonb",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
     "updated_by" "text"
 );
 
 
 ALTER TABLE "public"."backoffice_users" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."backoffice_users"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial.';
 
 
 CREATE TABLE IF NOT EXISTS "public"."category_types" (
@@ -6292,6 +6316,8 @@ CREATE TABLE IF NOT EXISTS "public"."notification_alert_recipients" (
     "is_active" boolean DEFAULT true NOT NULL,
     "created_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "timezone"('utc'::"text", "now"()) NOT NULL,
+    "created_by" "text",
+    "updated_by" "text",
     CONSTRAINT "notification_alert_recipients_categories_check" CHECK ((("cardinality"("alert_categories") > 0) AND ("alert_categories" <@ ARRAY['ACCESS'::"text", 'INTEGRATION'::"text", 'OPERATION'::"text", 'SECURITY'::"text"])))
 );
 
@@ -6300,6 +6326,13 @@ ALTER TABLE "public"."notification_alert_recipients" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."notification_alert_recipients" IS 'Destinatários dos alertas de sistema. alert_categories: grupos que a pessoa recebe (ACCESS, INTEGRATION, OPERATION, SECURITY).';
+
+
+COMMENT ON COLUMN "public"."notification_alert_recipients"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial.';
+
+
+
+COMMENT ON COLUMN "public"."notification_alert_recipients"."updated_by" IS 'E-mail de quem alterou por último no backoffice. Vazio = nunca alterado pela tela.';
 
 
 
@@ -6376,6 +6409,8 @@ CREATE TABLE IF NOT EXISTS "public"."orchestrator_configs" (
     "home_key" "text",
     "home_status" "text" DEFAULT 'hidden'::"text" NOT NULL,
     "home_order" integer,
+    "home_offer_filter" "text",
+    "offer_query_keyword" "text",
     "is_integrated" boolean DEFAULT false,
     "integration_method" "text",
     "entity_type" "text" DEFAULT 'PF+PJ'::"text",
@@ -6386,8 +6421,8 @@ CREATE TABLE IF NOT EXISTS "public"."orchestrator_configs" (
     "page_faqs" "jsonb" DEFAULT '[]'::"jsonb",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "home_offer_filter" "text",
-    "offer_query_keyword" "text",
+    "created_by" "text",
+    "updated_by" "text",
     CONSTRAINT "orchestrator_configs_config_type_check" CHECK (("config_type" = ANY (ARRAY['EVENT'::"text", 'SELLER'::"text", 'PRODUCT'::"text", 'SUBCATEGORY'::"text", 'CATEGORY'::"text"]))),
     CONSTRAINT "orchestrator_configs_entity_type_check" CHECK (("entity_type" = ANY (ARRAY['PF'::"text", 'PJ'::"text", 'PF+PJ'::"text"]))),
     CONSTRAINT "orchestrator_configs_home_status_check" CHECK (("home_status" = ANY (ARRAY['visible'::"text", 'coming_soon'::"text", 'hidden'::"text"]))),
@@ -6415,6 +6450,13 @@ COMMENT ON COLUMN "public"."orchestrator_configs"."home_offer_filter" IS 'Filtro
 
 
 COMMENT ON COLUMN "public"."orchestrator_configs"."offer_query_keyword" IS 'Palavra (keyword) da consulta de lotes na Superbid para o botão da home e a lista. Vazio = todos os lotes abertos.';
+
+
+COMMENT ON COLUMN "public"."orchestrator_configs"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial.';
+
+
+
+COMMENT ON COLUMN "public"."orchestrator_configs"."updated_by" IS 'E-mail de quem alterou por último no backoffice. Vazio = nunca alterado pela tela.';
 
 
 
@@ -6727,17 +6769,17 @@ COMMENT ON COLUMN "public"."screening_recipients"."is_active" IS 'Recebe o e-mai
 CREATE TABLE IF NOT EXISTS "public"."screening_runs" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "trigger_type" "text" NOT NULL,
+    "mode" "text" DEFAULT 'full'::"text" NOT NULL,
     "triggered_by" "text" NOT NULL,
     "search_ids" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
     "status" "text" DEFAULT 'running'::"text" NOT NULL,
     "started_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "finished_at" timestamp with time zone,
+    "progress" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
     "counts" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
     "error_message" "text",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "progress" "jsonb" DEFAULT '{}'::"jsonb" NOT NULL,
-    "mode" "text" DEFAULT 'full'::"text" NOT NULL,
     CONSTRAINT "screening_runs_error_message_check" CHECK ((("error_message" IS NULL) OR ("length"("error_message") <= 1000))),
     CONSTRAINT "screening_runs_mode_check" CHECK (("mode" = ANY (ARRAY['incremental'::"text", 'full'::"text"]))),
     CONSTRAINT "screening_runs_progress_check" CHECK (("jsonb_typeof"("progress") = 'object'::"text")),
@@ -6767,6 +6809,8 @@ CREATE TABLE IF NOT EXISTS "public"."screening_searches" (
     "name" "text" NOT NULL,
     "offer_filter" "text" NOT NULL,
     "allowed_subcategory_ids" integer[] DEFAULT '{}'::integer[] NOT NULL,
+    "allowed_channel_ids" integer[] DEFAULT '{}'::integer[] NOT NULL,
+    "allow_no_channel" boolean DEFAULT true NOT NULL,
     "max_age_years" integer,
     "max_mileage_km" integer,
     "min_offer_value" numeric(14,2),
@@ -6780,9 +6824,8 @@ CREATE TABLE IF NOT EXISTS "public"."screening_searches" (
     "is_active" boolean DEFAULT false NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
     "updated_by" "text",
-    "allowed_channel_ids" integer[] DEFAULT '{}'::integer[] NOT NULL,
-    "allow_no_channel" boolean DEFAULT true NOT NULL,
     CONSTRAINT "screening_searches_distance_check" CHECK ((("max_capital_distance_km" IS NULL) OR ("max_capital_distance_km" > 0))),
     CONSTRAINT "screening_searches_fipe_vehicle_type_check" CHECK ((("fipe_vehicle_type" IS NULL) OR ("fipe_vehicle_type" = ANY (ARRAY['cars'::"text", 'trucks'::"text"])))),
     CONSTRAINT "screening_searches_max_age_years_check" CHECK ((("max_age_years" IS NULL) OR (("max_age_years" >= 1) AND ("max_age_years" <= 100)))),
@@ -6834,6 +6877,9 @@ COMMENT ON COLUMN "public"."screening_searches"."exclude_bad_engine" IS 'Tira da
 COMMENT ON COLUMN "public"."screening_searches"."exclusion_terms" IS 'Termos no título ou na descrição do lote (sem acento/maiúscula) que tiram o lote da lista (Fora dos filtros).';
 
 
+COMMENT ON COLUMN "public"."screening_searches"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial.';
+
+
 
 CREATE TABLE IF NOT EXISTS "public"."screening_users" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
@@ -6846,6 +6892,7 @@ CREATE TABLE IF NOT EXISTS "public"."screening_users" (
     "granted_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
     "updated_by" "text",
     CONSTRAINT "screening_users_email_check" CHECK (("email" ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'::"text")),
     CONSTRAINT "screening_users_role_check" CHECK (("role" = ANY (ARRAY['viewer'::"text", 'manager'::"text", 'admin'::"text"])))
@@ -6856,6 +6903,9 @@ ALTER TABLE "public"."screening_users" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."screening_users" IS 'Screening: quem acessa o módulo /backoffice/screening e com que perfil, pelo e-mail da conta do SSO do backoffice. viewer = vê lista, alertas e configuração; manager = também aprova e nega; admin = também edita buscas, agentes e vendedores bloqueados. O acesso exige estar ativo aqui e em backoffice_users. A liberação é dada pelo admin no backoffice. sbx_login (opcional) = login da Superbid da pessoa: mostra o link do Screening no menu do avatar do site (has_screening_access). O e-mail diário não é configurado aqui: fica em screening_recipients. Inativar aqui inativa também o destinatário com o mesmo e-mail (inactivate_user_alerts).';
+
+
+COMMENT ON COLUMN "public"."screening_users"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial.';
 
 
 

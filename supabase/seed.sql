@@ -20,6 +20,7 @@
 -- alertas do sistema (os quatro grupos) e o e-mail diário do Screening (todas as buscas, todos os dias).
 -- Se já existirem, nada muda (o bloco deles pode rodar de novo, sozinho). O login ainda depende do grupo
 -- Wallet Produtos (SAML; no DEV, login Google) e do domínio de e-mail ativo (item 6 abaixo).
+-- 25/12/2026: os cadastros deste bloco entram com created_by e updated_by = 'seed'.
 --
 -- CADASTRAR À MÃO num ambiente novo (é de cada ambiente, não entra no seed):
 --  - demais usuários do backoffice e do Screening: telas Usuários, pelos primeiros administradores;
@@ -213,23 +214,23 @@ commit;
 -- Primeiros administradores (explicação no topo). Pode rodar de novo, sozinho.
 -- -----------------------------------------------------------------------------
 begin;
-insert into public.backoffice_users (name, email, role, is_active, allowed_partners, allowed_products, updated_by)
-select p.name, p.email, 'admin', true, '["*"]', '["*"]', 'seed'
+insert into public.backoffice_users (name, email, role, is_active, allowed_partners, allowed_products, created_by, updated_by)
+select p.name, p.email, 'admin', true, '["*"]', '["*"]', 'seed', 'seed'
   from (values
     ('Cesar Costa', 'cesar.costa@superbid.net'),
     ('João Pedro de Freitas Viana', 'joao.freitas@superbid.net')) as p (name, email)
  where not exists (select 1 from public.backoffice_users u where lower(u.email) = p.email);
 
-insert into public.screening_users (email, name, role, is_active, granted_by, updated_by)
-select p.email, p.name, 'admin', true, 'seed', 'seed'
+insert into public.screening_users (email, name, role, is_active, granted_by, created_by, updated_by)
+select p.email, p.name, 'admin', true, 'seed', 'seed', 'seed'
   from (values
     ('Cesar Costa', 'cesar.costa@superbid.net'),
     ('João Pedro de Freitas Viana', 'joao.freitas@superbid.net')) as p (name, email)
  where not exists (select 1 from public.screening_users u where lower(u.email) = p.email);
 
 -- Alertas do sistema: os quatro grupos
-insert into public.notification_alert_recipients (name, email, alert_categories, is_active)
-select p.name, p.email, array['ACCESS', 'INTEGRATION', 'OPERATION', 'SECURITY'], true
+insert into public.notification_alert_recipients (name, email, alert_categories, is_active, created_by, updated_by)
+select p.name, p.email, array['ACCESS', 'INTEGRATION', 'OPERATION', 'SECURITY'], true, 'seed', 'seed'
   from (values
     ('Cesar Costa', 'cesar.costa@superbid.net'),
     ('João Pedro de Freitas Viana', 'joao.freitas@superbid.net')) as p (name, email)

@@ -37,7 +37,7 @@
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
  *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
- *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias; e-mail diário do Screening só pela tela Alertas, e inativar usuário inativa os alertas dele; alerta por resposta de parceiro (tela Resultados); relatório Funil.
+ *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias; e-mail diário do Screening só pela tela Alertas, e inativar usuário inativa os alertas dele; alerta por resposta de parceiro (tela Resultados); relatório Funil; quem cadastrou e quem alterou (created_by e updated_by) em Usuários, Domínios, Alertas, Rotas e Screening (v103).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -1453,6 +1453,7 @@ $$);`} />,
                     bullets: [
                       <><b>Grupo Wallet Produtos:</b> criado pela Segurança da Informação para liberar o acesso. A inclusão é pedida pelo <b>formulário de CDA</b> (Controle de Acesso da SBX). O login é pelo Google (SAML).</>,
                       <><b>Cadastro no app:</b> menu Segurança › Usuários (<Code>/backoffice/users</Code>), com perfil e permissões. Para o Screening, também o cadastro em Screening › Usuários.</>,
+                      <><b>Quem cadastrou e quem alterou:</b> o banco guarda o e-mail de quem cadastrou (<Code>created_by</Code>) e de quem salvou por último (<Code>updated_by</Code>) em Usuários, Domínios e Screening › Usuários. Vazio em <Code>created_by</Code>: cadastro antigo, sem esse registro.</>,
                       <><b>Primeiro administrador:</b> num ambiente novo, o <Code>supabase/seed.sql</Code> já cria Cesar Costa como administrador do backoffice (todos os parceiros e produtos) e do Screening. É essa pessoa que cadastra as demais, e o login dela também depende do grupo Wallet Produtos.</>,
                       <><b>Só no grupo:</b> a pessoa passa pelo Google, mas o app recusa. <b>Só no cadastro:</b> o acesso não é liberado.</>,
                       <>As telas de usuários e os e-mails de acesso já trazem esse aviso.</>,
@@ -1963,6 +1964,7 @@ $$);`} />,
                       <><Code>equityImovel</Code>: PRODUCT 6, PF+PJ → <Code>/emprestimos/home-equity</Code>.</>,
                       <><Code>seguroAuto</Code>: PRODUCT 9, PF+PJ → <Code>/seguros/auto</Code>.</>,
                       <><Code>seguroResidencial</Code>: PRODUCT 10, PF+PJ, inativa (sem página).</>,
+                      <><b>Quem cadastrou e quem alterou:</b> salvar em Rotas grava no banco o e-mail de quem criou (<Code>created_by</Code>) e de quem salvou por último (<Code>updated_by</Code>).</>,
                       <>Os códigos de categoria vêm da Superbid; os de produto, de <Code>product_types</Code>. Cada linha leva também o parceiro, <Code>rules</Code>, textos, aceites, FAQ, <Code>integration_details</Code> (por ambiente: <Code>partner_environment</Code>, URLs do parceiro) e, para a home, <Code>home_status</Code>, <Code>home_order</Code>, <Code>home_offer_filter</Code> e <Code>offer_query_keyword</Code>. Conferir no Sandbox ("Consultar rota") depois de cadastrar.</>,
                     ],
                   },
@@ -2454,6 +2456,7 @@ $$);`} />,
                       <><b>Mudar os grupos, o nome ou o e-mail:</b> "Editar", na linha do destinatário.</>,
                       <><b>Parar de receber por um tempo:</b> "Inativar". "Ativar" volta com os mesmos grupos.</>,
                       <><b>Remover de vez:</b> o ícone da lixeira.</>,
+                      <><b>Quem cadastrou e quem alterou:</b> o banco guarda o e-mail de quem cadastrou (<Code>created_by</Code>) e de quem salvou por último (<Code>updated_by</Code>). Inativado junto com o usuário: fica quem inativou o usuário.</>,
                       <>Pode ser o e-mail de uma pessoa ou de um setor. Quem só recebe alertas não precisa de cadastro de usuário no backoffice.</>,
                       <>O mesmo e-mail não pode ser cadastrado duas vezes, e cada destinatário precisa de pelo menos um grupo.</>,
                       <>O último destinatário ativo não pode ser inativado nem excluído: antes, ative ou cadastre outro.</>,
@@ -2832,7 +2835,7 @@ $$);`} />,
                 items={[
                   {
                     q: "Onde ficam os filtros?",
-                    a: <>Em cada busca (<Code>screening_searches</Code>), alterados na tela Buscas e filtros (só admin). Agentes de vendas liberados ficam em <Code>screening_managers</Code> e vendedores rejeitados em <Code>screening_blocked_sellers</Code>.</>,
+                    a: <>Em cada busca (<Code>screening_searches</Code>), alterados na tela Buscas e filtros (só admin). Agentes de vendas liberados ficam em <Code>screening_managers</Code> e vendedores rejeitados em <Code>screening_blocked_sellers</Code>. Cada busca guarda o e-mail de quem criou (<Code>created_by</Code>) e de quem salvou por último (<Code>updated_by</Code>).</>,
                   },
                   {
                     q: "Quais são os motivos de exclusão?",

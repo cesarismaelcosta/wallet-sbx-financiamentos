@@ -30,12 +30,14 @@
  *    (register, approve_request, set_active, set_role, update_permissions) e usuário do Screening criado ou
  *    alterado. Dizem quem fez, em quem e o que mudou, com os e-mails mascarados, e lembram do grupo Wallet
  *    Produtos. Gravação que não muda nada não gera alerta.
- * 7. `save_screening_user` [23/12/2026]: grava pela RPC de mesmo nome com a sessão de quem chamou (a RPC, versão 3,
+ * 7. `save_screening_user` [23/12/2026]: grava pela RPC de mesmo nome com a sessão de quem chamou (a RPC, versão 4,
  *    confere o admin de novo, exige cadastro ativo no backoffice e registra o autor) e dispara o alerta aqui, no servidor. Antes a tela chamava a RPC direto.
  * 8. Inativar usuário inativa os alertas do mesmo e-mail [25/12/2026], no banco (gatilho inactivate_user_alerts; SQL em
  *    backoffice.users.lazy.tsx): do backoffice, os do sistema e os do Screening; do Screening, só os dele. O último
  *    destinatário ativo dos alertas do sistema continua ativo; nesse caso `set_active` devolve `alert_kept: true`
  *    e a tela avisa.
+ * 9. Quem criou e quem alterou: register e approve_request gravam created_by e updated_by; as demais, só updated_by.
+ *    SQL da tabela backoffice_users em backoffice.users.lazy.tsx.
  *
  * -------------------------------------------------------------------------
  * [BANCO] backoffice_access_requests — migração 20261123100000
@@ -66,6 +68,9 @@
  * notification_outbox e notifications passa a aceitar 'BACKOFFICE_ACCESS'.
  * Lê também (service_role): orchestrator_configs (partner_id, config_type, lookup_id, is_active),
  * category_types (id, product_id), partners, product_types, allowed_email_domains.
+ *
+ * Histórico:
+ * - 25/12/2026: created_by gravado ao cadastrar e ao liberar um pedido de acesso (v103).
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -475,6 +480,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
           sbx_login: sbxLogin,
           role: payload.role, 
           is_active: true,
+          created_by: adminCheck.email,
           updated_by: adminCheck.email,
           // ATUALIZADO: Salva as permissões já na criação
           allowed_partners: payload.allowed_partners || ["*"],
@@ -643,6 +649,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
           sbx_login: sbxLogin,
           role: payload.role,
           is_active: true,
+          created_by: adminCheck.email,
           updated_by: adminCheck.email,
           allowed_partners,
           allowed_products,

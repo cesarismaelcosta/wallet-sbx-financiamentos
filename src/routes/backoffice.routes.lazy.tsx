@@ -47,8 +47,50 @@
  *   Migração: 20261128120000_offer_query_keyword.sql
  *
  * ---------------------------------------------------------------------------
- * SQL DAS RPCs (referência — manter sincronizado com o banco)
+ * SQL DA TABELA E DAS RPCs (referência — manter sincronizado com o banco)
  * ---------------------------------------------------------------------------
+ *
+ * create table public.orchestrator_configs (
+ *   id bigint generated always as identity not null,
+ *   partner_id bigint,
+ *   config_type text not null,
+ *   lookup_id bigint not null,
+ *   page_url text,
+ *   is_active boolean default true,
+ *   home_key text,
+ *   home_status text not null default 'hidden'::text,
+ *   home_order integer,
+ *   home_offer_filter text,
+ *   offer_query_keyword text,
+ *   is_integrated boolean default false,
+ *   integration_method text,
+ *   entity_type text default 'PF+PJ'::text,
+ *   integration_details jsonb default '{}'::jsonb,
+ *   rules jsonb default '{"allow_custom_value": true, "installment_options": [12, 24, 36, 48, 60], "default_installments": 48, "max_down_payment_percentage": 80, "min_down_payment_percentage": 20}'::jsonb,
+ *   consent_configs jsonb default '[]'::jsonb,
+ *   page_configs jsonb default '{"box_bg": "bg-white/80", "box_radius": "rounded-3xl", "primary_color": "#8B5CF6"}'::jsonb,
+ *   page_faqs jsonb default '[]'::jsonb,
+ *   created_at timestamptz not null default now(),
+ *   updated_at timestamptz not null default now(),
+ *   created_by text,  -- e-mail de quem cadastrou no backoffice; vazio = dado inicial
+ *   updated_by text,  -- e-mail de quem alterou por último no backoffice
+ *   constraint orchestrator_configs_pkey PRIMARY KEY (id),
+ *   constraint orchestrator_configs_config_type_check CHECK ((config_type = ANY (ARRAY['EVENT'::text, 'SELLER'::text, 'PRODUCT'::text, 'SUBCATEGORY'::text, 'CATEGORY'::text]))),
+ *   constraint orchestrator_configs_entity_type_check CHECK ((entity_type = ANY (ARRAY['PF'::text, 'PJ'::text, 'PF+PJ'::text]))),
+ *   constraint orchestrator_configs_home_status_check CHECK ((home_status = ANY (ARRAY['visible'::text, 'coming_soon'::text, 'hidden'::text]))),
+ *   constraint orchestrator_configs_integration_method_check CHECK ((integration_method = ANY (ARRAY['API'::text, 'EMAIL'::text, 'FILE'::text, 'MANUAL'::text]))),
+ *   constraint orchestrator_configs_partner_id_fkey FOREIGN KEY (partner_id) REFERENCES public.partners(id)
+ * );
+ *
+ * CREATE INDEX idx_orchestrator_configs_lookup_composite ON public.orchestrator_configs USING btree (partner_id, config_type, lookup_id);
+ * CREATE TRIGGER trg_updated_at_orchestrator_configs BEFORE UPDATE ON public.orchestrator_configs FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+ *
+ * alter table public.orchestrator_configs enable row level security;
+ * create policy "Leitura_Staff" on public.orchestrator_configs for select to authenticated
+ *   using (public.check_user_role(ARRAY['admin'::text, 'manager'::text, 'viewer'::text]));
+ *
+ * revoke all on table public.orchestrator_configs from public, anon, authenticated, service_role, db_edge_worker;
+ * grant all on table public.orchestrator_configs to service_role;
  *
  * CREATE OR REPLACE FUNCTION public.get_backoffice_orchestrator_data()
  *  RETURNS jsonb
@@ -81,59 +123,59 @@
  *  RETURNS void
  *  LANGUAGE plpgsql
  *  SECURITY DEFINER
- *  SET search_path TO 'public'
+ *  SET search_path TO 'public', 'pg_temp'
  * AS $function$
- * DECLARE
- *   v_actor RECORD;
- * BEGIN
- *   SELECT * INTO v_actor FROM public.current_backoffice_actor();
- *   IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
- *       RAISE EXCEPTION 'forbidden';
- *   END IF;
- *
- *   IF p_payload ? 'id' THEN
- *     UPDATE orchestrator_configs SET
- *       lookup_id = (p_payload->>'lookup_id')::BIGINT,
+ * declare v_actor record;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role != 'admin' then raise exception 'forbidden'; end if;
+ *   if p_payload ? 'id' then
+ *     update orchestrator_configs set
+ *       lookup_id = (p_payload->>'lookup_id')::bigint,
  *       config_type = p_payload->>'config_type',
  *       entity_type = p_payload->>'entity_type',
  *       page_url = p_payload->>'page_url',
  *       integration_method = p_payload->>'integration_method',
- *       partner_id = (p_payload->>'partner_id')::BIGINT,
- *       is_active = (p_payload->>'is_active')::BOOLEAN,
- *       home_key = NULLIF(TRIM(p_payload->>'home_key'), ''),
- *       home_status = COALESCE(NULLIF(p_payload->>'home_status', ''), 'hidden'),
- *       home_order = NULLIF(p_payload->>'home_order', '')::INT,
- *       home_offer_filter = CASE WHEN p_payload ? 'home_offer_filter'
- *                                THEN NULLIF(TRIM(p_payload->>'home_offer_filter'), '')
- *                                ELSE home_offer_filter END,
- *       offer_query_keyword = CASE WHEN p_payload ? 'offer_query_keyword'
- *                                  THEN NULLIF(TRIM(p_payload->>'offer_query_keyword'), '')
- *                                  ELSE offer_query_keyword END,
- *       is_integrated = (p_payload->>'is_integrated')::BOOLEAN,
+ *       partner_id = (p_payload->>'partner_id')::bigint,
+ *       is_active = (p_payload->>'is_active')::boolean,
+ *       home_key = nullif(trim(p_payload->>'home_key'), ''),
+ *       home_status = coalesce(nullif(p_payload->>'home_status', ''), 'hidden'),
+ *       home_order = nullif(p_payload->>'home_order', '')::int,
+ *       home_offer_filter = case when p_payload ? 'home_offer_filter' then nullif(trim(p_payload->>'home_offer_filter'), '') else home_offer_filter end,
+ *       offer_query_keyword = case when p_payload ? 'offer_query_keyword' then nullif(trim(p_payload->>'offer_query_keyword'), '') else offer_query_keyword end,
+ *       is_integrated = (p_payload->>'is_integrated')::boolean,
  *       integration_details = p_payload->'integration_details',
  *       rules = p_payload->'rules',
  *       page_configs = p_payload->'page_configs',
  *       consent_configs = p_payload->'consent_configs',
  *       page_faqs = p_payload->'page_faqs',
- *       updated_at = NOW()
- *     WHERE id = (p_payload->>'id')::BIGINT;
- *   ELSE
- *     INSERT INTO orchestrator_configs (
+ *       updated_at = now(),
+ *       updated_by = lower(auth.email())
+ *     where id = (p_payload->>'id')::bigint;
+ *   else
+ *     insert into orchestrator_configs (
  *       lookup_id, config_type, entity_type, page_url, integration_method, partner_id, is_active,
  *       home_key, home_status, home_order, home_offer_filter, offer_query_keyword, is_integrated,
- *       integration_details, rules, page_configs, consent_configs, page_faqs
- *     ) VALUES (
- *       (p_payload->>'lookup_id')::BIGINT, p_payload->>'config_type', p_payload->>'entity_type', p_payload->>'page_url',
- *       p_payload->>'integration_method', (p_payload->>'partner_id')::BIGINT, COALESCE((p_payload->>'is_active')::BOOLEAN, true),
- *       NULLIF(TRIM(p_payload->>'home_key'), ''), COALESCE(NULLIF(p_payload->>'home_status', ''), 'hidden'),
- *       NULLIF(p_payload->>'home_order', '')::INT, NULLIF(TRIM(p_payload->>'home_offer_filter'), ''),
- *       NULLIF(TRIM(p_payload->>'offer_query_keyword'), ''),
- *       COALESCE((p_payload->>'is_integrated')::BOOLEAN, true), p_payload->'integration_details', p_payload->'rules',
- *       p_payload->'page_configs', p_payload->'consent_configs', p_payload->'page_faqs'
+ *       integration_details, rules, page_configs, consent_configs, page_faqs, created_by, updated_by
+ *     ) values (
+ *       (p_payload->>'lookup_id')::bigint, p_payload->>'config_type', p_payload->>'entity_type', p_payload->>'page_url',
+ *       p_payload->>'integration_method', (p_payload->>'partner_id')::bigint, coalesce((p_payload->>'is_active')::boolean, true),
+ *       nullif(trim(p_payload->>'home_key'), ''), coalesce(nullif(p_payload->>'home_status', ''), 'hidden'),
+ *       nullif(p_payload->>'home_order', '')::int, nullif(trim(p_payload->>'home_offer_filter'), ''),
+ *       nullif(trim(p_payload->>'offer_query_keyword'), ''),
+ *       coalesce((p_payload->>'is_integrated')::boolean, true), p_payload->'integration_details', p_payload->'rules',
+ *       p_payload->'page_configs', p_payload->'consent_configs', p_payload->'page_faqs',
+ *       lower(auth.email()), lower(auth.email())
  *     );
- *   END IF;
- * END;
+ *   end if;
+ * end;
  * $function$;
+ *
+ * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
+ *
+ * Histórico:
+ * - 25/12/2026: orchestrator_configs com home_offer_filter e offer_query_keyword depois de home_order e com created_by e
+ *   updated_by no fim; save_backoffice_orchestrator_config grava os dois (v103).
  * ============================================================================
  * 
  * @author César Ismael Pereira da Costa

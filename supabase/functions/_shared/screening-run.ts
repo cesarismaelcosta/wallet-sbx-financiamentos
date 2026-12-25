@@ -67,6 +67,43 @@
  * 20261205120000, 20261205170000 (progress, closed_at) e 20261205180000 (screening_runs.mode).
  *
  * -------------------------------------------------------------------------
+ * [BANCO] tabela screening_runs (execuções da busca)
+ * -------------------------------------------------------------------------
+ * create table public.screening_runs (
+ *   id uuid not null default gen_random_uuid(),
+ *   trigger_type text not null,
+ *   mode text not null default 'full'::text,
+ *   triggered_by text not null,
+ *   search_ids uuid[] not null default '{}'::uuid[],
+ *   status text not null default 'running'::text,
+ *   started_at timestamptz not null default now(),
+ *   finished_at timestamptz,
+ *   progress jsonb not null default '{}'::jsonb,
+ *   counts jsonb not null default '{}'::jsonb,
+ *   error_message text,
+ *   created_at timestamptz not null default now(),
+ *   updated_at timestamptz not null default now(),
+ *   constraint screening_runs_pkey PRIMARY KEY (id),
+ *   constraint screening_runs_error_message_check CHECK (((error_message IS NULL) OR (length(error_message) <= 1000))),
+ *   constraint screening_runs_mode_check CHECK ((mode = ANY (ARRAY['incremental'::text, 'full'::text]))),
+ *   constraint screening_runs_progress_check CHECK ((jsonb_typeof(progress) = 'object'::text)),
+ *   constraint screening_runs_status_check CHECK ((status = ANY (ARRAY['running'::text, 'success'::text, 'failed'::text]))),
+ *   constraint screening_runs_trigger_type_check CHECK ((trigger_type = ANY (ARRAY['schedule'::text, 'manual'::text])))
+ * );
+ *
+ * CREATE INDEX idx_screening_runs_created_at_desc ON public.screening_runs USING btree (created_at DESC);
+ * CREATE UNIQUE INDEX screening_runs_running_key ON public.screening_runs USING btree ((true)) WHERE (status = 'running'::text);
+ * CREATE TRIGGER trg_updated_at_screening_runs BEFORE UPDATE ON public.screening_runs FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+ *
+ * alter table public.screening_runs enable row level security;
+ * create policy "Sem_Acesso_Direto" on public.screening_runs as restrictive for all to anon, authenticated
+ *   using (false)
+ *   with check (false);
+ *
+ * revoke all on table public.screening_runs from public, anon, authenticated, service_role, db_edge_worker;
+ * grant all on table public.screening_runs to service_role;
+ *
+ * -------------------------------------------------------------------------
  * [BANCO] start_screening_run — migrações 20261205180000 e 20261205390000 (agendada 1x a cada 20 h)
  * -------------------------------------------------------------------------
  * create or replace function public.start_screening_run(
@@ -805,6 +842,7 @@
  * revoke execute on function public.normalize_screening_name(text) from public, anon, authenticated;
  *
  * Histórico:
+ * - 25/12/2026: screening_runs com mode depois de trigger_type e progress antes de counts; só a ordem das colunas (v103).
  * - 25/12/2026: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  *
  * @author César Ismael Pereira da Costa

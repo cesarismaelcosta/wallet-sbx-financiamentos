@@ -26,42 +26,105 @@
  * Para ofuscar este CRUD, as seguintes Procedures DEVEM existir:
  * 
  * -------------------------------------------------------------------------
- * PROCEDURE 1: Listagem
+ * Tabela allowed_email_domains
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION get_backoffice_domains() 
- * RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER AS $$ 
- * BEGIN 
+ * create table public.allowed_email_domains (
+ *   id uuid not null default gen_random_uuid(),
+ *   domain text not null,
+ *   is_active boolean default true,
+ *   created_at timestamptz not null default timezone('utc'::text, now()),
+ *   updated_at timestamptz not null default timezone('utc'::text, now()),
+ *   created_by text,  -- e-mail de quem cadastrou no backoffice; vazio = dado inicial
+ *   updated_by text,  -- e-mail de quem alterou por último no backoffice
+ *   constraint allowed_email_domains_pkey PRIMARY KEY (id)
+ * );
+ *
+ * CREATE UNIQUE INDEX allowed_email_domains_domain_key ON public.allowed_email_domains USING btree (lower(btrim(domain)));
+ * CREATE TRIGGER trg_updated_at_allowed_email_domains BEFORE UPDATE ON public.allowed_email_domains FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+ *
+ * alter table public.allowed_email_domains enable row level security;
+ * create policy "Acesso_Admin_Total" on public.allowed_email_domains for all to authenticated
+ *   using (public.check_user_role(ARRAY['admin'::text]));
+ *
+ * revoke all on table public.allowed_email_domains from public, anon, authenticated, service_role, db_edge_worker;
+ * grant references, select, trigger, truncate on table public.allowed_email_domains to service_role;
+ *
+ * -------------------------------------------------------------------------
+ * PROCEDURE 1: Listagem (só admin)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_domains()
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * DECLARE
+ *     v_actor RECORD;
+ * BEGIN
+ *   SELECT * INTO v_actor FROM public.current_backoffice_actor();
+ *   IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+ *       RETURN '[]'::jsonb;
+ *   END IF;
+ *
  *   RETURN COALESCE(
- *     (SELECT jsonb_agg(row_to_json(d)) 
- *      FROM (SELECT id, domain, is_active, created_at, updated_at FROM allowed_email_domains ORDER BY created_at DESC) d), 
+ *     (SELECT jsonb_agg(row_to_json(d))
+ *      FROM (SELECT id, domain, is_active, created_at, updated_at FROM allowed_email_domains ORDER BY created_at DESC) d),
  *     '[]'::jsonb
- *   ); 
- * END; 
- * $$;
- * 
+ *   );
+ * END;
+ * $function$;
+ *
  * -------------------------------------------------------------------------
- * PROCEDURE 2: Criação
+ * PROCEDURE 2: Criação — grava created_by e updated_by. Erros: forbidden, domain_in_use (domínio repetido).
  * -------------------------------------------------------------------------
- * [20261123140000]: create_backoffice_domain passou a: exigir admin (current_backoffice_actor, só
- *   sessão Google), SET search_path TO 'public','pg_temp' e devolver só 'domain_in_use' para domínio
- *   repetido (antes vazava o nome da constraint):
- *     BEGIN INSERT ... ; EXCEPTION WHEN unique_violation THEN RAISE EXCEPTION 'domain_in_use'; END;
- * CREATE OR REPLACE FUNCTION create_backoffice_domain(p_domain TEXT) 
- * RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER AS $$ 
- * BEGIN 
- *   INSERT INTO allowed_email_domains (domain, is_active) VALUES (p_domain, true); 
- * END; 
- * $$;
- * 
+ * CREATE OR REPLACE FUNCTION public.create_backoffice_domain(p_domain text)
+ *  RETURNS void
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_actor record;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role != 'admin' then
+ *     raise exception 'forbidden';
+ *   end if;
+ *
+ *   begin
+ *     insert into public.allowed_email_domains (domain, is_active, created_by, updated_by)
+ *     values (p_domain, true, lower(auth.email()), lower(auth.email()));
+ *   exception when unique_violation then
+ *     raise exception 'domain_in_use';
+ *   end;
+ * end;
+ * $function$;
+ *
  * -------------------------------------------------------------------------
- * PROCEDURE 3: Ativação/Desativação
+ * PROCEDURE 3: Ativação/Desativação — grava updated_by. Erro: forbidden.
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION toggle_backoffice_domain(p_id UUID, p_active BOOLEAN) 
- * RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER AS $$ 
- * BEGIN 
- *   UPDATE allowed_email_domains SET is_active = p_active, updated_at = NOW() WHERE id = p_id; 
- * END; 
- * $$;
+ * CREATE OR REPLACE FUNCTION public.toggle_backoffice_domain(p_id uuid, p_active boolean)
+ *  RETURNS void
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public'
+ * AS $function$
+ * DECLARE
+ *   v_actor RECORD;
+ * BEGIN
+ *   SELECT * INTO v_actor FROM public.current_backoffice_actor();
+ *   IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+ *       RAISE EXCEPTION 'forbidden';
+ *   END IF;
+ *
+ *   UPDATE allowed_email_domains SET is_active = p_active, updated_at = NOW(), updated_by = lower(auth.email()) WHERE id = p_id;
+ * END;
+ * $function$;
+ *
+ * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
+ *
+ * Histórico:
+ * - 25/12/2026: created_by e updated_by na tabela e nas RPCs de gravação; SQL das três RPCs igual ao do banco (v103).
  * ============================================================================
  * 
  * @author César Ismael Pereira da Costa

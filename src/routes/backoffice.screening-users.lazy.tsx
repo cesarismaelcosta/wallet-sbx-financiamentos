@@ -18,6 +18,7 @@
  * O cadastro e a edição mostram o aviso do grupo Wallet Produtos (AccessGroupNotice) [23/12/2026].
  *
  * [HISTÓRICO]
+ * - 2026-12-25: created_by na tabela; save_screening_user grava quem cadastrou (v103).
  * - 2026-12-25: sai o e-mail diário (liga/desliga, dias, buscas, alertas e a coluna Alertas), que passa a ser
  *   só da tela Alertas; inativar o usuário inativa os alertas dele.
  * - 2026-12-23: só fica ativo quem tem cadastro ativo no backoffice; gravação pela Edge Function.
@@ -31,7 +32,41 @@
  * Erros voltam como código (`{ ok: false, error }`), nunca a mensagem do Postgres.
  *
  * -------------------------------------------------------------------------
- * RPC save_screening_user — versão 3 (25/12/2026: sem os campos do e-mail diário)
+ * Tabela screening_users
+ * -------------------------------------------------------------------------
+ * create table public.screening_users (
+ *   id uuid not null default gen_random_uuid(),
+ *   email text not null,
+ *   name text,
+ *   sbx_login text,
+ *   role text not null default 'viewer'::text,
+ *   is_active boolean not null default true,
+ *   granted_by text,
+ *   granted_at timestamptz not null default now(),
+ *   created_at timestamptz not null default now(),
+ *   updated_at timestamptz not null default now(),
+ *   created_by text,  -- e-mail de quem cadastrou no backoffice; vazio = dado inicial
+ *   updated_by text,  -- e-mail de quem alterou por último no backoffice
+ *   constraint screening_users_pkey PRIMARY KEY (id),
+ *   constraint screening_users_email_check CHECK ((email ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'::text)),
+ *   constraint screening_users_role_check CHECK ((role = ANY (ARRAY['viewer'::text, 'manager'::text, 'admin'::text])))
+ * );
+ *
+ * CREATE UNIQUE INDEX screening_users_email_key ON public.screening_users USING btree (lower(email));
+ * CREATE UNIQUE INDEX screening_users_sbx_login_key ON public.screening_users USING btree (lower(sbx_login)) WHERE (sbx_login IS NOT NULL);
+ * CREATE TRIGGER trg_inactivate_alerts_screening_users AFTER UPDATE OF is_active ON public.screening_users FOR EACH ROW WHEN ((old.is_active AND (NOT new.is_active))) EXECUTE FUNCTION public.inactivate_user_alerts();
+ * CREATE TRIGGER trg_updated_at_screening_users BEFORE UPDATE ON public.screening_users FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+ *
+ * alter table public.screening_users enable row level security;
+ * create policy "Sem_Acesso_Direto" on public.screening_users as restrictive for all to anon, authenticated
+ *   using (false)
+ *   with check (false);
+ *
+ * revoke all on table public.screening_users from public, anon, authenticated, service_role, db_edge_worker;
+ * grant all on table public.screening_users to service_role;
+ *
+ * -------------------------------------------------------------------------
+ * RPC save_screening_user — versão 4 (25/12/2026: grava created_by no cadastro)
  * -------------------------------------------------------------------------
  * O que faz, na ordem:
  *   a) confere se quem chama é admin do backoffice;
@@ -40,12 +75,12 @@
  *      (inativar continua permitido);
  *   d) edita (com id) ou cadastra (sem id) e devolve o id.
  *
- * create or replace function public.save_screening_user(p_payload jsonb)
- *  returns jsonb
- *  language plpgsql
- *  security definer
- *  set search_path to 'public', 'pg_temp'
- * as $function$
+ * CREATE OR REPLACE FUNCTION public.save_screening_user(p_payload jsonb)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * declare
  *   v_admin text := lower(auth.jwt() ->> 'email');
  *   v_id uuid;
@@ -97,9 +132,9 @@
  *         return jsonb_build_object('ok', false, 'error', 'not_found');
  *       end if;
  *     else
- *       insert into public.screening_users (email, name, sbx_login, role, is_active, granted_by, updated_by)
+ *       insert into public.screening_users (email, name, sbx_login, role, is_active, granted_by, created_by, updated_by)
  *       values (v_email, nullif(left(btrim(coalesce(p_payload->>'name', '')), 200), ''), v_login, v_role,
- *               coalesce((p_payload->>'is_active')::boolean, true), v_admin, v_admin)
+ *               coalesce((p_payload->>'is_active')::boolean, true), v_admin, v_admin, v_admin)
  *       returning id into v_id;
  *     end if;
  *   exception

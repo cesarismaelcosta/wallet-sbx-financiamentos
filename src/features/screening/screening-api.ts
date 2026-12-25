@@ -37,10 +37,168 @@
  *   get_screening_recipients()                -> { ok, recipients[], searches[] }
  *   save_screening_recipient(p_payload jsonb) -> { ok, id }
  *   get_screening_users()                     -> { ok, users[] } (versão 2, 25/12/2026: sem o e-mail diário)
- *   save_screening_user(p_payload jsonb)      -> { ok, id } (versão 3, 25/12/2026: sem o e-mail diário; ativo só com
+ *   save_screening_user(p_payload jsonb)      -> { ok, id } (versão 4, 25/12/2026: grava created_by; ativo só com
  *   cadastro ativo no backoffice, senão backoffice_user_required; SQL na tela backoffice.screening-users.lazy.tsx)
  * Todas: `security definer`, search_path fixo, sessão Google + ativo em screening_users e em backoffice_users
  * (current_screening_actor, versão 2; SQL em ScreeningAuthContext.tsx); execute só para authenticated.
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] tabela screening_searches (buscas e filtros)
+ * -------------------------------------------------------------------------
+ * create table public.screening_searches (
+ *   id uuid not null default gen_random_uuid(),
+ *   search_key text not null,
+ *   name text not null,
+ *   offer_filter text not null,
+ *   allowed_subcategory_ids integer[] not null default '{}'::integer[],
+ *   allowed_channel_ids integer[] not null default '{}'::integer[],
+ *   allow_no_channel boolean not null default true,
+ *   max_age_years integer,
+ *   max_mileage_km integer,
+ *   min_offer_value numeric(14,2),
+ *   fipe_vehicle_type text,
+ *   min_fipe_percent numeric(5,2),
+ *   max_damaged_items integer,
+ *   exclude_bad_engine boolean not null default false,
+ *   alert_terms text[] not null default '{}'::text[],
+ *   exclusion_terms text[] not null default '{}'::text[],
+ *   max_capital_distance_km integer,
+ *   is_active boolean not null default false,
+ *   created_at timestamptz not null default now(),
+ *   updated_at timestamptz not null default now(),
+ *   created_by text,  -- e-mail de quem cadastrou no backoffice; vazio = dado inicial
+ *   updated_by text,  -- e-mail de quem alterou por último no backoffice
+ *   constraint screening_searches_pkey PRIMARY KEY (id),
+ *   constraint screening_searches_search_key_key UNIQUE (search_key),
+ *   constraint screening_searches_distance_check CHECK (((max_capital_distance_km IS NULL) OR (max_capital_distance_km > 0))),
+ *   constraint screening_searches_fipe_vehicle_type_check CHECK (((fipe_vehicle_type IS NULL) OR (fipe_vehicle_type = ANY (ARRAY['cars'::text, 'trucks'::text])))),
+ *   constraint screening_searches_max_age_years_check CHECK (((max_age_years IS NULL) OR ((max_age_years >= 1) AND (max_age_years <= 100)))),
+ *   constraint screening_searches_max_damaged_items_check CHECK (((max_damaged_items IS NULL) OR (max_damaged_items >= 0))),
+ *   constraint screening_searches_max_mileage_km_check CHECK (((max_mileage_km IS NULL) OR (max_mileage_km > 0))),
+ *   constraint screening_searches_min_fipe_percent_check CHECK (((min_fipe_percent IS NULL) OR ((min_fipe_percent > (0)::numeric) AND (min_fipe_percent <= (100)::numeric)))),
+ *   constraint screening_searches_min_offer_value_check CHECK (((min_offer_value IS NULL) OR (min_offer_value > (0)::numeric))),
+ *   constraint screening_searches_name_check CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 80))),
+ *   constraint screening_searches_offer_filter_check CHECK (((length(btrim(offer_filter)) >= 1) AND (length(btrim(offer_filter)) <= 500))),
+ *   constraint screening_searches_search_key_check CHECK ((search_key ~ '^[a-z0-9_]{1,40}$'::text))
+ * );
+ *
+ * CREATE TRIGGER trg_updated_at_screening_searches BEFORE UPDATE ON public.screening_searches FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+ *
+ * alter table public.screening_searches enable row level security;
+ * create policy "Sem_Acesso_Direto" on public.screening_searches as restrictive for all to anon, authenticated
+ *   using (false)
+ *   with check (false);
+ *
+ * revoke all on table public.screening_searches from public, anon, authenticated, service_role, db_edge_worker;
+ * grant all on table public.screening_searches to service_role;
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] save_screening_search — só admin do Screening; cria (sem id) ou edita (com id)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.save_screening_search(p_payload jsonb)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_actor record;
+ *   v_id uuid;
+ *   v_max_age integer;
+ *   v_distance integer;
+ *   v_subcats integer[];
+ *   v_channels integer[];
+ *   v_terms text[];
+ *   v_excl text[];
+ *   v_min_value numeric(14, 2);
+ *   v_min_fipe numeric(5, 2);
+ *   v_fipe_type text;
+ *   v_max_damaged integer;
+ *   v_max_km integer;
+ * begin
+ *   select * into v_actor from public.current_screening_actor();
+ *   if v_actor.role is distinct from 'admin' then
+ *     return jsonb_build_object('ok', false, 'error', 'forbidden');
+ *   end if;
+ *   if p_payload is null or jsonb_typeof(p_payload) <> 'object' then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+ *   end if;
+ *   begin
+ *     v_max_age := nullif(p_payload->>'max_age_years', '')::integer;
+ *     v_min_value := nullif(p_payload->>'min_offer_value', '')::numeric(14, 2);
+ *     v_min_fipe := nullif(p_payload->>'min_fipe_percent', '')::numeric(5, 2);
+ *     v_fipe_type := nullif(btrim(coalesce(p_payload->>'fipe_vehicle_type', '')), '');
+ *     v_max_damaged := nullif(p_payload->>'max_damaged_items', '')::integer;
+ *     v_max_km := nullif(p_payload->>'max_mileage_km', '')::integer;
+ *     v_distance := nullif(p_payload->>'max_capital_distance_km', '')::integer;
+ *     v_subcats := coalesce((select array_agg(distinct x::integer) from jsonb_array_elements_text(
+ *                    coalesce(p_payload->'allowed_subcategory_ids', '[]'::jsonb)) x where btrim(x) <> ''), '{}');
+ *     v_channels := coalesce((select array_agg(distinct x::integer) from jsonb_array_elements_text(
+ *                      coalesce(p_payload->'allowed_channel_ids', '[]'::jsonb)) x where btrim(x) <> ''), '{}');
+ *     v_terms := coalesce((select array_agg(distinct btrim(x)) from jsonb_array_elements_text(
+ *                  coalesce(p_payload->'alert_terms', '[]'::jsonb)) x where btrim(x) <> ''), '{}');
+ *     v_excl := coalesce((select array_agg(distinct btrim(x)) from jsonb_array_elements_text(
+ *                 coalesce(p_payload->'exclusion_terms', '[]'::jsonb)) x where btrim(x) <> ''), '{}');
+ *   exception when others then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+ *   end;
+ *   if exists (select 1 from unnest(v_terms || v_excl) t where length(t) > 100)
+ *      or cardinality(v_terms) > 100 or cardinality(v_excl) > 100 then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_alert_terms');
+ *   end if;
+ *
+ *   begin
+ *     if p_payload ? 'id' then
+ *       update public.screening_searches set
+ *         name = btrim(p_payload->>'name'),
+ *         offer_filter = btrim(p_payload->>'offer_filter'),
+ *         max_age_years = v_max_age,
+ *         min_offer_value = v_min_value,
+ *         fipe_vehicle_type = case when p_payload ? 'fipe_vehicle_type' then v_fipe_type else fipe_vehicle_type end,
+ *         min_fipe_percent = v_min_fipe,
+ *         max_damaged_items = v_max_damaged,
+ *         max_mileage_km = v_max_km,
+ *         exclude_bad_engine = coalesce((p_payload->>'exclude_bad_engine')::boolean, exclude_bad_engine),
+ *         allowed_subcategory_ids = v_subcats,
+ *         allowed_channel_ids = case when p_payload ? 'allowed_channel_ids' then v_channels else allowed_channel_ids end,
+ *         allow_no_channel = coalesce((p_payload->>'allow_no_channel')::boolean, allow_no_channel),
+ *         alert_terms = v_terms,
+ *         exclusion_terms = v_excl,
+ *         max_capital_distance_km = v_distance,
+ *         is_active = coalesce((p_payload->>'is_active')::boolean, is_active),
+ *         updated_by = v_actor.email
+ *       where id = (p_payload->>'id')::uuid
+ *       returning id into v_id;
+ *       if v_id is null then
+ *         return jsonb_build_object('ok', false, 'error', 'not_found');
+ *       end if;
+ *     else
+ *       insert into public.screening_searches (search_key, name, offer_filter, max_age_years, max_mileage_km, min_offer_value,
+ *         fipe_vehicle_type, min_fipe_percent, max_damaged_items, exclude_bad_engine, allowed_subcategory_ids, alert_terms, exclusion_terms,
+ *         max_capital_distance_km, is_active, created_by, updated_by, allowed_channel_ids, allow_no_channel)
+ *       values (lower(btrim(p_payload->>'search_key')), btrim(p_payload->>'name'), btrim(p_payload->>'offer_filter'),
+ *               v_max_age, v_max_km, v_min_value, v_fipe_type, v_min_fipe, v_max_damaged,
+ *               coalesce((p_payload->>'exclude_bad_engine')::boolean, false), v_subcats, v_terms, v_excl, v_distance,
+ *               coalesce((p_payload->>'is_active')::boolean, false), v_actor.email, v_actor.email,
+ *               v_channels, coalesce((p_payload->>'allow_no_channel')::boolean, true))
+ *       returning id into v_id;
+ *     end if;
+ *   exception
+ *     when unique_violation then
+ *       return jsonb_build_object('ok', false, 'error', 'search_key_in_use');
+ *     when check_violation or not_null_violation or invalid_text_representation then
+ *       return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+ *   end;
+ *
+ *   -- Recalcula os lotes já gravados da busca (agente, vendedor, idade, subcategoria, termos, FIPE)
+ *   perform public.recalculate_screening_search(v_id, v_actor.email);
+ *   return jsonb_build_object('ok', true, 'id', v_id);
+ * end;
+ * $function$;
+ *
+ * Histórico:
+ * - 25/12/2026: screening_searches com allowed_channel_ids e allow_no_channel depois das subcategorias e com created_by;
+ *   save_screening_search e save_screening_user gravam created_by (v103).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude

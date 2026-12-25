@@ -67,6 +67,43 @@
  * -- EXECUTE: authenticated (postgres dono)
  *
  * -------------------------------------------------------------------------
+ * [BANCO] backoffice_users — created_by desde a versão de 25/12/2026
+ * -------------------------------------------------------------------------
+ * create table public.backoffice_users (
+ *   id uuid not null default gen_random_uuid(),
+ *   name text,
+ *   email text not null,
+ *   sbx_login text,
+ *   role public.backofficerole not null default 'viewer'::backofficerole,
+ *   is_active boolean default true,
+ *   allowed_partners jsonb default '[]'::jsonb,
+ *   allowed_products jsonb default '[]'::jsonb,
+ *   created_at timestamptz not null default now(),
+ *   updated_at timestamptz not null default now(),
+ *   created_by text,  -- e-mail de quem cadastrou no backoffice; vazio = dado inicial
+ *   updated_by text,  -- e-mail de quem alterou por último no backoffice
+ *   constraint backoffice_users_pkey PRIMARY KEY (id),
+ *   constraint backoffice_users_email_key UNIQUE (email)
+ * );
+ *
+ * CREATE UNIQUE INDEX backoffice_users_sbx_login_key ON public.backoffice_users USING btree (lower(sbx_login)) WHERE (sbx_login IS NOT NULL);
+ * CREATE INDEX idx_backoffice_users_auth_lookup ON public.backoffice_users USING btree (email, is_active);
+ * CREATE INDEX idx_backoffice_users_created_desc ON public.backoffice_users USING btree (created_at DESC);
+ * CREATE INDEX idx_backoffice_users_lower_email ON public.backoffice_users USING btree (lower(email));
+ * CREATE TRIGGER trg_backoffice_user_details AFTER INSERT OR UPDATE ON public.backoffice_users FOR EACH ROW EXECUTE FUNCTION public.log_backoffice_user_change();
+ * CREATE TRIGGER trg_inactivate_alerts_backoffice_users AFTER UPDATE OF is_active ON public.backoffice_users FOR EACH ROW WHEN ((old.is_active AND (NOT new.is_active))) EXECUTE FUNCTION public.inactivate_user_alerts();
+ * CREATE TRIGGER trg_updated_at_backoffice_users BEFORE UPDATE ON public.backoffice_users FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+ *
+ * alter table public.backoffice_users enable row level security;
+ * create policy "Leitura_Staff" on public.backoffice_users for select to authenticated
+ *   using (public.check_user_role(ARRAY['admin'::text, 'manager'::text, 'viewer'::text]));
+ *
+ * revoke all on table public.backoffice_users from public, anon, authenticated, service_role, db_edge_worker;
+ * grant select on table public.backoffice_users to authenticated;
+ * grant all on table public.backoffice_users to service_role;
+ * Gravação: só a Edge Function manage-backoffice-users (created_by e updated_by = e-mail do admin logado).
+ *
+ * -------------------------------------------------------------------------
  * [BANCO] backoffice_access_requests — migração 20261123100000
  * -------------------------------------------------------------------------
  * CREATE TABLE public.backoffice_access_requests (
@@ -121,14 +158,15 @@
  *   FROM backoffice_user_details d WHERE d.backoffice_user_id = p_user_id;
  *
  * -------------------------------------------------------------------------
- * [BANCO] inactivate_user_alerts (versão 1, 25/12/2026) — inativar o usuário inativa os alertas dele
+ * [BANCO] inactivate_user_alerts (versão 2, 25/12/2026: grava updated_by também nos alertas do sistema) — inativar o
+ * usuário inativa os alertas dele
  * -------------------------------------------------------------------------
- * create or replace function public.inactivate_user_alerts()
- *  returns trigger
- *  language plpgsql
- *  security definer
- *  set search_path to 'public', 'pg_temp'
- * as $function$
+ * CREATE OR REPLACE FUNCTION public.inactivate_user_alerts()
+ *  RETURNS trigger
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * begin
  *   update public.screening_recipients
  *      set is_active = false, updated_by = new.updated_by
@@ -138,7 +176,7 @@
  *     -- Uma alteração por vez, como em toggle_backoffice_alert; o último ativo continua ativo
  *     lock table public.notification_alert_recipients in share row exclusive mode;
  *     update public.notification_alert_recipients r
- *        set is_active = false
+ *        set is_active = false, updated_by = new.updated_by
  *      where r.is_active and lower(r.email) in (lower(old.email), lower(new.email))
  *        and exists (select 1 from public.notification_alert_recipients o
  *                     where o.is_active and lower(o.email) not in (lower(old.email), lower(new.email)));
@@ -157,6 +195,9 @@
  *   after update of is_active on public.screening_users
  *   for each row when (old.is_active and not new.is_active)
  *   execute function public.inactivate_user_alerts();
+ *
+ * Histórico:
+ * - 25/12/2026: created_by em backoffice_users; inactivate_user_alerts grava updated_by nos alertas do sistema (v103).
  * ============================================================================
  */
 

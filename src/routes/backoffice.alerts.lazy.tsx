@@ -14,7 +14,11 @@
  * [ENVIO]: cada alerta vai para os destinatários ativos do grupo dele; grupo sem ninguém ativo manda
  * para todos os ativos, com um aviso no e-mail.
  *
+ * [QUEM CRIOU E ALTEROU] created_by e updated_by guardam o e-mail de quem salvou pela tela. Alerta inativado junto com o
+ * usuário (inactivate_user_alerts, SQL em backoffice.users.lazy.tsx) fica com quem inativou o usuário.
+ *
  * [HISTÓRICO]
+ * - 2026-12-25: created_by e updated_by na tabela e nas RPCs de gravação (v103).
  * - 2026-12-23: alertas por grupo (coluna alert_categories), edição e painel dos grupos. Antes, a
  *   coluna alert_category era sempre 'ALL' e todos recebiam tudo.
  *
@@ -30,18 +34,27 @@
  *   is_active boolean not null default true,
  *   created_at timestamptz not null default timezone('utc'::text, now()),
  *   updated_at timestamptz not null default timezone('utc'::text, now()),
- *   constraint notification_alert_recipients_pkey primary key (id),
- *   constraint notification_alert_recipients_email_key unique (email),
- *   constraint notification_alert_recipients_categories_check check (
- *     cardinality(alert_categories) > 0
- *     and alert_categories <@ array['ACCESS', 'INTEGRATION', 'OPERATION', 'SECURITY']
- *   )
+ *   created_by text,  -- e-mail de quem cadastrou no backoffice; vazio = dado inicial
+ *   updated_by text,  -- e-mail de quem alterou por último no backoffice
+ *   constraint notification_alert_recipients_pkey PRIMARY KEY (id),
+ *   constraint notification_alert_recipients_email_key UNIQUE (email),
+ *   constraint notification_alert_recipients_categories_check CHECK (((cardinality(alert_categories) > 0) AND (alert_categories <@ ARRAY['ACCESS'::text, 'INTEGRATION'::text, 'OPERATION'::text, 'SECURITY'::text])))
  * );
+ *
+ * CREATE INDEX idx_notification_alert_recipients_active ON public.notification_alert_recipients USING btree (is_active) WHERE (is_active = true);
+ * CREATE TRIGGER trg_updated_at_notification_alert_recipients BEFORE UPDATE ON public.notification_alert_recipients FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
+ *
+ * alter table public.notification_alert_recipients enable row level security;
+ * create policy "Leitura_Staff" on public.notification_alert_recipients for select to authenticated
+ *   using (public.check_user_role(ARRAY['admin'::text, 'manager'::text, 'viewer'::text]));
+ *
+ * revoke all on table public.notification_alert_recipients from public, anon, authenticated, service_role, db_edge_worker;
+ * grant all on table public.notification_alert_recipients to service_role;
  *
  * Grupos: ACCESS = Acesso, INTEGRATION = Integração, OPERATION = Operação, SECURITY = Segurança.
  *
  * -------------------------------------------------------------------------
- * RPC 1: get_backoffice_alerts — versão 1 (não mudou; a coluna nova sai no resultado)
+ * RPC 1: get_backoffice_alerts — versão 1 (não mudou; as colunas novas saem no resultado)
  * Lista os destinatários, do mais novo ao mais antigo. Quem não é admin recebe [].
  * -------------------------------------------------------------------------
  * CREATE OR REPLACE FUNCTION public.get_backoffice_alerts() RETURNS jsonb
@@ -61,15 +74,16 @@
  * $$;
  *
  * -------------------------------------------------------------------------
- * RPC 2: create_backoffice_alert — versão 2 (23/12/2026: recebe os grupos)
+ * RPC 2: create_backoffice_alert — versão 3 (25/12/2026: grava created_by e updated_by)
  * Confere o admin, valida nome, e-mail (um só) e grupos e cadastra ativo.
  * Erros: forbidden, invalid_name, invalid_email, invalid_categories, email_in_use.
  * -------------------------------------------------------------------------
- * create function public.create_backoffice_alert(p_name text, p_email text, p_categories text[])
- * returns void
- * language plpgsql security definer
- * set search_path to 'public', 'pg_temp'
- * as $$
+ * CREATE OR REPLACE FUNCTION public.create_backoffice_alert(p_name text, p_email text, p_categories text[])
+ *  RETURNS void
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * declare
  *   v_actor record;
  *   v_name text := btrim(coalesce(p_name, ''));
@@ -87,24 +101,26 @@
  *   end if;
  *
  *   begin
- *     insert into public.notification_alert_recipients (name, email, alert_categories, is_active)
- *     values (v_name, v_email, array(select distinct c from unnest(p_categories) c order by c), true);
+ *     insert into public.notification_alert_recipients (name, email, alert_categories, is_active, created_by, updated_by)
+ *     values (v_name, v_email, array(select distinct c from unnest(p_categories) c order by c), true,
+ *             lower(auth.email()), lower(auth.email()));
  *   exception
  *     when unique_violation then raise exception 'email_in_use';
  *     when check_violation then raise exception 'invalid_categories';
  *   end;
  * end;
- * $$;
+ * $function$;
  *
  * -------------------------------------------------------------------------
- * RPC 3: update_backoffice_alert — versão 1 (23/12/2026)
+ * RPC 3: update_backoffice_alert — versão 2 (25/12/2026: grava updated_by)
  * Edita nome, e-mail e grupos, com as mesmas regras do cadastro. Erro a mais: not_found.
  * -------------------------------------------------------------------------
- * create function public.update_backoffice_alert(p_id uuid, p_name text, p_email text, p_categories text[])
- * returns void
- * language plpgsql security definer
- * set search_path to 'public', 'pg_temp'
- * as $$
+ * CREATE OR REPLACE FUNCTION public.update_backoffice_alert(p_id uuid, p_name text, p_email text, p_categories text[])
+ *  RETURNS void
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * declare
  *   v_actor record;
  *   v_name text := btrim(coalesce(p_name, ''));
@@ -125,7 +141,8 @@
  *     update public.notification_alert_recipients
  *        set name = v_name,
  *            email = v_email,
- *            alert_categories = array(select distinct c from unnest(p_categories) c order by c)
+ *            alert_categories = array(select distinct c from unnest(p_categories) c order by c),
+ *            updated_by = lower(auth.email())
  *      where id = p_id;
  *     if not found then
  *       raise exception 'not_found';
@@ -135,17 +152,18 @@
  *     when check_violation then raise exception 'invalid_categories';
  *   end;
  * end;
- * $$;
+ * $function$;
  *
  * -------------------------------------------------------------------------
- * RPC 4: toggle_backoffice_alert — versão 2 (23/12/2026: não inativa o último ativo)
+ * RPC 4: toggle_backoffice_alert — versão 3 (25/12/2026: grava updated_by; não inativa o último ativo)
  * Erros: forbidden, last_active_recipient.
  * -------------------------------------------------------------------------
- * create or replace function public.toggle_backoffice_alert(p_id uuid, p_active boolean)
- * returns void
- * language plpgsql security definer
- * set search_path to 'public', 'pg_temp'
- * as $$
+ * CREATE OR REPLACE FUNCTION public.toggle_backoffice_alert(p_id uuid, p_active boolean)
+ *  RETURNS void
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * declare
  *   v_actor record;
  * begin
@@ -162,9 +180,11 @@
  *     raise exception 'last_active_recipient';
  *   end if;
  *
- *   update public.notification_alert_recipients set is_active = coalesce(p_active, false) where id = p_id;
+ *   update public.notification_alert_recipients
+ *      set is_active = coalesce(p_active, false), updated_by = lower(auth.email())
+ *    where id = p_id;
  * end;
- * $$;
+ * $function$;
  *
  * -------------------------------------------------------------------------
  * RPC 5: delete_backoffice_alert — versão 2 (23/12/2026: não exclui o último ativo)
