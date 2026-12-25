@@ -11,6 +11,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as Char91indexChar93RouteImport } from './routes/[index]'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as BackofficeRouteImport } from './routes/backoffice'
 import { Route as EmprestimosRouteImport } from './routes/emprestimos'
@@ -105,6 +106,11 @@ const BackofficeScreeningSuperbidCallbackLazyRouteImport = createFileRoute(
   '/backoffice_/screening/superbid-callback',
 )()
 
+const Char91indexChar93Route = Char91indexChar93RouteImport.update({
+  id: '/index',
+  path: '/index',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -437,6 +443,7 @@ export interface FileRoutesByFullPath {
   '/financialGatewayGate': typeof FinancialGatewayGateRoute
   '/financiamentos': typeof FinanciamentosRouteWithChildren
   '/gate': typeof GateRoute
+  '/index': typeof Char91indexChar93Route
   '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/produtos': typeof ProdutosRouteWithChildren
   '/sbxpay': typeof SbxpayRoute
@@ -484,6 +491,7 @@ export interface FileRoutesByTo {
   '/financialGatewayGate': typeof FinancialGatewayGateRoute
   '/financiamentos': typeof FinanciamentosRouteWithChildren
   '/gate': typeof GateRoute
+  '/index': typeof Char91indexChar93Route
   '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/sbxpay': typeof SbxpayRoute
   '/seguros': typeof SegurosRouteWithChildren
@@ -531,6 +539,7 @@ export interface FileRoutesById {
   '/financialGatewayGate': typeof FinancialGatewayGateRoute
   '/financiamentos': typeof FinanciamentosRouteWithChildren
   '/gate': typeof GateRoute
+  '/index': typeof Char91indexChar93Route
   '/parcelamento': typeof ParcelamentoRouteWithChildren
   '/produtos': typeof ProdutosRouteWithChildren
   '/sbxpay': typeof SbxpayRoute
@@ -581,6 +590,7 @@ export interface FileRouteTypes {
     | '/financialGatewayGate'
     | '/financiamentos'
     | '/gate'
+    | '/index'
     | '/parcelamento'
     | '/produtos'
     | '/sbxpay'
@@ -628,6 +638,7 @@ export interface FileRouteTypes {
     | '/financialGatewayGate'
     | '/financiamentos'
     | '/gate'
+    | '/index'
     | '/parcelamento'
     | '/sbxpay'
     | '/seguros'
@@ -674,6 +685,7 @@ export interface FileRouteTypes {
     | '/financialGatewayGate'
     | '/financiamentos'
     | '/gate'
+    | '/index'
     | '/parcelamento'
     | '/produtos'
     | '/sbxpay'
@@ -723,6 +735,7 @@ export interface RootRouteChildren {
   FinancialGatewayGateRoute: typeof FinancialGatewayGateRoute
   FinanciamentosRoute: typeof FinanciamentosRouteWithChildren
   GateRoute: typeof GateRoute
+  Char91indexChar93Route: typeof Char91indexChar93Route
   ParcelamentoRoute: typeof ParcelamentoRouteWithChildren
   ProdutosRoute: typeof ProdutosRouteWithChildren
   SbxpayRoute: typeof SbxpayRoute
@@ -733,6 +746,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/index': {
+      id: '/index'
+      path: '/index'
+      fullPath: '/index'
+      preLoaderRoute: typeof Char91indexChar93RouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -1204,6 +1224,7 @@ const rootRouteChildren: RootRouteChildren = {
   FinancialGatewayGateRoute: FinancialGatewayGateRoute,
   FinanciamentosRoute: FinanciamentosRouteWithChildren,
   GateRoute: GateRoute,
+  Char91indexChar93Route: Char91indexChar93Route,
   ParcelamentoRoute: ParcelamentoRouteWithChildren,
   ProdutosRoute: ProdutosRouteWithChildren,
   SbxpayRoute: SbxpayRoute,

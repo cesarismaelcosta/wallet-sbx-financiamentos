@@ -73,6 +73,14 @@ function sanitizeToken(token: unknown): string | undefined {
 // [REGISTRO DA ROTA TANSTACK ROUTER]
 // =========================================================================
 export const Route = createFileRoute("/accounts/signin")({
+  head: () => ({ meta: [
+    { title: "Entrar na SBX Wallet" },
+    { name: "description", content: "Acesse sua SBX Wallet para consultar ofertas, financiamentos e crédito." },
+    { property: "og:title", content: "Entrar na SBX Wallet" },
+    { property: "og:description", content: "Acesse sua SBX Wallet para consultar ofertas, financiamentos e crédito." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary_large_image" },
+  ] }),
   validateSearch: (search: Record<string, unknown>): SigninSearch => {
     const rawError = search.handoff_error as string;
     const handoff_error = ALLOWED_HANDOFF_ERRORS.includes(rawError as HandoffError)
@@ -80,9 +88,7 @@ export const Route = createFileRoute("/accounts/signin")({
       : undefined;
 
     const rawEnv = search.env as string;
-    const env = ALLOWED_ENVIRONMENTS.includes(rawEnv as SbxEnvironment)
-      ? (rawEnv as SbxEnvironment)
-      : undefined;
+    const env = ALLOWED_ENVIRONMENTS.includes(rawEnv as SbxEnvironment) ? (rawEnv as SbxEnvironment) : undefined;
 
     return {
       redirect_uri: sanitizeRedirectUri(search.redirect_uri),

@@ -122,7 +122,6 @@ import { SUPABASE_PUBLIC_KEY } from "@/lib/supabase-public-key";
 const STORAGE = typeof window !== "undefined" ? sessionStorage : null;
 const LAST_LOG_KEY = "sbx.login.last";
 
-
 export type LoginHistoryEvent = "login" | "refresh" | "logout" | "failed_attempt" | "blocked" | "page_view";
 
 // O e-mail é consumido apenas em memória (hash para o throttle) e não trafega no payload
@@ -178,7 +177,6 @@ function shouldLogEvent(emailHash: string, event: LoginHistoryEvent): boolean {
 // consumidor a drenava, então só acumulava dados no sessionStorage. Falhas de
 // telemetria agora são descartadas (visíveis apenas em DEV).
 // =========================================================================
-
 
 /**
  * Envia o evento mapeando EXATAMENTE para o que a RPC espera
@@ -258,7 +256,6 @@ export async function logLoginHistoryEvent(
     // 4. Sem fila persistida: apenas sinaliza a falha em desenvolvimento.
     console.warn("[login-history] falha ao registrar evento:", input.event);
   }
-
 
   return { success: ok };
 }
