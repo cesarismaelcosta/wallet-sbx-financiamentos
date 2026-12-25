@@ -38,7 +38,7 @@
  * -------------------------------------------------------------------------
  * PROCEDURE 1: Listagem Geral de Simulações (BLINDADA SERVER-SIDE)
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION public.get_backoffice_simulations(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_search text DEFAULT NULL::text, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[])
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_simulations(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_date_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_date_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_search text DEFAULT NULL::text, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[])
  *  RETURNS jsonb
  *  LANGUAGE plpgsql
  *  SECURITY DEFINER
@@ -76,6 +76,8 @@
  *     LEFT JOIN status_types stt ON s.status_id = stt.id
  *     LEFT JOIN financial_institutions fi ON s.financial_institution_id = fi.id
  *     WHERE (p_search IS NULL OR p_search = '' OR s.name ILIKE '%' || p_search || '%' OR regexp_replace(s.document, '\D', '', 'g') LIKE '%' || regexp_replace(p_search, '\D', '', 'g') || '%')
+ *       AND (p_date_from IS NULL OR s.created_at >= p_date_from)
+ *       AND (p_date_to IS NULL OR s.created_at <= p_date_to)
  *       AND (p_partner_ids IS NULL OR s.partner_id = ANY(p_partner_ids))
  *       AND (p_product_ids IS NULL OR s.product_id = ANY(p_product_ids))
  *       AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? s.partner_id::TEXT)
@@ -191,8 +193,8 @@
  *
  * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
  * supabase/migrations/20261217210000_baseline.sql):
- *   get_backoffice_simulations(p_limit int default 50, p_offset int default 0, p_search text default null,
- *     p_partner_ids int[] default null, p_product_ids int[] default null) -> jsonb
+ *   get_backoffice_simulations(p_limit int default 50, p_offset int default 0, p_date_from timestamptz default null,
+ *     p_date_to timestamptz default null, p_search text default null, p_partner_ids int[] default null, p_product_ids int[] default null) -> jsonb
  *   simulation_stats(p_from timestamptz default null, p_to timestamptz default null, p_partner_ids bigint[] default null,
  *     p_product_ids int[] default null, p_search text default null, p_status text[] default null)
  *     -> table(total, com_condicoes, leads_enviados, pre_aprovadas, volume)
@@ -205,6 +207,8 @@
  *   evento 'pii_view', quando não há nenhum 'page_view' da pessoa.
  *
  * Histórico:
+ * - 25/12/2026: o filtro Período passa a valer também para a lista e o Excel (p_date_from e p_date_to em
+ *   get_backoffice_simulations); no período personalizado, o último dia entra inteiro (v108).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL de get_backoffice_simulations e get_backoffice_simulation_details igual ao do banco (v104).
  * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
@@ -364,11 +368,18 @@ export function useIsMobile() {
   return isMobile;
 }
 
+/**
+ * Transforma o filtro Período em data inicial e final, num lugar só: a lista, o Excel e os totais usam as mesmas datas.
+ * "all", ou "custom" sem dia escolhido, devolve as duas vazias (sem limite); um número são os últimos N dias até agora.
+ */
 function getPeriodDates(range: string, custom?: DateRange) {
-  if (range === "custom" && custom?.from && custom?.to) {
-    return { p_from: custom.from.toISOString(), p_to: custom.to.toISOString() };
+  if (range === "custom" && custom?.from) {
+    // O calendário devolve o último dia à meia-noite: vai até o fim dele, para o dia entrar inteiro
+    const end = new Date(custom.to ?? custom.from);
+    end.setHours(23, 59, 59, 999);
+    return { p_from: custom.from.toISOString(), p_to: end.toISOString() };
   }
-  if (range !== "all") {
+  if (range !== "all" && range !== "custom") {
     const days = Number(range);
     const date = new Date();
     date.setDate(date.getDate() - days);
@@ -458,21 +469,24 @@ function SimulationsPage() {
   }, [search, selectedPartners, selectedProducts, dateRange, customRange]);
 
   /** Uma parte da lista, com os filtros da tela (usada pela página e pelo botão Excel). */
-  const fetchSimulations = (limit: number, offset: number) =>
-    supabase.rpc('get_backoffice_simulations', {
+  const fetchSimulations = (limit: number, offset: number) => {
+    const { p_from, p_to } = getPeriodDates(dateRange, customRange);
+    return supabase.rpc('get_backoffice_simulations', {
       p_limit: limit,
       p_offset: offset,
+      p_date_from: p_from,
+      p_date_to: p_to,
       p_search: search.trim() || null,
       p_partner_ids: selectedPartners.length > 0 ? selectedPartners.map(Number) : null,
       p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null
     } as RpcArgs<"get_backoffice_simulations">);
+  };
 
   /**
    * Busca uma página da lista (50 linhas). Pede 51: se a 51ª vier, existe próxima página.
-   * Busca, parceiro e produto são filtrados no banco (RPC get_backoffice_simulations), que também aplica a permissão.
+   * Período, busca, parceiro e produto são filtrados no banco (RPC get_backoffice_simulations), que também aplica a permissão.
    * Usuário viewer sem nenhum parceiro ou produto liberado vê a lista vazia, sem ir ao banco.
    * Traz junto os nomes de status_types, para as opções do filtro de status.
-   * O filtro Período não entra aqui, porque a RPC não recebe datas: ele só vale para os totais (loadStats).
    */
   async function load(targetPage: number) {
     setLoading(true);

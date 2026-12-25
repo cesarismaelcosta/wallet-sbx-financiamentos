@@ -244,6 +244,7 @@
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
+ * - 25/12/2026: no período personalizado, o último dia entra inteiro (v108).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL completo de get_backoffice_consults, igual ao do banco (v105).
  * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho; a RPC get_backoffice_consults deixa de aceitar
@@ -473,6 +474,13 @@ function toConsultRow(u: Record<string, unknown>): ConsultRow {
   } as ConsultRow; // montada a partir do JSON da função
 }
 
+/** Fim do dia: o calendário devolve o último dia à meia-noite, e assim ele entra inteiro no período personalizado. */
+const endOfDay = (day: Date) => {
+  const end = new Date(day);
+  end.setHours(23, 59, 59, 999);
+  return end;
+};
+
 /** Tela Consultas e Visitas: totais, lista com filtros, painel de detalhe, Excel e impressão da ficha. */
 function ConsultsPage() {
   const { backofficeUser } = useAuth();
@@ -563,7 +571,7 @@ function ConsultsPage() {
       p_date_from = d.toISOString();
     } else if (dateRange === "custom" && customRange?.from && customRange?.to) {
       p_date_from = customRange.from.toISOString();
-      p_date_to = customRange.to.toISOString();
+      p_date_to = endOfDay(customRange.to).toISOString();
     }
 
     // =========================================================================
@@ -635,7 +643,7 @@ function ConsultsPage() {
       const p_from =
         dateRange === "custom" && customRange?.from ? customRange.from.toISOString() : dateLimit.toISOString();
       const p_to =
-        dateRange === "custom" && customRange?.to ? customRange.to.toISOString() : new Date().toISOString();
+        dateRange === "custom" && customRange?.to ? endOfDay(customRange.to).toISOString() : new Date().toISOString();
 
       // [SECURITY FIX F7]: antes fazia supabase.from("visit_updates") direto, com
       // join trazendo visit_entities(name, document, phone, email) — PII crua —

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE DE DEV — estrutura completa do banco Wallet sbX, numa versão única
 --
--- 25/12/2026 (v103): o baseline de homologação (v103, SHA-256 ac96ccc7...) com as 7 funções de login
+-- 25/12/2026 (v108): o baseline de homologação (v108, SHA-256 1c411b84...) com as 7 funções de login
 -- trocadas pela versão do banco de DEV (login Google, sem SAML): check_user_role, current_backoffice_actor,
 -- current_screening_actor, get_backoffice_session, get_screening_session, is_current_user_backoffice e
 -- is_current_user_backoffice_admin, e o comentário de current_screening_actor e get_screening_session.
@@ -2105,7 +2105,7 @@ $$;
 ALTER FUNCTION "public"."get_backoffice_simulation_details"("p_simulation_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."get_backoffice_simulations"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_search" "text" DEFAULT NULL::"text", "p_partner_ids" integer[] DEFAULT NULL::integer[], "p_product_ids" integer[] DEFAULT NULL::integer[]) RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_simulations"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_search" "text" DEFAULT NULL::"text", "p_partner_ids" integer[] DEFAULT NULL::integer[], "p_product_ids" integer[] DEFAULT NULL::integer[]) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
@@ -2141,6 +2141,8 @@ BEGIN
     LEFT JOIN status_types stt ON s.status_id = stt.id
     LEFT JOIN financial_institutions fi ON s.financial_institution_id = fi.id
     WHERE (p_search IS NULL OR p_search = '' OR s.name ILIKE '%' || p_search || '%' OR regexp_replace(s.document, '\D', '', 'g') LIKE '%' || regexp_replace(p_search, '\D', '', 'g') || '%')
+      AND (p_date_from IS NULL OR s.created_at >= p_date_from)
+      AND (p_date_to IS NULL OR s.created_at <= p_date_to)
       AND (p_partner_ids IS NULL OR s.partner_id = ANY(p_partner_ids))
       AND (p_product_ids IS NULL OR s.product_id = ANY(p_product_ids))
       AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? s.partner_id::TEXT)
@@ -2163,7 +2165,7 @@ END;
 $$;
 
 
-ALTER FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) OWNER TO "postgres";
+ALTER FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_user_history"("p_user_id" "uuid") RETURNS "jsonb"
@@ -9053,8 +9055,8 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_simulation_details"("p_simulation
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) TO "authenticated";
 
 
 

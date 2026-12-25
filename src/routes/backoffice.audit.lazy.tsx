@@ -102,6 +102,7 @@
  *   usado pelo AccessDetailPanel. Tabela login_history_details: FK login_history_id, RLS admin.
  *
  * Histórico:
+ * - 25/12/2026: no período personalizado, o último dia entra inteiro (v108).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL de get_backoffice_audit igual ao do banco (v104).
  * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
@@ -201,13 +202,16 @@ function getEventDateTime(row: LoginRow) {
 
 /**
  * Transforma o filtro Período em data inicial e final, num lugar só: a lista e os totais usam as mesmas datas.
- * "all" devolve as duas vazias (sem limite); um número são os últimos N dias até agora.
+ * "all", ou "custom" sem dia escolhido, devolve as duas vazias (sem limite); um número são os últimos N dias até agora.
  */
 function getPeriodDates(period: string, customRange?: DateRange) {
-  if (period === "custom" && customRange?.from && customRange?.to) {
-    return { p_from: customRange.from.toISOString(), p_to: customRange.to.toISOString() };
+  if (period === "custom" && customRange?.from) {
+    // O calendário devolve o último dia à meia-noite: vai até o fim dele, para o dia entrar inteiro
+    const end = new Date(customRange.to ?? customRange.from);
+    end.setHours(23, 59, 59, 999);
+    return { p_from: customRange.from.toISOString(), p_to: end.toISOString() };
   }
-  if (period !== "all") {
+  if (period !== "all" && period !== "custom") {
     const days = Number(period);
     const date = new Date();
     date.setDate(date.getDate() - days);
