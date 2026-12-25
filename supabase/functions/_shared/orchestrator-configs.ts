@@ -97,7 +97,7 @@ const EMPTY_CONFIG: ResolvedConfig = {
 
 const SELECT_COLS =
   "id, page_url, partner_id, is_integrated, integration_method, integration_details, entity_type, rules, consent_configs, page_configs, page_faqs";
-  
+
 /**
  * O lote é de evento privado e a rota não aceita (`rules.allow_private_events === false`).
  * Sem a chave na rota, aceita (padrão `true`). `isPrivateEvent` vem do lote hidratado
@@ -165,9 +165,9 @@ export async function resolveOrchestratorConfigs(args: {
   const { data: rows, error } = await supabase
     .from("orchestrator_configs")
     .select(`${SELECT_COLS}, config_type, lookup_id`) // precisamos de config_type/lookup_id agora
-    .eq("is_active", true)                             // continua sendo um AND de fora, aplicado a tudo
-    .in("entity_type", [currentProfile, "PF+PJ"])       // idem: continua igual
-    .or(orFilter);                                      // aqui entram as 5 possibilidades como OR
+    .eq("is_active", true) // continua sendo um AND de fora, aplicado a tudo
+    .in("entity_type", [currentProfile, "PF+PJ"]) // idem: continua igual
+    .or(orFilter); // aqui entram as 5 possibilidades como OR
 
   // Erro de rede/consulta: mesmo tratamento de sempre (loga e devolve vazio,
   // já que essa função nunca lança exceção — quem chama decide o que fazer).

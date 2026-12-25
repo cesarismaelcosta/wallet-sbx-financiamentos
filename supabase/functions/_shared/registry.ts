@@ -510,7 +510,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
       reason: 'Funcionário com login Google (JWT do Supabase Auth, isGoogleSession) e perfil admin ou manager ativo em screening_users e no backoffice (get_screening_user_role) — checado no handler (ensureRunner).',
     },
   },
-  // Código Fipe de um lote (busca assistida do Screening).
+  // Botão "Consultar FIPE" do Screening (abas Pré-selecionados e Aprovados).
   'fipe-lookup': {
     rateLimit: { maxRequests: 30, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 30 req/min por IP -- a FIPE gratuita aceita 500/dia
     methods: ['POST'],
@@ -520,7 +520,8 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
       enforcement: 'manual',
       reason: 'Funcionário com login Google (JWT do Supabase Auth, isGoogleSession) e perfil admin ou manager ativo em screening_users e no backoffice (get_screening_user_role) — checado no handler (ensureReviewer).',
     },
-  },  // Botão "Habilitar financiamento" do Screening (grava o produto na Superbid em nome da pessoa).
+  },
+  // Botão "Habilitar financiamento" do Screening (grava o produto na Superbid em nome da pessoa).
   'screening-financing': {
     rateLimit: { maxRequests: 20, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 20 req/min por IP
     methods: ['POST'],

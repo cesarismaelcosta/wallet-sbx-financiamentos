@@ -91,7 +91,7 @@
 // version` no deploy; qualquer alteração a montante entrava em produção sem
 // revisão nem sinal, no módulo que abre conexão direta ao banco fora de RLS).
 // @deno-types="https://deno.land/x/postgresjs@v3.4.8/mod.js"
-import postgres from 'https://deno.land/x/postgresjs@v3.4.8/mod.js';
+import postgres from "https://deno.land/x/postgresjs@v3.4.8/mod.js";
 
 // 🛡️ [FIX - 2026-09-17]: Voltamos pro Transaction Pooler (Supavisor) — mas
 // não como `postgres`. O incidente de 16/09 ("password authentication
@@ -112,7 +112,7 @@ import postgres from 'https://deno.land/x/postgresjs@v3.4.8/mod.js';
 //     bloqueada por RLS antes mesmo de chegar no GRANT.
 // A senha desse role vive só como secret da function (`DB_POOLER_URL`),
 // nunca em código versionado.
-const dbUrl = Deno.env.get('DB_POOLER_URL');
+const dbUrl = Deno.env.get("DB_POOLER_URL");
 
 if (!dbUrl) {
   throw new Error("Erro de Configuração: A variável DB_POOLER_URL não está definida.");
@@ -121,8 +121,8 @@ if (!dbUrl) {
 // Inicializa o cliente uma única vez
 // O export permite que você use a conexão em qualquer arquivo
 export const sql = postgres(dbUrl, {
-  prepare: false,      // Obrigatório para o Transaction Pooler (Supavisor)
-  ssl: 'require',      // Obrigatório para o pooler
+  prepare: false, // Obrigatório para o Transaction Pooler (Supavisor)
+  ssl: "require", // Obrigatório para o pooler
   // [2026-09-29]: reduzido de 5 para 2. O motivo original do 5 (deixar os
   // `Promise.all` de persist-data.ts rodarem em paralelo) não se sustenta: esses
   // Promise.all rodam dentro de `sql.begin(async (t) => ...)`, e uma transação
@@ -134,6 +134,6 @@ export const sql = postgres(dbUrl, {
   // Se aparecer "too many connections"/"no available connections" de novo,
   // baixar para 1 é o próximo passo.
   max: 2,
-  idle_timeout: 10,    // 🚀 CRÍTICO: Fecha conexões ociosas rápido para não engasgar o banco
-  connect_timeout: 10  // Derruba rápido se o banco não responder
+  idle_timeout: 10, // 🚀 CRÍTICO: Fecha conexões ociosas rápido para não engasgar o banco
+  connect_timeout: 10, // Derruba rápido se o banco não responder
 });
