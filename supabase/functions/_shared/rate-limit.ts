@@ -164,19 +164,28 @@
  * `alert:<função>:<ip>` (a limpeza diária já a apaga) e não grava em `edge_rate_limit_blocks`:
  *
  * -- versão 1, no baseline (incorporou a 20261223180000)
- * create or replace function public.claim_rate_limit_alert(p_bucket_key text) returns boolean ...
+ * -- devolve true = pode mandar; false = já houve alerta na última hora
+ * -- categoria nova (`category-types.ts`) e webhook da FlowCredi também a chamam, pelo
+ * -- `sql` (db_edge_worker), que não tem acesso à tabela; por isso é security definer
+ * CREATE OR REPLACE FUNCTION public.claim_rate_limit_alert(p_bucket_key text)
+ *  RETURNS boolean
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * begin
  *   insert into public.edge_rate_limits (bucket_key, window_start, request_count)
  *   values ('alert:' || p_bucket_key, now(), 1)
  *   on conflict (bucket_key) do update set window_start = now(), request_count = 1
  *     where public.edge_rate_limits.window_start <= now() - interval '1 hour';
- *   return found;   -- true = pode mandar; false = já houve alerta na última hora
- * -- categoria nova (`category-types.ts`) e webhook da FlowCredi também a chamam, pelo
- * -- `sql` (db_edge_worker), que não tem acesso à tabela; por isso é security definer
- * alter function public.claim_rate_limit_alert(text) security definer;
+ *   return found;
+ * end;
+ * $function$;
  * revoke execute on function public.claim_rate_limit_alert(text) from public, anon, authenticated;
- * grant execute on function public.claim_rate_limit_alert(text) to db_edge_worker;   -- service_role já tinha
+ * grant execute on function public.claim_rate_limit_alert(text) to db_edge_worker, service_role;
  *
  * Histórico:
+ * - 25/12/2026: SQL completo de claim_rate_limit_alert, igual ao do banco (v105).
  * - 25/12/2026: SQL do cabeçalho mostra claim_rate_limit_alert como security definer, com execute para o
  *   db_edge_worker (v92); comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  *

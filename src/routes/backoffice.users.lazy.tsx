@@ -150,12 +150,26 @@
  *   backoffice_users) -> log_backoffice_user_change(). Uma mudança que altere
  *   cargo e permissões juntos gera uma linha para cada tipo de ação.
  *
- * CREATE FUNCTION get_backoffice_user_history(p_user_id uuid) RETURNS jsonb
- *   SECURITY DEFINER -- só admin (current_backoffice_actor); senão {error:'forbidden'}.
- *   SELECT jsonb_agg(jsonb_build_object('id', d.id, 'action', d.action, 'actor_email', d.actor_email,
- *     'old_values', d.old_values, 'new_values', d.new_values, 'created_at', d.created_at)
- *     ORDER BY d.created_at DESC)
- *   FROM backoffice_user_details d WHERE d.backoffice_user_id = p_user_id;
+ * RPC get_backoffice_user_history: só admin (current_backoffice_actor); senão {error:'forbidden'}.
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_user_history(p_user_id uuid)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare v_actor record;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role <> 'admin' then
+ *     return jsonb_build_object('error', 'forbidden');
+ *   end if;
+ *   return coalesce((
+ *     select jsonb_agg(jsonb_build_object('id', d.id, 'action', d.action, 'actor_email', d.actor_email,
+ *              'old_values', d.old_values, 'new_values', d.new_values, 'created_at', d.created_at) order by d.created_at desc)
+ *     from backoffice_user_details d where d.backoffice_user_id = p_user_id), '[]'::jsonb);
+ * end;
+ * $function$;
+ * -- EXECUTE: authenticated (postgres dono)
  *
  * -------------------------------------------------------------------------
  * [BANCO] inactivate_user_alerts (versão 2, 25/12/2026: grava updated_by também nos alertas do sistema) — inativar o
@@ -197,6 +211,7 @@
  *   execute function public.inactivate_user_alerts();
  *
  * Histórico:
+ * - 25/12/2026: SQL completo de get_backoffice_user_history, igual ao do banco (v105).
  * - 25/12/2026: created_by em backoffice_users; inactivate_user_alerts grava updated_by nos alertas do sistema (v103).
  * ============================================================================
  */

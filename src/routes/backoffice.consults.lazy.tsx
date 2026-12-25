@@ -58,18 +58,73 @@
  * calculando "has_contact" aqui dentro, já escopado pela mesma CTE
  * (paginated_results só contém visitas dentro do allowed_partners/
  * allowed_products do usuário) — elimina essa última leitura direta na tela.
- * CREATE FUNCTION get_backoffice_consults(
- *   p_limit, p_offset, p_date_from, p_date_to, p_partner_ids, p_product_ids,
- *   p_search text DEFAULT NULL  -- [LGPD] mig. 20260930190100: busca nome/CPF no banco (lista vem mascarada)
- * ) ...
- *   -- WHERE (além dos filtros de data/parceiro/produto/escopo):
- *   --   AND (p_search IS NULL OR btrim(p_search) = '' OR EXISTS (SELECT 1 FROM visit_entities ves
- *   --        WHERE ves.visit_id = v.id AND (ves.name ILIKE '%' || btrim(p_search) || '%'
- *   --        OR regexp_replace(ves.document, '\D', '', 'g') LIKE '%' || regexp_replace(p_search, '\D', '', 'g') || '%')))
+ * [LGPD] p_search: busca nome/CPF no banco, porque a lista vem mascarada.
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_consults(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_date_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_date_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[], p_search text DEFAULT NULL::text)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * DECLARE
+ *   v_result JSONB;
+ *   v_actor RECORD;
+ *   v_effective_partners TEXT[];
+ *   v_effective_products TEXT[];
+ * BEGIN
+ *   p_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
+ *
+ *   SELECT * INTO v_actor FROM public.current_backoffice_actor();
+ *   IF v_actor.role IS NULL THEN
+ *       RETURN '[]'::jsonb;
+ *   END IF;
+ *
+ *   IF v_actor.role IN ('admin', 'manager') THEN
+ *       v_effective_partners := ARRAY['*'];
+ *       v_effective_products := ARRAY['*'];
+ *   ELSE
+ *       SELECT COALESCE(ARRAY_AGG(value::TEXT), '{}'::TEXT[]) INTO v_effective_partners
+ *       FROM jsonb_array_elements_text(v_actor.allowed_partners);
+ *
+ *       SELECT COALESCE(ARRAY_AGG(value::TEXT), '{}'::TEXT[]) INTO v_effective_products
+ *       FROM jsonb_array_elements_text(v_actor.allowed_products);
+ *   END IF;
+ *
  *   WITH paginated_results AS (
- *     ...
+ *     SELECT
+ *       v.id AS v_id, vu.id AS vu_id, vu.action, vu.created_at, vu.partner_id, vu.product_id, vu.raw_payload,
+ *       v.utm_source, v.state,
+ *       p.id AS p_id, p.name AS p_name, p.logo_url AS p_logo_url,
+ *       pt.id AS pt_id, pt.name AS pt_name
+ *     FROM visit_updates vu
+ *     JOIN visits v ON vu.visit_id = v.id
+ *     LEFT JOIN partners p ON vu.partner_id = p.id
+ *     LEFT JOIN product_types pt ON vu.product_id = pt.id
+ *     WHERE vu.action IN ('SIMULATE', 'CONSULT', 'REDIRECT')
+ *       AND (p_search IS NULL OR btrim(p_search) = '' OR EXISTS (
+ *           SELECT 1 FROM visit_entities ves
+ *           WHERE ves.visit_id = v.id
+ *             AND (ves.name ILIKE '%' || btrim(p_search) || '%'
+ *                  OR (regexp_replace(p_search, '\D', '', 'g') <> ''
+ *                      AND regexp_replace(coalesce(ves.document, ''), '\D', '', 'g') LIKE '%' || regexp_replace(p_search, '\D', '', 'g') || '%'))))
+ *       AND (p_date_from IS NULL OR vu.created_at >= p_date_from)
+ *       AND (p_date_to IS NULL OR vu.created_at <= p_date_to)
+ *       AND (p_partner_ids IS NULL OR vu.partner_id = ANY(p_partner_ids))
+ *       AND (p_product_ids IS NULL OR vu.product_id = ANY(p_product_ids))
+ *       AND (
+ *         v_effective_partners IS NULL
+ *         OR '{"*"}'::TEXT[] <@ v_effective_partners
+ *         OR vu.partner_id::TEXT = ANY(v_effective_partners)
+ *       )
+ *       AND (
+ *         v_effective_products IS NULL
+ *         OR '{"*"}'::TEXT[] <@ v_effective_products
+ *         OR vu.product_id::TEXT = ANY(v_effective_products)
+ *       )
+ *     ORDER BY vu.created_at DESC
+ *     LIMIT p_limit OFFSET p_offset
  *   )
- *   SELECT jsonb_agg(jsonb_build_object(
+ *   SELECT jsonb_agg(
+ *     jsonb_build_object(
  *       'id', pr.v_id, 'row_id', pr.vu_id, 'action', pr.action, 'created_at', pr.created_at,
  *       'partner_id', pr.partner_id, 'product_id', pr.product_id, 'raw_payload', pr.raw_payload,
  *       'utm_source', pr.utm_source, 'state', pr.state,
@@ -78,20 +133,30 @@
  *       'visit_entities', (SELECT jsonb_agg(jsonb_build_object('name', ve.name, 'document', public.mask_document(ve.document), 'phone', public.mask_phone(ve.phone), 'email', public.mask_email(ve.email))) FROM visit_entities ve WHERE ve.visit_id = pr.v_id),
  *       'visit_offers', (
  *          SELECT jsonb_agg(jsonb_build_object(
- *            'visit_update_id', vo.visit_update_id, 'offer_id', vo.offer_id, 'offer_description', vo.offer_description,
- *            'offer_value', vo.offer_value, 'event_id', vo.event_id, 'event_description', vo.event_description,
- *            'event_start_date', vo.event_start_date, 'event_end_date', vo.event_end_date, 'created_at', vo.created_at,
- *            'category_types', jsonb_build_object('name', ct.name)
- *          )) FROM visit_offers vo LEFT JOIN category_types ct ON vo.category_id = ct.id WHERE vo.visit_id = pr.v_id
+ *           'visit_update_id', vo.visit_update_id, 'offer_id', vo.offer_id, 'offer_description', vo.offer_description,
+ *           'offer_value', vo.offer_value, 'event_id', vo.event_id, 'event_description', vo.event_description,
+ *           'event_start_date', vo.event_start_date, 'event_end_date', vo.event_end_date, 'created_at', vo.created_at,
+ *           'category_types', jsonb_build_object('name', ct.name)
+ *          ))
+ *          FROM visit_offers vo LEFT JOIN category_types ct ON vo.category_id = ct.id
+ *          WHERE vo.visit_id = pr.v_id
  *       ),
+ *       -- [FIX F8]: calcula "houve contato?" aqui dentro, já escopado pela mesma
+ *       -- CTE (pr.v_id só existe se a visita já passou pelo filtro de
+ *       -- allowed_partners/allowed_products acima). Elimina a necessidade do
+ *       -- frontend fazer supabase.from("visit_updates") direto depois.
  *       'has_contact', EXISTS (
  *         SELECT 1 FROM visit_updates vuc
  *         WHERE vuc.visit_id = pr.v_id AND UPPER(vuc.action) LIKE '%CONTACT%'
  *       )
- *   )) INTO v_result FROM paginated_results pr;
+ *     )
+ *   ) INTO v_result
+ *   FROM paginated_results pr;
+ *
  *   RETURN COALESCE(v_result, '[]'::jsonb);
  * END;
- * $$;
+ * $function$;
+ * -- EXECUTE: authenticated (postgres dono)
  *
  * -------------------------------------------------------------------------
  * PROCEDURE 2: Detalhes Profundos da Consulta (Modal)
@@ -179,6 +244,7 @@
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
+ * - 25/12/2026: SQL completo de get_backoffice_consults, igual ao do banco (v105).
  * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho; a RPC get_backoffice_consults deixa de aceitar
  *   service_role (v100).
  *
