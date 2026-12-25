@@ -1,12 +1,12 @@
 -- =============================================================================
 -- BASELINE DE DEV — estrutura completa do banco Wallet sbX, numa versão única
 --
--- 25/12/2026 (v96): o baseline de homologação (v96, SHA-256 c4199da8...) com as 7 funções de login
+-- 25/12/2026 (v97): o baseline de homologação (v97, SHA-256 e1d9e9b2...) com as 7 funções de login
 -- trocadas pela versão do banco de DEV (login Google, sem SAML): check_user_role, current_backoffice_actor,
 -- current_screening_actor, get_backoffice_session, get_screening_session, is_current_user_backoffice e
 -- is_current_user_backoffice_admin, e o comentário de current_screening_actor e get_screening_session.
--- Conferido contra o banco de DEV: as 123 funções com o mesmo corpo (as outras 11 que diferem só em
--- maiúsculas, espaços e comentários ficam na versão de homologação). NUNCA rodar em homologação ou produção.
+-- Conferido contra o banco de DEV: as funções com o mesmo corpo (as que diferem só em maiúsculas, espaços e
+-- comentários ficam na versão de homologação). NUNCA rodar em homologação ou produção.
 --
 -- O que tem: tudo do schema public (43 tabelas, 123 funções, 43 políticas de RLS,
 -- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
@@ -1525,6 +1525,180 @@ $$;
 
 
 ALTER FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_funnel"(p_month date DEFAULT NULL::date, p_period text DEFAULT 'day'::text, p_origin text DEFAULT 'all'::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  c_tz constant text := 'America/Sao_Paulo';
+  c_none constant jsonb := '{"consults":0,"simulated":0,"simulations":0,"approved":0,"sent":0,"pending":0,"redirected":0}';
+  v_actor record;
+  v_partners jsonb;
+  v_products jsonb;
+  v_month date := date_trunc('month', coalesce(p_month, (now() at time zone c_tz)::date))::date;
+  v_last_week timestamp := date_trunc('week', least(v_month::timestamp + interval '1 month' - interval '1 day', now() at time zone c_tz));
+  v_result jsonb;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null then
+    raise exception 'forbidden';
+  end if;
+  -- viewer vê só as consultas dos parceiros e produtos liberados, como no Dashboard
+  if v_actor.role not in ('admin', 'manager') then
+    v_partners := v_actor.allowed_partners;
+    v_products := v_actor.allowed_products;
+  end if;
+  if p_period is null or p_period not in ('day', 'week', 'month') then
+    raise exception 'invalid_period';
+  end if;
+  if p_origin is null or p_origin not in ('all', 'superbid', 'direct') then
+    raise exception 'invalid_origin';
+  end if;
+
+  with bars as (
+    -- dia: o mês; semana: 30 semanas (segunda a domingo) até a última do mês, ou até a atual; mês: 24 meses até o escolhido
+    select g::date as bar_start,
+           case p_period when 'day' then g::date when 'week' then g::date + 6
+                else (g + interval '1 month')::date - 1 end as bar_end
+      from generate_series(
+        case p_period when 'day' then v_month::timestamp when 'week' then v_last_week - interval '29 weeks'
+             else v_month::timestamp - interval '23 months' end,
+        case p_period when 'month' then v_month::timestamp when 'week' then v_last_week
+             else v_month::timestamp + interval '1 month' - interval '1 day' end,
+        case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
+      ) g
+  ),
+  -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) não entra no relatório
+  product_groups as (
+    select t.id as product_id, t.name, x.grp
+      from (values (2, 'vehicles'), (3, 'vehicles'), (4, 'vehicles'), (5, 'vehicles'),
+                   (1, 'realestate'), (6, 'realestate'), (7, 'realestate'),
+                   (9, 'insurance'), (10, 'insurance')) x(id, grp)
+      join public.product_types t on t.id = x.id
+  ),
+  visit_base as materialized (
+    select v.id, (v.created_at at time zone c_tz)::date as day, e.entity_id
+      from public.visits v
+      left join public.visit_entities e on e.visit_id = v.id
+     where v.created_at >= (select min(bar_start) from bars)::timestamp at time zone c_tz
+       and v.created_at < ((select max(bar_end) from bars) + 1)::timestamp at time zone c_tz
+       -- superbid: a UTM (mantida no login) ou o endereço de onde a visita veio; direct: todo o resto
+       and (p_origin = 'all' or (p_origin = 'superbid') = (
+             coalesce(v.utm_source, '') ~* 'superbid' or coalesce(v.origin_url, '') ~* '^https?://([^/?#]+\.)?superbid\.net([/:?#]|$)'))
+  ),
+  -- Uma linha por consulta, na data da visita. Ao simular ou ir ao parceiro a consulta muda de ação (visit_updates.action);
+  -- o vínculo em visit_orchestrator_configs fica e é ele que diz que houve consulta
+  consults as materialized (
+    select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, g.product_id, g.grp
+      from visit_base b
+      join public.visit_updates u on u.visit_id = b.id and u.action in ('CONSULT', 'SIMULATE', 'REDIRECT')
+      -- sem produto na consulta: vale o da categoria da oferta
+      join product_groups g on g.product_id = coalesce(u.product_id, (
+             select c.product_id from public.visit_offers o join public.category_types c on c.id = o.category_id
+              where o.visit_update_id = u.id and o.visit_id = u.visit_id and c.product_id is not null limit 1))
+     where exists (select 1 from public.visit_orchestrator_configs k where k.visit_update_id = u.id)
+       and (v_partners is null or v_partners ? '*' or v_partners ? u.partner_id::text)
+       and (v_products is null or v_products ? '*' or v_products ? g.product_id::text)
+  ),
+  -- Páginas de cada visita do mês: as visitas a páginas e as páginas de produto (consultas, de qualquer produto)
+  month_pages as (
+    select b.id as visit_id, b.entity_id, count(u.id) as pages
+      from visit_base b
+      left join public.visit_updates u on u.visit_id = b.id
+       and (u.action = 'VISIT' or exists (select 1 from public.visit_orchestrator_configs k where k.visit_update_id = u.id))
+     where b.day >= v_month and b.day < v_month + interval '1 month'
+     group by b.id, b.entity_id
+  ),
+  -- Cada simulação fica na última consulta do mesmo produto feita antes dela, na mesma visita
+  linked as (
+    select s.id as simulation_id, c.id as consult_id, c.grp
+      from public.simulations s
+      join visit_base b on b.id = s.visit_id
+      cross join lateral (
+        select k.id, k.grp from consults k
+         where k.visit_id = s.visit_id and (s.product_id is null or k.product_id = s.product_id)
+         order by (k.created_at <= s.created_at) desc, abs(extract(epoch from s.created_at - k.created_at)) limit 1
+      ) c
+  ),
+  -- O histórico (simulation_updates) guarda cada nova simulação e cada etapa
+  results as (
+    select l.consult_id,
+           -- veículos: cada envio à instituição é uma simulação; os demais: etapa Simulação (2)
+           count(*) filter (where l.grp = 'vehicles' or h.stage_id = 2) as simulations,
+           bool_or(h.status_id = 12) as approved,                                -- Pré-aprovado
+           bool_or(h.status_id = 11 or h.stage_id in (3, 4, 5)) as sent,          -- Lead enviado, ou já em Proposta, Formalização ou Paga
+           bool_or(h.status_id = 0) as pending                                   -- Pendente envio
+      from linked l
+      join public.simulation_updates h on h.simulation_id = l.simulation_id
+     group by l.consult_id
+  ),
+  -- Contagem de cada produto em cada barra e no mês escolhido (bar_start nulo)
+  counts as (
+    select c.product_id, c.grp, k.bar_start,
+           jsonb_build_object(
+             'consults', count(*),
+             'simulated', count(*) filter (where r.simulations > 0),
+             'simulations', coalesce(sum(r.simulations), 0),
+             'approved', count(*) filter (where r.approved),
+             'sent', count(*) filter (where r.sent),
+             'pending', count(*) filter (where r.pending and not coalesce(r.sent, false)),
+             'redirected', count(*) filter (where c.action = 'REDIRECT')) as n
+      from consults c
+      join bars b on c.day between b.bar_start and b.bar_end
+      cross join lateral (
+        select b.bar_start union all select null where c.day >= v_month and c.day < v_month + interval '1 month'
+      ) k(bar_start)
+      left join results r on r.consult_id = c.id
+     group by c.product_id, c.grp, k.bar_start
+  )
+  select jsonb_build_object(
+    'month', v_month,
+    -- meses com visita, do primeiro ao atual (lista Mês de referência)
+    'first_month', (select date_trunc('month', coalesce(min(created_at), now()) at time zone c_tz)::date from public.visits),
+    'current_month', date_trunc('month', now() at time zone c_tz)::date,
+    -- visitas, consultas e produtos: total do mês escolhido; as barras: o período
+    'visits', (select jsonb_build_object('total', count(*), 'users', count(distinct entity_id), 'pages', coalesce(sum(pages), 0),
+                                         'no_login', count(*) filter (where entity_id is null)) from month_pages),
+    'consults', (select jsonb_build_object('total', count(*), 'visits', count(distinct visit_id),
+                                           'users', count(distinct entity_id),
+                                           'pages', (select coalesce(sum(m.pages), 0) from month_pages m
+                                                      where exists (select 1 from consults c where c.visit_id = m.visit_id))) from consults
+                  where day >= v_month and day < v_month + interval '1 month'),
+    -- o mesmo, por grupo: a mesma visita pode consultar mais de um grupo, então não dá para somar
+    'consults_by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
+        select c.grp, jsonb_build_object('total', count(*), 'visits', count(distinct c.visit_id),
+                                         'users', count(distinct c.entity_id),
+                                         'pages', (select coalesce(sum(m.pages), 0) from month_pages m
+                                                    where exists (select 1 from consults k where k.visit_id = m.visit_id and k.grp = c.grp))) as n
+          from consults c
+         where c.day >= v_month and c.day < v_month + interval '1 month'
+         group by c.grp) x),
+    -- todos os produtos dos grupos, com zero quando não houve consulta: a tela decide quais mostra
+    'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) || coalesce(t.n, c_none) order by g.product_id)
+                            from product_groups g left join counts t on t.product_id = g.product_id and t.bar_start is null
+                           where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
+    -- cada barra: consultas por grupo (gráfico) e a contagem por produto (tabelas)
+    'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
+        'by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
+                 select t.grp, sum((t.n ->> 'consults')::integer) as n from counts t where t.bar_start = b.bar_start group by t.grp) x),
+        'products', (select coalesce(jsonb_agg(jsonb_build_object('id', t.product_id) || t.n order by t.product_id), '[]'::jsonb)
+                       from counts t where t.bar_start = b.bar_start)
+      ) order by b.bar_start) from bars b)
+  ) into v_result;
+  return v_result;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) IS 'Relatório Funil (/backoffice/reports): visitas, consultas e os passos de cada grupo de produto no mês, e por dia, semana ou mês. Só contagens.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_publications"(p_month date DEFAULT NULL::date, p_view text DEFAULT 'offers'::text, p_category text DEFAULT 'carros,caminhoes,imoveis'::text, p_period text DEFAULT 'day'::text)
@@ -8794,6 +8968,11 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_product_types"() TO "authenticate
 
 REVOKE ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) TO "authenticated";
 
 
 

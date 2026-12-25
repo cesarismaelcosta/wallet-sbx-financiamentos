@@ -2,7 +2,8 @@
  * @fileoverview Componente: RelatoriosPage (Página de Relatórios do Backoffice)
  * @route /backoffice/reports
  *
- * O cartão "Publicações" abre o relatório na própria tela (src/features/reports/PublicationsReport.tsx).
+ * Cada cartão abre o relatório na própria tela: Funil (src/features/reports/FunnelReport.tsx) e
+ * Publicações (src/features/reports/PublicationsReport.tsx).
  * Só entra cartão de relatório que existe.
  *
  * =========================================================================
@@ -19,7 +20,7 @@
  * =========================================================================
  *
  * ============================================================================
- * [BANCO] RPC da tela (estrutura em supabase/migrations/20261217210000_baseline.sql)
+ * [BANCO] RPC de Publicações; a do Funil está no cabeçalho de FunnelReport.tsx (estrutura em supabase/migrations/20261217210000_baseline.sql)
  * ============================================================================
  * create or replace function public.get_backoffice_report_publications(
  *   p_month date default null, p_view text default 'offers', p_category text default 'carros,caminhoes,imoveis', p_period text default 'day'
@@ -172,8 +173,9 @@
 
 import { useState } from "react";
 import { createLazyFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Tags } from "lucide-react";
+import { ArrowRight, Filter, Tags, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FunnelReport } from "@/features/reports/FunnelReport";
 import { PublicationsReport } from "@/features/reports/PublicationsReport";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 
@@ -181,9 +183,16 @@ export const Route = createLazyFileRoute("/backoffice/reports")({
   component: RelatoriosPage,
 });
 
+type Report = "funnel" | "publications";
+const REPORTS: { key: Report; icon: LucideIcon; title: string; text: string }[] = [
+  { key: "funnel", icon: Filter, title: "Funil", text: "Da visita ao resultado, por grupo de produto." },
+  { key: "publications", icon: Tags, title: "Publicações", text: "Ofertas e eventos com financiamento no ar e com simulação." },
+];
+
 function RelatoriosPage() {
-  const [publicationsOpen, setPublicationsOpen] = useState(false);
-  if (publicationsOpen) return <PublicationsReport onBack={() => setPublicationsOpen(false)} />;
+  const [open, setOpen] = useState<Report | null>(null);
+  if (open === "funnel") return <FunnelReport onBack={() => setOpen(null)} />;
+  if (open === "publications") return <PublicationsReport onBack={() => setOpen(null)} />;
 
   return (
     <div className="space-y-6">
@@ -195,22 +204,24 @@ function RelatoriosPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <div className="group rounded-none border border-border bg-card p-5 transition-all hover:-translate-y-0.5 hover:border-muted-foreground hover:shadow-sm">
-          <GradientIcon icon={Tags} size={24} />
-          <h3 className="mt-4 text-sm font-medium text-foreground">Publicações</h3>
-          <p className="mt-1 text-xs text-muted-foreground leading-relaxed">Ofertas e eventos com financiamento no ar e com simulação.</p>
-          <div className="mt-5 flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setPublicationsOpen(true)}
-              className="group/view rounded-none border-border text-foreground font-medium shadow-xs text-xs h-8 hover:bg-primary hover:text-primary-foreground hover:border-primary"
-            >
-              Visualizar
-              <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover/view:translate-x-1" strokeWidth={1.25} />
-            </Button>
+        {REPORTS.map((report) => (
+          <div key={report.key} className="group rounded-none border border-border bg-card p-5 transition-all hover:-translate-y-0.5 hover:border-muted-foreground hover:shadow-sm">
+            <GradientIcon icon={report.icon} size={24} />
+            <h3 className="mt-4 text-sm font-medium text-foreground">{report.title}</h3>
+            <p className="mt-1 text-xs text-muted-foreground leading-relaxed">{report.text}</p>
+            <div className="mt-5 flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setOpen(report.key)}
+                className="group/view rounded-none border-border text-foreground font-medium shadow-xs text-xs h-8 hover:bg-primary hover:text-primary-foreground hover:border-primary"
+              >
+                Visualizar
+                <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover/view:translate-x-1" strokeWidth={1.25} />
+              </Button>
+            </div>
           </div>
-        </div>
+        ))}
       </div>
     </div>
   );

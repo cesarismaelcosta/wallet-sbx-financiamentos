@@ -1,0 +1,559 @@
+/**
+ * @fileoverview Relatório Funil (Backoffice › Relatórios)
+ * @path src/features/reports/FunnelReport.tsx
+ *
+ * Aberto pelo cartão "Funil" de /backoffice/reports. Mesma apresentação de Publicações (./report-ui.tsx).
+ *  1. Visitas: Visitaram → Consultaram. Visitaram é sempre o total, porque na visita ainda não há produto. Botões: Todos ou
+ *     um grupo; mudam Consultaram e as consultas por visita.
+ *  2. Um funil por grupo de produto, contado em consultas (uma visita pode consultar mais de um produto):
+ *     - Carros e Caminhões (e Máquinas): Consultas → Simularam → Pré-aprovadas
+ *     - Imobiliário e Equity: Consultas → Simularam → Enviaram proposta
+ *     - Seguros: Consultas → Foram ao parceiro
+ *     Cada quadro tem botões com os produtos que tiveram consulta (dois ou mais); em Seguros, Auto e Residencial
+ *     aparecem sempre. Todos marcados ao abrir,
+ *     e sempre fica pelo menos um. Valem só para o quadro.
+ *  3. Consultas por dia, semana ou mês. Botões: Todos (barra dividida pelos grupos) ou um grupo (dividida pelos produtos dele).
+ *  4. Uma tabela por grupo: uma linha por dia, semana ou mês com consulta, os passos do grupo, a linha Total e
+ *     os mesmos botões de produto, que valem só para a tabela.
+ * A consulta conta uma vez, mesmo com várias simulações; conta na data da visita. Todo percentual dos grupos é sobre
+ * as consultas, porque o Car Equity pode ir direto para a proposta. Cartão de Crédito não entra.
+ * Usuário = cliente com login; as visitas sem login aparecem à parte. Só contagens: nenhum dado pessoal.
+ * Origem: Superbid = UTM ou endereço de entrada da Superbid (a UTM se mantém no login); Nossa página = todo o resto.
+ * Páginas por visita: páginas abertas (visitas e páginas de produto), sem contar as novas simulações na mesma página.
+ * Mês escolhido: 1 e 2 são sempre o total dele. Período: muda só 3 e 4, igual ao de Publicações
+ * (Dia = o mês; Semana = 30 semanas; Mês = 24 meses).
+ *
+ * ============================================================================
+ * [BANCO] RPC da tela (estrutura em supabase/migrations/20261217210000_baseline.sql)
+ * ============================================================================
+ * create or replace function public.get_backoffice_report_funnel(
+ *   p_month date default null, p_period text default 'day', p_origin text default 'all'
+ * ) returns jsonb
+ * language plpgsql stable security definer
+ * set search_path to 'public', 'pg_temp'
+ * as $$
+ * declare
+ *   c_tz constant text := 'America/Sao_Paulo';
+ *   c_none constant jsonb := '{"consults":0,"simulated":0,"simulations":0,"approved":0,"sent":0,"pending":0,"redirected":0}';
+ *   v_actor record;
+ *   v_partners jsonb;
+ *   v_products jsonb;
+ *   v_month date := date_trunc('month', coalesce(p_month, (now() at time zone c_tz)::date))::date;
+ *   v_last_week timestamp := date_trunc('week', least(v_month::timestamp + interval '1 month' - interval '1 day', now() at time zone c_tz));
+ *   v_result jsonb;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null then
+ *     raise exception 'forbidden';
+ *   end if;
+ *   -- viewer vê só as consultas dos parceiros e produtos liberados, como no Dashboard
+ *   if v_actor.role not in ('admin', 'manager') then
+ *     v_partners := v_actor.allowed_partners;
+ *     v_products := v_actor.allowed_products;
+ *   end if;
+ *   if p_period is null or p_period not in ('day', 'week', 'month') then
+ *     raise exception 'invalid_period';
+ *   end if;
+ *   if p_origin is null or p_origin not in ('all', 'superbid', 'direct') then
+ *     raise exception 'invalid_origin';
+ *   end if;
+ *
+ *   with bars as (
+ *     -- dia: o mês; semana: 30 semanas (segunda a domingo) até a última do mês, ou até a atual; mês: 24 meses até o escolhido
+ *     select g::date as bar_start,
+ *            case p_period when 'day' then g::date when 'week' then g::date + 6
+ *                 else (g + interval '1 month')::date - 1 end as bar_end
+ *       from generate_series(
+ *         case p_period when 'day' then v_month::timestamp when 'week' then v_last_week - interval '29 weeks'
+ *              else v_month::timestamp - interval '23 months' end,
+ *         case p_period when 'month' then v_month::timestamp when 'week' then v_last_week
+ *              else v_month::timestamp + interval '1 month' - interval '1 day' end,
+ *         case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
+ *       ) g
+ *   ),
+ *   -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) não entra no relatório
+ *   product_groups as (
+ *     select t.id as product_id, t.name, x.grp
+ *       from (values (2, 'vehicles'), (3, 'vehicles'), (4, 'vehicles'), (5, 'vehicles'),
+ *                    (1, 'realestate'), (6, 'realestate'), (7, 'realestate'),
+ *                    (9, 'insurance'), (10, 'insurance')) x(id, grp)
+ *       join public.product_types t on t.id = x.id
+ *   ),
+ *   visit_base as materialized (
+ *     select v.id, (v.created_at at time zone c_tz)::date as day, e.entity_id
+ *       from public.visits v
+ *       left join public.visit_entities e on e.visit_id = v.id
+ *      where v.created_at >= (select min(bar_start) from bars)::timestamp at time zone c_tz
+ *        and v.created_at < ((select max(bar_end) from bars) + 1)::timestamp at time zone c_tz
+ *        -- superbid: a UTM (mantida no login) ou o endereço de onde a visita veio; direct: todo o resto
+ *        and (p_origin = 'all' or (p_origin = 'superbid') = (
+ *              coalesce(v.utm_source, '') ~* 'superbid' or coalesce(v.origin_url, '') ~* '^https?://([^/?#]+\.)?superbid\.net([/:?#]|$)'))
+ *   ),
+ *   -- Uma linha por consulta, na data da visita. Ao simular ou ir ao parceiro a consulta muda de ação (visit_updates.action);
+ *   -- o vínculo em visit_orchestrator_configs fica e é ele que diz que houve consulta
+ *   consults as materialized (
+ *     select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, g.product_id, g.grp
+ *       from visit_base b
+ *       join public.visit_updates u on u.visit_id = b.id and u.action in ('CONSULT', 'SIMULATE', 'REDIRECT')
+ *       -- sem produto na consulta: vale o da categoria da oferta
+ *       join product_groups g on g.product_id = coalesce(u.product_id, (
+ *              select c.product_id from public.visit_offers o join public.category_types c on c.id = o.category_id
+ *               where o.visit_update_id = u.id and o.visit_id = u.visit_id and c.product_id is not null limit 1))
+ *      where exists (select 1 from public.visit_orchestrator_configs k where k.visit_update_id = u.id)
+ *        and (v_partners is null or v_partners ? '*' or v_partners ? u.partner_id::text)
+ *        and (v_products is null or v_products ? '*' or v_products ? g.product_id::text)
+ *   ),
+ *   -- Páginas de cada visita do mês: as visitas a páginas e as páginas de produto (consultas, de qualquer produto)
+ *   month_pages as (
+ *     select b.id as visit_id, b.entity_id, count(u.id) as pages
+ *       from visit_base b
+ *       left join public.visit_updates u on u.visit_id = b.id
+ *        and (u.action = 'VISIT' or exists (select 1 from public.visit_orchestrator_configs k where k.visit_update_id = u.id))
+ *      where b.day >= v_month and b.day < v_month + interval '1 month'
+ *      group by b.id, b.entity_id
+ *   ),
+ *   -- Cada simulação fica na última consulta do mesmo produto feita antes dela, na mesma visita
+ *   linked as (
+ *     select s.id as simulation_id, c.id as consult_id, c.grp
+ *       from public.simulations s
+ *       join visit_base b on b.id = s.visit_id
+ *       cross join lateral (
+ *         select k.id, k.grp from consults k
+ *          where k.visit_id = s.visit_id and (s.product_id is null or k.product_id = s.product_id)
+ *          order by (k.created_at <= s.created_at) desc, abs(extract(epoch from s.created_at - k.created_at)) limit 1
+ *       ) c
+ *   ),
+ *   -- O histórico (simulation_updates) guarda cada nova simulação e cada etapa
+ *   results as (
+ *     select l.consult_id,
+ *            -- veículos: cada envio à instituição é uma simulação; os demais: etapa Simulação (2)
+ *            count(*) filter (where l.grp = 'vehicles' or h.stage_id = 2) as simulations,
+ *            bool_or(h.status_id = 12) as approved,                                -- Pré-aprovado
+ *            bool_or(h.status_id = 11 or h.stage_id in (3, 4, 5)) as sent,          -- Lead enviado, ou já em Proposta, Formalização ou Paga
+ *            bool_or(h.status_id = 0) as pending                                   -- Pendente envio
+ *       from linked l
+ *       join public.simulation_updates h on h.simulation_id = l.simulation_id
+ *      group by l.consult_id
+ *   ),
+ *   -- Contagem de cada produto em cada barra e no mês escolhido (bar_start nulo)
+ *   counts as (
+ *     select c.product_id, c.grp, k.bar_start,
+ *            jsonb_build_object(
+ *              'consults', count(*),
+ *              'simulated', count(*) filter (where r.simulations > 0),
+ *              'simulations', coalesce(sum(r.simulations), 0),
+ *              'approved', count(*) filter (where r.approved),
+ *              'sent', count(*) filter (where r.sent),
+ *              'pending', count(*) filter (where r.pending and not coalesce(r.sent, false)),
+ *              'redirected', count(*) filter (where c.action = 'REDIRECT')) as n
+ *       from consults c
+ *       join bars b on c.day between b.bar_start and b.bar_end
+ *       cross join lateral (
+ *         select b.bar_start union all select null where c.day >= v_month and c.day < v_month + interval '1 month'
+ *       ) k(bar_start)
+ *       left join results r on r.consult_id = c.id
+ *      group by c.product_id, c.grp, k.bar_start
+ *   )
+ *   select jsonb_build_object(
+ *     'month', v_month,
+ *     -- meses com visita, do primeiro ao atual (lista Mês de referência)
+ *     'first_month', (select date_trunc('month', coalesce(min(created_at), now()) at time zone c_tz)::date from public.visits),
+ *     'current_month', date_trunc('month', now() at time zone c_tz)::date,
+ *     -- visitas, consultas e produtos: total do mês escolhido; as barras: o período
+ *     'visits', (select jsonb_build_object('total', count(*), 'users', count(distinct entity_id), 'pages', coalesce(sum(pages), 0),
+ *                                          'no_login', count(*) filter (where entity_id is null)) from month_pages),
+ *     'consults', (select jsonb_build_object('total', count(*), 'visits', count(distinct visit_id),
+ *                                            'users', count(distinct entity_id),
+ *                                            'pages', (select coalesce(sum(m.pages), 0) from month_pages m
+ *                                                       where exists (select 1 from consults c where c.visit_id = m.visit_id))) from consults
+ *                   where day >= v_month and day < v_month + interval '1 month'),
+ *     -- o mesmo, por grupo: a mesma visita pode consultar mais de um grupo, então não dá para somar
+ *     'consults_by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
+ *         select c.grp, jsonb_build_object('total', count(*), 'visits', count(distinct c.visit_id),
+ *                                          'users', count(distinct c.entity_id),
+ *                                          'pages', (select coalesce(sum(m.pages), 0) from month_pages m
+ *                                                     where exists (select 1 from consults k where k.visit_id = m.visit_id and k.grp = c.grp))) as n
+ *           from consults c
+ *          where c.day >= v_month and c.day < v_month + interval '1 month'
+ *          group by c.grp) x),
+ *     -- todos os produtos dos grupos, com zero quando não houve consulta: a tela decide quais mostra
+ *     'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) || coalesce(t.n, c_none) order by g.product_id)
+ *                             from product_groups g left join counts t on t.product_id = g.product_id and t.bar_start is null
+ *                            where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
+ *     -- cada barra: consultas por grupo (gráfico) e a contagem por produto (tabelas)
+ *     'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
+ *         'by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
+ *                  select t.grp, sum((t.n ->> 'consults')::integer) as n from counts t where t.bar_start = b.bar_start group by t.grp) x),
+ *         'products', (select coalesce(jsonb_agg(jsonb_build_object('id', t.product_id) || t.n order by t.product_id), '[]'::jsonb)
+ *                        from counts t where t.bar_start = b.bar_start)
+ *       ) order by b.bar_start) from bars b)
+ *   ) into v_result;
+ *   return v_result;
+ * end;
+ * $$;
+ *
+ * comment on function public.get_backoffice_report_funnel(date, text, text) is
+ *   'Relatório Funil (/backoffice/reports): visitas, consultas e os passos de cada grupo de produto no mês, e por dia, semana ou mês. Só contagens.';
+ *
+ * revoke all on function public.get_backoffice_report_funnel(date, text, text) from public, anon;
+ * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
+ *
+ * @author César Ismael Pereira da Costa
+ * @author Claude
+ */
+
+import { useEffect, useState } from "react";
+import { Building2, Car, House, Tractor, Truck, type LucideIcon } from "lucide-react";
+import { toast } from "sonner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { supabase } from "@/integrations/supabase/client";
+import { ChartPanel, Choice, MonthSelect, PERIODS, ReportFrame, dayMonth, monthLabel, number, type Period } from "./report-ui";
+
+type GroupKey = "vehicles" | "realestate" | "insurance";
+type StepKey = "simulated" | "approved" | "sent" | "redirected";
+type Counts = Record<StepKey | "consults" | "simulations" | "pending", number>;
+type Product = Counts & { id: number; name: string; group: GroupKey };
+/** De onde a visita veio. */
+type Origin = "all" | "superbid" | "direct";
+type Consults = { total: number; visits: number; users: number; pages: number };
+type ReportData = {
+  month: string; first_month: string; current_month: string;
+  visits: { total: number; users: number; no_login: number; pages: number };
+  consults: Consults;
+  consults_by: Partial<Record<GroupKey, Consults>>;
+  products: Product[];
+  bars: { start: string; end: string; by: Partial<Record<GroupKey, number>>; products: (Counts & { id: number })[] }[];
+};
+
+/** `showAll`: mostra todos os produtos do grupo; sem ele, só os que tiveram consulta. */
+type Group = { key: GroupKey; label: string; color: string; showAll?: boolean; steps: { key: StepKey; label: string }[] };
+/** Grupos e os passos depois da consulta. Os produtos de cada grupo estão na RPC. */
+const GROUPS: Group[] = [
+  { key: "vehicles", label: "Carros e Caminhões", color: "hsl(var(--chart-1))", steps: [{ key: "simulated", label: "Simularam" }, { key: "approved", label: "Pré-aprovadas" }] },
+  { key: "realestate", label: "Imobiliário e Equity", color: "hsl(var(--chart-3))", steps: [{ key: "simulated", label: "Simularam" }, { key: "sent", label: "Enviaram proposta" }] },
+  { key: "insurance", label: "Seguros", color: "hsl(var(--chart-4))", showAll: true, steps: [{ key: "redirected", label: "Foram ao parceiro" }] },
+];
+const ORIGINS: { key: Origin; label: string }[] = [{ key: "all", label: "Todas" }, { key: "superbid", label: "Superbid" }, { key: "direct", label: "Nossa página" }];
+/** Colunas das tabelas e do Excel; cada grupo mostra as dos seus passos. */
+const COLUMNS: { key: StepKey | "simulations"; label: string; step: StepKey }[] = [
+  { key: "simulated", label: "Simularam", step: "simulated" }, { key: "simulations", label: "Simulações", step: "simulated" },
+  { key: "approved", label: "Pré-aprovadas", step: "approved" }, { key: "sent", label: "Enviaram proposta", step: "sent" },
+  { key: "redirected", label: "Foram ao parceiro", step: "redirected" },
+];
+/** Ícone de cada produto (product_types.id) nos botões dos quadros. */
+const PRODUCT_ICONS: Record<number, LucideIcon> = { 1: Building2, 2: Car, 3: Tractor, 4: Tractor, 5: Truck, 6: House, 7: Car, 9: Car, 10: House };
+const CAR_EQUITY = 7;
+/** Como os botões de Categoria de Publicações, em tamanho menor. Quadro estreito: só o texto, sem o ícone. */
+const SMALL_TOGGLE = "h-9 min-w-0 gap-1 rounded-none border-l border-border px-2 text-[11px] font-normal first:border-l-0 @max-[230px]:px-1 @max-[230px]:text-[10px] xl:h-6 data-[state=on]:bg-[image:var(--gradient-accent)] data-[state=on]:text-white data-[state=on]:hover:text-white";
+/** Produtos do grupo no gráfico, na ordem em que aparecem. */
+const PRODUCT_COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-2))", "hsl(var(--chart-5))"];
+/** Escolha única em Visitas e no gráfico. */
+const GROUP_OPTIONS: { key: GroupKey | "all"; label: string }[] = [{ key: "all", label: "Todos" }, ...GROUPS.map(({ key, label }) => ({ key, label }))];
+const NO_CONSULTS: Consults = { total: 0, visits: 0, users: 0, pages: 0 };
+const VISIT_COLOR = "hsl(var(--chart-2))";
+
+const groupColumns = (group: Group) => COLUMNS.filter((c) => group.steps.some((s) => s.key === c.step));
+/** Texto da data na tabela: dia/mês; na semana, o primeiro e o último dia; no mês, mês/ano. */
+const dateLabel = (bar: { start: string; end: string }, period: Period) =>
+  period === "month" ? monthLabel(bar.start) : period === "week" ? `${dayMonth(bar.start)} a ${dayMonth(bar.end)}` : dayMonth(bar.start);
+/** Nome curto do produto nos botões e no gráfico: "Fin. Carros" → "Carros". */
+const shortName = (name: string) => name.replace(/^(Fin\.|Seguro)\s+/, "");
+const sum = (list: Counts[], key: keyof Counts) => list.reduce((total, p) => total + p[key], 0);
+const decimal = (n: number, digits = 1) => n.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const ratio = (a: number, b: number, digits = 1) => (b > 0 ? decimal(a / b, digits) : "—");
+const percent = (a: number, b: number) => (b > 0 ? `${decimal((a / b) * 100)}%` : "—");
+
+async function fetchReport(month: string | null, period: Period, origin: Origin): Promise<ReportData> {
+  const rpc = supabase.rpc.bind(supabase) as unknown as (
+    fn: string, args: Record<string, unknown>,
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  const { data, error } = await rpc("get_backoffice_report_funnel", { p_month: month, p_period: period, p_origin: origin });
+  if (error || !data) throw new Error("Não foi possível carregar o relatório.");
+  return data as ReportData;
+}
+
+/** Passo do funil: nome, número, percentual, barra e as informações de apoio. `aligned`: em colunas iguais, para comparar um passo com o outro. */
+function Step({ label, value, base, color, note, info = [], aligned }: {
+  label: string; value: number; base: number; color: string; note?: string; info?: [string, string][]; aligned?: boolean;
+}) {
+  return (
+    <div className="mt-4">
+      <div className="flex items-baseline justify-between gap-3 text-sm text-foreground">
+        <span>{label}</span>
+        <span className="tabular-nums"><b className="text-lg font-semibold">{number(value)}</b>{note && <span className="ml-1.5 text-xs text-muted-foreground">{note}</span>}</span>
+      </div>
+      <div className="mt-1 h-5 rounded-r-[4px] bg-muted"><div className="h-full rounded-r-[4px]" style={{ width: base > 0 ? `${(value / base) * 100}%` : 0, background: color }} /></div>
+      {info.length > 0 && (
+        <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
+          {info.map(([name, text]) => <span key={name} className={aligned ? "sm:w-[9.5rem]" : undefined}>{name}: <b className="font-semibold text-foreground">{text}</b></span>)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Produtos marcados num quadro ou tabela. Produto que só aparece em outro período entra marcado; se só sobrar desmarcado, valem todos. */
+function useProducts(all: Product[]) {
+  const [hidden, setHidden] = useState<number[]>([]);
+  const visible = all.filter((p) => !hidden.includes(p.id));
+  const select = (ids: number[]) => setHidden([...hidden.filter((id) => !all.some((p) => p.id === id)), ...all.map((p) => p.id).filter((id) => !ids.includes(id))]);
+  return { products: visible.length > 0 ? visible : all, select };
+}
+
+type SmallOption<T> = { key: T; label: string; icon?: LucideIcon };
+const SMALL_GROUP = "flex w-fit max-w-full gap-0 border border-border bg-card";
+const smallItems = <T extends string | number>(list: SmallOption<T>[]) => list.map((o) => (
+  <ToggleGroupItem key={o.key} value={String(o.key)} title={o.label} className={SMALL_TOGGLE}>
+    {o.icon && <o.icon className="h-3 w-3 shrink-0 @max-[290px]:hidden" strokeWidth={1.5} />}
+    <span className="truncate">{o.label}</span>
+  </ToggleGroupItem>
+));
+
+/** Botões pequenos de escolha única. */
+function SmallChoice<T extends string>({ label, list, value, onChange }: {
+  label: string; list: SmallOption<T>[]; value: T; onChange: (key: T) => void;
+}) {
+  return (
+    <div className="mt-2 @container">
+      <ToggleGroup type="single" value={value} onValueChange={(v) => v && onChange(v as T)} aria-label={label} className={SMALL_GROUP}>
+        {smallItems(list)}
+      </ToggleGroup>
+    </div>
+  );
+}
+
+/** Botões pequenos: clique marca ou desmarca; o último marcado não desmarca. Com uma opção só, não aparecem. */
+function SmallToggle<T extends string | number>({ label, list, value, onChange }: {
+  label: string; list: SmallOption<T>[]; value: T[]; onChange: (keys: T[]) => void;
+}) {
+  if (list.length < 2) return null;
+  return (
+    <div className="mt-2 @container">
+      <ToggleGroup
+        type="multiple" value={value.map(String)} onValueChange={(v) => v.length > 0 && onChange(list.map((o) => o.key).filter((key) => v.includes(String(key))))}
+        aria-label={label} className={SMALL_GROUP}
+      >
+        {smallItems(list)}
+      </ToggleGroup>
+    </div>
+  );
+}
+
+function ProductToggle({ label, products, selected, onChange }: {
+  label: string; products: Product[]; selected: Product[]; onChange: (ids: number[]) => void;
+}) {
+  const list = products.map((p) => ({ key: p.id, label: shortName(p.name), icon: PRODUCT_ICONS[p.id] }));
+  return <SmallToggle label={`Produtos de ${label}`} list={list} value={selected.map((p) => p.id)} onChange={onChange} />;
+}
+
+function GroupPanel({ group, products: list, month }: { group: Group; products: Product[]; month: string }) {
+  const all = group.showAll ? list : list.filter((p) => p.consults > 0);
+  const { products, select } = useProducts(all);
+  const consults = sum(products, "consults");
+  const simulated = sum(products, "simulated");
+  const simulations = sum(products, "simulations");
+  const pending = sum(products, "pending");
+  const info: Partial<Record<StepKey, [string, string][]>> = {
+    simulated: [["Simulações", number(simulations)], ["Simulações por consulta", ratio(simulations, simulated)]],
+    sent: pending > 0 ? [["Pendentes de envio", number(pending)]] : [],
+  };
+  return (
+    <section className="min-w-0 border border-border bg-card p-5">
+      <h2 className="text-base font-semibold text-foreground">{group.label} · {month}</h2>
+      <ProductToggle label={group.label} products={all} selected={products} onChange={select} />
+      {consults === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">Nenhuma consulta no mês.</p> : (
+        <>
+          <Step label="Consultas" value={consults} base={consults} color={group.color} />
+          {group.steps.map((s) => {
+            const value = sum(products, s.key);
+            return <Step key={s.key} label={s.label} value={value} base={consults} color={group.color} note={percent(value, consults)} info={info[s.key]} />;
+          })}
+          {products.some((p) => p.id === CAR_EQUITY) && <p className="mt-2 text-xs text-muted-foreground">Car Equity pode ir da consulta direto para a proposta, sem simular.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Tabela do grupo: uma linha por data com consulta e o Total, somando os produtos marcados. */
+function GroupTable({ group, products: all, bars, period, range }: {
+  group: Group; products: Product[]; bars: ReportData["bars"]; period: Period; range: string;
+}) {
+  const { products, select } = useProducts(all);
+  const columns = groupColumns(group);
+  const rows = bars
+    .map((b) => ({ key: b.start, label: dateLabel(b, period), items: b.products.filter((p) => products.some((s) => s.id === p.id)) }))
+    .filter((row) => row.items.length > 0);
+  const periodLabel = PERIODS.find((p) => p.key === period)?.label ?? "";
+  const cells = (items: Counts[]) => {
+    const consults = sum(items, "consults");
+    return (
+      <>
+        <td className="py-1.5">{number(consults)}</td>
+        {columns.map((c) => (
+          <td key={c.key} className="py-1.5 pl-4">
+            {number(sum(items, c.key))}
+            {c.key !== "simulations" && <span className="ml-1.5 inline-block min-w-11 font-normal text-muted-foreground">{percent(sum(items, c.key), consults)}</span>}
+          </td>
+        ))}
+      </>
+    );
+  };
+  return (
+    <section className="min-w-0 border border-border bg-card p-5">
+      <h2 className="text-base font-semibold text-foreground">{group.label} por {periodLabel.toLowerCase()} · {range}</h2>
+      <p className="mt-1 text-xs text-muted-foreground">Só as datas com consulta. Percentual sobre as consultas da linha.</p>
+      <ProductToggle label={`${group.label}, tabela`} products={all} selected={products} onChange={select} />
+      {rows.length === 0 ? <p className="py-10 text-center text-sm text-muted-foreground">Nenhuma consulta no período.</p> : (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full whitespace-nowrap text-xs tabular-nums">
+            <thead>
+              <tr className="border-b border-border text-right text-muted-foreground">
+                <th className="py-2 pr-4 text-left font-medium">{periodLabel}</th>
+                <th className="py-2 font-medium">Consultas</th>
+                {columns.map((c) => <th key={c.key} className="py-2 pl-4 font-medium">{c.label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.key} className="border-b border-border text-right text-foreground">
+                  <td className="py-1.5 pr-4 text-left">{row.label}</td>
+                  {cells(row.items)}
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="text-right font-semibold text-foreground">
+                <td className="py-1.5 pr-4 text-left">Total</td>
+                {cells(rows.flatMap((row) => row.items))}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function FunnelReport({ onBack }: { onBack: () => void }) {
+  const [month, setMonth] = useState<string | null>(null); // null = mês atual, até a primeira resposta
+  const [period, setPeriod] = useState<Period>("day");
+  const [origin, setOrigin] = useState<Origin>("all");
+  const [visitGroup, setVisitGroup] = useState<GroupKey | "all">("all");
+  const [chartGroup, setChartGroup] = useState<GroupKey | "all">("all");
+  /** Resposta com os filtros que a geraram: os títulos acompanham os números. */
+  const [report, setReport] = useState<{ data: ReportData; period: Period; origin: Origin } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetchReport(month, period, origin)
+      .then((data) => { if (active) setReport({ data, period, origin }); })
+      .catch((caught: Error) => { if (active) { setReport(null); toast.error(caught.message); } })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [month, period, origin]);
+
+  const data = report?.data;
+  const consults = (visitGroup === "all" ? data?.consults : data?.consults_by[visitGroup]) ?? NO_CONSULTS;
+  const withConsult = new Set(data?.bars.flatMap((b) => b.products.map((p) => p.id)));
+  const productsOf = (key: GroupKey) => {
+    const showAll = GROUPS.find((g) => g.key === key)?.showAll;
+    return data?.products.filter((p) => p.group === key && (showAll || withConsult.has(p.id))) ?? [];
+  };
+  // Partes da barra: os grupos, em "Todos", ou os produtos do grupo escolhido
+  const series = chartGroup === "all" ? GROUPS : productsOf(chartGroup).map((p, i) => ({
+    key: String(p.id), label: shortName(p.name), color: PRODUCT_COLORS[i % PRODUCT_COLORS.length],
+  }));
+  const bars = (data?.bars ?? []).map((b) => {
+    const by = Object.fromEntries(series.map((s) => [
+      s.key, chartGroup === "all" ? (b.by[s.key as GroupKey] ?? 0) : (b.products.find((p) => String(p.id) === s.key)?.consults ?? 0),
+    ]));
+    return { start: b.start, end: b.end, by, total: Object.values(by).reduce((a, n) => a + n, 0) };
+  });
+  const chartLabel = chartGroup === "all" ? "" : ` · ${GROUPS.find((g) => g.key === chartGroup)?.label ?? ""}`;
+  const refMonth = data ? monthLabel(data.month) : "";
+  const range = report?.period === "month" ? `até 24 meses, terminando em ${refMonth}` : report?.period === "week" ? `até 30 semanas, terminando em ${refMonth}` : refMonth;
+  const originLabel = report?.origin === "all" ? "" : ` · ${ORIGINS.find((o) => o.key === report?.origin)?.label ?? ""}`;
+
+  async function handleExport() {
+    if (!report || !data) return;
+    setExporting(true);
+    try {
+      const XLSX = await import("xlsx");
+      const book = XLSX.utils.book_new();
+      const add = (name: string, rows: (string | number)[][]) => XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name);
+      const originName = ORIGINS.find((o) => o.key === report.origin)?.label ?? "";
+      add("Visitas", [
+        ["Mês", "Origem", "Passo", "Visitas", "Usuários", "Visitas sem login", "Páginas", "Consultas"],
+        [refMonth, originName, "Visitaram", data.visits.total, data.visits.users, data.visits.no_login, data.visits.pages, "—"],
+        [refMonth, originName, "Consultaram", data.consults.visits, data.consults.users, "—", data.consults.pages, data.consults.total],
+      ]);
+      // Uma aba por grupo: uma linha por data e produto com consulta
+      for (const g of GROUPS) {
+        const columns = groupColumns(g);
+        const pending = g.steps.some((s) => s.key === "sent");
+        add(g.label, [
+          ["Início", "Fim", "Produto", "Consultas", ...columns.map((c) => c.label), ...(pending ? ["Pendentes de envio"] : [])],
+          ...data.bars.flatMap((b) => productsOf(g.key).flatMap((product) => {
+            const n = b.products.find((p) => p.id === product.id);
+            if (!n) return [];
+            const dates = [b.start, b.end].map((d) => d.split("-").reverse().join("/"));
+            return [[...dates, product.name, n.consults, ...columns.map((c) => n[c.key]), ...(pending ? [n.pending] : [])]];
+          })),
+        ]);
+      }
+      XLSX.writeFile(book, `Funil_${report.origin === "all" ? "todas" : report.origin}_${data.month.slice(0, 7)}.xlsx`);
+    } catch {
+      toast.error("Não foi possível exportar o relatório.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  const filters = (
+    <>
+      <MonthSelect value={month} report={data} onChange={setMonth} />
+      <Choice label="Período" value={period} list={PERIODS} onChange={setPeriod} />
+      <Choice label="Origem" value={origin} list={ORIGINS} onChange={setOrigin} />
+    </>
+  );
+
+  return (
+    <ReportFrame
+      title="Funil" description="Da visita ao resultado, por grupo de produto." onBack={onBack}
+      onExport={handleExport} exporting={exporting} ready={Boolean(report)} loading={loading} filters={filters}
+    >
+      {report && data && (
+        <div className={`space-y-4 ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
+          <section className="min-w-0 border border-border bg-card p-5">
+            <h2 className="text-base font-semibold text-foreground">Visitas · {refMonth}{originLabel}</h2>
+            <p className="mt-1 text-xs text-muted-foreground">Visitaram é sempre o total do site: na visita ainda não há produto. Cartão de Crédito não entra em Consultaram.</p>
+            <SmallChoice label="Produtos de Visitas" list={GROUP_OPTIONS} value={visitGroup} onChange={setVisitGroup} />
+            <Step
+              aligned label="Visitaram" value={data.visits.total} base={data.visits.total} color={VISIT_COLOR} note="visitas"
+              info={[["Usuários", number(data.visits.users)], ["Visitas sem login", number(data.visits.no_login)], ["Páginas por visita", ratio(data.visits.pages, data.visits.total)], ["Consultas por visita", ratio(consults.total, data.visits.total, 2)]]}
+            />
+            <Step
+              aligned label="Consultaram" value={consults.visits} base={data.visits.total} color={VISIT_COLOR} note={data.visits.total > 0 ? `${percent(consults.visits, data.visits.total)} das visitas` : undefined}
+              info={[["Usuários", number(consults.users)], ["Consultas", number(consults.total)], ["Páginas por visita", ratio(consults.pages, consults.visits)], ["Consultas por visita", ratio(consults.total, consults.visits)]]}
+            />
+          </section>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={productsOf(g.key)} month={refMonth} />)}
+          </div>
+          <ChartPanel
+            title={`Consultas${chartLabel} · ${range}${originLabel}`} hint="Cada consulta conta uma vez, mesmo com várias simulações."
+            controls={<SmallChoice label="Produtos do gráfico" list={GROUP_OPTIONS} value={chartGroup} onChange={setChartGroup} />}
+            empty="Nenhuma consulta no período." bars={bars} categories={series} period={report.period}
+          />
+          {GROUPS.map((g) => (
+            <GroupTable key={g.key} group={g} products={productsOf(g.key)} bars={data.bars} period={report.period} range={range} />
+          ))}
+        </div>
+      )}
+    </ReportFrame>
+  );
+}
