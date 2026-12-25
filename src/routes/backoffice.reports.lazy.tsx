@@ -55,9 +55,7 @@ function RelatoriosPage() {
     <div className="space-y-6">
       <div>
         <h1 className="page-header-title">Relatórios</h1>
-        <p className="text-sm text-muted-foreground">
-          Exporte os principais indicadores da sua operação de serviços e produtos financeiros.
-        </p>
+        <p className="text-sm text-muted-foreground">Exporte os principais indicadores da sua operação de serviços e produtos financeiros.</p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
