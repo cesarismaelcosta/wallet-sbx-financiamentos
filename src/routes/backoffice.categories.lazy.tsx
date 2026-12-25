@@ -58,7 +58,7 @@
  * create policy "Leitura_Staff" on public.category_types
  *   for select to authenticated using (check_user_role(array['admin'::text, 'manager'::text, 'viewer'::text]));
  *
- * -- Permissões: anon e authenticated só leitura (a política acima filtra); service_role, tudo; db_edge_worker só
+ * -- Permissões: anon sem acesso; authenticated só leitura (a política acima filtra); service_role, tudo; db_edge_worker só
  * -- leitura (usada por _shared/category-types.ts). Gravação da tela só pelas RPCs.
  * grant select on table public.category_types to db_edge_worker;
  *
@@ -198,6 +198,8 @@
  * ============================================================================
  *
  * Histórico:
+ * - 25/12/2026: o visitante (anon) perde a leitura de category_types, que a política já não deixava usar (v113).
+ *   Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 25/12/2026: SQL do cabeçalho mostra o grant select de category_types para o db_edge_worker (v92); comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  *

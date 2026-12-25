@@ -239,7 +239,7 @@ Três tipos de acesso, sempre com RLS ligado em **todas** as tabelas de `public`
 
 | Quem | Como acessa | O que pode |
 |---|---|---|
-| Cliente do hub (Superbid) | Nunca usa Supabase Auth. O navegador só chama Edge Functions (chave `anon`) com o token de sessão sbX. | `anon`: só leitura das tabelas de domínio (`category_types`, `financial_institutions`, `partners`, `product_types`, `result_partner_types`, `result_types`, `stage_types`, `status_types`). Nada de dados de clientes. |
+| Cliente do hub (Superbid) | Nunca usa Supabase Auth. O navegador só chama Edge Functions (chave `anon`) com o token de sessão sbX. | `anon`: nenhuma permissão de tabela. Nada de dados de clientes. |
 | Edge Functions | Validam sessão/assinatura (`withSecurity`, rate limit em `edge_rate_limits`) e acessam o banco no servidor: conexão direta (`_shared/db.ts`) com o papel **`db_edge_worker`** (privilégio mínimo) ou cliente com service role onde já é assim (ex.: `manage-backoffice-users`). | `db_edge_worker`: só as tabelas das jornadas (visitas, simulações, consentimentos, notificações, domínio). **Não** lê tabelas do backoffice: quando precisar de algo de lá, uma função `security definer` que devolve só o necessário, com `execute` só para `db_edge_worker` (ex.: `has_backoffice_access`). É o **único** caminho de escrita dos dados do hub. |
 | Usuário do backoffice | Supabase Auth (`authenticated`) + cadastro ativo em `backoffice_users`. | Acesso direto só de leitura a `backoffice_users` e às tabelas de domínio. Todo o resto por RPCs `get_backoffice_*` / `save_*` / `create_*` / `toggle_*` (`security definer`, `search_path` fixo) que checam o usuário (`is_current_user_backoffice`, `is_current_user_backoffice_admin`, `check_user_role`) e o escopo (`allowed_partners` / `allowed_products`). Gestão de usuários pela Edge Function `manage-backoffice-users` (só admin). Quem entra com Google, tem e-mail de domínio ativo em `allowed_email_domains` e não está em `backoffice_users` pode **pedir acesso** (só produtos + motivo) pela mesma função; o admin libera (parceiros marcados pelos produtos) ou recusa com motivo. |
 
@@ -320,8 +320,8 @@ Regras:
   assinando com o `SIGNING_SECRET` (prefixo `notify:`, hora + corpo, 60 s,
   `_shared/internal-signature.ts`) e o corpo leva só o `id`: nenhum dado do cliente na chamada.
   Status novo na fila: incluir no CHECK `notification_outbox_status_check`.
-- **Permissões de tabela** (migração 20261125100000, registro do banco real): `anon`/`authenticated`
-  sem acesso às tabelas de dados; as 8 de domínio só leitura (`financial_institution_partners`, só `authenticated`); `backoffice_users` só leitura para
+- **Permissões de tabela** (migração 20261125100000, registro do banco real): `anon` sem acesso a nenhuma tabela; `authenticated` sem acesso às tabelas de
+  dados e só leitura nas 8 de domínio e em `financial_institution_partners`; `backoffice_users` só leitura para
   `authenticated`. Tabela nova de dados: `revoke all … from anon, authenticated` na própria migration.
 - RPC que pode dar erro de banco previsível (ex.: registro repetido) devolve um código
   (`email_in_use`, `domain_in_use`), nunca a mensagem do Postgres; a tela traduz o código.

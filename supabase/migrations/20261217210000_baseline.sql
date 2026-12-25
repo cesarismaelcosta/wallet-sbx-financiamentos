@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE DE DEV — estrutura completa do banco Wallet sbX, numa versão única
 --
--- 25/12/2026 (v109): o baseline de homologação (v109, SHA-256 7642c8dd...) com as 7 funções de login
+-- 25/12/2026 (v113): o baseline de homologação (v113, SHA-256 1f30f4cf...) com as 7 funções de login
 -- trocadas pela versão do banco de DEV (login Google, sem SAML): check_user_role, current_backoffice_actor,
 -- current_screening_actor, get_backoffice_session, get_screening_session, is_current_user_backoffice e
 -- is_current_user_backoffice_admin, e o comentário de current_screening_actor e get_screening_session.
@@ -30,6 +30,8 @@
 -- screening_users e screening_searches; created_by e updated_by em allowed_email_domains,
 -- notification_alert_recipients e orchestrator_configs; screening_runs só na ordem. As 9 funções que gravam nelas
 -- guardam quem criou e quem alterou.
+-- 25/12/2026: o visitante (anon) perde a leitura das 8 tabelas de domínio e da sequência de product_types: a política já não
+-- deixava ele ler nada. get_backoffice_consults recebe p_status (Situação) e visit_stats conta as mesmas linhas da lista.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -1198,7 +1200,7 @@ $$;
 ALTER FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."get_backoffice_consults"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_partner_ids" integer[] DEFAULT NULL::integer[], "p_product_ids" integer[] DEFAULT NULL::integer[], "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_consults"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_partner_ids" integer[] DEFAULT NULL::integer[], "p_product_ids" integer[] DEFAULT NULL::integer[], "p_search" "text" DEFAULT NULL::"text", "p_status" "text"[] DEFAULT NULL::"text"[]) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
@@ -1247,6 +1249,8 @@ BEGIN
       AND (p_date_to IS NULL OR vu.created_at <= p_date_to)
       AND (p_partner_ids IS NULL OR vu.partner_id = ANY(p_partner_ids))
       AND (p_product_ids IS NULL OR vu.product_id = ANY(p_product_ids))
+      -- Situação da tela, pela ação gravada
+      AND (p_status IS NULL OR CASE vu.action WHEN 'SIMULATE' THEN 'SIMULAÇÃO' WHEN 'CONSULT' THEN 'CONSULTA' WHEN 'REDIRECT' THEN 'PARCEIRO' END = ANY(p_status))
       AND (
         v_effective_partners IS NULL
         OR '{"*"}'::TEXT[] <@ v_effective_partners
@@ -1295,7 +1299,7 @@ END;
 $$;
 
 
-ALTER FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") OWNER TO "postgres";
+ALTER FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text", "p_status" "text"[]) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_domains"() RETURNS "jsonb"
@@ -6008,48 +6012,29 @@ begin
     v_prods := array(select jsonb_array_elements_text(coalesce(v_user.allowed_products, '[]'::jsonb)));
   end if;
 
+  -- Conta as mesmas linhas da lista (get_backoffice_consults), com os mesmos filtros: uma por consulta, simulação ou ida a
+  -- site parceiro. [FIX F4]: partner_id e product_id vivem em visit_updates, a tabela contada aqui.
   return query
   select
     count(*)::bigint,
-    count(*) filter (where upper(v.action) like '%CONSULT%')::bigint,
-    count(*) filter (where upper(v.action) like '%REDIRECT%')::bigint,
-    count(*) filter (where upper(v.action) like '%SIMUL%')::bigint
-  from public.visits v
-  where (p_from is null or v.created_at >= p_from)
-    and (p_to   is null or v.created_at <= p_to)
-    -- [FIX F4]: visits não tem partner_id/product_id — esses campos vivem em
-    -- visit_updates. Antes: v.partner_id/v.product_id (coluna inexistente,
-    -- quebrava a função). Agora: EXISTS em visit_updates, mesmo padrão de
-    -- get_dashboard_visits_raw.
-    and (v_parts is null or '*' = any(v_parts) or exists (
-          select 1 from public.visit_updates vu where vu.visit_id = v.id and vu.partner_id::text = any(v_parts)))
-    and (v_prods is null or '*' = any(v_prods) or exists (
-          select 1 from public.visit_updates vu where vu.visit_id = v.id and vu.product_id::text = any(v_prods)))
-    and (p_partner_ids is null or exists (
-          select 1 from public.visit_updates vu where vu.visit_id = v.id and vu.partner_id = any(p_partner_ids)))
-    and (p_product_ids is null or exists (
-          select 1 from public.visit_updates vu where vu.visit_id = v.id and vu.product_id = any(p_product_ids)))
-    and (
-      p_status is null
-      or ('Qualificadas' = any(p_status) and upper(coalesce(v.action,'VISIT')) not like '%VISIT%')
-      or (('SIMULAÇÃO' = any(p_status)) and upper(v.action) like '%SIMUL%')
-      or (('CONSULTA'  = any(p_status)) and upper(v.action) like '%CONSULT%')
-      or (('PARCEIRO'  = any(p_status)) and upper(v.action) like '%REDIRECT%')
-      or (('VISITA'    = any(p_status)) and upper(coalesce(v.action,'VISIT')) like '%VISIT%')
-    )
-    and (
-      p_search is null
-      or exists (
-        select 1
-        from public.visit_entities e
-        where e.visit_id = v.id
-          and (
-            e.name ilike '%'||p_search||'%'
-            or regexp_replace(coalesce(e.document,''), '\D', '', 'g')
-               like '%'||regexp_replace(p_search, '\D', '', 'g')||'%'
-          )
-      )
-    );
+    count(*) filter (where vu.action = 'CONSULT')::bigint,
+    count(*) filter (where vu.action = 'REDIRECT')::bigint,
+    count(*) filter (where vu.action = 'SIMULATE')::bigint
+  from public.visit_updates vu
+  where vu.action in ('SIMULATE', 'CONSULT', 'REDIRECT')
+    and (p_from is null or vu.created_at >= p_from)
+    and (p_to   is null or vu.created_at <= p_to)
+    and (v_parts is null or '*' = any(v_parts) or vu.partner_id::text = any(v_parts))
+    and (v_prods is null or '*' = any(v_prods) or vu.product_id::text = any(v_prods))
+    and (p_partner_ids is null or vu.partner_id = any(p_partner_ids))
+    and (p_product_ids is null or vu.product_id = any(p_product_ids))
+    and (p_status is null or case vu.action when 'SIMULATE' then 'SIMULAÇÃO' when 'CONSULT' then 'CONSULTA' when 'REDIRECT' then 'PARCEIRO' end = any(p_status))
+    and (p_search is null or btrim(p_search) = '' or exists (
+          select 1 from public.visit_entities e
+          where e.visit_id = vu.visit_id
+            and (e.name ilike '%' || btrim(p_search) || '%'
+                 or (regexp_replace(p_search, '\D', '', 'g') <> ''
+                     and regexp_replace(coalesce(e.document, ''), '\D', '', 'g') like '%' || regexp_replace(p_search, '\D', '', 'g') || '%'))));
 end;
 $$;
 
@@ -8991,8 +8976,8 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text", "p_status" "text"[]) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text", "p_status" "text"[]) TO "authenticated";
 
 
 
@@ -9507,7 +9492,6 @@ GRANT SELECT ON TABLE "public"."backoffice_users" TO "authenticated";
 
 
 GRANT ALL ON TABLE "public"."category_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."category_types" TO "anon";
 GRANT SELECT ON TABLE "public"."category_types" TO "authenticated";
 GRANT SELECT ON TABLE "public"."category_types" TO "db_edge_worker";
 
@@ -9529,7 +9513,6 @@ GRANT SELECT,INSERT ON TABLE "public"."financial_institution_partners" TO "db_ed
 
 GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."financial_institutions" TO "service_role";
 GRANT SELECT ON TABLE "public"."financial_institutions" TO "db_edge_worker";
-GRANT SELECT ON TABLE "public"."financial_institutions" TO "anon";
 GRANT SELECT ON TABLE "public"."financial_institutions" TO "authenticated";
 
 
@@ -9560,7 +9543,6 @@ GRANT ALL ON TABLE "public"."orchestrator_configs" TO "service_role";
 
 
 GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."partners" TO "service_role";
-GRANT SELECT ON TABLE "public"."partners" TO "anon";
 GRANT SELECT ON TABLE "public"."partners" TO "authenticated";
 
 
@@ -9570,12 +9552,10 @@ GRANT USAGE ON SEQUENCE "public"."partners_id_seq" TO "db_edge_worker";
 
 
 GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."product_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."product_types" TO "anon";
 GRANT SELECT ON TABLE "public"."product_types" TO "authenticated";
 
 
 
-GRANT SELECT,USAGE ON SEQUENCE "public"."product_types_id_seq" TO "anon";
 GRANT SELECT,USAGE ON SEQUENCE "public"."product_types_id_seq" TO "authenticated";
 GRANT SELECT,USAGE ON SEQUENCE "public"."product_types_id_seq" TO "service_role";
 GRANT USAGE ON SEQUENCE "public"."product_types_id_seq" TO "db_edge_worker";
@@ -9584,13 +9564,11 @@ GRANT USAGE ON SEQUENCE "public"."product_types_id_seq" TO "db_edge_worker";
 
 GRANT ALL ON TABLE "public"."result_partner_types" TO "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."result_partner_types" TO "db_edge_worker";
-GRANT SELECT ON TABLE "public"."result_partner_types" TO "anon";
 GRANT SELECT ON TABLE "public"."result_partner_types" TO "authenticated";
 
 
 
 GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."result_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."result_types" TO "anon";
 GRANT SELECT ON TABLE "public"."result_types" TO "authenticated";
 
 
@@ -9663,13 +9641,11 @@ GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulations" TO "db_edge_worker";
 
 
 GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."stage_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."stage_types" TO "anon";
 GRANT SELECT ON TABLE "public"."stage_types" TO "authenticated";
 
 
 
 GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."status_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."status_types" TO "anon";
 GRANT SELECT ON TABLE "public"."status_types" TO "authenticated";
 
 

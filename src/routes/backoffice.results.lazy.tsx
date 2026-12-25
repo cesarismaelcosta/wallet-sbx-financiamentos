@@ -102,7 +102,7 @@
  *
  * revoke all on table public.result_partner_types from public, anon, authenticated, service_role;
  * grant all on table public.result_partner_types to service_role;
- * grant select on table public.result_partner_types to anon, authenticated;
+ * grant select on table public.result_partner_types to authenticated;
  * grant select, insert, update on table public.result_partner_types to db_edge_worker;
  *
  * -- Trava de ids das Edge Functions e da RPC de cadastro: pg_advisory_xact_lock(1000, partner_id)
@@ -397,6 +397,8 @@
  * grant execute on function public.toggle_backoffice_result_partner_type(varchar, boolean) to authenticated;
  *
  * Histórico:
+ * - 25/12/2026: o visitante (anon) perde a leitura de result_partner_types, que a política já não deixava usar (v113).
+ *   Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 25/12/2026: alerta por resposta (alert_enabled e alert_action): seção "3. Alerta" no painel, ícone na lista e os
  *   dois campos nas RPCs de leitura, cadastro e edição.

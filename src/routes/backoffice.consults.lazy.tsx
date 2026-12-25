@@ -31,7 +31,11 @@
  *   O esquema de tabelas financeiras agora encontra-se 100% oculto da aba Network (F12).
  *
  * [EXPORTAR EXCEL]: traz a lista inteira, não só a página da tela: busca pela mesma RPC da lista, em lotes de 200
- * (máximo da RPC), com os mesmos filtros e a mesma permissão. O filtro de status vale para a lista inteira.
+ * (máximo da RPC), com os mesmos filtros (inclusive Situação) e a mesma permissão. O filtro de status vale para a lista
+ * inteira.
+ *
+ * [CARTÕES]: contam as mesmas linhas da lista, com os mesmos filtros (RPC visit_stats): uma por consulta, simulação ou
+ * ida a site parceiro. A mesma visita pode ter mais de uma linha.
  *
  * =========================================================================
  * ⚙️ DEPENDÊNCIA DE INFRAESTRUTURA (POSTGRESQL RPCs)
@@ -59,7 +63,7 @@
  * (paginated_results só contém visitas dentro do allowed_partners/
  * allowed_products do usuário) — elimina essa última leitura direta na tela.
  * [LGPD] p_search: busca nome/CPF no banco, porque a lista vem mascarada.
- * CREATE OR REPLACE FUNCTION public.get_backoffice_consults(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_date_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_date_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[], p_search text DEFAULT NULL::text)
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_consults(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_date_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_date_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[], p_search text DEFAULT NULL::text, p_status text[] DEFAULT NULL::text[])
  *  RETURNS jsonb
  *  LANGUAGE plpgsql
  *  SECURITY DEFINER
@@ -110,6 +114,8 @@
  *       AND (p_date_to IS NULL OR vu.created_at <= p_date_to)
  *       AND (p_partner_ids IS NULL OR vu.partner_id = ANY(p_partner_ids))
  *       AND (p_product_ids IS NULL OR vu.product_id = ANY(p_product_ids))
+ *       -- Situação da tela, pela ação gravada
+ *       AND (p_status IS NULL OR CASE vu.action WHEN 'SIMULATE' THEN 'SIMULAÇÃO' WHEN 'CONSULT' THEN 'CONSULTA' WHEN 'REDIRECT' THEN 'PARCEIRO' END = ANY(p_status))
  *       AND (
  *         v_effective_partners IS NULL
  *         OR '{"*"}'::TEXT[] <@ v_effective_partners
@@ -231,19 +237,78 @@
  *   RETURN v_result;
  * END;
  * $$;
+ *
+ * -------------------------------------------------------------------------
+ * PROCEDURE 3: Cartões do topo (contagens)
+ * -------------------------------------------------------------------------
+ * Conta as linhas da lista (PROCEDURE 1), com os mesmos filtros e o mesmo escopo de parceiro e produto.
+ * CREATE OR REPLACE FUNCTION public.visit_stats(p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_partner_ids bigint[] DEFAULT NULL::bigint[], p_product_ids integer[] DEFAULT NULL::integer[], p_search text DEFAULT NULL::text, p_status text[] DEFAULT NULL::text[])
+ *  RETURNS TABLE(total bigint, consultas bigint, sites_parceiros bigint, simulacoes bigint)
+ *  LANGUAGE plpgsql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_user  public.backoffice_users;
+ *   v_parts text[];
+ *   v_prods text[];
+ * begin
+ *   select * into v_user
+ *   from public.backoffice_users
+ *   where lower(email) = lower(coalesce(case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end,''))
+ *     and is_active = true;
+ *
+ *   if v_user.id is null then
+ *     raise exception 'not authorized';
+ *   end if;
+ *
+ *   if v_user.role = 'viewer' then
+ *     v_parts := array(select jsonb_array_elements_text(coalesce(v_user.allowed_partners, '[]'::jsonb)));
+ *     v_prods := array(select jsonb_array_elements_text(coalesce(v_user.allowed_products, '[]'::jsonb)));
+ *   end if;
+ *
+ *   -- Conta as mesmas linhas da lista (get_backoffice_consults), com os mesmos filtros: uma por consulta, simulação ou ida a
+ *   -- site parceiro. [FIX F4]: partner_id e product_id vivem em visit_updates, a tabela contada aqui.
+ *   return query
+ *   select
+ *     count(*)::bigint,
+ *     count(*) filter (where vu.action = 'CONSULT')::bigint,
+ *     count(*) filter (where vu.action = 'REDIRECT')::bigint,
+ *     count(*) filter (where vu.action = 'SIMULATE')::bigint
+ *   from public.visit_updates vu
+ *   where vu.action in ('SIMULATE', 'CONSULT', 'REDIRECT')
+ *     and (p_from is null or vu.created_at >= p_from)
+ *     and (p_to   is null or vu.created_at <= p_to)
+ *     and (v_parts is null or '*' = any(v_parts) or vu.partner_id::text = any(v_parts))
+ *     and (v_prods is null or '*' = any(v_prods) or vu.product_id::text = any(v_prods))
+ *     and (p_partner_ids is null or vu.partner_id = any(p_partner_ids))
+ *     and (p_product_ids is null or vu.product_id = any(p_product_ids))
+ *     and (p_status is null or case vu.action when 'SIMULATE' then 'SIMULAÇÃO' when 'CONSULT' then 'CONSULTA' when 'REDIRECT' then 'PARCEIRO' end = any(p_status))
+ *     and (p_search is null or btrim(p_search) = '' or exists (
+ *           select 1 from public.visit_entities e
+ *           where e.visit_id = vu.visit_id
+ *             and (e.name ilike '%' || btrim(p_search) || '%'
+ *                  or (regexp_replace(p_search, '\D', '', 'g') <> ''
+ *                      and regexp_replace(coalesce(e.document, ''), '\D', '', 'g') like '%' || regexp_replace(p_search, '\D', '', 'g') || '%'))));
+ * end;
+ * $function$
+ * -- EXECUTE: authenticated (postgres dono)
  * ============================================================================
  *
  * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
  * supabase/migrations/20261217210000_baseline.sql):
  *   get_backoffice_consults(p_limit int default 50, p_offset int default 0, p_date_from timestamptz default null,
  *     p_date_to timestamptz default null, p_partner_ids int[] default null, p_product_ids int[] default null,
- *     p_search text default null) -> jsonb
+ *     p_search text default null, p_status text[] default null) -> jsonb
  *   visit_stats(p_from timestamptz default null, p_to timestamptz default null, p_partner_ids bigint[] default null,
  *     p_product_ids int[] default null, p_search text default null, p_status text[] default null)
  *     -> table(total, consultas, sites_parceiros, simulacoes)
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
+ * - 25/12/2026: o filtro Situação passa a ser feito no banco (p_status em get_backoffice_consults): vale para a lista
+ *   inteira, e não só para a página aberta. Os cartões contam as mesmas linhas da lista e seguem todos os filtros,
+ *   inclusive Situação e busca (visit_stats); "Total de visitas (filtro)" vira "Total (filtro)" (v113).
  * - 25/12/2026: no período personalizado, o último dia entra inteiro (v108).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL completo de get_backoffice_consults, igual ao do banco (v105).
@@ -262,7 +327,7 @@
  */
 
 import { createLazyFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { RefreshCw, Search, Filter, FileSpreadsheet, ChevronDown, ChevronLeft, ChevronRight, Printer, Loader2, Calendar as CalendarIcon, Camera } from "lucide-react";
 import { DateRange } from "react-day-picker";
 import { useAuth } from "@/integrations/auth/AuthContext";
@@ -554,10 +619,10 @@ function ConsultsPage() {
     }, 400);
     return () => clearTimeout(timeoutId);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando os filtros mudam
-  }, [search, selectedPartners, selectedProducts, dateRange, customRange]);
+  }, [search, selectedPartners, selectedProducts, selectedStatus, dateRange, customRange]);
 
-  /** Uma parte da lista, com os filtros da tela (usada pela página e pelo botão Excel). */
-  const fetchConsults = (limit: number, offset: number) => {
+  /** Início e fim do período escolhido, iguais para a lista, o Excel e os cartões. Período incompleto: os dois vazios. */
+  const getSelectedPeriod = () => {
     let p_date_from: string | null = null;
     let p_date_to: string | null = null;
 
@@ -574,6 +639,13 @@ function ConsultsPage() {
       p_date_to = endOfDay(customRange.to).toISOString();
     }
 
+    return { p_date_from, p_date_to };
+  };
+
+  /** Uma parte da lista, com os filtros da tela (usada pela página e pelo botão Excel). */
+  const fetchConsults = (limit: number, offset: number) => {
+    const { p_date_from, p_date_to } = getSelectedPeriod();
+
     // =========================================================================
     // [ENTERPRISE ZERO-TRUST]: Consulta de Listagem via RPC do PostgreSQL
     // =========================================================================
@@ -586,13 +658,14 @@ function ConsultsPage() {
       p_date_to,
       p_partner_ids: selectedPartners.length > 0 ? selectedPartners.map(Number) : null,
       p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null,
+      p_status: selectedStatus.length > 0 ? selectedStatus : null,
     } as RpcArgs<"get_backoffice_consults">);
   };
 
   /**
    * Busca uma página da lista (50 linhas). Pede 51: se a 51ª vier, existe próxima página.
-   * Os filtros e a permissão por parceiro e produto são aplicados no banco (RPC get_backoffice_consults).
-   * A Situação não vai ao banco: é filtrada na tela, só sobre a página carregada.
+   * Os filtros, inclusive a Situação, e a permissão por parceiro e produto são aplicados no banco
+   * (RPC get_backoffice_consults).
    */
   async function load(targetPage: number) {
     if (!backofficeUser) return;
@@ -633,17 +706,13 @@ function ConsultsPage() {
     }
   }
 
+  /**
+   * Cartões do topo: contam as linhas da lista, com os mesmos filtros (RPC visit_stats). Se der erro, ficam os números
+   * anteriores e o erro vai para o console.
+   */
   async function loadStats() {
     try {
-      let dateLimit = new Date();
-      if (dateRange === "30") dateLimit.setDate(dateLimit.getDate() - 30);
-      else if (dateRange === "90") dateLimit.setDate(dateLimit.getDate() - 90);
-      else if (dateRange === "all") dateLimit = new Date("2020-01-01");
-
-      const p_from =
-        dateRange === "custom" && customRange?.from ? customRange.from.toISOString() : dateLimit.toISOString();
-      const p_to =
-        dateRange === "custom" && customRange?.to ? endOfDay(customRange.to).toISOString() : new Date().toISOString();
+      const { p_date_from: p_from, p_date_to: p_to } = getSelectedPeriod();
 
       // [SECURITY FIX F7]: antes fazia supabase.from("visit_updates") direto, com
       // join trazendo visit_entities(name, document, phone, email) — PII crua —
@@ -656,6 +725,8 @@ function ConsultsPage() {
         p_to,
         p_partner_ids: selectedPartners.length > 0 ? selectedPartners.map(Number) : null,
         p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null,
+        p_search: search.trim() !== "" ? search.trim() : null,
+        p_status: selectedStatus.length > 0 ? selectedStatus : null,
       } as RpcArgs<"visit_stats">);
       if (error) throw error;
 
@@ -744,27 +815,9 @@ function ConsultsPage() {
     );
   };
 
-  const { filtered, totals } = useMemo(() => {
-    const safeRows = Array.isArray(rows) ? rows : [];
-    const safeStatus = Array.isArray(selectedStatus) ? selectedStatus : [];
-    const t = { total: safeRows.length, simulacao: 0, consulta: 0, siteParceiro: 0 };
-
-    const resultFiltered = safeRows.filter((r) => {
-      const statusName = getVisitStatus(r);
-      if (statusName === "SIMULAÇÃO") t.simulacao++;
-      else if (statusName === "CONSULTA") t.consulta++;
-      else if (statusName === "PARCEIRO") t.siteParceiro++;
-
-      if (safeStatus.length === 0) return true;
-      return safeStatus.includes(statusName);
-    });
-
-    return { filtered: resultFiltered, totals: t };
-  }, [rows, selectedStatus]);
-
   /**
    * Exporta para Excel a lista inteira, e não só a página da tela: busca em lotes de 200, com os mesmos filtros da lista.
-   * A Situação é filtrada depois, sobre tudo o que veio. A biblioteca xlsx só é carregada no clique (importação dinâmica).
+   * A biblioteca xlsx só é carregada no clique (importação dinâmica).
    */
   const handleExportExcel = async () => {
     setExporting(true);
@@ -777,7 +830,7 @@ function ConsultsPage() {
         batch.forEach((r) => all.set(String(r.row_id), r));
         if (batch.length < EXPORT_BATCH_SIZE) break;
       }
-      const toExport = [...all.values()].filter((r) => selectedStatus.length === 0 || selectedStatus.includes(getVisitStatus(r)));
+      const toExport = [...all.values()];
       if (toExport.length === 0) {
         toast.error("Não há dados para exportar.");
         return;
@@ -858,7 +911,7 @@ function ConsultsPage() {
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: "Total de visitas (filtro)", value: Number(stats.total).toLocaleString("pt-BR") },
+          { label: "Total (filtro)", value: Number(stats.total).toLocaleString("pt-BR") },
           { label: "Consultas", value: Number(stats.consultas).toLocaleString("pt-BR") },
           { label: "Sites parceiros", value: Number(stats.sites_parceiros).toLocaleString("pt-BR") },
           { label: "Simulações geradas", value: Number(stats.simulacoes).toLocaleString("pt-BR") },
@@ -1127,7 +1180,7 @@ function ConsultsPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => {
+              {rows.map((r) => {
                 const created = formatDate(r.created_at);
                 const entity = r.visit_entities || {};
                 const offer = r.visit_offers || {};

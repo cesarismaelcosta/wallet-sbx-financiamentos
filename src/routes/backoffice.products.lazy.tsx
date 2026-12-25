@@ -42,7 +42,7 @@
  * create policy "Leitura_Staff" on public.product_types
  *   for select to authenticated using (check_user_role(array['admin'::text, 'manager'::text, 'viewer'::text]));
  *
- * -- Permissões: anon, authenticated e service_role só leitura (a política acima filtra os dois primeiros); o
+ * -- Permissões: anon sem acesso; authenticated e service_role só leitura (a política acima filtra o primeiro); o
  * -- db_edge_worker não lê. Gravação só pelas RPCs.
  *
  * -- 2.1 Leitura da tela (só admin; os demais recebem lista vazia)
@@ -139,6 +139,8 @@
  * ============================================================================
  *
  * Histórico:
+ * - 25/12/2026: o visitante (anon) perde a leitura de product_types e da sequência dela, que a política já não deixava
+ *   usar (v113). Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 25/12/2026: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  *
