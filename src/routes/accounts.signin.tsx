@@ -27,6 +27,8 @@
  * Aqui só se conferem os parâmetros da URL; a tela de login está em src/routes/accounts.signin.lazy.tsx.
  *
  * Histórico:
+ * - 25/12/2026: expressão de barra invertida e controle reescrita com o mesmo resultado; comentário nas funções (v120).
+ *   Nada muda no funcionamento.
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -35,12 +37,15 @@ import { createFileRoute } from "@tanstack/react-router";
 // =========================================================================
 // [CONTRATOS E INTERFACES TIPADAS]
 // =========================================================================
+/** Motivos aceitos em `handoff_error`; outro valor é descartado. */
 export const ALLOWED_HANDOFF_ERRORS = ["not_found", "invalid", "network", "expired"] as const;
 export type HandoffError = (typeof ALLOWED_HANDOFF_ERRORS)[number];
 
+/** Ambientes aceitos em `env`; outro valor é descartado. */
 export const ALLOWED_ENVIRONMENTS = ["staging", "production"] as const;
 export type SbxEnvironment = (typeof ALLOWED_ENVIRONMENTS)[number];
 
+/** Parâmetros da URL de login, já conferidos. */
 export interface SigninSearch {
   redirect_uri?: string;
   env?: SbxEnvironment;
@@ -53,10 +58,12 @@ export interface SigninSearch {
 // =========================================================================
 // [HELPERS: SANITIZAÇÃO DEFENSIVA DE URL E STRINGS]
 // =========================================================================
+/** Devolve o endereço de volta só se for um caminho do nosso site; senão, `undefined`. */
 function sanitizeRedirectUri(uri: unknown): string | undefined {
   if (typeof uri !== "string") return undefined;
   // Barra invertida e caracteres de controle: o navegador trata "/\site.com" como "//site.com" (externo)
-  if (/[\\\u0000-\u001f]/.test(uri)) return undefined;
+  // (a expressão recusa tudo que não está entre \x20-\x5b e \x5d-\uffff)
+  if (/[^\x20-\x5b\x5d-\uffff]/.test(uri)) return undefined;
   // Permite apenas caminhos relativos seguros (/path); recusa protocol-relative (//evil.com)
   if (uri.startsWith("/") && !uri.startsWith("//")) {
     return uri;
@@ -64,6 +71,7 @@ function sanitizeRedirectUri(uri: unknown): string | undefined {
   return undefined;
 }
 
+/** Texto sem espaços nas pontas, ou `undefined` se vazio. A assinatura do token é conferida no servidor. */
 function sanitizeToken(token: unknown): string | undefined {
   if (typeof token !== "string" || !token.trim()) return undefined;
   return token.trim();

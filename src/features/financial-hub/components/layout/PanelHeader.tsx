@@ -52,6 +52,8 @@
  *    Na falha, o console mostra só o código do erro, nunca o `fallback_url` (leva o destino assinado).
  * 
  * Histórico:
+ * - 25/12/2026: `as any` trocado por `as never`; comentário nas funções que não tinham e retirada da cópia do comentário
+ *   de handleHeaderNavigation que estava em cima de waitForPageVisit (v120). Nada muda na tela.
  * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
  *
  * @author César Ismael Pereira da Costa
@@ -75,6 +77,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 // =========================================================================
 // [HELPERS: EXTRATOR DE INICIAIS SEMÂNTICO]
 // =========================================================================
+/** Duas letras para o avatar: do e-mail, as 2 primeiras; do nome, a inicial do primeiro e do último. Vazio: "??". */
 export function getInitials(identifier?: string | null): string {
   if (!identifier) return "??";
 
@@ -94,6 +97,7 @@ export function getInitials(identifier?: string | null): string {
 // =========================================================================
 // [CONTRATOS E INTERFACES TIPADAS]
 // =========================================================================
+/** Link do menu: `href` é o id da seção na página (rola até ela), não um endereço. */
 export interface HeaderLink {
   href: string;
   label: string;
@@ -127,6 +131,7 @@ interface PanelHeaderProps {
 // =========================================================================
 // [COMPONENTE PRINCIPAL: PANEL HEADER]
 // =========================================================================
+/** Cabeçalho do site do cliente: logo, links da página, tema e entrada ou menu do avatar; no celular, barra embaixo. */
 export function PanelHeader({ 
   showNav = true, 
   showAuth = false, 
@@ -190,6 +195,7 @@ export function PanelHeader({
     identityString = hubLogin;
   }
 
+  /** Clique num link do menu: rola até a seção com esse id, sem trocar de página. */
   const handleScroll = (e: React.MouseEvent<HTMLAnchorElement>, id: string) => {
     e.preventDefault();
     const element = document.getElementById(id);
@@ -205,14 +211,6 @@ export function PanelHeader({
   // Usado pelo logo, pelo "Início" do menu do avatar e pelo "Voltar" (`backTo`).
   // =========================================================================
 
-  /**
-   * Navega pelo cabeçalho registrando a visita (VISIT) antes de trocar de rota, com o
-   * `visit_id`/`visit_update_id` da URL atual, para não abrir a página seguinte sem visita.
-   * @param targetRoute - Destino (padrão: a home).
-   * @param source - Quem disparou: "logo" (logo e "Início") ou "back" ("Voltar"); define
-   *   `action_description` e `utm_campaign` gravados na visita.
-   * Sem sessão, a visita é gravada pela `public-gateway` (visita anônima).
-   */
   /**
    * Espera a visita da página (`visit_id` na URL) por até `timeoutMs`. Logo ao abrir, a página
    * ainda está criando a visita; sem esperar, o clique gravaria outra visita, solta.
@@ -241,6 +239,7 @@ export function PanelHeader({
     }
   };
 
+  /** Pede o login com o destino assinado da página atual e vai para ele; se falhar, vai para o login simples. */
   const goToSignin = async () => {
     const currentParams = new URLSearchParams(window.location.search);
     const targetParams = new URLSearchParams(window.location.search);
@@ -264,8 +263,8 @@ export function PanelHeader({
         window.location.origin,
       );
       navigate({
-        to: signinUrl.pathname as any,
-        search: Object.fromEntries(signinUrl.searchParams.entries()) as any,
+        to: signinUrl.pathname as never,
+        search: Object.fromEntries(signinUrl.searchParams.entries()) as never,
       });
     } catch {
       navigate({ to: SIGNIN_ROUTE });
@@ -324,18 +323,18 @@ export function PanelHeader({
       if (visitResponse?.url) {
         const urlObj = new URL(visitResponse.url, window.location.origin);
         navigate({ 
-          to: urlObj.pathname as any,
-          search: Object.fromEntries(urlObj.searchParams.entries()) as any
+          to: urlObj.pathname as never,
+          search: Object.fromEntries(urlObj.searchParams.entries()) as never
         });
       } else if (visitResponse && "fallback_url" in visitResponse && visitResponse.fallback_url) {
         // Só a resposta do orquestrador tem fallback_url (a visita anônima não tem)
         const urlObj = new URL(visitResponse.fallback_url, window.location.origin);
         navigate({ 
-          to: urlObj.pathname as any,
-          search: Object.fromEntries(urlObj.searchParams.entries()) as any
+          to: urlObj.pathname as never,
+          search: Object.fromEntries(urlObj.searchParams.entries()) as never
         });
       } else {
-        navigate({ to: targetRoute as any });
+        navigate({ to: targetRoute as never });
       }
     } catch (caught: unknown) {
       const error = caught as {
@@ -355,11 +354,11 @@ export function PanelHeader({
       if (fallbackUrl) {
         const urlObj = new URL(fallbackUrl, window.location.origin);
         navigate({ 
-          to: urlObj.pathname as any,
-          search: Object.fromEntries(urlObj.searchParams.entries()) as any
+          to: urlObj.pathname as never,
+          search: Object.fromEntries(urlObj.searchParams.entries()) as never
         });
       } else {
-        navigate({ to: targetRoute as any });
+        navigate({ to: targetRoute as never });
       }
     } finally {
       setIsNavigating(false);

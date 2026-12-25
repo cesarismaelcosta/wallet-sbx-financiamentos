@@ -36,6 +36,8 @@
  * a identidade). O login do Sandbox e o do backoffice não mudam.
  *
  * Histórico:
+ * - 25/12/2026: `as any` trocado por `as never`; expressão de barra invertida e controle reescrita com o mesmo resultado;
+ *   comentário nas funções que não tinham (v120). Nada muda na tela.
  * - 25/12/2026: volta de comentário antigo que tinha saído; caminho do arquivo corrigido (v110). Nada muda na tela.
  *
  * @author César Ismael Pereira da Costa
@@ -107,6 +109,7 @@ const formatCNPJ = (val: string): string =>
 // =========================================================================
 // [DICIONÁRIO DE MENSAGENS REGULATÓRIAS DE ERRO DE HANDOFF]
 // =========================================================================
+/** Mensagem da tela para cada motivo de recusa do acesso automático (`handoff_error` da URL). */
 const HANDOFF_ERROR_MSGS = {
   expired: "Seu link de acesso seguro expirou. Por favor, faça login novamente.",
   invalid: "O link de acesso é inválido ou está corrompido.",
@@ -124,6 +127,7 @@ export const Route = createLazyFileRoute("/accounts/signin")({
 // =========================================================================
 // [COMPONENTE PRINCIPAL: CUSTOM LOGIN]
 // =========================================================================
+/** Tela de login do cliente: pessoa física ou jurídica, escolha de ambiente (quando não é fixo) e avisos de erro. */
 export function CustomLogin() {
   const { setSession } = useFinancialAuth();
   const navigate = useNavigate();
@@ -203,6 +207,10 @@ export function CustomLogin() {
   // =========================================================================
   // [ORQUESTRADOR DE SUBMISSÃO E AUTENTICAÇÃO]
   // =========================================================================
+  /**
+   * Envio do login: confere os campos, autentica e vai para o destino que o servidor mandou. Se o servidor pedir uma
+   * validação de segurança, o próximo envio leva ao endereço dela.
+   */
   const handleRealLogin = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -279,14 +287,15 @@ export function CustomLogin() {
 
         try {
           // "/\site.com" vira "//site.com" no navegador: barra invertida e controle não são relativos
-          const isRelative = serverRedirectUrl.startsWith("/") && !serverRedirectUrl.startsWith("//") && !/[\\\u0000-\u001f]/.test(serverRedirectUrl);
+          // (a expressão recusa tudo que não está entre \x20-\x5b e \x5d-\uffff)
+          const isRelative = serverRedirectUrl.startsWith("/") && !serverRedirectUrl.startsWith("//") && !/[^\x20-\x5b\x5d-\uffff]/.test(serverRedirectUrl);
           const isSameOrigin = serverRedirectUrl.startsWith(window.location.origin);
 
           if (isRelative || isSameOrigin) {
             const urlObj = new URL(serverRedirectUrl, window.location.origin);
             navigate({
-              to: urlObj.pathname as any,
-              search: Object.fromEntries(urlObj.searchParams.entries()) as any,
+              to: urlObj.pathname as never,
+              search: Object.fromEntries(urlObj.searchParams.entries()) as never,
               replace: true, // Substitui histórico sem forçar reload de página
             });
           } else {

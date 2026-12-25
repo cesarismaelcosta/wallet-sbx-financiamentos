@@ -1,6 +1,6 @@
 /**
  * @fileoverview 🛡️ Componente Mestre: ProdutosLayOut (Gatekeeper de Acesso e Sessão)
- * @module features/financial-hub/core/layout
+ * @module routes/produtos
  * @path src/routes/produtos.lazy.tsx
  *
  * =========================================================================
@@ -49,6 +49,8 @@
  *    publicado (produção) o efeito roda uma vez só.
  *
  * Histórico:
+ * - 25/12/2026: `as any` trocado por `as never`; import de CaughtError junto dos outros; comentário nas funções que não tinham e
+ *   `@module` corrigido (v120). Nada muda na tela.
  * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
  *
  * @author César Ismael Pereira da Costa
@@ -62,6 +64,7 @@ import { createLazyFileRoute, Outlet, useNavigate, useRouterState } from "@tanst
 // ✨ NOTA: Importamos apenas o Hook. O Componente Provider agora mora no __root.tsx
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
+import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import { callOrchestrator, callPublicSignin, callPublicVisit, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { getDefaultSbxEnvironment, USE_COOKIE, getTokenForPayload } from "@/services/session";
 import { HOME_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
@@ -100,10 +103,10 @@ function publicTargetPath(): string {
   const path = window.location.pathname.replace(/\/+$/, "") || HOME_ROUTE;
   return query.toString() ? `${path}?${query.toString()}` : path;
 }
-import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 
 /**
  * 🔐 [CONTRATO DE CONTEXTO]
+ * Perfil da pessoa, saída da conta e "ainda verificando a sessão", para a home (produtos.index.lazy.tsx).
  */
 export const UserDataContext = createContext<{
   userData: Partial<BFFUserProfile> | null;
@@ -133,6 +136,7 @@ function LayoutSkeleton() {
 // ============================================================================
 // [LAYOUT PRINCIPAL E GATEKEEPER]
 // ============================================================================
+/** Layout de /produtos: confere a sessão, grava a visita e mostra a página (`Outlet`), o skeleton ou o login. */
 export function ProdutosLayOut() {
   // 🛡️ [HISTORY SYNC GATEKEEPER]
   // Protege a aterrissagem na vitrine contra o resgate de cursores obsoletos
@@ -187,6 +191,7 @@ export function ProdutosLayOut() {
     }
   }, [status, reason]);
 
+  /** Limpa o perfil da tela e apaga a sessão. */
   const performLogout = () => {
     setUserData(null);
     logoutRef.current();
@@ -226,7 +231,7 @@ export function ProdutosLayOut() {
             // Visita gravada: ids no início da URL e UTMs fora (já estão na visita)
             const visitUrl = new URL(visit.url, window.location.origin);
             // Só acrescenta os ids da visita: a página fica onde está (ex.: `?secao=` da home)
-            navigate({ to: visitUrl.pathname as any, search: visitSearch(visit.url) as any, replace: true, resetScroll: false });
+            navigate({ to: visitUrl.pathname as never, search: visitSearch(visit.url) as never, replace: true, resetScroll: false });
           })
           .catch((caught: unknown) => {
             // Sem visita a home continua funcionando; nova tentativa na próxima abertura
@@ -253,6 +258,7 @@ export function ProdutosLayOut() {
 
     if (isMounted) setIsVerifying(true);
 
+    /** Com sessão: grava a visita se a URL não trouxer uma e libera a página; na falha, leva ao login. */
     async function initializeHubSession() {
       try {
         // 🔒 ZERO PII: nenhum fallback de perfil vindo do sessionStorage.
@@ -305,8 +311,8 @@ export function ProdutosLayOut() {
                 const responseUrlObj = new URL(postData.url, window.location.origin);
 
                 navigate({
-                  to: responseUrlObj.pathname as any,
-                  search: visitSearch(postData.url) as any,
+                  to: responseUrlObj.pathname as never,
+                  search: visitSearch(postData.url) as never,
                   replace: true,
                   // Só acrescenta os ids da visita: a página fica onde está (ex.: `?secao=` da home)
                   resetScroll: false,
@@ -319,8 +325,8 @@ export function ProdutosLayOut() {
                 // 🛡️ Previne Open Redirect: extrai só pathname+search, igual ao resto do app.
                 const fallbackUrlObj = new URL(postData.fallback_url, window.location.origin);
                 navigate({
-                  to: fallbackUrlObj.pathname as any,
-                  search: Object.fromEntries(fallbackUrlObj.searchParams.entries()) as any,
+                  to: fallbackUrlObj.pathname as never,
+                  search: Object.fromEntries(fallbackUrlObj.searchParams.entries()) as never,
                   replace: true,
                 });
                 // 👇 DESTRAVAR OS BOTÕES 👇
@@ -384,8 +390,8 @@ export function ProdutosLayOut() {
             );
             performLogout();
             navigate({
-              to: signinUrl.pathname as any,
-              search: Object.fromEntries(signinUrl.searchParams.entries()) as any,
+              to: signinUrl.pathname as never,
+              search: Object.fromEntries(signinUrl.searchParams.entries()) as never,
               replace: true,
             });
             return;
@@ -404,8 +410,8 @@ export function ProdutosLayOut() {
           // 🛡️ Extrai só pathname+search, igual ao resto do app (useOrchestrator/useSafeCall/PanelHeader).
           const fallbackUrlObj = new URL(fallbackUrl, window.location.origin);
           navigate({
-            to: fallbackUrlObj.pathname as any,
-            search: Object.fromEntries(fallbackUrlObj.searchParams.entries()) as any,
+            to: fallbackUrlObj.pathname as never,
+            search: Object.fromEntries(fallbackUrlObj.searchParams.entries()) as never,
             replace: true,
           });
         } else {

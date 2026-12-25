@@ -27,6 +27,7 @@
  * - Textos para o Google em `sbxpay.tsx`.
  *
  * Histórico:
+ * - 25/12/2026: `as any` trocado por `as never`; comentário de cada classe de estilo em cima dela (v120). Nada muda na tela.
  * - 25/12/2026: comentário de SbxPayPage de volta para cima da função (v110). Nada muda na tela.
  *
  * @author César Ismael Pereira da Costa
@@ -194,8 +195,9 @@ const FAQ: { q: string; a: string; tariffs?: boolean }[] = [
 // [ESTILO] Classes repetidas (mesmo padrão da home)
 // =========================================================================
 
-/** Título de bloco em caixa-alta e caixa cinza dos cartões. */
+/** Título de bloco em caixa-alta. */
 const blockTitleClass = "font-mono text-[11px] md:text-[13px] uppercase tracking-[0.18em] text-neutral-900 dark:text-neutral-100";
+/** Caixa cinza dos cartões. */
 const boxClass = "bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-none";
 
 // =========================================================================
@@ -282,13 +284,13 @@ function SbxPayPage() {
           if (postData?.url) {
             // Visita gravada: ids no início da URL e UTMs fora (já estão na visita)
             const visitUrl = new URL(postData.url, window.location.origin);
-            navigate({ to: visitUrl.pathname as any, search: visitSearch(postData.url) as any, replace: true });
+            navigate({ to: visitUrl.pathname as never, search: visitSearch(postData.url) as never, replace: true });
           } else if (postData?.fallback_url) {
             // O servidor exigiu login: só pathname+search (nunca outro site)
             const fallbackUrl = new URL(postData.fallback_url, window.location.origin);
             navigate({
-              to: fallbackUrl.pathname as any,
-              search: Object.fromEntries(fallbackUrl.searchParams.entries()) as any,
+              to: fallbackUrl.pathname as never,
+              search: Object.fromEntries(fallbackUrl.searchParams.entries()) as never,
               replace: true,
             });
           }
@@ -307,8 +309,8 @@ function SbxPayPage() {
               );
               logout();
               navigate({
-                to: signinUrl.pathname as any,
-                search: Object.fromEntries(signinUrl.searchParams.entries()) as any,
+                to: signinUrl.pathname as never,
+                search: Object.fromEntries(signinUrl.searchParams.entries()) as never,
                 replace: true,
               });
               return;
@@ -323,8 +325,8 @@ function SbxPayPage() {
           if (fallbackUrl) {
             const fallbackUrlObj = new URL(fallbackUrl, window.location.origin);
             navigate({
-              to: fallbackUrlObj.pathname as any,
-              search: Object.fromEntries(fallbackUrlObj.searchParams.entries()) as any,
+              to: fallbackUrlObj.pathname as never,
+              search: Object.fromEntries(fallbackUrlObj.searchParams.entries()) as never,
               replace: true,
             });
           } else {
@@ -345,7 +347,7 @@ function SbxPayPage() {
     })
       .then((visit) => {
         // Visita gravada: ids no início da URL e UTMs fora (já estão na visita)
-        navigate({ to: "/sbxpay", search: visitSearch(visit.url) as any, replace: true });
+        navigate({ to: "/sbxpay", search: visitSearch(visit.url) as never, replace: true });
       })
       .catch(() => {
         // A página continua funcionando sem visita; nova tentativa na próxima abertura
@@ -363,7 +365,7 @@ function SbxPayPage() {
         sessionToken={mounted ? sessionToken : undefined}
         userData={userProfile}
         onLogout={() => logout({ purgeEnv: true })}
-        onNavigate={(path) => navigate({ to: path as any })}
+        onNavigate={(path) => navigate({ to: path as never })}
         nightMode={nightMode}
         onToggleNightMode={() => setTheme(nightMode ? "light" : "dark")}
       />

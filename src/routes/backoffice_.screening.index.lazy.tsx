@@ -3,7 +3,7 @@
  * @path src/routes/backoffice_.screening.index.lazy.tsx
  *
  * Lotes por busca e situação, em lista (`ScreeningOfferRow`, padrão) ou colunas (`ScreeningOfferCard`,
- * cópia do card da vitrine só para o Screening), escolha em "Exibir" salva no navegador; com a contagem de cada situação. Só lotes com a oferta completa.
+ * cópia do card da vitrine só para o Screening), escolha em "Exibir" lembrada só na aba aberta (aba nova começa em lista); com a contagem de cada situação. Só lotes com a oferta completa.
  *
  * Cabeçalho: título à esquerda e ações da aba (link azul) à direita; filtros no padrão da tela de ofertas
  * (`ScreeningFilterBar` = `DesktopDropdown` da vitrine: Busca, Prazo, Ordenar); abas de situação; cards
@@ -26,8 +26,8 @@
  *   da busca (não só a página), um por um, em painel lateral só com o andamento e os erros. Volta do login: a janela (individual ou em
  *   lote) reabre na hora, por cima da lista carregando, e continua a ação se já tinha sido pedida.
  * - FIPE (carros e caminhões; só no nosso banco): linha própria com código, valor e % do lote
- *   (`FipeLine`); "escolher versão (N)" e "FIPE não encontrada" abrem `FipeDialog`. "Consultar FIPE" (Pré-selecionados, Habilitados e Habilitado com erro) nas abas
- *   Pré-selecionados (só nela: aprovado já tem FIPE) consulta todos os lotes da aba ainda sem FIPE, de 5 em 5 (o contador
+ *   (`FipeLine`); "escolher versão (N)" e "FIPE não encontrada" abrem `FipeDialog`. "Consultar FIPE" (Pré-selecionados, Habilitados e Habilitado com erro; aprovado já tem FIPE)
+ *   consulta todos os lotes da aba ainda sem FIPE, de 5 em 5 (o contador
  *   desce e o ícone gira; Edge Function fipe-lookup; a consulta gratuita aceita 500 por dia). Sem
  *   pendentes, vira "Reconsultar FIPE" (mais de uma versão ou não encontrada).
  * - Prazo Abertos / Vencidos em todas as situações (vencido = data de fim passada ou encerrado pela
@@ -40,6 +40,10 @@
  *
  * Banco: get_screening_offers, save_screening_offer_review, get_screening_config (ver
  * `src/features/screening/screening-api.ts`).
+ *
+ * Histórico:
+ * - 25/12/2026: a escolha Lista/Colunas passa a valer só na aba aberta (sessionStorage; o lint proíbe localStorage). Comentário
+ *   nas funções que não tinham e o da consulta da FIPE de volta para junto dela (v120).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -102,23 +106,28 @@ export const Route = createLazyFileRoute("/backoffice_/screening/")({
 
 /** Situações da lista (abas). */
 const LIST_STATUSES: ScreeningListStatus[] = ["preselected", "approved", "rejected", "enabled", "enabled_error", "disabled", "excluded"];
+/** Lotes por página. */
 const PAGE_SIZE = 50;
+/** Sem busca escolhida: todas. */
 const ALL_SEARCHES = "all";
+/** Simular não se aplica no Screening: o card da vitrine pede a função. */
 const noop = () => {};
+/** Nome da preferência Lista/Colunas no sessionStorage. */
 const VIEW_KEY = "screening:lotes:view";
 /** Ações da aba no estilo link: ícone e nome no azul do botão Excel do Reports (`text-brand-accent`), sem caixa. */
 const LINK_ACTION = "inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brand-accent underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:no-underline disabled:opacity-50";
 type ViewMode = "list" | "grid";
 
-/** Exibição salva no navegador (lista é o padrão). */
+/** Exibição lembrada nesta aba do navegador (lista é o padrão). */
 function readView(): ViewMode {
   try {
-    return localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list";
+    return sessionStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list";
   } catch {
     return "list";
   }
 }
 
+/** Tela de lotes do Screening: filtros, abas de situação, lista ou colunas, avaliação, FIPE e financiamento. */
 function ScreeningOffersPage() {
   const { screeningUser } = useScreeningAuth();
   const canReview = screeningUser?.role === "admin" || screeningUser?.role === "manager";
@@ -149,6 +158,7 @@ function ScreeningOffersPage() {
   const [fipeBusy, setFipeBusy] = useState(false);
   // FIPE com mais de uma versão ou não encontrada: janela da FIPE (link na linha/card)
   const [fipeChoosing, setFipeChoosing] = useState<ScreeningOffer | null>(null);
+  /** Clique no evento do lote: mostra só os lotes dele. */
   const filterEvent = (id: number, name: string | null) => setEventFilter({ id, name });
   const [managerFilter, setManagerFilter] = useState<{ id: number; name: string } | null>(null);
   const [sellerFilter, setSellerFilter] = useState<{ id: string; name: string } | null>(null);
@@ -164,10 +174,11 @@ function ScreeningOffersPage() {
     else setTerms(f.value.split("|"));
   };
   const [view, setView] = useState<ViewMode>(readView);
+  /** Troca entre Lista e Colunas e lembra a escolha nesta aba do navegador. */
   const changeView = (mode: ViewMode) => {
     setView(mode);
     try {
-      localStorage.setItem(VIEW_KEY, mode);
+      sessionStorage.setItem(VIEW_KEY, mode);
     } catch {
       // navegador sem armazenamento: vale só nesta visita
     }
@@ -184,6 +195,7 @@ function ScreeningOffersPage() {
 
   const selectedSearch = searchId === ALL_SEARCHES ? null : searchId;
 
+  /** Carrega a página da lista com a busca, a situação e os filtros atuais. */
   const load = useCallback(async () => {
     // Espera a lista de buscas (a busca da tela vem do menu)
     if (searches.length === 0) return;
@@ -239,9 +251,6 @@ function ScreeningOffersPage() {
     });
   };
 
-  // FIPE: todos os lotes da aba Pré-selecionados (carros e caminhões) ainda sem consulta.
-  // Consulta em grupos de FIPE_LOOKUP_BATCH; cada grupo atualiza as linhas (o contador do botão desce).
-  // Sem pendentes: o botão reconsulta todos os da aba com mais de uma versão ou não encontrados.
   // Todos os lotes abertos da aba (não só a página), para "Consultar FIPE" e "Habilitar todos"
   const [tabAll, setTabAll] = useState<ScreeningOffer[]>([]);
   useEffect(() => {
@@ -262,6 +271,9 @@ function ScreeningOffersPage() {
     setPendingBatch(null);
   }, [pendingBatch, status, tabAll]);
 
+  // FIPE: todos os lotes da aba (carros e caminhões) ainda sem consulta.
+  // Consulta em grupos de FIPE_LOOKUP_BATCH; cada grupo atualiza as linhas (o contador do botão desce).
+  // Sem pendentes: o botão reconsulta todos os da aba com mais de uma versão ou não encontrados.
   // Consultar FIPE: Pré-selecionados, Habilitados e Habilitado com erro (06/12: os habilitados pela
   // Superbid entravam sem consulta; com Código Fipe na Superbid, a consulta é por ele)
   const fipeTab = ["preselected", "enabled", "enabled_error"].includes(status) && !expired;
@@ -272,6 +284,7 @@ function ScreeningOffersPage() {
   // Na reconsulta, o lote sai do contador quando a resposta chega (mesmo continuando sem FIPE)
   const [fipeDone, setFipeDone] = useState<Set<string>>(new Set());
   const fipeLeft = fipePending.filter((o) => !fipeDone.has(o.id)).length;
+  /** Consulta a FIPE dos lotes pendentes da aba, em grupos; para se a fonte ficar indisponível. No fim, recarrega a lista. */
   const consultFipe = async () => {
     setFipeBusy(true);
     setFipeDone(new Set());
@@ -314,6 +327,7 @@ function ScreeningOffersPage() {
   // Corrigir (Habilitado com erro) faltando o Código Fipe e sem FIPE encontrada: abre a FIPE antes;
   // gravada a FIPE, a lista recarrega e a janela do Corrigir abre com o lote atualizado
   const [fixAfterFipe, setFixAfterFipe] = useState<string | null>(null);
+  /** Abre a janela de financiamento do lote (ou a da FIPE antes, quando falta o código para corrigir). */
   const openFinancing = (offer: ScreeningOffer, action: FinancingAction) => {
     if (action === "enable" && offer.status === "enabled_error" && isFipeSearch(offer)
         && offer.fipe?.status !== "found" && financingMissing(offer).includes("fipe_code")) {
@@ -362,6 +376,7 @@ function ScreeningOffersPage() {
     }
   };
 
+  /** Confirma o Retirar: exige o motivo e fecha a janela se gravou. */
   const confirmReject = async () => {
     if (!rejecting) return;
     const text = reason.trim();
@@ -372,6 +387,7 @@ function ScreeningOffersPage() {
     }
   };
 
+  /** Baixa o CSV com todos os lotes da situação e dos filtros atuais, não só os da página. */
   const exportCsv = async () => {
     setExporting(true);
     try {
@@ -746,6 +762,7 @@ function ScreeningOffersPage() {
 // RODAPÉ DO CARD: dados da pré-seleção, alertas e avaliação
 // =========================================================================
 
+/** Rodapé do card (exibição em colunas): busca, visitas, avisos e botões conforme a situação do lote e o perfil. */
 function OfferFooter({ offer, canReview, busy, onApprove, onReject, onReopen, onFilterEvent, onFilter, onFinancing, onChooseFipe }: {
   offer: ScreeningOffer;
   onFilter: (f: NoteFilter) => void;

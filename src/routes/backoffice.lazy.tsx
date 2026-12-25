@@ -33,6 +33,7 @@
  *   get_screening_session() -> jsonb { email, name, role } ou { error }
  *
  * Histórico:
+ * - 25/12/2026: `as any` trocado por `as never`; comentário nos grupos Segurança e Configuração do menu (v120). Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: assinatura da RPC get_screening_session (atalho do Screening no rodapé) no cabeçalho.
  * 
@@ -111,6 +112,7 @@ const OPERACAO_NAV = [
   { to: "/backoffice/reports", label: "Relatórios", icon: FileBarChart2 },
 ];
 
+/** Grupo Segurança do menu: só admin. */
 const SEGURANCA_NAV = [
   { to: "/backoffice/audit", label: "Auditoria", icon: ShieldCheck },
   { to: "/backoffice/origin", label: "Origem", icon: MapPin },
@@ -125,6 +127,7 @@ const SCREENING_NAV = [
   { to: "/backoffice/screening-users", label: "Usuários", icon: UserCog },
 ];
 
+/** Grupo Configuração do menu: só admin. */
 const CONFIG_NAV = [
   { to: "/backoffice/alerts", label: "Alertas", icon: TriangleAlert },
   { to: "/backoffice/financial-institutions", label: "Bancos", icon: Landmark },
@@ -283,7 +286,7 @@ function BackofficeLayout() {
     return (
       <Link
         key={item.to}
-        to={item.to as any}
+        to={item.to as never}
         onClick={() => setMobileMenuOpen(false)}
         className={`group flex items-center gap-2.5 rounded-none px-3 py-0.5 text-[13px] transition-colors ${
           active 

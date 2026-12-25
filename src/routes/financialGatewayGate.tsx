@@ -15,6 +15,8 @@
  * 3. {Image Filtering}: Tratamento de imagem de erro em escala de cinza limpa.
  *
  * Histórico:
+ * - 25/12/2026: expressão de barra invertida e controle reescrita com o mesmo resultado; comentário na tela e nos
+ *   parâmetros (v120). Nada muda na tela.
  * - 25/12/2026: bloco de segurança de volta para cima de sanitizeReturnUri, com a regra atual (v110). Nada muda na tela.
  *
  * @author César Ismael Pereira da Costa
@@ -26,6 +28,7 @@ import { useState, useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
 import { isAllowedUrl, isProductionHost } from "../../supabase/functions/_shared/allowed-domains";
 
+/** Parâmetros que chegam na URL. A tela usa só `code` e `return_uri`. */
 interface SearchSchema {
   status?: string;
   code?: string;
@@ -56,7 +59,8 @@ function onProductionDomain(): boolean {
 function sanitizeReturnUri(uri: unknown): string | undefined {
   if (typeof uri !== "string" || !uri) return undefined;
   // Barra invertida e caracteres de controle: o navegador trata "/\site.com" como "//site.com" (externo)
-  if (/[\\\u0000-\u001f]/.test(uri)) return undefined;
+  // (a expressão recusa tudo que não está entre \x20-\x5b e \x5d-\uffff)
+  if (/[^\x20-\x5b\x5d-\uffff]/.test(uri)) return undefined;
   // caminho relativo interno
   if (uri.startsWith("/") && !uri.startsWith("//")) return uri;
   // URL completa: só domínio da lista única (_shared/allowed-domains.ts, a mesma do backend)
@@ -99,6 +103,7 @@ export const Route = createFileRoute("/financialGatewayGate")({
     entity_id: search.entity_id as string | undefined,
   }),
 
+  /** Tela de erro: mensagem pelo código, contagem de 5 segundos e volta ao endereço de retorno (sem ele, a home). */
   component: function FinancialGatewayErrorScreen() {
     const { code, return_uri } = Route.useSearch();
     const [countdown, setCountdown] = useState(5);

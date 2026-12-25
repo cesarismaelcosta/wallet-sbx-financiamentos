@@ -19,7 +19,13 @@
  * -deadSignatures: Tranca a URL obsoleta para sempre, matando loops.
  * -lastKnownFullUrl: Garante a integridade da Origem vs Destino na telemetria.
  * 
+ * Usado por: FinancialHubLayout.tsx e produtos.lazy.tsx.
+ *
+ * Histórico:
+ * - 25/12/2026: `any` trocado por tipo definido; comentário nas funções e quem usa, no cabeçalho (v120). Nada muda no funcionamento.
+ *
  * @author César Ismael Pereira da Costa
+ * @author Claude
  */
 
 import { useEffect } from "react";
@@ -33,6 +39,10 @@ const deadSignatures = new Set<string>(); // CEMITÉRIO: O fim do loop de re-ren
 let currentActiveSignature: string | null = null; // A PEÇA QUE FALTAVA PARA O RE-RENDER
 let lastKnownFullUrl = ""; // RASTREADOR REAL DE ORIGEM PARA A TELEMETRIA
 
+/**
+ * Quando o botão "Voltar" do navegador abre uma URL com `visit_update_id` já usado, pede uma visita nova ao
+ * orquestrador e troca os ids da URL, sem recarregar a página. Cada URL antiga é tratada uma vez só.
+ */
 export function useOrchestratorHistorySync() {
   const navigate = useNavigate();
   const location = useRouterState({ select: (s) => s.location });
@@ -70,6 +80,7 @@ export function useOrchestratorHistorySync() {
 
     console.warn(`[HistorySync] ⚠️ Viagem no tempo! Reparando cursor obsoleto: ${updateId.split("-")[0]}`);
 
+    /** Grava a visita do "Voltar" e troca os ids da URL. Se falhar, libera uma nova tentativa. */
     const syncTemporalAnchor = async () => {
       try {
         const searchParams = new URLSearchParams(searchObj as Record<string, string>);
@@ -115,12 +126,12 @@ export function useOrchestratorHistorySync() {
 
           // Substitui a URL atomicamente. O router mudará o estado e o React fará um novo render (barrado pela Regra 0).
           navigate({
-            to: pathname as any,
-            search: ((prev: any) => ({
+            to: pathname as never,
+            search: ((prev: Record<string, unknown>) => ({
               ...prev,
               visit_id: response.visit_id || visitId,
               visit_update_id: newId,
-            })) as any,
+            })) as never,
             replace: true,
             resetScroll: false, // ✨ Impede o TanStack Router de resetar o scroll para o topo
           });
