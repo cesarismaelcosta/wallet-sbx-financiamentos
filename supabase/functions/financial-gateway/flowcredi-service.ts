@@ -44,7 +44,8 @@
  * (ausente = production). O token da secret FLOWCREDI_API_KEY precisa ser do mesmo ambiente.
  *
  * --- HISTÓRICO ---
- * - 25/12/2026: `loadInstitutions` chama `resolveInstitutions` sem o cliente (o módulo cria o seu).
+ * - 25/12/2026: `loadInstitutions` chama `resolveInstitutions` sem o cliente (o módulo cria o seu); `flowAlert` usa
+ *   o cliente de serviço criado uma vez no módulo.
  */
 
 import { Consultation, Entity, SimulationPayload, JourneyRules } from "../_shared/types.ts";
@@ -811,11 +812,20 @@ function refusedTerms(detail: unknown): { type: unknown; status: unknown }[] {
     .map((r) => ({ type: r?.type ?? null, status: r?.status ?? null }));
 }
 
+/** Cliente de serviço do alerta, criado uma vez (mesmo padrão de `_shared/rate-limit.ts`). */
+const alertClient = (() => {
+  try {
+    return createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), { auth: { persistSession: false } });
+  } catch {
+    return null;
+  }
+})();
+
 /** Alerta interno da FlowCredi. Falha no alerta não muda o resultado do envio. */
 async function flowAlert(payload: SimulationPayload, alert: AlertKey, kind: string, subject: string, message: string, rawPayload: unknown) {
+  if (!alertClient) return;
   try {
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
-    await sendSystemAlert(supabase, {
+    await sendSystemAlert(alertClient, {
       alert, context: `flowcredi-service: ${kind}`, subject, message,
       visitId: payload.visit_id || null, visitUpdateId: payload.visit_update_id || null,
       simulationId: payload.simulation_id || null, simulationUpdateId: payload.simulation_update_id || null,

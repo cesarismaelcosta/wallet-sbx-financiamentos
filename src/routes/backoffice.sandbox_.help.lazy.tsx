@@ -37,8 +37,8 @@
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
  *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
- *   Em 25/12/2026: limite dos alertas de resposta nova (um por hora por parceiro) e de categoria nova (um por hora
- *   por categoria) contado para todas as instâncias.
+ *   Em 25/12/2026: limite dos alertas de resposta nova (um por hora por parceiro), de categoria nova (um por hora
+ *   por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -2169,7 +2169,7 @@ $$);`} />,
                       <>Home Equity, estado e cidade pelo CEP: com o CEP completo, a 1ª tela busca no ViaCEP (<Code>src/services/viacep.ts</Code>, direto do navegador; só o CEP é enviado) e preenche estado e cidade, que ficam travados (para mudar, o cliente troca o CEP). Durante a consulta todos os campos ficam bloqueados, com o ícone girando no CEP. CEP não encontrado, ViaCEP fora ou mais de 5 s: os dois campos abrem para o cliente escolher, com a lista de cidades do IBGE. Trocar o CEP refaz a busca e substitui os dois. "Não sei o CEP" abre um painel lateral (<Code>CepSearchSheet.tsx</Code>) que acha o CEP por estado, cidade e rua, também no ViaCEP. Abreviações (Av., Prof., Dr.) são completadas; o número, opcional, filtra a lista pela faixa de cada CEP e não é enviado. O ViaCEP devolve no máximo 50 CEPs por busca; depois de toda busca aparece o link do site dos Correios. O endereço digitado ali não é gravado. Ordem dos campos: tipo, CEP, estado, cidade, valor, quitado e saldo devedor.</>,
                       <>Ambiente pela config (<Code>integration_details.partner_environment</Code>); token em <Code>FLOWCREDI_API_KEY</Code>.</>,
                       <>Backoffice e telas: o número do processo aparece como "Processo FlowCredi" (o <Code>refId</Code> é o id da simulação); UFs e motivos do Car Equity em ordem alfabética, "Outros" no fim; Galpão é aceito no Home Equity ("pode ser qualquer galpão", resposta da FlowCredi).</>,
-                      <>Alertas internos por e-mail, como na Fandi: token recusado (401/403 na API de Termos ou de Processos) e proposta recusada por dado inválido (400, com a mensagem e o <Code>code</Code> da FlowCredi) e processo criado sem <Code>processoId</Code>. No webhook: assinatura inválida e token ausente ou recusado na API de Bancos (no máximo um por hora por tipo em cada instância).</>,
+                      <>Alertas internos por e-mail, como na Fandi: token recusado (401/403 na API de Termos ou de Processos) e proposta recusada por dado inválido (400, com a mensagem e o <Code>code</Code> da FlowCredi) e processo criado sem <Code>processoId</Code>. No webhook: assinatura inválida e token ausente ou recusado na API de Bancos (no máximo um por hora por tipo, contado para todas as instâncias).</>,
                     ],
                   },
                   {
@@ -2474,7 +2474,7 @@ $$);`} />,
                     a: <>Na ordem:</>,
                     bullets: [
                       <><b>Cadastro:</b> em Configuração → Alertas, se a pessoa está ativa e no grupo certo, e se o e-mail está correto.</>,
-                      <><b>Intervalo:</b> o alerta de limite de chamadas sai no máximo uma vez por hora para cada função e IP, e os do webhook da FlowCredi, no máximo um por hora de cada tipo em cada instância. O "Quando dispara" de cada um diz isso.</>,
+                      <><b>Intervalo:</b> o alerta de limite de chamadas sai no máximo uma vez por hora para cada função e IP, e os do webhook da FlowCredi, no máximo um por hora de cada tipo, contado para todas as instâncias. O "Quando dispara" de cada um diz isso.</>,
                       <><b>Fila:</b> em <Code>notification_outbox</Code>, <Code>pending</Code> é aguardando e <Code>dead_letter</Code> é falha em todas as tentativas, com o motivo em <Code>error_message</Code>. O que foi enviado fica em <Code>notifications</Code>.</>,
                       <>Nas duas tabelas, <Code>raw_payload</Code> traz <Code>alert_key</Code> (qual alerta) e <Code>alert_group</Code> (qual grupo).</>,
                       <><b>Caixa de spam</b> da pessoa.</>,

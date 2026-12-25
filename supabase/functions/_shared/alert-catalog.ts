@@ -17,7 +17,8 @@
  * - 2026-12-23: criado. Antes, todo alerta ia para todos os destinatários (categoria 'ALL').
  * - 2026-12-23: campo `action` (o que fazer ao receber), mostrado na Ajuda do Sandbox. Não vai no e-mail.
  * - 2026-12-25: `bank_status_unmapped` (um por hora por parceiro) e `category_unmapped` (um por hora por
- *   categoria) passam a contar o limite para todas as instâncias (`claim_rate_limit_alert`).
+ *   categoria) passam a contar o limite para todas as instâncias (`claim_rate_limit_alert`). Os três do webhook da
+ *   FlowCredi (token ausente, token recusado e assinatura inválida) também.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -94,14 +95,14 @@ export const ALERTS = {
     group: "INTEGRATION",
     name: "FlowCredi (webhook): token ausente",
     source: "financial-gateway-webhook/flowcredi-service.ts",
-    when: "Chega um aviso e o token não está configurado. No máximo um por hora em cada instância.",
+    when: "Chega um aviso e o token não está configurado. No máximo um por hora, para todas as instâncias.",
     action: "Cadastrar a secret FLOWCREDI_API_KEY no Supabase do ambiente. Até lá, o status dos bancos não é atualizado.",
   },
   webhook_token_refused: {
     group: "INTEGRATION",
     name: "FlowCredi (webhook): token recusado na API de Bancos",
     source: "financial-gateway-webhook/flowcredi-service.ts",
-    when: "A consulta do status responde 401 ou 403. No máximo um por hora em cada instância.",
+    when: "A consulta do status responde 401 ou 403. No máximo um por hora, para todas as instâncias.",
     action: "Conferir a secret FLOWCREDI_API_KEY: se é a do ambiente certo (Staging ou Produção) e se não venceu. Se preciso, criar um token novo no Portal Parceiro e trocar a secret. Até lá, o status dos bancos não é atualizado.",
   },
   email_dead_letter: {
@@ -203,7 +204,7 @@ export const ALERTS = {
     group: "SECURITY",
     name: "FlowCredi (webhook): aviso com assinatura inválida",
     source: "financial-gateway-webhook/flowcredi-service.ts",
-    when: "Chega um aviso com assinatura que não confere. No máximo um por hora em cada instância.",
+    when: "Chega um aviso com assinatura que não confere. No máximo um por hora, para todas as instâncias.",
     action: "Se o aviso for mesmo da FlowCredi, conferir se a secret FLOWCREDI_WEBHOOK_SECRET é igual à do Portal Parceiro. Se não for, o aviso já foi recusado.",
   },
   rate_limit_exceeded: {

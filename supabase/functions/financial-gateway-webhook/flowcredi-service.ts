@@ -47,7 +47,9 @@
  *
  * Histórico:
  * - 25/12/2026: `resolveInstitutions` sem o cliente (o módulo cria o seu); alerta de resposta nova com limite de
- *   um por hora por parceiro (`_shared/partner-results.ts`).
+ *   um por hora por parceiro (`_shared/partner-results.ts`); alertas do webhook (token ausente, token recusado e
+ *   assinatura inválida) com o limite de um por hora contado para todas as instâncias (`claim_rate_limit_alert`) e
+ *   cliente do alerta criado uma vez.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -93,18 +95,31 @@ const ok = (body: Record<string, unknown> = {}) =>
 const fail = (status: number, error: string) =>
   new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
 
-/**
- * Alerta interno (e-mail da Outbox, igual à Fandi). Uma vez por hora por tipo em cada instância,
- * para um ataque de avisos inválidos não virar uma enxurrada de e-mails. Falha no alerta não muda a resposta.
- */
-const lastAlert = new Map<string, number>();
-async function alert(key: AlertKey, kind: string, subject: string, message: string, extra: { simulationId?: string | null; rawPayload?: unknown } = {}) {
-  const now = Date.now();
-  if (now - (lastAlert.get(kind) ?? 0) < 60 * 60 * 1000) return;
-  lastAlert.set(kind, now);
+/** Cliente de serviço do alerta, criado uma vez (mesmo padrão de `_shared/rate-limit.ts`). */
+const alertClient = (() => {
   try {
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
-    await sendSystemAlert(supabase, { alert: key, context: `flowcredi-webhook: ${kind}`, subject, message, simulationId: extra.simulationId ?? null, rawPayload: extra.rawPayload });
+    return createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), { auth: { persistSession: false } });
+  } catch {
+    return null;
+  }
+})();
+
+/**
+ * Alerta interno (e-mail da Outbox, igual à Fandi). No máximo um por hora por tipo, contado para todas as instâncias
+ * (`claim_rate_limit_alert`, como em `_shared/rate-limit.ts`), para um ataque de avisos inválidos não virar uma
+ * enxurrada de e-mails. A memória da instância é só o primeiro filtro. Falha no alerta não muda a resposta.
+ */
+const lastAlertAttempt = new Map<string, number>();
+async function alert(key: AlertKey, kind: string, subject: string, message: string, extra: { simulationId?: string | null; rawPayload?: unknown } = {}) {
+  if (!alertClient) return;
+  const now = Date.now();
+  if (now - (lastAlertAttempt.get(kind) ?? 0) < 60 * 60 * 1000) return;
+  lastAlertAttempt.set(kind, now);
+  try {
+    const { data: claimed, error } = await alertClient.rpc("claim_rate_limit_alert", { p_bucket_key: `flowcredi-webhook:${kind}` });
+    if (error) throw error;
+    if (claimed !== true) return;
+    await sendSystemAlert(alertClient, { alert: key, context: `flowcredi-webhook: ${kind}`, subject, message, simulationId: extra.simulationId ?? null, rawPayload: extra.rawPayload });
   } catch (err: unknown) {
     logError("flowcredi-webhook: alerta", err, { kind });
   }
