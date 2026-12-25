@@ -12,7 +12,7 @@
  * - Ignorado (`is_confirmed` true, sem status): não conta para o status e não gera alerta.
  *
  * [RESPOSTA NOVA]: cria a linha pendente e manda um alerta (`bank_status_unmapped`). No máximo um alerta por hora
- * por parceiro (`claim_rate_limit_alert`, vale para todas as instâncias, como em `_shared/rate-limit.ts`): mensagem
+ * por parceiro (`claim_rate_limit_alert` pelo `sql`, vale para todas as instâncias): mensagem
  * com parte variável (número, valor, data) vira linha nova a cada vez, e sem limite seria um e-mail por mensagem.
  * As que chegam na mesma hora ficam na aba Pendentes da tela /backoffice/results, onde o admin associa o status e
  * as simulações que esperavam são corrigidas.
@@ -39,8 +39,9 @@
  *
  * Histórico:
  * - 24/12/2026: criação (resposta nova vira linha pendente, com alerta).
- * - 25/12/2026: limite do alerta com `claim_rate_limit_alert` (um por hora por parceiro); cliente de serviço criado
- *   uma vez; regra de nunca bloquear escrita aqui.
+ * - 25/12/2026: limite do alerta com `claim_rate_limit_alert` (um por hora por parceiro), chamada pelo `sql`
+ *   (`db_edge_worker`); cliente de serviço (só para o nome do parceiro e o envio do alerta, que o `db_edge_worker`
+ *   não lê) criado uma vez; regra de nunca bloquear escrita aqui.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -138,9 +139,8 @@ export async function alertNewPartnerResults(
 ): Promise<void> {
   if (descriptions.length === 0 || !alertClient) return;
   try {
-    const { data: claimed, error } = await alertClient.rpc("claim_rate_limit_alert", { p_bucket_key: `bank_status_unmapped:${partnerId}` });
-    if (error) throw error;
-    if (claimed !== true) return;
+    const [claim] = await sql`select public.claim_rate_limit_alert(${`bank_status_unmapped:${partnerId}`}) as ok`;
+    if (claim?.ok !== true) return;
     const { data: partner } = await alertClient.from("partners").select("name").eq("id", partnerId).maybeSingle();
     await sendSystemAlert(alertClient, {
       alert: "bank_status_unmapped",

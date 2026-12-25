@@ -48,8 +48,8 @@
  * Histórico:
  * - 25/12/2026: `resolveInstitutions` sem o cliente (o módulo cria o seu); alerta de resposta nova com limite de
  *   um por hora por parceiro (`_shared/partner-results.ts`); alertas do webhook (token ausente, token recusado e
- *   assinatura inválida) com o limite de um por hora contado para todas as instâncias (`claim_rate_limit_alert`) e
- *   cliente do alerta criado uma vez.
+ *   assinatura inválida) com o limite de um por hora contado para todas as instâncias (`claim_rate_limit_alert`,
+ *   chamada pelo `sql`/`db_edge_worker`) e cliente do alerta (só o envio) criado uma vez.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -106,7 +106,7 @@ const alertClient = (() => {
 
 /**
  * Alerta interno (e-mail da Outbox, igual à Fandi). No máximo um por hora por tipo, contado para todas as instâncias
- * (`claim_rate_limit_alert`, como em `_shared/rate-limit.ts`), para um ataque de avisos inválidos não virar uma
+ * (`claim_rate_limit_alert`, chamada pelo `sql`, papel `db_edge_worker`), para um ataque de avisos inválidos não virar uma
  * enxurrada de e-mails. A memória da instância é só o primeiro filtro. Falha no alerta não muda a resposta.
  */
 const lastAlertAttempt = new Map<string, number>();
@@ -116,9 +116,8 @@ async function alert(key: AlertKey, kind: string, subject: string, message: stri
   if (now - (lastAlertAttempt.get(kind) ?? 0) < 60 * 60 * 1000) return;
   lastAlertAttempt.set(kind, now);
   try {
-    const { data: claimed, error } = await alertClient.rpc("claim_rate_limit_alert", { p_bucket_key: `flowcredi-webhook:${kind}` });
-    if (error) throw error;
-    if (claimed !== true) return;
+    const [claim] = await sql`select public.claim_rate_limit_alert(${`flowcredi-webhook:${kind}`}) as ok`;
+    if (claim?.ok !== true) return;
     await sendSystemAlert(alertClient, { alert: key, context: `flowcredi-webhook: ${kind}`, subject, message, simulationId: extra.simulationId ?? null, rawPayload: extra.rawPayload });
   } catch (err: unknown) {
     logError("flowcredi-webhook: alerta", err, { kind });

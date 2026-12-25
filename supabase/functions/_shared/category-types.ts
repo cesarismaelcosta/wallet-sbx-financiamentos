@@ -7,8 +7,8 @@
  * banco recusar a visita ou a simulação inteira.
  *
  * [CATEGORIA NOVA]: código sem cadastro → a visita e a simulação são gravadas sem categoria e sai um alerta
- * (`category_unmapped`), no máximo um por hora por categoria (`claim_rate_limit_alert`, vale para todas as
- * instâncias, como em `_shared/rate-limit.ts`). O código fica em
+ * (`category_unmapped`), no máximo um por hora por categoria (`claim_rate_limit_alert` pelo `sql`, vale para
+ * todas as instâncias). O código fica em
  * `offer_details.category_id` e aparece na aba Pendentes da tela /backoffice/categories; ao cadastrar, elas são
  * corrigidas.
  *
@@ -23,8 +23,9 @@
  *
  * Histórico:
  * - 24/12/2026: criação (categoria sem cadastro grava sem categoria, com alerta).
- * - 25/12/2026: leitura com `sql`; limite do alerta com `claim_rate_limit_alert`; falha na leitura grava sem
- *   categoria; cliente de serviço criado uma vez.
+ * - 25/12/2026: leitura com `sql`; limite do alerta com `claim_rate_limit_alert`, chamada pelo `sql`
+ *   (`db_edge_worker`); falha na leitura grava sem categoria; cliente de serviço (só para enviar o alerta, que lê
+ *   os destinatários) criado uma vez.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -92,9 +93,8 @@ async function alertUnmappedCategory(
   if (lastAlertAttempt.size > 1000) lastAlertAttempt.clear();
   lastAlertAttempt.set(id, now);
   try {
-    const { data: claimed, error } = await alertClient.rpc("claim_rate_limit_alert", { p_bucket_key: `category_unmapped:${id}` });
-    if (error) throw error;
-    if (claimed !== true) return;
+    const [claim] = await sql`select public.claim_rate_limit_alert(${`category_unmapped:${id}`}) as ok`;
+    if (claim?.ok !== true) return;
     const name = String(offer?.category ?? "").trim().slice(0, 100);
     await sendSystemAlert(alertClient, {
       alert: "category_unmapped",
