@@ -3,6 +3,9 @@
  * @fileoverview Testes do gateway de notificações — trava de envio e falhas após o envio.
  * @path src/test/notification-gateway.test.ts
  * Usa SMTP e banco simulados para não enviar mensagens nem modificar dados reais.
+ *
+ * Histórico:
+ * - 25/12/2026: histórico no cabeçalho (v121). Os testes não mudam.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 

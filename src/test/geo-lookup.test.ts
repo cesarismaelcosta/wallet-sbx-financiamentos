@@ -4,6 +4,9 @@
  * @path src/test/geo-lookup.test.ts
  * Serviço simulado (sem rede, sem chave real): confere o IP enviado, a leitura da
  * resposta e que falha ou ausência de chave nunca lança erro (quem chamou grava "N/A").
+ *
+ * Histórico:
+ * - 25/12/2026: histórico no cabeçalho (v121). Os testes não mudam.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

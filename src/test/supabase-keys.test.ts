@@ -4,6 +4,9 @@
  * @path src/test/supabase-keys.test.ts
  * Valores falsos de teste (nunca chaves reais): confere a leitura do "default" e que os erros
  * nunca levam o valor da chave.
+ *
+ * Histórico:
+ * - 25/12/2026: histórico no cabeçalho (v121). Os testes não mudam.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

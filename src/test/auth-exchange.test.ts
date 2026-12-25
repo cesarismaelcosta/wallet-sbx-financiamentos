@@ -1,3 +1,15 @@
+// @vitest-environment node
+/**
+ * @fileoverview Testes da troca de token do login do cliente (Edge Function sbx-auth-exchange)
+ * @path src/test/auth-exchange.test.ts
+ *
+ * Cobre os dois modos de `supabase/functions/sbx-auth-exchange/index.ts`: "issue" (token da Superbid vira um token de
+ * transição de 60 s, que só vai no corpo da resposta) e "redeem" (o token de transição vira a sessão definitiva, com
+ * nome e login preservados). A Superbid (`fetch`), os tokens (`_shared/jwt.ts`) e o servidor são simulados.
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho e histórico no padrão (v121). Os testes não mudam.
+ */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ handler: undefined as undefined | ((req: Request) => Promise<{ status: number; data: Record<string, unknown> }>), issue: vi.fn(), session: vi.fn(), verify: vi.fn() }));

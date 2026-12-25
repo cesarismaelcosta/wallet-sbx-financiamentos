@@ -37,7 +37,7 @@
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
  *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
- *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias; e-mail diário do Screening só pela tela Alertas, e inativar usuário inativa os alertas dele; alerta por resposta de parceiro (tela Resultados); relatório Funil; quem cadastrou e quem alterou (created_by e updated_by) em Usuários, Domínios, Alertas, Rotas e Screening (v103); filtro Período na lista e no Excel de Simulações, com o último dia inteiro (v108); filtro Situação de Simulações na lista inteira e nos cartões (v109); o mesmo em Consultas, com os cartões contando as linhas da lista (v113).
+ *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias; e-mail diário do Screening só pela tela Alertas, e inativar usuário inativa os alertas dele; alerta por resposta de parceiro (tela Resultados); relatório Funil; quem cadastrou e quem alterou (created_by e updated_by) em Usuários, Domínios, Alertas, Rotas e Screening (v103); filtro Período na lista e no Excel de Simulações, com o último dia inteiro (v108); filtro Situação de Simulações na lista inteira e nos cartões (v109); o mesmo em Consultas, com os cartões contando as linhas da lista (v113). Aba Testes automáticos: como rodar, roteiro por produto, contrato com a Superbid e como escrever um teste (v121).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -67,6 +67,7 @@ import {
   TerminalSquare,
   TriangleAlert,
   Filter,
+  FlaskConical,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
@@ -329,6 +330,7 @@ const TABS = [
   { value: "frontend", label: "Telas e rotas", icon: Layers },
   { value: "superbid", label: "Como a Superbid chama a Wallet", icon: Link2 },
   { value: "new-environment", label: "Ambiente novo", icon: ServerCog },
+  { value: "tests", label: "Testes automáticos", icon: FlaskConical },
   { value: "images", label: "Imagens (bucket logos)", icon: ImageIcon },
   { value: "integrations", label: "Integrações externas", icon: Plug },
   { value: "crons", label: "Crons (rotinas agendadas)", icon: Clock },
@@ -611,6 +613,29 @@ end $$;`;
 // ============================================================================
 
 /** Arquivos do bucket logos (aba Imagens). Mesma lista da pasta supabase/storage/logos/. */
+/** Roteiro de testes por produto: o que cada um confere e em qual arquivo (`src/test`). */
+const TEST_PRODUCT_ROWS: ReactNode[][] = [
+  ["Cartão de Crédito", "Parcelas por prazo, maior prazo marcado, taxa ao mês, valor igual ao do lote, sem entrada, limite da rota, e-mail do resultado", <Code>cartao-e-limites</Code>],
+  ["Fin. Carros e Fin. Caminhões (Fandi)", "Pedido enviado à Fandi (cliente, veículo, lote), valor dentro da faixa, endereço de retorno aceito pelo webhook; no retorno: assinatura, prazo de 5 min, dono da simulação, aviso repetido, Aprovada/Recusada e banco fora do cadastro", <Code>fandi-webhook</Code>],
+  ["Fin. Imobiliário (FlowCredi)", "Até 80% do imóvel e 36 a 420 meses (padrão), limites por subcategoria, faixa de valor do imóvel, cidade e UF do lote, banco fixo só da rota, escolha da Taxa Balcão", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-balcao</Code></>],
+  ["Home Equity (FlowCredi)", "Tipo do imóvel, tipos bloqueados, % por tipo menos saldo devedor, estado, cidade, CEP e valor obrigatórios, prazo de 12 a 240 meses", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-home-equity-term</Code></>],
+  ["Car Equity (FlowCredi)", "Placa, ano, UF aceitas, % do veículo menos saldo, banco do financiamento, parcelas da lista, motivo, aceites obrigatórios, renda mínima, prazo pela idade", <Code>flowcredi-car-equity</Code>],
+  ["Seguro Auto", "Clique grava no orquestrador antes de abrir a seguradora; falha não abre; sessão vencida leva ao login dentro do site; WhatsApp em aba nova", <Code>seguro-saida-parceiro</Code>],
+  ["Consulta de ofertas (todos os produtos)", "Endereço montado para a Superbid por produto (carros, caminhões, imóveis, cartão), keyword da rota, evento privado, até 60 por página, lote já simulado, produtos sem catálogo e erro da Superbid", <><Code>consulta-ofertas</Code> <Code>public-gateway-stage1</Code></>],
+];
+
+/** O que é testado fora dos produtos. */
+const TEST_AREA_ROWS: ReactNode[][] = [
+  ["Segurança", "Assinaturas entre funções e dos crons, IP do cliente assinado, domínios aceitos, navegação sempre dentro do site (appPath), payload do navegador só com chaves permitidas", <><Code>seguranca-assinaturas</Code> <Code>navegacao-e-formatos</Code> <Code>parceiros-dados</Code> <Code>gate-origin</Code></>],
+  ["Jornada", "Dono do lote, simulação x visita x cliente, rota mais específica vale (evento > vendedor > produto > subcategoria > categoria), evento privado", <Code>jornada-regras</Code>],
+  ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code></>],
+  ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
+  ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
+  ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com login Google, rótulos e meses dos gráficos, nome das logos dos bancos", <Code>backoffice-acesso-e-relatorios</Code>],
+  ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
+  ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e domínio de produção aceito", <Code>contrato-superbid-sandbox</Code>],
+];
+
 const LOGO_FILE_ROWS: ReactNode[][] = [
   [<Code>wallet-sbx-header-email.png</Code>, "Cabeçalho dos e-mails", "Todos os e-mails, anexada pelas Edge Functions", "À mão, no Storage"],
   [<><Code>wallet-sbx-200_60.png</Code> <Code>wallet-sbx-400_120.png</Code></>, "Logo da Wallet", "Sem uso no código", "À mão, no Storage"],
@@ -2747,6 +2772,65 @@ $$);`} />,
                 ]}
               />
             </HelpTab>
+            <HelpTab value="tests">
+              <HelpCard
+                title="Testes automáticos"
+                description="O que é conferido sozinho antes de cada entrega, produto por produto, e como escrever um teste novo."
+                items={[
+                  {
+                    q: "O que são e como rodar?",
+                    a: <>São arquivos em <Code>src/test</Code> que chamam as funções do app com uma entrada conhecida e conferem a saída. Rodam em segundos, sem rede, sem banco e sem chave real.</>,
+                    bullets: [
+                      <><b>Comando:</b> <Code>npx vitest run</Code>, no repositório inteiro. Configuração em <Code>vitest.config.ts</Code>; preparação comum em <Code>src/test/setup.ts</Code>.</>,
+                      <><b>Quando:</b> em toda entrega, junto com <Code>npx tsc --noEmit</Code> e o lint. Entrega só com todos passando, e o LEIA traz o resultado (AGENTS.md, seção 1).</>,
+                      <><b>Teste falhou:</b> o nome diz a regra que quebrou, e a saída mostra o esperado e o recebido. Corrige-se o código, nunca o teste; o teste só muda quando a regra mudou de propósito, com aprovação do Cesar.</>,
+                      <><b>Tela de verdade não é testada aqui:</b> a aparência continua sendo conferida abrindo a tela.</>,
+                    ],
+                  },
+                  {
+                    q: "Roteiro por produto",
+                    a: <>Cada produto tem o seu roteiro. Produto novo entra nesta tabela com o arquivo dele.</>,
+                    extra: <HelpTable head={["Produto", "O que é conferido", "Arquivo"]} rows={TEST_PRODUCT_ROWS} />,
+                  },
+                  {
+                    q: "O que mais é testado?",
+                    a: <>As regras que valem para todos os produtos:</>,
+                    extra: <HelpTable head={["Área", "O que é conferido", "Arquivo"]} rows={TEST_AREA_ROWS} />,
+                  },
+                  {
+                    q: "Como o contrato com a Superbid é conferido?",
+                    a: <>A Superbid copia do Sandbox o código dos botões, banners e chamadas. O teste <Code>contrato-superbid-sandbox</Code> monta todos os roteiros de <Code>src/lib/sandbox-call-guides.ts</Code> e confere contra o código que recebe a chamada.</>,
+                    bullets: [
+                      <>Campo enviado à ponte <Code>/gate</Code> tem de estar na lista que <Code>src/routes/gate.ts</Code> lê; campo enviado à <Code>financial-gateway-gate</Code>, no tipo que ela lê.</>,
+                      <>Ambiente só <Code>staging</Code> ou <Code>production</Code>; botão de oferta com lote, volta e as três UTMs; banners com <Code>utm_source=superbid</Code>, <Code>utm_medium=banner</Code> e campanha própria.</>,
+                      <>Mudou um lado sem o outro (campo novo no Sandbox, campo tirado da ponte), o teste quebra antes da integração.</>,
+                      <>A Fandi também tem contrato: o endereço de retorno que a simulação manda à Fandi tem de ser aceito pelo webhook (<Code>fandi-webhook</Code>).</>,
+                    ],
+                  },
+                  {
+                    q: "Como escrever um teste novo?",
+                    a: <>Funcionalidade nova ou alterada traz os testes no mesmo pacote: a regra nova e o caso de erro dela.</>,
+                    bullets: [
+                      <><b>Arquivo:</b> <Code>{"src/test/<tema>.test.ts"}</Code>, com cabeçalho (<Code>@fileoverview</Code>, <Code>@path</Code>, o que cobre e histórico com data) e comentário <Code>{"/** … */"}</Code> em toda função auxiliar.</>,
+                      <><b>Nome do teste:</b> em português, dizendo a regra: "recusa assinatura com mais de 60 s".</>,
+                      <><b>Sem nada real:</b> banco, <Code>fetch</Code>, e-mail, relógio e <Code>Deno.env</Code> simulados (<Code>vi.mock</Code>, <Code>vi.stubGlobal</Code>, <Code>vi.useFakeTimers</Code>); segredos e documentos falsos.</>,
+                      <><b>Edge Functions:</b> importe com o caminho numa variável (<Code>{"import(/* @vite-ignore */ String(caminho))"}</Code>), para o <Code>tsc</Code> do app não ler os arquivos do Deno. Sem tela, a primeira linha é <Code>// @vitest-environment node</Code>.</>,
+                      <><b>Nunca</b> apagar nem pular um teste (<Code>.skip</Code>, <Code>.only</Code>) por conta própria.</>,
+                    ],
+                  },
+                  {
+                    q: "O que ainda não é testado?",
+                    a: <>O que depende de algo real fora do código:</>,
+                    bullets: [
+                      <>As telas no navegador (clique, layout, temas claro e escuro).</>,
+                      <>As funções e regras do banco (RPCs, RLS, gatilhos): precisam de um banco de teste.</>,
+                      <>As chamadas reais aos parceiros (Superbid, Fandi, FlowCredi, FIPE) e as Edge Functions publicadas.</>,
+                    ],
+                  },
+                ]}
+              />
+            </HelpTab>
+
             <HelpTab value="screening">
               <HelpCard
                 title="Acesso e perfis"

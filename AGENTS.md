@@ -18,6 +18,12 @@ Na dúvida entre "fazer" e "perguntar", **pergunte**.
      de `npx eslint <arquivo>`, inclusive erros que já existiam nele. Não conta `prettier/prettier`
      (formatação). O LEIA traz o comando rodado e o resultado (zero erros). Erro que não dá para corrigir
      sem mudar o funcionamento: pergunte ao Cesar antes, nunca use `eslint-disable` por conta própria.
+   - **Testes automáticos passando.** Antes de entregar, rode `npx vitest run` no repositório inteiro: todos
+     passam. O LEIA traz o comando e o resultado (arquivos e testes que passaram). Teste que quebrou com a
+     mudança é corrigido no código, nunca no teste; o teste só muda quando a regra mudou de propósito, com
+     aprovação do Cesar. Nunca apague nem pule um teste (`.skip`, `.only`) por conta própria.
+   - **Funcionalidade nova ou alterada traz os testes dela no mesmo pacote** (regras em "Testes automáticos",
+     seção 9).
 6. **Deploy é feito pelo dono do projeto.** Não publique Edge Functions nem rode migrations por conta própria; só quando o dono pedir, e só no dev.
 7. **Pacotes para o Lovable (homol):** zip com nome versionado
    (`lovable_sync_AAAA-MM-DD_<tema>[_vN].zip`), com `00_LEIA.md` e prompts numerados.
@@ -456,6 +462,23 @@ Todo arquivo começa com um cabeçalho:
 - Comentários de linha só para regras não óbvias (ordem de chamadas, códigos HTTP, decisões).
 - Ao mudar a responsabilidade de um arquivo, atualize o cabeçalho.
 - Comentários e textos em português.
+
+### Testes automáticos
+
+- Ficam em `src/test/<tema>.test.ts` e rodam com `npx vitest run` (configuração em `vitest.config.ts`). O roteiro
+  de cada produto e o que cada arquivo cobre estão na Ajuda do Sandbox, aba "Testes automáticos".
+- **Funcionalidade nova ou alterada traz os testes no mesmo pacote:** a regra nova (cálculo, limite, validação,
+  status, permissão, texto que vai ao cliente) e o caso de erro dela. Produto novo ganha o seu arquivo e entra no
+  roteiro de produtos da Ajuda; chamada nova da Superbid entra no teste de contrato
+  (`contrato-superbid-sandbox.test.ts`).
+- **Mesmo padrão de documentação do código:** cabeçalho com `@fileoverview`, `@path`, o que o arquivo cobre e
+  histórico com data; comentário `/** … */` em toda função auxiliar; nome de cada teste em português dizendo a
+  regra ("recusa assinatura com mais de 60 s").
+- **Sem rede, sem banco, sem chave real:** banco, `fetch`, e-mail, relógio e `Deno.env` são simulados no próprio
+  teste (`vi.mock`, `vi.stubGlobal`, `vi.useFakeTimers`); segredos e documentos são valores falsos.
+- Código das Edge Functions é importado com o caminho numa variável (`import(/* @vite-ignore */ caminho)`), para o
+  `tsc` do app não ler os arquivos do Deno. Arquivo que não precisa de tela começa com `// @vitest-environment node`.
+- Lint do pacote vale também para os testes (zero erros).
 
 ## 10. Integrações de parceiros
 
