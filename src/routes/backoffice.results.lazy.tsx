@@ -399,6 +399,8 @@
  * Histórico:
  * - 25/12/2026: alerta por resposta (alert_enabled e alert_action): seção "3. Alerta" no painel, ícone na lista e os
  *   dois campos nas RPCs de leitura, cadastro e edição.
+ * - 25/12/2026: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no
+ *   lugar das migrations apagadas (v95).
  * ============================================================================
  *
  * @author César Ismael Pereira da Costa

@@ -21,6 +21,8 @@
  *   (`claim_rate_limit_alert`).
  * - 2026-12-25: `partner_result_alert` (alerta ligado por resposta na tela Resultados), no lugar de
  *   `seller_not_registered` e `vehicle_code_invalid`.
+ * - 2026-12-25: texto do alerta de cadastro de usuário do Screening sem a parte do e-mail diário, que saiu do
+ *   cadastro (v93).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude

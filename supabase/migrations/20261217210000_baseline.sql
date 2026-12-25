@@ -1,14 +1,14 @@
 -- =============================================================================
 -- BASELINE DE DEV — estrutura completa do banco Wallet sbX, numa versão única
 --
--- 25/12/2026 (v99): o baseline de homologação (v99, SHA-256 76ac4102...) com as 7 funções de login
+-- 25/12/2026 (v100): o baseline de homologação (v100, SHA-256 f66c6fb5...) com as 7 funções de login
 -- trocadas pela versão do banco de DEV (login Google, sem SAML): check_user_role, current_backoffice_actor,
 -- current_screening_actor, get_backoffice_session, get_screening_session, is_current_user_backoffice e
 -- is_current_user_backoffice_admin, e o comentário de current_screening_actor e get_screening_session.
 -- Conferido contra o banco de DEV: as funções com o mesmo corpo (as que diferem só em maiúsculas, espaços e
 -- comentários ficam na versão de homologação). NUNCA rodar em homologação ou produção.
 --
--- O que tem: tudo do schema public (43 tabelas, 123 funções, 43 políticas de RLS,
+-- O que tem: tudo do schema public (43 tabelas, 124 funções, 43 políticas de RLS,
 -- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening pelo Google (versão de DEV).
 -- O que NÃO tem: dados (supabase/seed.sql e supabase/seed_municipalities.sql), senhas, Secrets, Vault,
@@ -8951,7 +8951,6 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_
 
 REVOKE ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_backoffice_consults"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_partner_ids" integer[], "p_product_ids" integer[], "p_search" "text") TO "service_role";
 
 
 
@@ -9002,7 +9001,6 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_result_partner_types"() TO "authe
 
 REVOKE ALL ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_seller_id" "text", "p_product_id" "text", "p_category_id" "text", "p_entity_type" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_seller_id" "text", "p_product_id" "text", "p_category_id" "text", "p_entity_type" "text") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_seller_id" "text", "p_product_id" "text", "p_category_id" "text", "p_entity_type" "text") TO "service_role";
 
 
 
@@ -9136,7 +9134,6 @@ GRANT ALL ON FUNCTION "public"."get_screening_runs"("p_limit" integer) TO "servi
 
 REVOKE ALL ON FUNCTION "public"."get_screening_session"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_screening_session"() TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_screening_session"() TO "service_role";
 
 
 

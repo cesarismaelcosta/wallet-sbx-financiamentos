@@ -13,6 +13,9 @@
  * Superbid (financiamento): enquanto há usuário do Screening, a sessão da Superbid desta aba é
  * renovada (`startSuperbidKeepAlive`); "Sair" sai da Superbid também (`superbidLogout`).
  *
+ * Histórico:
+ * - 25/12/2026: a RPC get_screening_session deixa de aceitar service_role (v100).
+ *
  * -------------------------------------------------------------------------
  * [BANCO] Migration: 20261217210000_baseline.sql (incorporou a 20261223190000)
  * -------------------------------------------------------------------------
@@ -48,8 +51,8 @@
  *   return jsonb_build_object('email', lower(v_user.email), 'name', v_user.name, 'role', v_user.role);
  * end;
  * $function$;
- * REVOKE EXECUTE ON FUNCTION public.get_screening_session() FROM public, anon;
- * GRANT EXECUTE ON FUNCTION public.get_screening_session() TO authenticated, service_role;
+ * REVOKE EXECUTE ON FUNCTION public.get_screening_session() FROM public, anon, service_role;
+ * GRANT EXECUTE ON FUNCTION public.get_screening_session() TO authenticated;
  *
  * Função current_screening_actor — versão 2 (23/12/2026: exige cadastro ativo no backoffice)
  * Quem chama, para as demais RPCs do módulo (get/save_screening_*). Vazio = sem acesso.

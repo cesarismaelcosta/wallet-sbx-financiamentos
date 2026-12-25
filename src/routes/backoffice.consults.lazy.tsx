@@ -179,7 +179,8 @@
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
- * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
+ * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho; a RPC get_backoffice_consults deixa de aceitar
+ *   service_role (v100).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro

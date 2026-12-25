@@ -26,6 +26,7 @@
  * - 24/12/2026: criação (categoria sem cadastro grava sem categoria, com alerta).
  * - 25/12/2026: leitura com `sql`; limite do alerta com `claim_rate_limit_alert`, chamada pelo `sql`
  *   (`db_edge_worker`); cliente de serviço (só para enviar o alerta, que lê os destinatários) criado uma vez.
+ * - 25/12/2026: o comentário [BANCO] deixa de citar a migration apagada (v95).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude

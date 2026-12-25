@@ -27,6 +27,7 @@
  * - 24/12/2026: criação (de-para dos bancos, banco novo "a associar" com alerta).
  * - 25/12/2026: cliente de serviço do alerta criado uma vez no módulo, como em `partner-results.ts` e
  *   `category-types.ts`; quem chama não passa mais o cliente.
+ * - 25/12/2026: o comentário [BANCO] deixa de citar a migration apagada (v95).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude

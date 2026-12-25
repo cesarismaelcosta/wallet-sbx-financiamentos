@@ -121,8 +121,11 @@
  * end;
  * $$;
  *
- * revoke execute on function public.get_backoffice_route_config(text, text, text, text, text) from public, anon;
- * grant execute on function public.get_backoffice_route_config(text, text, text, text, text) to authenticated, service_role;
+ * revoke execute on function public.get_backoffice_route_config(text, text, text, text, text) from public, anon, service_role;
+ * grant execute on function public.get_backoffice_route_config(text, text, text, text, text) to authenticated;
+ *
+ * Histórico:
+ * - 25/12/2026: a RPC get_backoffice_route_config deixa de aceitar service_role (v100).
  */
 
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
