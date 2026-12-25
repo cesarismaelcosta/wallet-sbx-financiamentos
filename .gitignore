@@ -31,10 +31,12 @@ dist-ssr
 *.sln
 *.sw?
 
-# Locais (n�o versionar)
-Claude outputs/
-test-db.mjs
+# Lovable sandbox workspace directory
+.workspace/
 
+# SQLs gerados para rodar no banco: ficam só no computador
 Claude outputs/
 
+# CLI do Supabase e scripts locais: ficam só no computador
 supabase/.temp/
+test-db.mjs

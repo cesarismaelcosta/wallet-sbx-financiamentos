@@ -16,7 +16,7 @@
  * A Ajuda (aba "Como a Superbid chama a Wallet") usa os mesmos campos, endereços e códigos daqui.
  *
  * Histórico:
- * - 25/12/2026: endereço de produção passa a ser https://servicosfinanceiros.sbxos.com, igual a homologação (v122).
+ * - 25/12/2026: endereço de produção igual em DEV e homologação: https://servicosfinanceiros.sbxos.com (v122).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
