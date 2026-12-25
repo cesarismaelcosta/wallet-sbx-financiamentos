@@ -48,6 +48,7 @@
  * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
  * Histórico:
+ * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
  * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v112). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
@@ -247,7 +248,7 @@ serve(
       );
     }
 
-    let {
+    const {
       environment,
       auth_token,
       offer_id,
@@ -707,7 +708,7 @@ async function respondWithError(
   // não depende da allowlist de CORS. `safeReturnUri` continua como segunda
   // opção porque já passou por `getSafeRedirectUrl` (allowlist), não é um
   // header bruto do cliente.
-  let frontendOrigin =
+  const frontendOrigin =
     Deno.env.get("FRONTEND_URL") ||
     originFromUrl(safeReturnUri) ||
     "";

@@ -1,6 +1,10 @@
 /**
  * @fileoverview Edge Function: sbx-auth (Proxy de Login, Emissão JWT Stateless & Hidratação de Perfil /me)
  * @path supabase/functions/sbx-auth/index.ts
+ *
+ * Histórico:
+ * - 25/12/2026: lint sem erro: explicação nos dois `catch` que ignoram o erro (v124). Nada muda no funcionamento.
+ *
  * @version 3.7.0 (refaz a ação pedida antes do login)
  *
  * ============================================================================
@@ -187,7 +191,9 @@ serve(
           if (jsonError.error) {
             mapKey = jsonError.error;
           }
-        } catch (e) { }
+        } catch (e) {
+          // Resposta que não é JSON: fica o código HTTP em `mapKey`.
+        }
 
         const mappedError = SUPERBID_ERROR_MAP[mapKey];
 
@@ -521,6 +527,7 @@ serve(
         finalAction = parsedErr.action || finalAction;
         finalRedirectPath = parsedErr.redirect_path || finalRedirectPath;
       } catch (e) {
+        // Mensagem que não é JSON: ficam os valores padrão acima.
       }
 
       return {

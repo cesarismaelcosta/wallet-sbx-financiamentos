@@ -5,6 +5,7 @@
  * Implementa pipeline de segurança severa (HMAC, TTL, Cross-Tenant) e Idempotência nativa.
  *
  * Histórico:
+ * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any` (v124). Nada muda no funcionamento.
  * - 25/12/2026: descrição e caminho no cabeçalho; comentário em `tratarWebhookFandi` (v112). Nada muda no funcionamento.
  */
 
@@ -13,6 +14,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // 2. Driver SQL Transacional (para escritas ACID)
 import { sql } from '../_shared/db.ts';
+import type { sql as Database } from '../_shared/db.ts';
 
 // 3. Utilitários internos
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
@@ -78,7 +80,7 @@ function safeCompare(a: Uint8Array, b: Uint8Array): boolean {
  * Se qualquer instrução falhar, o banco executa ROLLBACK automático.
  */
 async function updateSimulationData(
-  sql: any,
+  sql: typeof Database,
   simulationId: string,
   simulationUpdateId: string,
   statusFinalId: number,
@@ -88,7 +90,7 @@ async function updateSimulationData(
   simulationDetails: Record<string, unknown>
 ) {
   try {
-    return await sql.begin(async (t: any) => {
+    return await sql.begin(async (t: typeof Database) => {
       // 1. INSERT UPDATES: Grava o rastro de auditoria vinculando o protocolo único
       const [update] = await t`
         INSERT INTO simulation_updates (

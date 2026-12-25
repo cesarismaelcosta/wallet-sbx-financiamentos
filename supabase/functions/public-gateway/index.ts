@@ -33,6 +33,9 @@
  *   fazem `orchestrator-configs` e `sbx-offer-query` (o `db_edge_worker` não lê essas tabelas).
  * Erros: código para a tela; detalhe só no log (`logError`).
  *
+ * Histórico:
+ * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any` (v124). Nada muda no funcionamento.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -159,8 +162,8 @@ async function recordPublicVisit(req: Request, body: PublicVisitBody) {
     interaction_context: { utm_source: utmSource, utm_medium: utmMedium, utm_campaign: utmCampaign },
   });
 
-  // deno-lint-ignore no-explicit-any -- mesmo tipo de transação usado em orchestrator/persist-data.ts
-  await sql.begin(async (t: any) => {
+  // Mesmo tipo de transação usado em orchestrator/persist-data.ts
+  await sql.begin(async (t: typeof sql) => {
     if (isNewVisit) {
       await t`
         INSERT INTO visits (

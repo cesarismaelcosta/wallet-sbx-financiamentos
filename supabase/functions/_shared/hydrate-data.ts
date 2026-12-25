@@ -27,6 +27,9 @@
  *    Se a oferta foi atualizada há menos de 5 minutos (cálculo nativo do DB), 
  *    pula o fetch na Superbid.
  *
+ * Histórico:
+ * - 25/12/2026: lint sem erro: tipos no lugar de `any` e `const`; comentário nas funções (v124). Nada muda no funcionamento.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @version 3.5.1
  */
@@ -35,6 +38,7 @@ import { debugLog } from "./logger.ts";
 import { findUpstreamOffer, isPrivateEventOffer, UpstreamOfferHttpError } from "./upstream-offer.ts";
 import { Vehicle, type ThinPayload } from "./types.ts";
 import type { S2SEntity } from "./s2s.ts";
+import type { sql as Database } from "./db.ts";
 
 /** Grupos/propriedades do template do produto na API de ofertas da Superbid. */
 export type UpstreamProperty = { id: string; value?: string };
@@ -85,6 +89,13 @@ export type UpstreamOffer = {
   manager?: { id?: number; name?: string };
   seller?: { id?: string | number; name?: string; company?: { fantasyName?: string }[] };
   auction?: UpstreamAuction;
+};
+/** Lote cru lido pelo id (`findUpstreamOffer`): o de cima, com a situação em objeto, a permissão do evento, o arrematante e o comprador. */
+export type UpstreamOfferDetail = Omit<UpstreamOffer, "offerStatus" | "auction"> & {
+  offerStatus?: { available?: boolean; sold?: boolean; closed?: boolean; removed?: boolean };
+  auction?: UpstreamAuction & { permissionTypeId?: number | null };
+  winner?: { id?: string | number };
+  buyer?: { id?: string | number };
 };
 
 // =========================================================================
@@ -210,7 +221,7 @@ function sanitizeDateISO(dateInput: unknown): string | null {
  * @throws PROFILE_UNAVAILABLE | FORBIDDEN_ACCESS | OFFER_NOT_AVAILABLE | UPSTREAM_CONNECTION_ERROR
  */
 export async function hydrateVisitContext(args: {
-  sql: any;
+  sql: typeof Database;
   visitId?: string;
   visitUpdateId?: string;
   offerId?: string | number | null;
@@ -337,8 +348,8 @@ export async function hydrateVisitContext(args: {
   // 2. RESOLUÇÃO DA OFERTA (Limpa & Direta)
   // =====================================================================
   const targetOfferId = offerId || dbOfferId || "";
-  let resolvedOfferId = targetOfferId ? String(targetOfferId).replace(/[^0-9]/g, "") : "";
-  let source: HydratedContext["source"] = offerId ? "payload_offer_id" : dbOfferId ? "db_last_offer" : null;
+  const resolvedOfferId = targetOfferId ? String(targetOfferId).replace(/[^0-9]/g, "") : "";
+  const source: HydratedContext["source"] = offerId ? "payload_offer_id" : dbOfferId ? "db_last_offer" : null;
 
   // ✨ sa targetMode claro.
   const sterile = (targetMode: HydrationMode): HydratedContext => ({
@@ -446,6 +457,7 @@ export async function fetchOfferUpstream(
     offerCache.delete(key);
   }
 
+  /** Busca o lote na Superbid e monta o contrato (lote, gerente, evento e vendedor). */
   const doFetch = async (): Promise<TrustedOfferBundle> => {
     const baseUrl =
       environment === "production" ? "https://offer-query.superbid.net" : "https://offer-query.stage.superbid.net";
@@ -456,8 +468,8 @@ export async function fetchOfferUpstream(
     // Lote aberto de evento público ou, na falta dele, aberto de evento privado
     // (`_shared/upstream-offer.ts`). Se a rota aceita evento privado é decidido na
     // resolução da rota (`isPrivateEventBlocked`).
-    // deno-lint-ignore no-explicit-any -- lote cru da Superbid, lido campo a campo abaixo
-    let offer: any;
+    // Lote cru da Superbid, lido campo a campo abaixo
+    let offer: UpstreamOfferDetail | null;
     try {
       offer = await findUpstreamOffer(baseUrl, offerId, {
         method: "GET",
@@ -495,11 +507,12 @@ export async function fetchOfferUpstream(
     // STEP 2.2: EXTRAÇÃO DE METADADOS DE VEÍCULO (Se aplicável)
     // -----------------------------------------------------------------------
     const productTypeId = offer.product?.productType?.id;
-    const isVehicleCategory = [10, 11].includes(productTypeId);
+    const isVehicleCategory = [10, 11].includes(productTypeId as number);
     let vehicleData: Vehicle | undefined;
 
     if (isVehicleCategory) {
       const groups = offer.product?.template?.groups || [];
+      /** Valor de uma propriedade da ficha técnica do lote (grupo e campo). */
       const getGroupProp = (groupId: string, propId: string) =>
         groups.find((g: UpstreamGroup) => g.id === groupId)?.properties.find((p: UpstreamProperty) => p.id === propId)?.value;
 

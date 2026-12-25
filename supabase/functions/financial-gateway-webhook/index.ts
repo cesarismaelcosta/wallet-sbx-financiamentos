@@ -8,6 +8,7 @@
  * flowcredi-service.ts).
  *
  * Histórico:
+ * - 25/12/2026: lint sem erro: chaves no `case` da Fandi (v124). Nada muda no funcionamento.
  * - 25/12/2026: nome, caminho e explicação do endereço no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -36,10 +37,11 @@ serve(withSecurity('financial-gateway-webhook', async (req: Request) => {
   debugLog("ROTEADOR_WEBHOOK_CARREGADO=> restante: ", params);
 
   switch (partner) {
-    case "fandi":
+    case "fandi": {
       // A função especializada fará o trabalho pesado de HMAC e banco de dados
       const result = await tratarWebhookFandi(req, params);
       return new Response(JSON.stringify(result), { status: 200 });
+    }
 
     case "flowcredi":
       // Aviso de mudança de status nos bancos; o status vem da Process Bank API (ver o serviço)

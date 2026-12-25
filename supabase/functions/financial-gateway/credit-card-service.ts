@@ -14,6 +14,9 @@
  * 4. {Doc Sync}: Corrigida a tipagem JSDoc do `calculateRate` que prometia 
  *    decimal mas entregava percentual.
  * 
+ * Histórico:
+ * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  */
@@ -51,7 +54,7 @@ function calculateRate(pv: number, pmt: number, n: number): number {
 
   // Ajuste de sinal (Segurança contra erro de fluxo financeiro)
   // Se o usuário passar os dois positivos, força a parcela a ser negativa
-  let pmt_calc = (Math.sign(pv) === Math.sign(pmt)) ? -pmt : pmt;
+  const pmt_calc = (Math.sign(pv) === Math.sign(pmt)) ? -pmt : pmt;
 
   // Se o principal for igual à soma das parcelas, a taxa é exatamente zero
   if (Math.abs(pv) === Math.abs(pmt_calc * n)) return 0;
@@ -164,7 +167,7 @@ export async function processSimulationCreditCard(
   });
 
   // 5. PREPARAÇÃO DO OUTBOX DE NOTIFICAÇÕES
-  let notificationsConfig = [];
+  const notificationsConfig = [];
   
   if (consults.length > 0) {
     const emailTemplateData = generateUserEmailNotificationHtml(consults, payload);

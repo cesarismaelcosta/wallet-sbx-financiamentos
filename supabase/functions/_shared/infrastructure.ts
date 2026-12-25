@@ -25,6 +25,7 @@
  *    e o país é gravado na hora; o teste de 2026-09-17 citado abaixo foi feito lá, não nas funções.
  *
  * Histórico:
+ * - 25/12/2026: lint sem erro: expressão dos caracteres de controle com o mesmo resultado (v124). Nada muda no funcionamento.
  * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -182,8 +183,8 @@ function getIpGeolocationKey(): string | null {
 /** Texto limpo e curto vindo do serviço (nunca confiar no tamanho nem no conteúdo). */
 function cleanGeoText(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
-  // deno-lint-ignore no-control-regex
-  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
+  // Tira os caracteres de controle: tudo que não está entre \x20-\x7e e \x80-\uffff
+  return value.replace(/[^\x20-\x7e\x80-\uffff]/g, "").trim().slice(0, max);
 }
 
 /**

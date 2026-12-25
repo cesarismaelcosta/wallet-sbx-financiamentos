@@ -26,6 +26,9 @@
  * `_shared/gatekeeper.ts`/`_shared/hydrate-data.ts`, em pontos totalmente
  * diferentes do código de cada rota) e por isso não foram trazidos pra cá.
  *
+ * Histórico:
+ * - 25/12/2026: lint sem erro: barra invertida a mais e `catch` sem explicação (v124). Nada muda no funcionamento.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
@@ -140,7 +143,7 @@ export async function resolveSessionPerimeter(
         const visitTarget =
           String(thin.action || "").toUpperCase() === "VISIT" &&
           typeof thin.target_url === "string" &&
-          /^\/(?![\/\\])/.test(thin.target_url) &&
+          /^\/(?![/\\])/.test(thin.target_url) &&
           pathOf(thin.target_url) !== pathOf(thin.origin_url)
             ? thin.target_url
             : null;
@@ -199,7 +202,9 @@ export async function resolveSessionPerimeter(
             // Segue com o originPath verbatim já default.
           }
         }
-      } catch (_e) {}
+      } catch (_e) {
+        // Endereço ilegível: segue com o originPath já default.
+      }
     }
 
     let fallbackUrl: string;

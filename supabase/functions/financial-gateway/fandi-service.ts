@@ -19,6 +19,9 @@
  * 6. {Alertas de cadastro} [25/12/2026]: saíram daqui. Quem avisa a equipe é a resposta marcada na tela Resultados
  *    (`alert_enabled`), na gravação da simulação (`persist-data.ts`); a função não recebe mais o cliente.
  * 
+ * Histórico:
+ * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  */
@@ -54,12 +57,12 @@ function generateCpfFromSellerId(sellerId: string | number): string {
   const base = String(sellerId || "").replace(/\D/g, "").padStart(9, '0').slice(-9);
   let sum1 = 0;
   for (let i = 0; i < 9; i++) sum1 += parseInt(base[i], 10) * (10 - i);
-  let dv1 = (sum1 % 11) < 2 ? 0 : 11 - (sum1 % 11);
+  const dv1 = (sum1 % 11) < 2 ? 0 : 11 - (sum1 % 11);
 
   let sum2 = 0;
   for (let i = 0; i < 9; i++) sum2 += parseInt(base[i], 10) * (11 - i);
   sum2 += dv1 * 2;
-  let dv2 = (sum2 % 11) < 2 ? 0 : 11 - (sum2 % 11);
+  const dv2 = (sum2 % 11) < 2 ? 0 : 11 - (sum2 % 11);
   return base + dv1 + dv2;
 }
 
@@ -432,7 +435,7 @@ export async function processSimulationFandi(
   };
 
   // Preparação de Notificações (Só notifica se a inclusão também passou limpa)
-  let notificationsConfig = [];
+  const notificationsConfig = [];
   if (dadosSimulacao.status_id === STATUS.PRE_APROVADO) {
     const emailTemplateData = generateUserEmailNotificationHtml([consultaIndividual], payload);
     notificationsConfig.push({

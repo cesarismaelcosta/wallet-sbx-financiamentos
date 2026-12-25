@@ -14,6 +14,7 @@
  * Nenhum parceiro em simulation-handler.ts chama este arquivo: lá só há cartão, Fandi e FlowCredi.
  *
  * Histórico:
+ * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
  * - 25/12/2026: nome, caminho e explicação no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -56,7 +57,7 @@ function calculateRate(pv: number, pmt: number, n: number): number {
 
   // 1. Ajuste de sinal (Segurança contra erro de fluxo)
   // Se o usuário passar os dois positivos, força a parcela a ser negativa
-  let pmt_calc = (Math.sign(pv) === Math.sign(pmt)) ? -pmt : pmt;
+  const pmt_calc = (Math.sign(pv) === Math.sign(pmt)) ? -pmt : pmt;
 
   // Se o principal for igual à soma das parcelas, taxa é zero
   if (Math.abs(pv) === Math.abs(pmt_calc * n)) return 0;
@@ -197,7 +198,7 @@ export async function processSimulationPartner(
   };
 
   // 4. GERAÇÃO DOS E-MAILS (Se chegou aqui, é porque aprovou)
-  let notificationsConfig = [];
+  const notificationsConfig = [];
 
   // 4.1 Email para o Cliente (User)
   const userEmailData = generateUserEmailNotificationHtml([consult], payload);

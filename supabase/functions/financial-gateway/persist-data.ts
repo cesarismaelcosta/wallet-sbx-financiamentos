@@ -53,6 +53,7 @@
  *    os dados da oferta (`alertPartnerResult`), a cada vez que chega. Vale para qualquer parceiro.
  *
  * Histórico:
+ * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any`, `const`; comentário nas funções (v124). Nada muda no funcionamento.
  * - 25/12/2026: volta do comentário antigo de `buildConsentRows` (v112). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -61,6 +62,7 @@
  */
 
 import { sql } from './../_shared/db.ts';
+import type { sql as Database } from './../_shared/db.ts';
 
 import { 
   OriginDetails, 
@@ -146,10 +148,13 @@ function buildAuditPayload(payload: SimulationPayload): Record<string, unknown> 
  * existe (cliente refez a simulação), senão insere. Sem DELETE (padrão das filhas).
  * Financiamento imobiliário não tem garantia informada (o imóvel é a oferta).
  */
-async function persistCollateral(t: any, simulationId: string | number, payload: SimulationPayload): Promise<void> {
+async function persistCollateral(t: typeof Database, simulationId: string | number, payload: SimulationPayload): Promise<void> {
   const sim = (payload.simulation_details ?? {}) as Record<string, unknown>;
+  /** Número, ou null se vazio ou inválido. */
   const n = (v: unknown) => (v === undefined || v === null || v === "" || isNaN(Number(v)) ? null : Number(v));
+  /** Número inteiro (corta as casas), ou null. */
   const int = (v: unknown) => { const x = n(v); return x === null ? null : Math.trunc(x); };
+  /** Texto sem espaços nas pontas, ou null se vazio. */
   const str = (v: unknown) => (v === undefined || v === null || String(v).trim() === "" ? null : String(v).trim());
 
   if (sim.vehicle_plate) {
@@ -289,7 +294,7 @@ type ConsentInput = {
  * Usado no INSERT e no UPDATE: nas jornadas em que a simulação vem antes (FlowCredi
  * imóveis/home equity), os aceites só chegam no envio do lead, que é um UPDATE.
  */
-function buildConsentRows(t: any, simulationId: string | number, payload: SimulationPayload, infra: OriginDetails): any[] {
+function buildConsentRows(t: typeof Database, simulationId: string | number, payload: SimulationPayload, infra: OriginDetails): Record<string, unknown>[] {
   const consents = payload.consents ?? [];
   if (!Array.isArray(consents) || consents.length === 0) return [];
   const entity = (payload.entity as Entity) ?? {};
@@ -325,7 +330,7 @@ function buildConsentRows(t: any, simulationId: string | number, payload: Simula
  * Realiza o "Triple-Write" (Simulations, Offers, Updates) de forma atômica.
  */
 export async function insertSimulationData(
-  sql: any,
+  sql: typeof Database,
   payload: SimulationPayload, 
   infra: OriginDetails,
   gatewayResult: SimulationResponse,
@@ -366,7 +371,7 @@ export async function insertSimulationData(
 
     // SUBMIT_LEAD também: no Car Equity o envio do lead é a primeira chamada (cria o registro).
     if (step === 'EXECUTE_SIMULATION' || step === 'SUBMIT_LEAD') {
-      let selectedConsult = gatewayResult.consults.find(c => c.is_selected === true) || gatewayResult.consults[0];
+      const selectedConsult = gatewayResult.consults.find(c => c.is_selected === true) || gatewayResult.consults[0];
       if (selectedConsult) {
         bestConsult = selectedConsult;
         // 🔒 [PERFORMANCE] Fora do `sql.begin()` abaixo: a trava do parceiro dura só a gravação da resposta
@@ -382,7 +387,7 @@ export async function insertSimulationData(
     // Fora da transação: só lê (e avisa, quando a categoria não está cadastrada)
     const categoryId = offer.offer_id ? await resolveCategoryId(offer, { visitId: payload.visit_id }) : null;
 
-    return await sql.begin(async (t: any) => {
+    return await sql.begin(async (t: typeof Database) => {
 
       // INSERT MESTRE: Salva a proposta na tabela 'simulations'.
       const [sim] = await t`
@@ -626,7 +631,7 @@ export async function insertSimulationData(
  * ATUALIZA DADOS DA SIMULAÇÃO (UPDATE)
  */
 export async function updateSimulationData(
-  sql: any,
+  sql: typeof Database,
   simulationId: string | number,
   payload: SimulationPayload,
   infra: OriginDetails,
@@ -639,7 +644,7 @@ export async function updateSimulationData(
     // Segredos (chaves, tokens, URL assinada) nunca vão para raw_payload: _shared/strip-secrets.ts
     const auditPayload = stripSecrets(buildAuditPayload(payload));
 
-    let bestConsult = gatewayResult.consults.find(c => c.is_selected === true) || gatewayResult.consults[0];
+    const bestConsult = gatewayResult.consults.find(c => c.is_selected === true) || gatewayResult.consults[0];
     if (!bestConsult.is_selected) bestConsult.is_selected = true;
 
     // 🔒 [PERFORMANCE] Fora da transação, como no insertSimulationData. Antes de `stageFor`: o status pode vir da tabela.
@@ -650,7 +655,7 @@ export async function updateSimulationData(
 
     const stageId = stageFor(bestConsult.status_id, step, payload.partner_id);
 
-    return await sql.begin(async (t: any) => {
+    return await sql.begin(async (t: typeof Database) => {
 
       // Insert do Update primeiro para pegar o ID
       const [update] = await t`

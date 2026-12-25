@@ -17,6 +17,9 @@
  * 3. Catálogo Público Upstream: Como a Superbid permite leitura pública de ofertas, a função
  *    realiza o proxy de forma anônima e limpa, eliminando a dependência de tokens opacos no banco.
  *
+ * Histórico:
+ * - 25/12/2026: lint sem erro: tipo do lote no lugar de `any`; comentário na função (v124). Nada muda no funcionamento.
+ *
  * @author César Ismael Pereira da Costa
  * @version 4.1.0 (Sessão centralizada no wrapper — v2.0.0 do registry/server)
  */
@@ -24,7 +27,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { Vehicle } from "../_shared/types.ts";
-import type { UpstreamGroup, UpstreamProperty, UpstreamPhoto } from "../_shared/hydrate-data.ts";
+import type { UpstreamGroup, UpstreamOfferDetail, UpstreamProperty, UpstreamPhoto } from "../_shared/hydrate-data.ts";
 import { debugLog } from "../_shared/logger.ts";
 import { findUpstreamOffer, isPrivateEventOffer, UpstreamOfferHttpError } from "../_shared/upstream-offer.ts";
 
@@ -70,8 +73,8 @@ serve(
 
       // Requisição pública para a Superbid (sem Bearer Token do usuário). Lote aberto de evento
       // público ou, na falta dele, aberto de evento privado (`_shared/upstream-offer.ts`).
-      // deno-lint-ignore no-explicit-any -- lote cru da Superbid, lido campo a campo abaixo
-      let rawOffer: any;
+      // Lote cru da Superbid, lido campo a campo abaixo
+      let rawOffer: UpstreamOfferDetail | null;
       try {
         rawOffer = await findUpstreamOffer(offerBaseUrl, offerId, {
           method: "GET",
@@ -102,11 +105,12 @@ serve(
       // STEP 2.2: EXTRAÇÃO DE METADADOS DE VEÍCULO (Se aplicável)
       // -----------------------------------------------------------------------
       const productTypeId = rawOffer.product?.productType?.id;
-      const isVehicleCategory = [10, 11].includes(productTypeId);
+      const isVehicleCategory = [10, 11].includes(productTypeId as number);
       let vehicleData: Vehicle | undefined;
 
       if (isVehicleCategory) {
         const groups = rawOffer.product?.template?.groups || [];
+        /** Valor de uma propriedade da ficha técnica do lote (grupo e campo). */
         const getGroupProp = (groupId: string, propId: string) =>
           groups.find((g: UpstreamGroup) => g.id === groupId)?.properties.find((p: UpstreamProperty) => p.id === propId)?.value;
 

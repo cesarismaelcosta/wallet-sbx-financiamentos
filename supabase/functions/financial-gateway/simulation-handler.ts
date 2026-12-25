@@ -19,6 +19,7 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 25/12/2026: lint sem erro: chaves nos `case` do Cartão e da Fandi (v124). Nada muda no funcionamento.
  * - 25/12/2026: `processSimulationFandi` não recebe mais o cliente do banco (os alertas saíram de lá).
  * 
  * @version 2.0.0 (Zero-Trust Trusted Data Consumer)
@@ -252,8 +253,10 @@ export async function processSimulation(
         throw err; // Propaga o erro para a UI após garantir a persistência
       }
       
-      const resultCC = await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, 'EXECUTE_SIMULATION', true);
-      payload.simulation_update_id = String(resultCC.simulation_update_id);
+      {
+        const resultCC = await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, 'EXECUTE_SIMULATION', true);
+        payload.simulation_update_id = String(resultCC.simulation_update_id);
+      }
       break;
 
     // -----------------------------------------------------------------------
@@ -275,9 +278,11 @@ export async function processSimulation(
         throw err;
       }
       
-      const resultFandi = await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, 'EXECUTE_SIMULATION', true);
-      payload.simulation_id = String(resultFandi.simulation_id);
-      payload.simulation_update_id = String(resultFandi.simulation_update_id);
+      {
+        const resultFandi = await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, 'EXECUTE_SIMULATION', true);
+        payload.simulation_id = String(resultFandi.simulation_id);
+        payload.simulation_update_id = String(resultFandi.simulation_update_id);
+      }
       break;
 
     // -----------------------------------------------------------------------

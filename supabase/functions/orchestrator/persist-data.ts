@@ -35,6 +35,7 @@
  *   ON public.visit_entities (visit_id);
  *
  * Histórico:
+ * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any` (v124). Nada muda no funcionamento.
  * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v112). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
@@ -47,6 +48,7 @@ import { stripSecrets } from "../_shared/strip-secrets.ts";
 import { resolveCategoryId } from "../_shared/category-types.ts";
 import type { OrchestratorPayload, OriginDetails } from "../_shared/types.ts";
 import type { HydratedContext } from "../_shared/hydrate-data.ts";
+import type { sql as Database } from "../_shared/db.ts";
 
 /**
  * Função: persistVisitData
@@ -57,7 +59,7 @@ import type { HydratedContext } from "../_shared/hydrate-data.ts";
  * existentes (UPDATE). O cliente só é ligado à visita quando a identidade dele veio assinada (`hasSignedEntity`).
  */
 export async function persistVisitData(
-  sql: any,
+  sql: typeof Database,
   // ============================================================================
   // CONTRATO EXPLÍCITO: Parâmetros ditados pelo Orquestrador (Fonte da Verdade)
   // ============================================================================
@@ -80,7 +82,7 @@ export async function persistVisitData(
     const categoryId = payload.offer?.offer_id ? await resolveCategoryId(payload.offer, { visitId: isNewVisit ? null : visitId }) : null;
 
     // Início da transação atômica: Tudo é gravado ou nada é gravado.
-    return await sql.begin(async (t: any) => {
+    return await sql.begin(async (t: typeof Database) => {
       
       // =========================================================================
       // 1. TABELA PRINCIPAL (visits) - O "Cabeçalho" da Jornada
@@ -158,7 +160,7 @@ export async function persistVisitData(
       // =========================================================================
       // Agrupamos todas as instruções secundárias em um array para executá-las 
       // em paralelo, reduzindo drasticamente o tempo total da transação.
-      const pendingWrites: Promise<any>[] = [];
+      const pendingWrites: Promise<unknown>[] = [];
 
       // 3.1. Vínculo de Auditoria das Configurações do Orquestrador
       // Grava o vínculo APENAS na criação de um novo log temporal, economizando I/O.
@@ -264,7 +266,7 @@ export async function persistVisitData(
  * ocorridas no Upstream (Superbid) após a criação da visita, sem onerar o TTI do front.
  */
 export async function syncHydratedOffer(
-  sql: any, visitId: string, visitUpdateId: string,
+  sql: typeof Database, visitId: string, visitUpdateId: string,
   offer: HydratedContext["trustedOffer"], event: HydratedContext["trustedEvent"],
   manager: HydratedContext["trustedManager"], seller: HydratedContext["trustedSeller"],
 ): Promise<void> {

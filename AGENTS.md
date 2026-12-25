@@ -252,7 +252,7 @@ Três tipos de acesso, sempre com RLS ligado em **todas** as tabelas de `public`
 |---|---|---|
 | Cliente do hub (Superbid) | Nunca usa Supabase Auth. O navegador só chama Edge Functions (chave `anon`) com o token de sessão sbX. | `anon`: nenhuma permissão de tabela. Nada de dados de clientes. |
 | Edge Functions | Validam sessão/assinatura (`withSecurity`, rate limit em `edge_rate_limits`) e acessam o banco no servidor: conexão direta (`_shared/db.ts`) com o papel **`db_edge_worker`** (privilégio mínimo) ou cliente com service role onde já é assim (ex.: `manage-backoffice-users`). | `db_edge_worker`: só as tabelas das jornadas (visitas, simulações, consentimentos, notificações, domínio). **Não** lê tabelas do backoffice: quando precisar de algo de lá, uma função `security definer` que devolve só o necessário, com `execute` só para `db_edge_worker` (ex.: `has_backoffice_access`). É o **único** caminho de escrita dos dados do hub. |
-| Usuário do backoffice | Supabase Auth (`authenticated`) + cadastro ativo em `backoffice_users`. | Acesso direto só de leitura a `backoffice_users` e às tabelas de domínio. Todo o resto por RPCs `get_backoffice_*` / `save_*` / `create_*` / `toggle_*` (`security definer`, `search_path` fixo) que checam o usuário (`is_current_user_backoffice`, `is_current_user_backoffice_admin`, `check_user_role`) e o escopo (`allowed_partners` / `allowed_products`). Gestão de usuários pela Edge Function `manage-backoffice-users` (só admin). Quem entra com SAML, tem e-mail de domínio ativo em `allowed_email_domains` e não está em `backoffice_users` pode **pedir acesso** (só produtos + motivo) pela mesma função; o admin libera (parceiros marcados pelos produtos) ou recusa com motivo. |
+| Usuário do backoffice | Supabase Auth (`authenticated`) + cadastro ativo em `backoffice_users`. | Acesso direto só de leitura a `backoffice_users` e às tabelas de domínio. Todo o resto por RPCs `get_backoffice_*` / `save_*` / `create_*` / `toggle_*` (`security definer`, `search_path` fixo) que checam o usuário (`is_current_user_backoffice`, `is_current_user_backoffice_admin`, `check_user_role`) e o escopo (`allowed_partners` / `allowed_products`). Gestão de usuários pela Edge Function `manage-backoffice-users` (só admin). Quem entra com Google, tem e-mail de domínio ativo em `allowed_email_domains` e não está em `backoffice_users` pode **pedir acesso** (só produtos + motivo) pela mesma função; o admin libera (parceiros marcados pelos produtos) ou recusa com motivo. |
 
 Regras:
 - Políticas: `Leitura_Staff` (leitura para admin/manager/viewer via `check_user_role`) e
@@ -274,9 +274,9 @@ Regras:
   3. A Edge Function chama a função (`select public.<função>(${valor}) as ok`), nunca a tabela.
   4. Falha na consulta não derruba o fluxo do cliente quando o dado é só de exibição (devolve o
      padrão seguro, ex.: `false`) e fica registrada no log, sem dados pessoais.
-- **Backoffice só com sessão de login Google** (em DEV; homologação e produção usam SAML; migração de
-  23/11/2026): toda função que libera acesso (`current_backoffice_actor`, `check_user_role`,
-  `is_current_user_backoffice*`, `get_backoffice_session`) exige no token `amr @> [{"method":"oauth"}]` e
+- **Backoffice só com sessão de login Google** (migração de 23/11/2026): toda função que libera
+  acesso (`current_backoffice_actor`, `check_user_role`, `is_current_user_backoffice*`,
+  `get_backoffice_session`) exige no token `amr @> [{"method":"oauth"}]` e
   `app_metadata.providers ? 'google'`; função que lê `backoffice_users` pelo e-mail do token usa
   `case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end`. A Edge Function
   `manage-backoffice-users` aplica a mesma regra (`isGoogleSession`). Função nova do backoffice:
@@ -340,7 +340,7 @@ Regras:
 - Perfis do backoffice: `admin`, `manager`, `viewer`. Telas e RPCs administrativas exigem `admin`.
   Admins: só os cadastrados como `admin` em `backoffice_users` (os demais são `manager`).
 - **Pedido de acesso** (`backoffice_access_requests`, migração de 23/11/2026): tabela só servidor
-  (política `Sem_Acesso_Direto`, migração de 23/11/2026); só a Edge Function `manage-backoffice-users` (service role) lê e grava. Só login **Google** (em homologação e produção, **SAML**), domínio
+  (política `Sem_Acesso_Direto`, migração de 23/11/2026); só a Edge Function `manage-backoffice-users` (service role) lê e grava. Só login **Google**, domínio
   ativo e um pedido pendente por vez. E-mails do pedido/liberação/recusa pela `notification_outbox`.
 - **Erros de Edge Function**: nunca devolver ao navegador a mensagem do banco (`error.message`);
   devolver um código (`email_in_use`, `database_error`…) e registrar o detalhe só no log.
@@ -515,7 +515,7 @@ Todo arquivo começa com um cabeçalho:
 ## 11. Screening (pré-seleção de lotes)
 
 - Módulo `/screening` (`src/routes/screening*.tsx`, `src/features/screening/`): mesmo login do
-  backoffice (Google em DEV; SAML em homologação e produção), e só entra quem está ativo em `screening_users` **e** em `backoffice_users` (regra única:
+  backoffice (Google; em homol, SAML), e só entra quem está ativo em `screening_users` **e** em `backoffice_users` (regra única:
   `has_active_backoffice_user`). Perfis:
   `viewer` (consulta), `manager` (aprova, retira, busca) e `admin` (também altera buscas e filtros).
   Os usuários são cadastrados no backoffice (`/backoffice/screening-users`, só admin do backoffice).
