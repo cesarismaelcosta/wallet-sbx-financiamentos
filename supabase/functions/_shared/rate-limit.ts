@@ -170,6 +170,11 @@
  *   on conflict (bucket_key) do update set window_start = now(), request_count = 1
  *     where public.edge_rate_limits.window_start <= now() - interval '1 hour';
  *   return found;   -- true = pode mandar; false = já houve alerta na última hora
+ * -- migration 20261225100000: categoria nova (`category-types.ts`) e webhook da FlowCredi também a chamam, pelo
+ * -- `sql` (db_edge_worker), que não tem acesso à tabela; por isso é security definer
+ * alter function public.claim_rate_limit_alert(text) security definer;
+ * revoke execute on function public.claim_rate_limit_alert(text) from public, anon, authenticated;
+ * grant execute on function public.claim_rate_limit_alert(text) to db_edge_worker;   -- service_role já tinha
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro

@@ -307,11 +307,11 @@ Regras:
   simulações. Logos: `<banco>_400_400.png` (telas, arquivo quadrado) e `<banco>_email_96.png` (e-mails, canto
   arredondado no arquivo), enviadas pela tela.
 - **De-paras nas Edge Functions** (`_shared/financial-institutions.ts`, `partner-results.ts`, `category-types.ts`):
-  mesmo padrão nos três. Leitura, gravação e RPC com `sql` (`db_edge_worker`, `select public.<função>(...)`),
-  inclusive o `claim_rate_limit_alert`; o cliente de serviço, criado uma vez no módulo, fica só para o que o
-  `db_edge_worker` não alcança (o envio do alerta, que lê os destinatários); nunca bloqueia (falha grava sem a
-  informação e segue); limite de alerta repetido com `claim_rate_limit_alert` (vale para todas as instâncias),
-  nunca só na memória. De-para novo segue o mesmo padrão.
+  leitura e gravação com `sql` (`db_edge_worker`); alerta com o cliente de serviço criado uma vez no módulo; falha
+  nunca bloqueia a gravação. Banco e resposta: a falha grava sem a informação. Categoria: a falha mantém o código que
+  veio, porque a tela Categorias não corrige oferta de categoria já cadastrada. Banco e resposta novos: um alerta por
+  linha criada, sem limite por hora. Alerta que pode repetir (categoria, webhook): limite com `claim_rate_limit_alert`
+  pelo `sql`, nunca só na memória da instância. De-para novo segue o mesmo padrão.
 - **Fila de e-mail** (`notification_outbox`): `pending` → `processing` (dispatcher) → `sending`
   (gateway trava numa única operação antes de enviar; chamada repetida responde 409 sem enviar,
   migração 20261217180000) → sai da fila e vai para `notifications`. O dispatcher chama o gateway

@@ -11,14 +11,13 @@
  * - Cadastrado (`is_confirmed` true, com status): é o status que vale.
  * - Ignorado (`is_confirmed` true, sem status): não conta para o status e não gera alerta.
  *
- * [RESPOSTA NOVA]: cria a linha pendente e manda um alerta (`bank_status_unmapped`). No máximo um alerta por hora
- * por parceiro (`claim_rate_limit_alert` pelo `sql`, vale para todas as instâncias): mensagem
- * com parte variável (número, valor, data) vira linha nova a cada vez, e sem limite seria um e-mail por mensagem.
- * As que chegam na mesma hora ficam na aba Pendentes da tela /backoffice/results, onde o admin associa o status e
- * as simulações que esperavam são corrigidas.
+ * [RESPOSTA NOVA]: cria a linha pendente e manda um alerta (`bank_status_unmapped`), uma vez por resposta. Na
+ * tela /backoffice/results, aba Pendentes, o admin associa o status e as simulações que esperavam são corrigidas.
+ * Sem limite por hora, de propósito: só quem cria a linha avisa (como em bancos), e com limite a segunda resposta
+ * nova da mesma hora nunca geraria alerta.
  *
  * [NUNCA BLOQUEIA]: quem chama trata a falha e grava sem a resposta (`result_partner_id` vazio, status do código),
- * mesma regra de `financial-institutions.ts` e `category-types.ts`.
+ * mesma regra de `financial-institutions.ts`.
  *
  * [APROVAÇÃO NÃO VEM DO TEXTO]: Pré-aprovado e Com ofertas saem do campo de aprovação do parceiro. A tabela não
  * transforma uma recusa em aprovação nem o contrário (`statusFromTable`); a mesma regra está na RPC
@@ -39,9 +38,8 @@
  *
  * Histórico:
  * - 24/12/2026: criação (resposta nova vira linha pendente, com alerta).
- * - 25/12/2026: limite do alerta com `claim_rate_limit_alert` (um por hora por parceiro), chamada pelo `sql`
- *   (`db_edge_worker`); cliente de serviço (só para o nome do parceiro e o envio do alerta, que o `db_edge_worker`
- *   não lê) criado uma vez; regra de nunca bloquear escrita aqui.
+ * - 25/12/2026: cliente de serviço (só para o nome do parceiro e o envio do alerta, que o `db_edge_worker` não lê)
+ *   criado uma vez; regra de nunca bloquear escrita aqui.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -131,7 +129,7 @@ const alertClient = (() => {
   }
 })();
 
-/** E-mail de resposta nova: no máximo um por hora por parceiro, em todas as instâncias. Falha aqui não muda nada. */
+/** E-mail de resposta nova (uma vez por resposta: só quem cria a linha avisa). Falha aqui não muda nada. */
 export async function alertNewPartnerResults(
   partnerId: number,
   descriptions: string[],
@@ -139,8 +137,6 @@ export async function alertNewPartnerResults(
 ): Promise<void> {
   if (descriptions.length === 0 || !alertClient) return;
   try {
-    const [claim] = await sql`select public.claim_rate_limit_alert(${`bank_status_unmapped:${partnerId}`}) as ok`;
-    if (claim?.ok !== true) return;
     const { data: partner } = await alertClient.from("partners").select("name").eq("id", partnerId).maybeSingle();
     await sendSystemAlert(alertClient, {
       alert: "bank_status_unmapped",
@@ -148,7 +144,7 @@ export async function alertNewPartnerResults(
       subject: "Alerta: resposta de parceiro a associar ⚠️",
       message: `O parceiro ${partner?.name ?? partnerId} mandou uma resposta que ainda não está associada a um status nosso: ${descriptions.map(partnerResultText).join("; ")}.
 
-O que fazer: no backoffice, abra Configuração › Resultados, aba "Pendentes", clique em Associar e escolha o status. As simulações que já chegaram são corrigidas na hora. Respostas novas da próxima hora não geram outro e-mail: confira a aba Pendentes.`,
+O que fazer: no backoffice, abra Configuração › Resultados, aba "Pendentes", clique em Associar e escolha o status. As simulações que já chegaram são corrigidas na hora.`,
       simulationId: context.simulationId ?? null,
       visitId: context.visitId ?? null,
     });

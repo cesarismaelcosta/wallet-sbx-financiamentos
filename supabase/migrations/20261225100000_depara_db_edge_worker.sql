@@ -4,7 +4,7 @@
 --
 -- 1. _shared/category-types.ts passa a ler category_types com `sql` (db_edge_worker), como os de-paras de banco
 --    (financial-institutions.ts) e de resposta (partner-results.ts). Só leitura.
--- 2. Os de-paras e o webhook da FlowCredi chamam claim_rate_limit_alert pelo `sql` (db_edge_worker), e não pelo
+-- 2. _shared/category-types.ts e o webhook da FlowCredi chamam claim_rate_limit_alert pelo `sql` (db_edge_worker), e não pelo
 --    cliente de serviço (padrão do AGENTS.md: Edge Function acessa o banco pelo db_edge_worker; dado fora das
 --    tabelas das jornadas, por função security definer com execute para o db_edge_worker).
 --    A função passa a security definer (só grava em edge_rate_limits, chave com prefixo 'alert:'; search_path

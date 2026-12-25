@@ -37,8 +37,7 @@
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
  *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
- *   Em 25/12/2026: limite dos alertas de resposta nova (um por hora por parceiro), de categoria nova (um por hora
- *   por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias.
+ *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -2398,7 +2397,7 @@ $$);`} />,
                       <><b>Abas:</b> "Cadastrados" (respostas com o nosso status e a etapa) e "Pendentes" (respostas que chegaram e ninguém confirmou). O número ao lado é a quantidade; em "Pendentes" ele fica azul quando há resposta para resolver. O botão "Novo resultado" aparece só em "Cadastrados". As duas listas vêm ordenadas por parceiro, que é a primeira coluna.</>,
                       <><b>Mensagem nova:</b> a simulação é gravada com o status que o sistema deu, e a mensagem entra em "Pendentes" com esse status na coluna "Sugestão". Confirme ou escolha outro.</>,
                       <><b>Código de banco novo:</b> entra em "Pendentes" sem sugestão e não conta para o status da simulação até ser associado.</>,
-                      <><b>Alerta:</b> resposta nova gera um e-mail ("Resposta de parceiro a associar", grupo Operação), no máximo um por hora por parceiro, contado para todas as instâncias. As que chegam no mesmo intervalo ficam na aba Pendentes.</>,
+                      <><b>Alerta:</b> cada resposta nova gera um e-mail, uma vez só ("Resposta de parceiro a associar", grupo Operação).</>,
                       <><b>Associar:</b> clique em "Associar" na linha, escolha o status e confirme. As simulações que já chegaram com a resposta são corrigidas na hora, e a tela mostra quantas. No caso dos bancos, a simulação volta a seguir o banco de status mais avançado do último aviso. A que já andou para outro status não muda.</>,
                       <><b>Ignorar:</b> só para resposta sem sugestão. Sai da contagem, vai para o fim da lista e não gera novo alerta; "Voltar" desfaz.</>,
                       <><b>Editar:</b> em "Cadastrados", troca o status. Vale para as próximas simulações; as antigas ficam como estão. A resposta não é apagada e o texto não muda.</>,

@@ -46,9 +46,8 @@
  * nossa (a FlowCredi tenta de novo). Erros no log com logError (sem dados pessoais).
  *
  * Histórico:
- * - 25/12/2026: `resolveInstitutions` sem o cliente (o módulo cria o seu); alerta de resposta nova com limite de
- *   um por hora por parceiro (`_shared/partner-results.ts`); alertas do webhook (token ausente, token recusado e
- *   assinatura inválida) com o limite de um por hora contado para todas as instâncias (`claim_rate_limit_alert`,
+ * - 25/12/2026: `resolveInstitutions` sem o cliente (o módulo cria o seu); alertas do webhook (token ausente, token
+ *   recusado e assinatura inválida) com o limite de um por hora contado para todas as instâncias (`claim_rate_limit_alert`,
  *   chamada pelo `sql`/`db_edge_worker`) e cliente do alerta (só o envio) criado uma vez.
  *
  * @author César Ismael Pereira da Costa

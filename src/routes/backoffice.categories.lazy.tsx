@@ -59,8 +59,9 @@
  * create policy "Leitura_Staff" on public.category_types
  *   for select to authenticated using (check_user_role(array['admin'::text, 'manager'::text, 'viewer'::text]));
  *
- * -- Permissões: anon e authenticated só leitura (a política acima filtra); service_role, tudo; o db_edge_worker não
- * -- lê. Gravação da tela só pelas RPCs.
+ * -- Permissões: anon e authenticated só leitura (a política acima filtra); service_role, tudo; db_edge_worker só
+ * -- leitura (migration 20261225100000, usada por _shared/category-types.ts). Gravação da tela só pelas RPCs.
+ * grant select on table public.category_types to db_edge_worker;
  *
  * -- 2.1 Leitura da tela (só admin; os demais recebem listas vazias)
  * create or replace function public.get_backoffice_category_types()

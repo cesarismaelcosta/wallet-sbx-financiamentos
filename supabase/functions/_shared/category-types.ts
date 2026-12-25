@@ -12,8 +12,9 @@
  * `offer_details.category_id` e aparece na aba Pendentes da tela /backoffice/categories; ao cadastrar, elas são
  * corrigidas.
  *
- * [NUNCA BLOQUEIA]: falha na leitura grava sem a categoria e segue (mesma regra de `financial-institutions.ts`).
- * Seguir com o código sem saber se ele existe faria a chave estrangeira recusar a visita ou a simulação.
+ * [FALHA NA LEITURA]: não apaga a categoria: segue com o código que veio. Aqui é diferente de bancos e resultados
+ * de propósito (decisão de 25/12/2026): quase todo código já está cadastrado, e uma oferta gravada sem categoria por
+ * falha não aparece em Pendentes (que só mostra código sem cadastro) nem é corrigida por nenhuma tela.
  *
  * Quem usa: orchestrator (persist-data) e financial-gateway (persist-data).
  *
@@ -24,8 +25,7 @@
  * Histórico:
  * - 24/12/2026: criação (categoria sem cadastro grava sem categoria, com alerta).
  * - 25/12/2026: leitura com `sql`; limite do alerta com `claim_rate_limit_alert`, chamada pelo `sql`
- *   (`db_edge_worker`); falha na leitura grava sem categoria; cliente de serviço (só para enviar o alerta, que lê
- *   os destinatários) criado uma vez.
+ *   (`db_edge_worker`); cliente de serviço (só para enviar o alerta, que lê os destinatários) criado uma vez.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -56,7 +56,7 @@ const alertClient = (() => {
 /**
  * Categoria a gravar na oferta.
  * @param offer oferta hidratada (`category_id` e `category`, o nome que veio da Superbid).
- * @returns o código, quando está cadastrado; nulo quando não veio, não está cadastrado ou a leitura falhou.
+ * @returns o código, quando está cadastrado; nulo quando não veio ou não está cadastrado. Se a leitura falhar, o código que veio.
  */
 export async function resolveCategoryId(
   offer: { category_id?: unknown; category?: unknown; offer_id?: unknown } | null | undefined,
@@ -74,7 +74,7 @@ export async function resolveCategoryId(
     }
   } catch (err: unknown) {
     logError("category-types: leitura da categoria", err, { categoryId: id });
-    return null;
+    return id;
   }
 
   await alertUnmappedCategory(id, offer, context);
