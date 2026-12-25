@@ -70,10 +70,11 @@
  * category_types (id, product_id), partners, product_types, allowed_email_domains.
  *
  * Histórico:
+ * - 25/12/2026: supabase-js 2.45.0 → 2.103.3, a mesma do site (alerta de segurança) (v118).
  * - 25/12/2026: created_by gravado ao cadastrar e ao liberar um pedido de acesso (v103).
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.103.3";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { debugLog, logError } from "../_shared/logger.ts";

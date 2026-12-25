@@ -36,6 +36,7 @@
  *    o servidor não continua a visita anônima nem a entrega no login.
  *
  * Histórico:
+ * - 25/12/2026: `signinUrlWithoutExpiredNotice` usa `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: comentários de duas funções de volta ao lugar certo (v110). Nada muda na tela.
  *
  * @author Claude
@@ -43,7 +44,7 @@
  */
 
 import { authHeaders, fetchOptions, getDefaultSbxEnvironment } from "@/services/session";
-import { buildSigninRedirect } from "@/config/routes";
+import { appPath, buildSigninRedirect } from "@/config/routes";
 import { GatewayResult, HubData, InteractionContext, OrchestratorConfigsResult, OrchestratorPayload, OrchestratorPostResponse } from "@/features/financial-hub/components/shared/types";
 import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
@@ -517,7 +518,7 @@ export async function callPublicSignin(payload: {
 export function signinUrlWithoutExpiredNotice(signinUrl: string): string {
   const url = new URL(signinUrl, window.location.origin);
   url.searchParams.delete("reason");
-  return url.pathname + url.search;
+  return appPath(url.toString());
 }
 
 /**

@@ -20,6 +20,7 @@
  * Não lança: erro de rede vira `not_found` com o motivo `source_unavailable`.
  *
  * Histórico:
+ * - 25/12/2026: nome da marca com todos os caracteres especiais tratados antes da busca (v118).
  * - 25/12/2026: comentários nas funções que não tinham (v111). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
@@ -93,7 +94,7 @@ function parseTitle(title: string): { brandKey: string; tokens: string[] } | nul
   const t = norm(title.split(",")[0]).replace(/\(.*?\)/g, " ");
   const keys = Object.keys(BRAND_ALIASES).sort((a, b) => b.length - a.length);
   for (const key of keys) {
-    const re = new RegExp(`(^|[^A-Z])${key.replace(/[-]/g, "\\-")}([^A-Z]|$)`);
+    const re = new RegExp(`(^|[^A-Z])${key.replace(/[\\^$.*+?()[\]{}|-]/g, "\\$&")}([^A-Z]|$)`);
     const m = re.exec(t);
     if (!m) continue;
     const after = t.slice(m.index + m[0].length - (m[2] ? 1 : 0)).trim();

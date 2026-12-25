@@ -8,6 +8,9 @@
  * que motivou o `_shared/app-routes.ts` no backend (o rename sbxpay -> produtos
  * deixou uma cópia esquecida em pelo menos uma Edge Function).
  *
+ * Histórico:
+ * - 25/12/2026: `appPath` veio de src/routes/gate.ts, para uso geral, e bloqueia endereço que começa com `//` (v118).
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
@@ -28,6 +31,15 @@ export const SIGNIN_ROUTE = "/accounts/signin";
  */
 export function buildSigninRedirect(currentPath: string): string {
   return `${SIGNIN_ROUTE}?redirect_uri=${encodeURIComponent(currentPath)}`;
+}
+
+/**
+ * Só o caminho (com a query) de um endereço: a navegação fica sempre no app. Junta as barras do começo em uma só,
+ * porque `//site.com` seria lido pelo navegador como outro domínio.
+ */
+export function appPath(url: string): string {
+  const parsed = new URL(url, window.location.origin);
+  return `/${parsed.pathname.replace(/^\/+/, "")}${parsed.search}${parsed.hash}`;
 }
 
 /**

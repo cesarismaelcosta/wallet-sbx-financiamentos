@@ -9,10 +9,12 @@
  * Seguro Auto e o detalhe da oferta da FlowCredi (DetailSheet).
  *
  * Histórico:
+ * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
 
 import { useState } from 'react';
+import { appPath } from '@/config/routes';
 
 /**
  * Hook Wrapper: Centraliza o tratamento de erros (Redirecionamento, Loading, etc.)
@@ -32,8 +34,7 @@ export function useSafeCall() {
       // Se for erro de sessão, redireciona e para a execução aqui.
       if (error?.code === 'SESSION_EXPIRED' || error?.code === 'UNAUTHORIZED') {
         if (error.fallback_url) {
-          const safeUrl = new URL(error.fallback_url, window.location.origin);
-          window.location.href = safeUrl.pathname + safeUrl.search;
+          window.location.href = appPath(error.fallback_url);
           return new Promise<T>(() => {}); // Retorna uma promise pendente para congelar o fluxo
         }
       }

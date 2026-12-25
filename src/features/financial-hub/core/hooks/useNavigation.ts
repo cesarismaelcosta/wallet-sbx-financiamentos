@@ -9,10 +9,12 @@
  * Usado por: ButtonWhatsApp (WhatsApp, em todas as jornadas) e Step1PartnersPanel (Seguro Auto, página do parceiro).
  *
  * Histórico:
+ * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
 
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
+import { appPath } from "@/config/routes";
 import { callOrchestrator, GatewayErrorResponse } from "@/features/financial-hub/core/services/gateway";
 import { useState } from "react";
 
@@ -92,7 +94,7 @@ export function useNavigation() {
       const redirectUrl = error?.fallback_url;
 
       if ((error?.code === 'SESSION_EXPIRED' || error?.code === 'UNAUTHORIZED') && redirectUrl) {
-        window.location.href = redirectUrl;
+        window.location.href = appPath(redirectUrl); // sempre no nosso site
         return new Promise(() => {}); 
       }
 

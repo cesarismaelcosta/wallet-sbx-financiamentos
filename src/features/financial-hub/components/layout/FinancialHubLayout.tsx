@@ -30,6 +30,7 @@
  *    validada de novo na hidratação do orquestrador. Se a chamada falhar, login simples.
  * 
  * Histórico:
+ * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
  *
  * @author César Ismael Pereira da Costa
@@ -41,7 +42,7 @@
 import React, { useState, useEffect } from "react";
 import { useSearch, useNavigate, useLocation } from "@tanstack/react-router"; 
 import { ArrowLeft } from "lucide-react";
-import { HOME_ROUTE, ROOT_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
+import { appPath, HOME_ROUTE, ROOT_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
 import { OrchestratorWrapper } from "@/features/financial-hub/components/shared/OrchestratorWrapper";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext"; 
 import { USE_COOKIE, getTokenForPayload } from "@/services/session";
@@ -336,7 +337,7 @@ function FinancialHubOrchestrator({ children }: FinancialHubLayoutProps) {
             sessionToken={sessionToken}
             userData={userProfile} 
             onLogout={() => logoutToHome(logout)}
-            onNavigate={(path) => navigate({ to: path as any })}
+            onNavigate={(path) => navigate({ to: path as never })}
             nightMode={nightMode}
             onToggleNightMode={() => setTheme(nightMode ? "light" : "dark")}
           />
@@ -434,11 +435,11 @@ export function FinancialHubLayout({ children }: FinancialHubLayoutProps) {
         .then((signinUrl) => {
           const url = new URL(signinUrl, window.location.origin);
           if (reason) url.searchParams.set("handoff_error", reason);
-          window.location.replace(url.pathname + url.search);
+          window.location.replace(appPath(url.toString()));
         })
         .catch(() => {
           // Sem o destino assinado: login simples (depois dele, home)
-          navigate({ to: SIGNIN_ROUTE, search: { handoff_error: reason } as any, replace: true });
+          navigate({ to: SIGNIN_ROUTE, search: { handoff_error: reason } as never, replace: true });
         });
       return;
     }

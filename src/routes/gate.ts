@@ -42,6 +42,9 @@
  * login). Como o tipo vem na URL, o servidor já desenha o skeleton certo (sem piscar).
  * Arquivo .ts (sem JSX): os skeletons são montados com createElement.
  *
+ * Histórico:
+ * - 25/12/2026: `appPath` passou para src/config/routes.ts e bloqueia endereço que começa com `//` (v118).
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  * @version 3.1.0 (skeleton da página de destino)
@@ -52,7 +55,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { setSessionToken, setSbxEnvironmentPreference, getDefaultSbxEnvironment } from "@/services/session";
 import { AuthGateSkeleton } from "@/features/financial-hub/components/layout/FinancialHubLayout";
 import { HomeSkeleton, OffersSkeleton } from "@/features/financial-hub/components/layout/PublicPageSkeletons";
-import { HOME_ROUTE, PARTNER_ORIGIN_DOMAINS } from "@/config/routes";
+import { appPath, HOME_ROUTE, PARTNER_ORIGIN_DOMAINS } from "@/config/routes";
 
 const HANDOFF_KEY = "gate_handoff";
 const GATE_FIELDS = [
@@ -201,12 +204,6 @@ function readHandoff(): Handoff | null {
   } catch (_) {
     return null;
   }
-}
-
-/** Só o caminho (com a query) de um endereço: a navegação fica sempre no app. */
-function appPath(url: string): string {
-  const parsed = new URL(url, window.location.origin);
-  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
 function errorUrl(code: string, handoff: Handoff | null): string {

@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -90,7 +91,7 @@ import { PanelHeader, HeaderLink } from "@/features/financial-hub/components/lay
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { USE_COOKIE } from "@/services/session";
 import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
-import { SUPERBID_SIGNIN_URL } from "@/config/routes";
+import { appPath, SUPERBID_SIGNIN_URL } from "@/config/routes";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { UserDataContext } from "@/routes/produtos.lazy";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -373,8 +374,8 @@ export function ProdutosHome() {
         targetUrlObj.searchParams.forEach((val, key) => originalParams.set(key, val));
 
         navigate({
-          to: targetUrlObj.pathname as any,
-          search: Object.fromEntries(originalParams.entries()) as any,
+          to: targetUrlObj.pathname as never,
+          search: Object.fromEntries(originalParams.entries()) as never,
         });
       } else {
         // Apenas se for domínio externo real
@@ -382,7 +383,7 @@ export function ProdutosHome() {
       }
     } catch {
       // Fallback caso venha uma URL relativa pura
-      navigate({ to: url as any });
+      navigate({ to: url as never });
     }
   };
 
@@ -502,11 +503,10 @@ export function ProdutosHome() {
     } catch (caught: unknown) {
       const error = caught as CaughtError;
       if (error && (error.code === "SESSION_EXPIRED" || error.code === "UNAUTHORIZED") && error.fallback_url) {
-        const safeUrl = new URL(error.fallback_url, window.location.origin);
         // Sem sessão não há sessão expirada: o login abre sem esse aviso
         window.location.href = sessionToken
-          ? safeUrl.pathname + safeUrl.search
-          : signinUrlWithoutExpiredNotice(safeUrl.pathname + safeUrl.search);
+          ? appPath(error.fallback_url)
+          : signinUrlWithoutExpiredNotice(error.fallback_url);
         return;
       }
 
@@ -569,8 +569,7 @@ export function ProdutosHome() {
     } catch (caught: unknown) {
       const error = caught as CaughtError;
       if (error && (error.code === "SESSION_EXPIRED" || error.code === "UNAUTHORIZED") && error.fallback_url) {
-        const safeUrl = new URL(error.fallback_url, window.location.origin);
-        window.location.href = safeUrl.pathname + safeUrl.search;
+        window.location.href = appPath(error.fallback_url);
         return;
       }
       setErrorKey("sbxpay");
@@ -608,8 +607,7 @@ export function ProdutosHome() {
         if (cancelled) return;
         // Sessão expirada: mesmo tratamento do clique nos botões (volta ao login)
         if (error && (error.code === "SESSION_EXPIRED" || error.code === "UNAUTHORIZED") && error.fallback_url) {
-          const safeUrl = new URL(error.fallback_url, window.location.origin);
-          window.location.href = safeUrl.pathname + safeUrl.search;
+          window.location.href = appPath(error.fallback_url);
           return;
         }
         setHomeProductsError(true);
@@ -758,7 +756,7 @@ export function ProdutosHome() {
         sessionToken={isMounted ? sessionToken : undefined}
         userData={beforeMount ? undefined : userData || userProfile}
         onLogout={() => logout({ purgeEnv: true })}
-        onNavigate={(path) => navigate({ to: path as any })}
+        onNavigate={(path) => navigate({ to: path as never })}
         nightMode={nightMode}
         onToggleNightMode={() => setNightMode((v) => !v)}
       />

@@ -43,6 +43,9 @@
  *    como dono dela. Sem sessão, o login abre sem o aviso de sessão expirada
  *    (`signinUrlWithoutExpiredNotice`).
  *
+ * Histórico:
+ * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @author Claude
@@ -67,7 +70,7 @@ import { CardOfferV } from "@/features/financial-hub/components/shared/renderes/
 import { OfferPreviewSheet } from "@/features/financial-hub/components/shared/renderes/OfferPreviewSheet";
 import { DesktopDropdown, type FilterOption } from "@/features/financial-hub/components/shared/DesktopDropdown";
 import { CardOfferVSkeleton } from "@/features/financial-hub/components/shared/renderes/CardOfferVSkeleton";
-import { HOME_ROUTE, buildSigninRedirect } from "@/config/routes";
+import { appPath, HOME_ROUTE, buildSigninRedirect } from "@/config/routes";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import type { CardOfferItem } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 
@@ -452,7 +455,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
       if (countdown > 0) {
         timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
       } else {
-        navigate({ to: dynamicReturnUri as any });
+        navigate({ to: dynamicReturnUri as never });
       }
     }
     return () => clearTimeout(timer);
@@ -525,8 +528,8 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
 
         if (urlObj.origin === window.location.origin) {
           navigate({ 
-            to: urlObj.pathname as any,
-            search: Object.fromEntries(urlObj.searchParams.entries()) as any,
+            to: urlObj.pathname as never,
+            search: Object.fromEntries(urlObj.searchParams.entries()) as never,
           });
         } else {
           window.location.href = response.url;
@@ -541,11 +544,10 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         clearSession();
         const currentPath = typeof window !== "undefined" ? window.location.pathname + window.location.search : HOME_ROUTE;
         const rawFallback = error?.fallback_url || buildSigninRedirect(currentPath);
-        const safeUrl = new URL(rawFallback, window.location.origin);
         // Sem sessão não há sessão expirada: o login abre sem esse aviso
         window.location.href = sessionToken
-          ? safeUrl.pathname + safeUrl.search
-          : signinUrlWithoutExpiredNotice(safeUrl.pathname + safeUrl.search);
+          ? appPath(rawFallback)
+          : signinUrlWithoutExpiredNotice(rawFallback);
         return;
       }
       setSimulatingIndex(null);
@@ -572,7 +574,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         <p className="text-neutral-500 dark:text-neutral-400 font-normal text-sm mb-4">Redirecionando em {countdown}s...</p>
         <Button
           variant="outline"
-          onClick={() => navigate({ to: dynamicReturnUri as any })}
+          onClick={() => navigate({ to: dynamicReturnUri as never })}
           className="border-neutral-200 dark:border-neutral-700 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-none"
         >
           <ArrowLeft className="mr-2 h-4 w-4" /> Retornar agora
@@ -593,7 +595,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         sessionToken={sessionToken}
         userData={userProfile}
         onLogout={() => logout({ purgeEnv: true })}
-        onNavigate={(path) => navigate({ to: path as any })}
+        onNavigate={(path) => navigate({ to: path as never })}
         nightMode={nightMode}
         onToggleNightMode={() => setTheme(nightMode ? "light" : "dark")}
       />

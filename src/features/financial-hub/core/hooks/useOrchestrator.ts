@@ -15,12 +15,16 @@
  * - Zero Latency Fast Path: o hook intercepta o Cofre da RAM. Se a tela anterior
  *   já gerou o estado (POST), o hook aborta a API e a tela acende em 0ms.
  *
+ * Histórico:
+ * - 25/12/2026: destino do erro passa por `appPath`: nunca sai do nosso site (v118).
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  * @version 8.1.0 (Zero-Trust / Thin Payload / Zero-Latency)
  */
 
 import { useState, useEffect, useRef } from "react";
+import { appPath } from "@/config/routes";
 import { callOrchestrator, GatewayErrorResponse } from "@/features/financial-hub/core/services/gateway";
 import { consumeFastPathState, setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import type { HubData } from "@/features/financial-hub/components/shared/types";
@@ -224,7 +228,7 @@ export const orchestrateNavigation = async (
       // 🛡️ [SEGURANÇA]: Nunca repassa host/protocolo do fallback_url — só
       // path+query, igual ao padrão já usado em PanelHeader.tsx. Bloqueia
       // Open Redirect (CWE-601) mesmo se fallback_url vier absoluto/malicioso.
-      window.location.replace(urlObj.pathname + urlObj.search);
+      window.location.replace(appPath(urlObj.toString()));
       return;
     }
 
