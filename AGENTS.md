@@ -14,6 +14,10 @@ Na dúvida entre "fazer" e "perguntar", **pergunte**.
 4. **Siga o padrão que já existe** no código vizinho. Não crie um padrão novo sem aprovação.
 5. **Verifique antes de entregar:** `npx tsc --noEmit` (erros no design system protegido são antigos e
    não são seus); confira no banco e nos logs depois de cada teste de envio.
+   - **Lint sem erro nos arquivos do pacote.** Todo arquivo criado ou alterado pelo pacote sai sem erro
+     de `npx eslint <arquivo>`, inclusive erros que já existiam nele. Não conta `prettier/prettier`
+     (formatação). O LEIA traz o comando rodado e o resultado (zero erros). Erro que não dá para corrigir
+     sem mudar o funcionamento: pergunte ao Cesar antes, nunca use `eslint-disable` por conta própria.
 6. **Deploy é feito pelo dono do projeto.** Não publique Edge Functions nem rode migrations por conta própria; só quando o dono pedir, e só no dev.
 7. **Pacotes para o Lovable (homol):** zip com nome versionado
    (`lovable_sync_AAAA-MM-DD_<tema>[_vN].zip`), com `00_LEIA.md` e prompts numerados.
