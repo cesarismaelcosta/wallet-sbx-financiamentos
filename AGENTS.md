@@ -17,11 +17,11 @@ Na dúvida entre "fazer" e "perguntar", **pergunte**.
    - **Lint sem erro nos arquivos do pacote.** Todo arquivo criado ou alterado pelo pacote sai sem erro
      de `npx eslint <arquivo>`, inclusive erros que já existiam nele. Não conta `prettier/prettier`
      (formatação). O LEIA traz o comando rodado e o resultado (zero erros). Erro que não dá para corrigir
-     sem mudar o funcionamento: pergunte ao Cesar antes, nunca use `eslint-disable` por conta própria.
+     sem mudar o funcionamento: pergunte a quem pediu a tarefa antes, nunca use `eslint-disable` por conta própria.
    - **Testes automáticos passando.** Antes de entregar, rode `npx vitest run` no repositório inteiro: todos
      passam. O LEIA traz o comando e o resultado (arquivos e testes que passaram). Teste que quebrou com a
      mudança é corrigido no código, nunca no teste; o teste só muda quando a regra mudou de propósito, com
-     aprovação do Cesar. Nunca apague nem pule um teste (`.skip`, `.only`) por conta própria.
+     aprovação de quem pediu a tarefa. Nunca apague nem pule um teste (`.skip`, `.only`) por conta própria.
    - **Funcionalidade nova ou alterada traz os testes dela no mesmo pacote** (regras em "Testes automáticos",
      seção 9).
 6. **Deploy é feito pelo dono do projeto.** Não publique Edge Functions nem rode migrations por conta própria; só quando o dono pedir, e só no dev.
@@ -46,7 +46,7 @@ Na dúvida entre "fazer" e "perguntar", **pergunte**.
   (`src/routes/backoffice.sandbox_.help.lazy.tsx`, tela `/backoffice/sandbox/help`). Ela explica como o app
   funciona e traz o que não está aqui: regras de negócio, integrações, alertas, crons, configuração, secrets e
   etapas de cada parceiro e o roteiro de um ambiente novo.
-- **Se a Ajuda e este arquivo disserem coisas diferentes, pergunte ao Cesar** antes de seguir.
+- **Se a Ajuda e este arquivo disserem coisas diferentes, pergunte a quem pediu a tarefa** antes de seguir.
 - **Ao terminar, atualize a Ajuda** quando a mudança alterar uma regra, uma tela ou uma integração. O texto
   descreve o comportamento atual, sem datas de mudança.
 - **"Como a Superbid chama a Wallet" e o "ver código" do Sandbox dizem sempre a mesma coisa.** Os dois usam
@@ -172,14 +172,14 @@ Edge Functions principais:
   `supabase db push` roda o baseline inteiro (roteiro na Ajuda do Sandbox, "Roteiro de um ambiente
   novo"). Dev e homologação: o baseline NÃO roda, só é registrado
   (`supabase migration repair 20261217210000 --status applied`). Mudança nova no banco: arquivo
-  novo, com data depois do baseline; não editar o baseline. Exceção: quando o Cesar pedir, as
+  novo, com data depois do baseline; não editar o baseline. Exceção: quando o dono do projeto pedir, as
   migrations já aplicadas são incorporadas a ele e os arquivos soltos saem.
 - Toda tabela nova ou recriada declara: RLS ligado, políticas, permissões
   (`revoke all … from anon, authenticated` e depois só o necessário — o Supabase dá permissões
   amplas a tabelas novas por padrão), triggers, chaves estrangeiras e índices.
 - **Coluna nova em tabela que já existe entra na posição certa, nunca no fim.** As colunas de controle (datas e
   usuário: `created_at`, `updated_at`, `created_by`, `updated_by` e equivalentes) ficam sempre por último. Antes
-  de rodar, mostre ao Cesar a ordem final das colunas. O Postgres só acrescenta no fim, então a migration faz,
+  de rodar, mostre a quem pediu a tarefa a ordem final das colunas. O Postgres só acrescenta no fim, então a migration faz,
   numa transação só:
   1. copia os dados para uma tabela temporária;
   2. recria a tabela com as colunas na ordem certa;
@@ -336,7 +336,7 @@ Regras:
 - RPC que pode dar erro de banco previsível (ex.: registro repetido) devolve um código
   (`email_in_use`, `domain_in_use`), nunca a mensagem do Postgres; a tela traduz o código.
 - Perfis do backoffice: `admin`, `manager`, `viewer`. Telas e RPCs administrativas exigem `admin`.
-  Admins: só `cesar.costa@superbid.net` e `joao.freitas@superbid.net` (os demais são `manager`).
+  Admins: só os cadastrados como `admin` em `backoffice_users` (os demais são `manager`).
 - **Pedido de acesso** (`backoffice_access_requests`, migração 20261123100000): tabela só servidor
   (política `Sem_Acesso_Direto`, migração 20261123110000); só a Edge Function `manage-backoffice-users` (service role) lê e grava. Só login **Google**, domínio
   ativo e um pedido pendente por vez. E-mails do pedido/liberação/recusa pela `notification_outbox`.
@@ -443,6 +443,25 @@ Regras:
 - Use os componentes existentes (`Select`, `Input`, `Label`, `SliderCustomizado`, classes
   `inputClass`/`labelClass`) e o design system; nada de estilo novo sem aprovação.
 - Ver o comportamento nos dois temas (claro e escuro) e no celular.
+
+### Informações para o Google (SEO)
+
+- **Toda rota nova para o cliente já nasce com o `head()`**, no arquivo sem `.lazy` (`src/routes/<rota>.tsx`, modelo
+  `produtos.tsx`), porque `createLazyFileRoute` não aceita `head()`. Página pública leva:
+  - `title` e `description` próprios, em português, sem repetir os de outra página;
+  - `og:title` e `og:description` dizendo o mesmo, `og:type` = `website` e `twitter:card` = `summary_large_image`;
+  - `canonical` com o endereço de produção (`https://servicosfinanceiros.sbxos.com/<rota>`), igual em todos os
+    ambientes e sem parâmetros.
+- **Mudou a informação, muda o texto do Google no mesmo pacote.** Ao alterar prazo, parcelas, limite, produto,
+  parceiro, nome ou endereço de página, confira `title`, `description` e `og:*` das rotas que falam disso. O texto só
+  diz o que o site oferece hoje.
+- **Subrota herda o `head()` da rota pai.** `title` e `meta` da subrota substituem os do pai; o `canonical` não: os dois
+  saem na página. Um `canonical` só por página: não ponha outro na subrota de um pai que já tem o dele.
+- **Fora do Google:** tela interna, com dado de cliente ou que depende da visita (`visit_id`) leva `robots` =
+  `noindex, nofollow` (modelo `produtos.ofertas.tsx`). `/backoffice/*` já herda do pai. Não bloqueie essas páginas no
+  `public/robots.txt`: o Google precisa abrir a página para ler o `noindex`. Nunca `noindex` em página pública.
+- Nunca ponha dado de cliente, `visit_id` ou token em `title`, `description`, `og:*` ou `canonical`.
+- `canonical` novo ou alterado entra no "Checklist: todo lugar onde entra um endereço" da Ajuda do Sandbox.
 
 ## 9. Documentação no código
 
