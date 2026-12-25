@@ -28,7 +28,7 @@
  *   banco valida o JWT e restringe o acesso.
  *
  * [EXPORTAR EXCEL]: traz a lista inteira, não só a página da tela: busca pela mesma RPC da lista, em lotes de 200
- * (máximo da RPC), com os mesmos filtros e a mesma permissão. O filtro de status vale para a lista inteira.
+ * (máximo da RPC), com os mesmos filtros (inclusive Período e Situação) e a mesma permissão.
  *
  * =========================================================================
  * ⚙️ DEPENDÊNCIA DE INFRAESTRUTURA (POSTGRESQL RPCs)
@@ -38,7 +38,7 @@
  * -------------------------------------------------------------------------
  * PROCEDURE 1: Listagem Geral de Simulações (BLINDADA SERVER-SIDE)
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION public.get_backoffice_simulations(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_date_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_date_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_search text DEFAULT NULL::text, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[])
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_simulations(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_date_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_date_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_search text DEFAULT NULL::text, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[], p_status text[] DEFAULT NULL::text[])
  *  RETURNS jsonb
  *  LANGUAGE plpgsql
  *  SECURITY DEFINER
@@ -80,6 +80,7 @@
  *       AND (p_date_to IS NULL OR s.created_at <= p_date_to)
  *       AND (p_partner_ids IS NULL OR s.partner_id = ANY(p_partner_ids))
  *       AND (p_product_ids IS NULL OR s.product_id = ANY(p_product_ids))
+ *       AND (p_status IS NULL OR stt.name = ANY(p_status))
  *       AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? s.partner_id::TEXT)
  *       AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? s.product_id::TEXT)
  *     ORDER BY s.created_at DESC
@@ -194,7 +195,8 @@
  * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
  * supabase/migrations/20261217210000_baseline.sql):
  *   get_backoffice_simulations(p_limit int default 50, p_offset int default 0, p_date_from timestamptz default null,
- *     p_date_to timestamptz default null, p_search text default null, p_partner_ids int[] default null, p_product_ids int[] default null) -> jsonb
+ *     p_date_to timestamptz default null, p_search text default null, p_partner_ids int[] default null,
+ *     p_product_ids int[] default null, p_status text[] default null) -> jsonb
  *   simulation_stats(p_from timestamptz default null, p_to timestamptz default null, p_partner_ids bigint[] default null,
  *     p_product_ids int[] default null, p_search text default null, p_status text[] default null)
  *     -> table(total, com_condicoes, leads_enviados, pre_aprovadas, volume)
@@ -207,6 +209,8 @@
  *   evento 'pii_view', quando não há nenhum 'page_view' da pessoa.
  *
  * Histórico:
+ * - 25/12/2026: o filtro Situação passa a ser feito no banco (p_status em get_backoffice_simulations): vale para a lista
+ *   inteira, e não só para a página aberta, e os cartões acompanham a escolha (v109).
  * - 25/12/2026: o filtro Período passa a valer também para a lista e o Excel (p_date_from e p_date_to em
  *   get_backoffice_simulations); no período personalizado, o último dia entra inteiro (v108).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
@@ -224,7 +228,7 @@
  */
 
 import { createLazyFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { RefreshCw, Search, Filter, FileSpreadsheet, ChevronDown, ChevronLeft, ChevronRight, Camera, Printer, Loader2 } from "lucide-react";
 import { DateRange } from "react-day-picker";
 import { useAuth } from "@/integrations/auth/AuthContext";
@@ -391,11 +395,6 @@ function getPeriodDates(range: string, custom?: DateRange) {
 /** Lote do botão Excel: o máximo que a RPC da lista devolve por chamada. */
 const EXPORT_BATCH_SIZE = 200;
 
-/** Filtro de status da tela (na página e no botão Excel). */
-function filterByStatus(list: SimulationRow[], selectedStatus: string[]): SimulationRow[] {
-  return list.filter((r) => selectedStatus.length === 0 || selectedStatus.includes(r.status_types?.name ?? "—"));
-}
-
 /** Tela Simulações: totais, lista com filtros, painel de detalhe, Excel e impressão da ficha. */
 function SimulationsPage() {
   const { backofficeUser } = useAuth();
@@ -466,7 +465,7 @@ function SimulationsPage() {
     const timeoutId = setTimeout(() => { setPage(0); load(0); loadStats(); }, 400);
     return () => clearTimeout(timeoutId);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando os filtros mudam
-  }, [search, selectedPartners, selectedProducts, dateRange, customRange]);
+  }, [search, selectedPartners, selectedProducts, selectedStatus, dateRange, customRange]);
 
   /** Uma parte da lista, com os filtros da tela (usada pela página e pelo botão Excel). */
   const fetchSimulations = (limit: number, offset: number) => {
@@ -478,13 +477,14 @@ function SimulationsPage() {
       p_date_to: p_to,
       p_search: search.trim() || null,
       p_partner_ids: selectedPartners.length > 0 ? selectedPartners.map(Number) : null,
-      p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null
+      p_product_ids: selectedProducts.length > 0 ? selectedProducts.map(Number) : null,
+      p_status: selectedStatus.length > 0 ? selectedStatus : null
     } as RpcArgs<"get_backoffice_simulations">);
   };
 
   /**
    * Busca uma página da lista (50 linhas). Pede 51: se a 51ª vier, existe próxima página.
-   * Período, busca, parceiro e produto são filtrados no banco (RPC get_backoffice_simulations), que também aplica a permissão.
+   * Todos os filtros da tela são aplicados no banco (RPC get_backoffice_simulations), que também confere a permissão.
    * Usuário viewer sem nenhum parceiro ou produto liberado vê a lista vazia, sem ir ao banco.
    * Traz junto os nomes de status_types, para as opções do filtro de status.
    */
@@ -558,9 +558,6 @@ function SimulationsPage() {
     setSelectedStatus((prev) => (prev.includes(status) ? prev.filter((s) => s !== status) : [...prev, status]));
   };
 
-  /** Linhas que aparecem na tela. O filtro de status é local: vale só sobre a página carregada. */
-  const filtered = useMemo(() => filterByStatus(rows, selectedStatus), [rows, selectedStatus]);
-
   /**
    * Abre o painel na hora, com os dados da linha, e depois completa com a RPC get_backoffice_simulation_details.
    * O banco só devolve registro dentro do escopo do usuário e registra quem abriu (ver a nota [LGPD] do cabeçalho).
@@ -592,7 +589,7 @@ function SimulationsPage() {
 
   /**
    * Exporta para Excel a lista inteira, e não só a página da tela: busca em lotes de 200, com os mesmos filtros da lista.
-   * O status é filtrado depois, sobre tudo o que veio. A biblioteca xlsx só é carregada no clique (importação dinâmica).
+   * A biblioteca xlsx só é carregada no clique (importação dinâmica).
    */
   const handleExportExcel = async () => {
     setExporting(true);
@@ -605,7 +602,7 @@ function SimulationsPage() {
         batch.forEach((sim) => all.set(sim.id, sim));
         if (batch.length < EXPORT_BATCH_SIZE) break;
       }
-      const toExport = filterByStatus([...all.values()], selectedStatus);
+      const toExport = [...all.values()];
       if (toExport.length === 0) { toast.error("Não há dados para exportar."); return; }
       const XLSX = await import("xlsx");
       const dataToExport = toExport.map((sim) => {
@@ -785,7 +782,7 @@ function SimulationsPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((r) => {
+              {rows.map((r) => {
                 const created = formatDate(r.created_at);
                 const updated = formatDate(r.updated_at);
                 const statusName = r.status_types?.name ?? "—";
