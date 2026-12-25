@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE DE DEV — estrutura completa do banco Wallet sbX, numa versão única
 --
--- 25/12/2026 (v97): o baseline de homologação (v97, SHA-256 e1d9e9b2...) com as 7 funções de login
+-- 25/12/2026 (v99): o baseline de homologação (v99, SHA-256 76ac4102...) com as 7 funções de login
 -- trocadas pela versão do banco de DEV (login Google, sem SAML): check_user_role, current_backoffice_actor,
 -- current_screening_actor, get_backoffice_session, get_screening_session, is_current_user_backoffice e
 -- is_current_user_backoffice_admin, e o comentário de current_screening_actor e get_screening_session.
@@ -1572,7 +1572,7 @@ begin
         case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
       ) g
   ),
-  -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) não entra no relatório
+  -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) fica fora dos grupos: só no gráfico dele (card_days)
   product_groups as (
     select t.id as product_id, t.name, x.grp
       from (values (2, 'vehicles'), (3, 'vehicles'), (4, 'vehicles'), (5, 'vehicles'),
@@ -1603,6 +1603,19 @@ begin
      where exists (select 1 from public.visit_orchestrator_configs k where k.visit_update_id = u.id)
        and (v_partners is null or v_partners ? '*' or v_partners ? u.partner_id::text)
        and (v_products is null or v_products ? '*' or v_products ? g.product_id::text)
+  ),
+  -- Consultas de Cartão de Crédito (8) por dia, com a mesma regra de consults
+  card_days as (
+    select b.day, count(*) as n
+      from visit_base b
+      join public.visit_updates u on u.visit_id = b.id and u.action in ('CONSULT', 'SIMULATE', 'REDIRECT')
+     where coalesce(u.product_id, (
+             select c.product_id from public.visit_offers o join public.category_types c on c.id = o.category_id
+              where o.visit_update_id = u.id and o.visit_id = u.visit_id and c.product_id is not null limit 1)) = 8
+       and exists (select 1 from public.visit_orchestrator_configs k where k.visit_update_id = u.id)
+       and (v_partners is null or v_partners ? '*' or v_partners ? u.partner_id::text)
+       and (v_products is null or v_products ? '*' or v_products ? '8')
+     group by b.day
   ),
   -- Páginas de cada visita do mês: as visitas a páginas e as páginas de produto (consultas, de qualquer produto)
   month_pages as (
@@ -1681,10 +1694,11 @@ begin
     'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) || coalesce(t.n, c_none) order by g.product_id)
                             from product_groups g left join counts t on t.product_id = g.product_id and t.bar_start is null
                            where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
-    -- cada barra: consultas por grupo (gráfico) e a contagem por produto (tabelas)
+    -- cada barra: consultas por grupo e de cartão (gráficos) e a contagem por produto (tabelas)
     'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
         'by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
                  select t.grp, sum((t.n ->> 'consults')::integer) as n from counts t where t.bar_start = b.bar_start group by t.grp) x),
+        'card', (select coalesce(sum(d.n), 0) from card_days d where d.day between b.bar_start and b.bar_end),
         'products', (select coalesce(jsonb_agg(jsonb_build_object('id', t.product_id) || t.n order by t.product_id), '[]'::jsonb)
                        from counts t where t.bar_start = b.bar_start)
       ) order by b.bar_start) from bars b)

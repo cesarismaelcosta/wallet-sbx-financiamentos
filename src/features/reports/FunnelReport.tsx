@@ -15,12 +15,13 @@
  *  3. Consultas por dia, semana ou mês. Botões: Todos (barra dividida pelos grupos) ou um grupo (dividida pelos produtos dele).
  *  4. Uma tabela por grupo: uma linha por dia, semana ou mês com consulta, os passos do grupo, a linha Total e
  *     os mesmos botões de produto, que valem só para a tabela.
+ *  5. Consultas Cartão: consultas de Cartão de Crédito por dia, semana ou mês, numa cor só.
  * A consulta conta uma vez, mesmo com várias simulações; conta na data da visita. Todo percentual dos grupos é sobre
- * as consultas, porque o Car Equity pode ir direto para a proposta. Cartão de Crédito não entra.
+ * as consultas, porque o Car Equity pode ir direto para a proposta. Cartão de Crédito só entra no 5.
  * Usuário = cliente com login; as visitas sem login aparecem à parte. Só contagens: nenhum dado pessoal.
  * Origem: Superbid = UTM ou endereço de entrada da Superbid (a UTM se mantém no login); Nossa página = todo o resto.
  * Páginas por visita: páginas abertas (visitas e páginas de produto), sem contar as novas simulações na mesma página.
- * Mês escolhido: 1 e 2 são sempre o total dele. Período: muda só 3 e 4, igual ao de Publicações
+ * Mês escolhido: 1 e 2 são sempre o total dele. Período: muda só 3, 4 e 5, igual ao de Publicações
  * (Dia = o mês; Semana = 30 semanas; Mês = 24 meses).
  *
  * ============================================================================
@@ -71,7 +72,7 @@
  *         case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
  *       ) g
  *   ),
- *   -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) não entra no relatório
+ *   -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) fica fora dos grupos: só no gráfico dele (card_days)
  *   product_groups as (
  *     select t.id as product_id, t.name, x.grp
  *       from (values (2, 'vehicles'), (3, 'vehicles'), (4, 'vehicles'), (5, 'vehicles'),
@@ -102,6 +103,19 @@
  *      where exists (select 1 from public.visit_orchestrator_configs k where k.visit_update_id = u.id)
  *        and (v_partners is null or v_partners ? '*' or v_partners ? u.partner_id::text)
  *        and (v_products is null or v_products ? '*' or v_products ? g.product_id::text)
+ *   ),
+ *   -- Consultas de Cartão de Crédito (8) por dia, com a mesma regra de consults
+ *   card_days as (
+ *     select b.day, count(*) as n
+ *       from visit_base b
+ *       join public.visit_updates u on u.visit_id = b.id and u.action in ('CONSULT', 'SIMULATE', 'REDIRECT')
+ *      where coalesce(u.product_id, (
+ *              select c.product_id from public.visit_offers o join public.category_types c on c.id = o.category_id
+ *               where o.visit_update_id = u.id and o.visit_id = u.visit_id and c.product_id is not null limit 1)) = 8
+ *        and exists (select 1 from public.visit_orchestrator_configs k where k.visit_update_id = u.id)
+ *        and (v_partners is null or v_partners ? '*' or v_partners ? u.partner_id::text)
+ *        and (v_products is null or v_products ? '*' or v_products ? '8')
+ *      group by b.day
  *   ),
  *   -- Páginas de cada visita do mês: as visitas a páginas e as páginas de produto (consultas, de qualquer produto)
  *   month_pages as (
@@ -180,10 +194,11 @@
  *     'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) || coalesce(t.n, c_none) order by g.product_id)
  *                             from product_groups g left join counts t on t.product_id = g.product_id and t.bar_start is null
  *                            where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
- *     -- cada barra: consultas por grupo (gráfico) e a contagem por produto (tabelas)
+ *     -- cada barra: consultas por grupo e de cartão (gráficos) e a contagem por produto (tabelas)
  *     'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
  *         'by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
  *                  select t.grp, sum((t.n ->> 'consults')::integer) as n from counts t where t.bar_start = b.bar_start group by t.grp) x),
+ *         'card', (select coalesce(sum(d.n), 0) from card_days d where d.day between b.bar_start and b.bar_end),
  *         'products', (select coalesce(jsonb_agg(jsonb_build_object('id', t.product_id) || t.n order by t.product_id), '[]'::jsonb)
  *                        from counts t where t.bar_start = b.bar_start)
  *       ) order by b.bar_start) from bars b)
@@ -222,7 +237,7 @@ type ReportData = {
   consults: Consults;
   consults_by: Partial<Record<GroupKey, Consults>>;
   products: Product[];
-  bars: { start: string; end: string; by: Partial<Record<GroupKey, number>>; products: (Counts & { id: number })[] }[];
+  bars: { start: string; end: string; by: Partial<Record<GroupKey, number>>; card: number; products: (Counts & { id: number })[] }[];
 };
 
 /** `showAll`: mostra todos os produtos do grupo; sem ele, só os que tiveram consulta. */
@@ -249,6 +264,7 @@ const SMALL_TOGGLE = "h-9 min-w-0 gap-1 rounded-none border-l border-border px-2
 const PRODUCT_COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-2))", "hsl(var(--chart-5))"];
 /** Escolha única em Visitas e no gráfico. */
 const GROUP_OPTIONS: { key: GroupKey | "all"; label: string }[] = [{ key: "all", label: "Todos" }, ...GROUPS.map(({ key, label }) => ({ key, label }))];
+const CARD_SERIES = [{ key: "card", label: "Cartão de Crédito", color: "hsl(var(--chart-1))" }];
 const NO_CONSULTS: Consults = { total: 0, visits: 0, users: 0, pages: 0 };
 const VISIT_COLOR = "hsl(var(--chart-2))";
 
@@ -473,6 +489,7 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
     ]));
     return { start: b.start, end: b.end, by, total: Object.values(by).reduce((a, n) => a + n, 0) };
   });
+  const cardBars = (data?.bars ?? []).map((b) => ({ start: b.start, end: b.end, by: { card: b.card }, total: b.card }));
   const chartLabel = chartGroup === "all" ? "" : ` · ${GROUPS.find((g) => g.key === chartGroup)?.label ?? ""}`;
   const refMonth = data ? monthLabel(data.month) : "";
   const range = report?.period === "month" ? `até 24 meses, terminando em ${refMonth}` : report?.period === "week" ? `até 30 semanas, terminando em ${refMonth}` : refMonth;
@@ -552,6 +569,10 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
           {GROUPS.map((g) => (
             <GroupTable key={g.key} group={g} products={productsOf(g.key)} bars={data.bars} period={report.period} range={range} />
           ))}
+          <ChartPanel
+            title={`Consultas Cartão · ${range}${originLabel}`} hint="Cada consulta conta uma vez, mesmo com várias simulações."
+            empty="Nenhuma consulta no período." bars={cardBars} categories={CARD_SERIES} period={report.period}
+          />
         </div>
       )}
     </ReportFrame>
