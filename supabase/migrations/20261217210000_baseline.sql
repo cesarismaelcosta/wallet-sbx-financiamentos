@@ -9,8 +9,10 @@
 -- comentários ficam na versão de homologação). NUNCA rodar em homologação ou produção.
 -- 25/12/2026: 15 funções do Screening (12 RPCs de tela, current_screening_actor e as duas do e-mail diário)
 -- ficam só com postgres e authenticated; handle_updated_at (função de gatilho) só com postgres.
+-- 25/12/2026: apagada log_simulation_status_change (função de gatilho sem lógica e sem gatilho; o histórico de
+-- status fica em simulation_updates).
 --
--- O que tem: tudo do schema public (43 tabelas, 124 funções, 43 políticas de RLS,
+-- O que tem: tudo do schema public (43 tabelas, 123 funções, 43 políticas de RLS,
 -- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening pelo Google (versão de DEV).
 -- O que NÃO tem: dados (supabase/seed.sql e supabase/seed_municipalities.sql), senhas, Secrets, Vault,
@@ -3731,20 +3733,6 @@ $$;
 
 
 ALTER FUNCTION "public"."log_pii_view"("p_record_type" "text", "p_record_id" "uuid") OWNER TO "postgres";
-
-
-CREATE OR REPLACE FUNCTION "public"."log_simulation_status_change"() RETURNS "trigger"
-    LANGUAGE "plpgsql"
-    SET "search_path" TO 'public', 'pg_temp'
-    AS $$
-BEGIN
-    -- Lógica interna de trigger de auditoria de simulação
-    RETURN NEW;
-END;
-$$;
-
-
-ALTER FUNCTION "public"."log_simulation_status_change"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."mark_screening_digest_sent"(p_targets jsonb, p_sent_at timestamp with time zone)
@@ -9190,12 +9178,6 @@ REVOKE ALL ON FUNCTION "public"."log_backoffice_user_change"() FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "public"."log_pii_view"("p_record_type" "text", "p_record_id" "uuid") FROM PUBLIC;
-
-
-
-REVOKE ALL ON FUNCTION "public"."log_simulation_status_change"() FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."log_simulation_status_change"() TO "authenticated";
-GRANT ALL ON FUNCTION "public"."log_simulation_status_change"() TO "service_role";
 
 
 
