@@ -1,3 +1,15 @@
+/**
+ * @fileoverview E-mail ao cliente com o resultado da simulação de parcelamento no cartão
+ * @path supabase/functions/financial-gateway/credit-card-notifications.ts
+ *
+ * Monta só o HTML e a lista de imagens; não envia. credit-card-service.ts chama quando a simulação traz parcelas e o
+ * e-mail entra na fila (`notification_outbox`), de onde sai pelo dispatcher.
+ * Textos que vêm do cliente e da Superbid passam por `escapeHtml`. O botão da oferta vem de email-offer-button.ts.
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
+ */
+
 import {
   Consultation,
   SimulationPayload,

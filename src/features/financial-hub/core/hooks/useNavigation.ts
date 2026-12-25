@@ -1,3 +1,17 @@
+/**
+ * @fileoverview useNavigation — saída do hub para o parceiro ou para o WhatsApp, com registro
+ * @path src/features/financial-hub/core/hooks/useNavigation.ts
+ *
+ * Registra o clique no orquestrador e só depois abre o endereço: se o registro falhar, o cliente não sai da página.
+ * `NAVIGATION_INTENTS` diz a ação gravada e onde abrir: página do parceiro na mesma aba, WhatsApp em aba nova.
+ * Com a sessão vencida, vai para o endereço de login que o servidor devolver; os outros erros voltam para quem chamou.
+ *
+ * Usado por: ButtonWhatsApp (WhatsApp, em todas as jornadas) e Step1PartnersPanel (Seguro Auto, página do parceiro).
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
+ */
+
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
 import { callOrchestrator, GatewayErrorResponse } from "@/features/financial-hub/core/services/gateway";
 import { useState } from "react";

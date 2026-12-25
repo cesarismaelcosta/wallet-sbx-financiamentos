@@ -1,6 +1,6 @@
 /**
  * @fileoverview Componente de apresentação: CardOfferV (Vertical)
- * @path src/features/financial-hub/components/shared/renderers/CardOfferV.tsx
+ * @path src/features/financial-hub/components/shared/renderes/CardOfferV.tsx
  * @version 2.1.0
  *
  * Galeria de fotos: `@/components/PhotoCarousel` (deslizar, setas, teclado, arrastar).
@@ -26,6 +26,9 @@
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import React, { useState, useRef, useMemo, useEffect } from "react";

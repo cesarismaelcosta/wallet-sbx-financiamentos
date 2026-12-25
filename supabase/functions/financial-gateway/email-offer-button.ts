@@ -1,5 +1,5 @@
 /**
- * Botão "Consultar oferta" dos e-mails de simulação (imóveis, veículos e cartão).
+ * @fileoverview Botão "Consultar oferta" dos e-mails de simulação (imóveis, veículos e cartão).
  * @path supabase/functions/financial-gateway/email-offer-button.ts
  *
  * Leva o cliente à página da oferta no site da Superbid. Branco com borda preta;
@@ -8,6 +8,9 @@
  *
  * Uso: inclua `OFFER_BUTTON_CSS` dentro de um <style> no <head> do e-mail e
  * `renderOfferButton(payload.offer)` onde o botão deve aparecer.
+ *
+ * Histórico:
+ * - 25/12/2026: @fileoverview no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 /** Campos da oferta usados no link (payload.offer). */

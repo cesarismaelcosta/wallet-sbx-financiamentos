@@ -1,5 +1,6 @@
 /**
  * @fileoverview Serviço: Gerenciador Híbrido de Sessão (session.ts)
+ * @path src/services/session.ts
  * @description Centraliza a estratégia de armazenamento e injeção de tokens.
  * Implementa o padrão "Híbrido Consciente" para garantir segurança máxima em produção
  * e fluidez no desenvolvimento local/Lovable, operando estritamente sob o princípio
@@ -11,6 +12,12 @@
  * 3. DX (DEV): Gerencia o token e preferências em sessionStorage para suportar reloads (F5/HMR) sem deslogar.
  * 4. Sincronia: Persiste metadados temporários (Clock Drift e Preferência de Ambiente) estritamente no sessionStorage da aba.
  * 5. Upstream Config: Resolve e isola a definição do ambiente alvo (Staging/Prod da Superbid).
+ *
+ * Usado por: login do cliente, gate, produtos, ofertas, sbxpay, sandbox, Screening, gateway.ts e os serviços auth, event,
+ * exchange, offer e systemNotification.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 // =========================================================================
@@ -189,4 +196,3 @@ export const hasSbxEnvironmentPreference = (): boolean => {
   if (typeof window === "undefined") return false; // Proteção contra SSR
   return !!sessionStorage.getItem("sbx_env_pref");
 };
-

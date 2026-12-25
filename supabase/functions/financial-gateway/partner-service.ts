@@ -1,10 +1,20 @@
 /**
+ * @fileoverview Simulação por parceiro comercial, calculada por tabela de fatores — hoje sem uso
+ * @path supabase/functions/financial-gateway/partner-service.ts
+ *
  * =========================================================================
  * MOTOR DE CÁLCULO: SIMULAÇÃO DE CONDIÇÕES COMERCIAIS
  * =========================================================================
  * @module processSimulationPartner
  * @description Centraliza o pipeline de validação de fatores e simulação de parcelamento
  * para parceiros comerciais, encapsulando o resultado no formato esperado pelo simulation-handler.
+ *
+ * A parcela é o valor financiado vezes o fator do prazo (`payment_factors`, das regras do orquestrador). Prazo sem fator:
+ * responde que não está disponível. Com resultado, monta os e-mails do cliente e do parceiro (partner-notifications.ts).
+ * Nenhum parceiro em simulation-handler.ts chama este arquivo: lá só há cartão, Fandi e FlowCredi.
+ *
+ * Histórico:
+ * - 25/12/2026: nome, caminho e explicação no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { 

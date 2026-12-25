@@ -1,7 +1,7 @@
 /**
  * @fileoverview Componente: BaseWizardLayout (Casca Estrutural do Wizard de Simulação)
- * @module features/financial-hub/components/shared
- * @path src/features/financial-hub/components/shared/BaseWizardLayout.tsx
+ * @module features/financial-hub/components/layout
+ * @path src/features/financial-hub/components/layout/BaseWizardLayout.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: ZERO-TRUST, ANTI-LAYOUT-SHIFT & NEUTRAL PURITY
@@ -25,6 +25,12 @@
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @version 9.2.0 (Neutral Purity & Anti-CLS Wizard Scaffolding)
+ *
+ * Mostra o painel da oferta de um lado e a etapa atual da jornada (WizardEngine) do outro.
+ * Usado por: as 7 telas de jornada: cartão, simulação, veículos, imóveis, auto-equity, home-equity e seguro auto.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import React from "react";

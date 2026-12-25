@@ -1,6 +1,12 @@
 /**
  * @fileoverview Manifest da Jornada de Cartão
- * @path src/components/cartao/card.manifest.ts
+ * @path src/features/financial-hub/components/products/financial/card/card.manifest.ts
+ *
+ * Diz quais são as etapas da jornada de Cartão e a proporção das colunas. Só tem uma etapa: Step1Simulation.
+ * Usado por: src/routes/parcelamento.cartao.lazy.tsx.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { WizardManifest } from "@/features/financial-hub/components/shared/manifest.types";

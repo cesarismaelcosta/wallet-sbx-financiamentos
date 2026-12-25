@@ -1,6 +1,6 @@
 /**
  * @fileoverview Componente de esqueleto: CardOfferVSkeleton
- * @path src/features/financial-hub/components/shared/renderers/CardOfferVSkeleton.tsx
+ * @path src/features/financial-hub/components/shared/renderes/CardOfferVSkeleton.tsx
  * @description Replica exatamente a estrutura visual do CardOfferV em modo "fantasma" (pulse)
  * para eliminar saltos visuais durante o carregamento de prateleiras.
  *
@@ -21,13 +21,15 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 export function CardOfferVSkeleton() {
   return (
     <div className="rounded-none border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden shadow-xs flex flex-col justify-between animate-pulse">
       <div className="flex flex-col h-full">
-
         {/* ÁREA DE MÍDIA FANTASMA */}
         <div className="relative h-44 w-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 rounded-none">
           <div className="absolute bottom-2 left-2 bg-neutral-400/25 h-5 w-20 rounded-none"></div>
@@ -39,7 +41,6 @@ export function CardOfferVSkeleton() {
         {/* METADADOS FANTASMAS */}
         <div className="p-4 flex flex-col flex-grow justify-between space-y-3">
           <div className="space-y-3">
-
             {/* TAG DE MODALIDADE + LINK FANTASMA */}
             <div className="flex items-center justify-between w-full">
               <div className="h-5 w-28 bg-neutral-100 dark:bg-neutral-800 rounded-none border border-neutral-200 dark:border-neutral-700"></div>

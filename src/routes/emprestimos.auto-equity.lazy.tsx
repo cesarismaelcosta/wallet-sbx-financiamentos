@@ -1,6 +1,6 @@
 /**
  * @fileoverview Rota: /emprestimos/auto-equity
- * @path src/routes/emprestimos/auto-equity.lazy.tsx
+ * @path src/routes/emprestimos.auto-equity.lazy.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: STATELESS WIZARD & DATA INJECTION
@@ -11,7 +11,7 @@
  * 
  * [MECÂNICA ARQUITETURAL]:
  * 1. {Global State Hydration}: Consome `simData` hidratado pelo Guardião 
- *    Pai (`financiamentos.lazy.tsx`), garantindo zero roundtrips na API local.
+ *    Pai (`emprestimos.lazy.tsx`), garantindo zero roundtrips na API local.
  * 2. {Engine Ignition}: Envolve o contexto no `WizardProvider` injetando
  *    `initialData` como base imutável da jornada.
  * 3. {Dynamic Rendering}: Utiliza o `BaseWizardLayout` pareado com o 
@@ -29,6 +29,9 @@
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e da rota pai corrigidos no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { createLazyFileRoute } from "@tanstack/react-router";

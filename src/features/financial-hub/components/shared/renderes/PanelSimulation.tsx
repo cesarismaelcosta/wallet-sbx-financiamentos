@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente Unificado: PanelSimulation (Shared Renderer Backoffice)
+ * @path src/features/financial-hub/components/shared/renderes/PanelSimulation.tsx
  * @description Exibe as condições da simulação adaptando-se para oferta única ou múltiplas opções.
  * 
  * =========================================================================
@@ -11,6 +12,11 @@
  * 2. Neutral Purity: Extinção de cores da marca (`text-purple-600`, `bg-purple-50`).
  *    Uso restrito da paleta `neutral-900` para destaque e `neutral-500` base.
  * =========================================================================
+ *
+ * Usado por: Auditoria e Simulações do backoffice. Em Simulações, a FlowCredi usa o PanelFlowcredi no lugar deste.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { Building2 } from "lucide-react";

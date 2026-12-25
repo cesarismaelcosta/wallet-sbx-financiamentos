@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: SliderCustomizado
+ * @path src/features/financial-hub/components/shared/SliderCustomizado.tsx
  * * PROPÓSITO:
  * Slider de alta performance para formulários de simulação.
  * * FIX:
@@ -13,6 +14,12 @@
  * apenas no controle de percentual, ex: "Entrada") aparece como um badge
  * flutuante em gradiente azul acima do manípulo, só enquanto o usuário está
  * arrastando o slider — some ao soltar.
+ *
+ * Usado por: etapas de simulação de imóveis, simulação, veículos, auto-equity e home-equity, e pelo BankLogoEditor
+ * do backoffice.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { useState } from "react";
@@ -30,18 +37,17 @@ interface SliderCustomizadoProps {
   active?: boolean;
 }
 
-export const SliderCustomizado = ({ 
-  value, 
-  onValueChange, 
+export const SliderCustomizado = ({
+  value,
+  onValueChange,
   onValueCommit, // Novo evento para persistência final
-  min, 
-  max, 
-  step, 
+  min,
+  max,
+  step,
   isCurrency = false,
   disabled = false,
   active = false, // Controle externo: força a exibição do badge (ex: input em foco)
 }: SliderCustomizadoProps) => {
-  
   // SEGURANÇA: Garantimos que o valor seja tratado como 0 se for undefined/null
   const safeValue = value ?? 0;
   const [isDragging, setIsDragging] = useState(false);
@@ -78,9 +84,7 @@ export const SliderCustomizado = ({
       <SliderPrimitive.Track className="relative h-2 w-full grow overflow-hidden rounded-full bg-secondary">
         <SliderPrimitive.Range className="absolute h-full fill-gradient" />
       </SliderPrimitive.Track>
-      <SliderPrimitive.Thumb
-        className="relative block h-5 w-5 rounded-full border-2 border-transparent border-gradient bg-background shadow-sm ring-offset-background transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-110 disabled:pointer-events-none disabled:opacity-50"
-      >
+      <SliderPrimitive.Thumb className="relative block h-5 w-5 rounded-full border-2 border-transparent border-gradient bg-background shadow-sm ring-offset-background transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-110 disabled:pointer-events-none disabled:opacity-50">
         {showBadge && (
           <span
             className={`pointer-events-none absolute bottom-full mb-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full fill-gradient px-2 py-0.5 text-[10px] font-bold shadow-sm transition-opacity duration-150 ${

@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: HowItWorks (Seguro Auto)
+ * @path src/features/financial-hub/components/products/insurance/auto/HowItWorks.tsx
  * @description Guia Rápido Profissional com Fundo Preto Institucional (#1D1D1B) e Zero-Radius.
  * 
  * =========================================================================
@@ -10,6 +11,11 @@
  *    cartões e container interno em `bg-neutral-900 dark:bg-neutral-100` e bordas em `border-white/20 dark:border-neutral-900/20`.
  * 3. {SBX Typography}: Títulos e Abas monoespaçados, uppercase e espaçados (tracking), 
  *    com ícones/bullets mutados (neutral-400) e descrições em branco puro para leitura fluida.
+ *
+ * Usado por: src/routes/seguros.auto.lazy.tsx.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { useState } from 'react';

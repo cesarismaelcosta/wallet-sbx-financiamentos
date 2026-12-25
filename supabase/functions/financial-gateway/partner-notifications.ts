@@ -1,3 +1,15 @@
+/**
+ * @fileoverview E-mails da simulação por parceiro comercial (cliente e mesa de crédito) — hoje sem uso
+ * @path supabase/functions/financial-gateway/partner-notifications.ts
+ *
+ * Dois e-mails: um para o cliente, com a condição simulada, e outro para a mesa de crédito do parceiro, com os dados do
+ * cliente para contato. Monta só o HTML e a lista de imagens; não envia.
+ * Só partner-service.ts usa este arquivo, e ele ainda não é chamado por nenhum parceiro em simulation-handler.ts.
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
+ */
+
 import { 
   Consultation,  
   SimulationPayload,

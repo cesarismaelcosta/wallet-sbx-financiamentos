@@ -1,6 +1,6 @@
 /**
- * @fileoverview Componente: HowItWorks (Jornada Simulação / Partners)
- * @path src/components/simulacao/HowItWorks.tsx
+ * @fileoverview Componente: HowItWorks (Financiamento de Veículos)
+ * @path src/features/financial-hub/components/products/financial/veiculos/HowItWorks.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: ZERO-RADIUS, CLEAN ICONS & WHITE HIGHLIGHTS
@@ -13,6 +13,12 @@
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ *
+ * Mostra os 3 passos do financiamento: simule, negocie e pague.
+ * Usado por: src/routes/financiamentos.veiculos.lazy.tsx.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho e nome da jornada corrigidos no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { Sparkles, MessageCircle, ShieldCheck } from "lucide-react";

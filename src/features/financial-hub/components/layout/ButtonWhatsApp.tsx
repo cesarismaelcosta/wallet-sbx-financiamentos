@@ -1,7 +1,7 @@
 /**
  * @fileoverview Componente: ButtonWhatsApp (Disparador Transacional WhatsApp)
- * @module features/financial-hub/components/shared
- * @path src/features/financial-hub/components/shared/ButtonWhatsApp.tsx
+ * @module features/financial-hub/components/layout
+ * @path src/features/financial-hub/components/layout/ButtonWhatsApp.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: COMPLIANCE, MESSAGING & NEUTRAL PURITY
@@ -28,6 +28,12 @@
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @version 9.3.0 (Clean Icon & Neutral Purity)
+ *
+ * Usado por: tela de confirmação de simulação, veículos, imóveis, auto-equity e home-equity, e painel de seguradoras
+ * do Seguro Auto. O clique passa pelo useNavigation.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import React from "react";

@@ -1,6 +1,6 @@
 /**
- * @fileoverview Componente: Step2Confirm (Simulação / Partners)
- * @path src/components/simulacao/steps/Step2Confirm.tsx
+ * @fileoverview Componente: Step2Confirm (Financiamento de Veículos)
+ * @path src/features/financial-hub/components/products/financial/veiculos/steps/Step2Confirm.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO: ZERO-RADIUS GOVERNANCE & ARCHITECTURAL MECHANICS
@@ -20,6 +20,13 @@
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ *
+ * São dois resultados na tela: pré-aprovado (status PRE_APROVADO) mostra entrada, parcelas, taxa e o botão de WhatsApp;
+ * qualquer outro status mostra a tela de recusa. Para PJ o texto fala em referência de preço.
+ * Usado por: veiculos.manifest.ts.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho e nome da jornada corrigidos no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";

@@ -1,6 +1,6 @@
 /**
  * @fileoverview Componente: WalletLogo
- * @path src/components/common/WalletLogo.tsx
+ * @path src/components/brand/WalletLogo.tsx
  * 
  * =========================================================================
  * 🤖 ESPECIFICAÇÃO DO COMPONENTE: BRANDING GLOBAL
@@ -25,6 +25,11 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ *
+ * Usado por: PanelHeader, login do cliente (accounts.signin), home de produtos, backoffice, sandbox e Screening.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { Link } from "@tanstack/react-router";

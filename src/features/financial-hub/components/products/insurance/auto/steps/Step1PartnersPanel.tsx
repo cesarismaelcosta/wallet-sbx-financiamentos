@@ -1,6 +1,6 @@
 /**
  * @fileoverview Painel de parceiros (Step 1 - Seguros Auto).
- * @path src/features/financial-hub/components/products/seguros/steps/Step1PartnersPanel.tsx
+ * @path src/features/financial-hub/components/products/insurance/auto/steps/Step1PartnersPanel.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO: ZERO-RADIUS GOVERNANCE & ARCHITECTURAL MECHANICS
@@ -13,6 +13,13 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
+ *
+ * Etapa única da jornada: mostra as seguradoras, pede os consentimentos obrigatórios e leva à página do parceiro
+ * (urlRedirect da configuração do produto). Também tem o botão de WhatsApp.
+ * Usado por: seguro-auto.manifest.ts.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";

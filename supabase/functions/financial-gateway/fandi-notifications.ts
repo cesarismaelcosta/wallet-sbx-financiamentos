@@ -1,3 +1,16 @@
+/**
+ * @fileoverview E-mail ao cliente com o financiamento de veículo pré-aprovado pela Fandi
+ * @path supabase/functions/financial-gateway/fandi-notifications.ts
+ *
+ * Monta só o HTML e a lista de imagens; não envia. fandi-service.ts chama só quando a simulação fica Pré-aprovada, e o
+ * e-mail entra na fila (`notification_outbox`), de onde sai pelo dispatcher.
+ * Com WhatsApp configurado no produto, mostra os botões do WhatsApp e da oferta; sem ele, só o da oferta.
+ * Os dados do cliente, do evento e do lote passam por `escapeHtml`.
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
+ */
+
 import { 
   Consultation,  
   SimulationPayload,

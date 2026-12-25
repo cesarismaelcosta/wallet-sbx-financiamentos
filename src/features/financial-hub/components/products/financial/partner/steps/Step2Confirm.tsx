@@ -1,10 +1,18 @@
 /**
  * @fileoverview Componente: Step2Confirm
+ * @path src/features/financial-hub/components/products/financial/partner/steps/Step2Confirm.tsx
  * * PROPÓSITO:
  * Exibir o resultado final da simulação (aprovado/recusado/análise).
  * Atua como o segundo e último passo da jornada de Partner.
  * * INTEGRAÇÃO:
  * - Consome o estado final do `WizardProvider`.
+ *
+ * São dois resultados na tela: com condições (status COM_CONDICOES) mostra entrada, parcelas, taxa e o botão de
+ * WhatsApp; qualquer outro status mostra "Nenhuma oferta disponível" e o botão de simular novamente.
+ * Usado por: simulacao.manifest.ts.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";

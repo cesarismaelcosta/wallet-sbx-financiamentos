@@ -1,6 +1,6 @@
 /**
  * @fileoverview Step: Simulação (Veículos)
- * @path src/components/veiculos/steps/Step1Simulation.tsx
+ * @path src/features/financial-hub/components/products/financial/veiculos/steps/Step1Simulation.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO: ZERO-RADIUS GOVERNANCE & ARCHITECTURAL MECHANICS
@@ -18,6 +18,13 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
+ *
+ * Etapa 1: o cliente escolhe o valor do lance, a entrada e as parcelas dentro das regras do produto e aceita os
+ * consentimentos obrigatórios. Com a resposta da simulação, segue para a etapa 2.
+ * Usado por: veiculos.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { useState, useEffect, useRef, useMemo } from "react";

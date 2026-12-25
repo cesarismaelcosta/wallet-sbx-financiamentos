@@ -1,6 +1,6 @@
 /**
  * @fileoverview Rota: /financiamentos/veiculos
- * @path src/routes/financiamentos/veiculos.lazy.tsx
+ * @path src/routes/financiamentos.veiculos.lazy.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: STATELESS WIZARD & DATA INJECTION
@@ -27,6 +27,9 @@
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { createLazyFileRoute } from "@tanstack/react-router";

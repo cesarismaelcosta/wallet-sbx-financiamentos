@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: PanelVisit (Shared Renderer para Backoffice)
+ * @path src/features/financial-hub/components/shared/renderes/PanelVisit.tsx
  * @description Exibe os dados de origem, rastreamento UTM, IP e device da visita.
  * 
  * =========================================================================
@@ -13,6 +14,11 @@
  *    `grid grid-cols-2` com rótulos em micro-tipografia (`text-[10px] uppercase`), 
  *    maximizando a escaneabilidade técnica da auditoria.
  * =========================================================================
+ *
+ * Usado por: Consultas e Simulações do backoffice.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { Calendar as CalendarIcon } from "lucide-react";

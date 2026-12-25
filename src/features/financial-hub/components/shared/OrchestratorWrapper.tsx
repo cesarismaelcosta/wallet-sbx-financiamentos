@@ -1,6 +1,6 @@
 /**
  * @fileoverview Wrapper de Hidratação do Orquestrador
- * @path src/components/common/OrchestratorWrapper.tsx
+ * @path src/features/financial-hub/components/shared/OrchestratorWrapper.tsx
  * * RESPONSABILIDADE DESTE COMPONENTE:
  * 1. Gerenciar o estado de hidratação (Loading/Error/Success).
  * 2. Repassar o payload resolvido pelo Orchestrator para os filhos (Wizard).
@@ -8,6 +8,11 @@
  * [ATUALIZAÇÃO DE DESIGN SYSTEM]:
  * - Neutral Purity & Zero-Radius: Lógica de injeção de CSS customizado 
  *   (--brand-primary via `theme`) removida. O branding visual customizado não é mais suportado.
+ *
+ * Usado por: FinancialHubLayout. Busca os dados com useOrchestratorHydration.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import React, { useMemo } from "react";

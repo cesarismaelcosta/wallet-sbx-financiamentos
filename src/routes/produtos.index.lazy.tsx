@@ -1,6 +1,6 @@
 /**
  * @fileoverview 🏠 Componente: ProdutosHome (Rota: /produtos/)
- * @path src/routes/produtos/index.tsx
+ * @path src/routes/produtos.index.lazy.tsx
  * @description Ponto de entrada principal do ambiente de homologação e testes do Financial Hub.
  * Gerencia a listagem de jornadas de produtos, o roteamento inteligente e a pureza visual neutra (SBX DS).
  *
@@ -65,6 +65,12 @@
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @author Claude
+ *
+ * É a home de produtos do cliente, a primeira tela do Financial Hub.
+ * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import React, { useState, useEffect, useContext, useRef } from "react";

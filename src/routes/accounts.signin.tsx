@@ -1,7 +1,7 @@
 /**
  * @fileoverview Rota e Validador de Contrato: /accounts/signin
  * @module routes/accounts
- * @path src/routes/accounts/signin.tsx
+ * @path src/routes/accounts.signin.tsx
  *
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: ZERO-TRUST SEARCH VALIDATION & AUTH ROUTE
@@ -23,6 +23,11 @@
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @version 9.3.0 (Zero-Trust Search Validator & Handoff Token Contract)
+ *
+ * Aqui só se conferem os parâmetros da URL; a tela de login está em src/routes/accounts.signin.lazy.tsx.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { createFileRoute } from "@tanstack/react-router";

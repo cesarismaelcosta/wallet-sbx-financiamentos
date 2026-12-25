@@ -1,5 +1,6 @@
 /**
- * @file logger.ts
+ * @fileoverview Log das Edge Functions — debugLog e logError
+ * @path supabase/functions/_shared/logger.ts
  * @description Utilitário de log centralizado para padronização de saídas em produção e desenvolvimento.
  * Implementa mascaramento de dados sensíveis (PII) e rastreamento automático de chamadas de forma case-insensitive.
  *
@@ -7,6 +8,11 @@
  *   e segredos (mesma lista de `_shared/strip-secrets.ts`: chaves, tokens, URL de callback assinada).
  * - `logError`: SEMPRE loga (erro precisa de rastro), mas só contexto, código e mensagem curta do
  *   erro, nunca o objeto inteiro (erro do Postgres pode trazer o valor que causou o problema, ex. CPF).
+ *
+ * Usado por: todas as Edge Functions e os arquivos de `_shared`.
+ *
+ * Histórico:
+ * - 25/12/2026: nome e caminho no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { isSecretKey } from "./strip-secrets.ts";

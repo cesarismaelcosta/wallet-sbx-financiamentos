@@ -1,3 +1,17 @@
+/**
+ * @fileoverview Página de erro do site, em HTML puro
+ * @path src/lib/error-page.ts
+ *
+ * Mostrada quando o servidor não consegue montar a página. Não depende de React nem de arquivo externo: o estilo vai
+ * dentro do próprio HTML, para abrir mesmo com o site com problema. Não mostra detalhe técnico, que fica só no log.
+ * Botões: tentar novamente e ir para o início (ROOT_ROUTE).
+ *
+ * Usado por: src/server.ts.
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
+ */
+
 import { ROOT_ROUTE } from "@/config/routes";
 
 export function renderErrorPage(): string {

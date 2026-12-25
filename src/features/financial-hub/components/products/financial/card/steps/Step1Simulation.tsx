@@ -1,6 +1,6 @@
 /**
  * @fileoverview Componente: Step1Simulation (Cartão)
- * @path src/components/cartao/steps/Step1Simulation.tsx
+ * @path src/features/financial-hub/components/products/financial/card/steps/Step1Simulation.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO: STRICT THIN PAYLOAD & ARCHITECTURAL MECHANICS
@@ -19,6 +19,12 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
+ *
+ * Etapa única da jornada: simula sozinha quando a oferta abre ou o valor muda e mostra a grade de parcelas.
+ * Usado por: card.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { useEffect, useRef, useState } from "react";

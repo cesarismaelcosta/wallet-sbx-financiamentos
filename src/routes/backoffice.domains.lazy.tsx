@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * @fileoverview Gerenciamento de Domínios Permitidos (Backoffice)
- * @path src/routes/backoffice/domains.lazy.tsx
+ * @path src/routes/backoffice.domains.lazy.tsx
  * 
  * ============================================================================
  * [ARQUITETURA & CLEAN ARCHITECTURE]
@@ -124,6 +124,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
  *
  * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido no cabeçalho (v114). Nada muda no funcionamento.
  * - 25/12/2026: created_by e updated_by na tabela e nas RPCs de gravação; SQL das três RPCs igual ao do banco (v103).
  * ============================================================================
  * 

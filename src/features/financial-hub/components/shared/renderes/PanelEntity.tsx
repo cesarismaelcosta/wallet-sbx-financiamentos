@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: PanelEntity (Shared Renderer para Backoffice)
+ * @path src/features/financial-hub/components/shared/renderes/PanelEntity.tsx
  * @description Exibe os detalhes cadastrais do lead (Pessoa Física ou Jurídica).
  * 
  * =========================================================================
@@ -12,6 +13,11 @@
  * 3. Grid Semântico: Transição de uma lista empilhada simples para um `grid grid-cols-2` 
  *    com rótulos em micro-tipografia (`text-[10px] uppercase`), maximizando a clareza da auditoria.
  * =========================================================================
+ *
+ * Usado por: Auditoria, Consultas e Simulações do backoffice.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { User } from "lucide-react";

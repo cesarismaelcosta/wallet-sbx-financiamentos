@@ -1,6 +1,12 @@
 /**
  * @fileoverview Manifesto de Navegação: Simulação
- * @path src/components/simulacao/simulacao.manifest.ts
+ * @path src/features/financial-hub/components/products/financial/partner/simulacao.manifest.ts
+ *
+ * Diz quais são as etapas da jornada de Simulação e a proporção das colunas: 1 Step1Simulation, 2 Step2Confirm.
+ * Usado por: src/routes/financiamentos.simulacao.lazy.tsx.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { WizardManifest } from "@/features/financial-hub/components/shared/manifest.types";

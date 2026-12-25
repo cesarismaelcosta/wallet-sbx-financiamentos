@@ -1,8 +1,15 @@
 /**
  * @fileoverview Contexto Global da Simulação (Fonte de Verdade Neutra)
+ * @path src/features/financial-hub/core/contexts/FinancialHubContext.tsx
  * * * MOTIVO DA EXISTÊNCIA:
  * Atuar como a memória central (Store) da jornada do usuário. Ele guarda os 
  * dados brutos da API (simData) e as chaves de controle de UI.
+ *
+ * Usado por: FinancialHubLayout, FinancialHubDataInjector e as 7 telas de jornada (cartão, simulação, veículos,
+ * imóveis, auto-equity, home-equity e seguro auto).
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { createContext, useContext } from "react";

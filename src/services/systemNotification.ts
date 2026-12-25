@@ -1,12 +1,18 @@
 /**
  * @fileoverview Serviço: Notification System
- * @path src/services/notification.ts
+ * @path src/services/systemNotification.ts
  * 
  * =========================================================================
  * [ARQUITETURA HÍBRIDA & LOGGING ASSÍNCRONO]
  * =========================================================================
  * Centraliza o envio de logs de erro técnicos para a Edge Function.
  * Padrão contratual único: raw_payload.
+ *
+ * Chama a Edge Function notification-system-message, que exige usuário logado e envia o alerta por e-mail.
+ * Usado por: src/routes/produtos.ofertas.lazy.tsx, quando a busca de ofertas falha.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { fetchOptions, authHeaders } from './session.ts';

@@ -1,4 +1,17 @@
 /**
+ * @fileoverview Assinatura HMAC SHA-256 dos avisos dos parceiros
+ * @path supabase/functions/_shared/crypto.ts
+ *
+ * Com o mesmo texto e o mesmo segredo, a assinatura é sempre a mesma: quem recebe refaz a conta e compara.
+ *
+ * Usado por: financial-gateway/fandi-service.ts (assina o endereço de retorno enviado à Fandi) e
+ * financial-gateway-webhook (confere a volta da Fandi e os avisos da FlowCredi). A comparação fica em quem chama.
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
+ */
+
+/**
  * Gera uma assinatura HMAC SHA-256 irreversível para validar webhooks.
  * Utiliza a API nativa Web Crypto (Zero dependências).
  */

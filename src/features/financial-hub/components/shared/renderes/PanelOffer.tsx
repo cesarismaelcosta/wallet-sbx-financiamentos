@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: PanelOffer (Shared Renderer para Backoffice)
+ * @path src/features/financial-hub/components/shared/renderes/PanelOffer.tsx
  * @description Exibe os detalhes da oferta/lote e informações do leilão/evento.
  * 
  * =========================================================================
@@ -12,6 +13,11 @@
  * 3. Tipografia de Dados: Rótulos ajustados para `text-[10px] font-bold uppercase 
  *    tracking-wider` para alinhar com o design dos demais painéis de auditoria.
  * =========================================================================
+ *
+ * Usado por: Auditoria, Consultas e Simulações do backoffice.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { CreditCard } from "lucide-react";

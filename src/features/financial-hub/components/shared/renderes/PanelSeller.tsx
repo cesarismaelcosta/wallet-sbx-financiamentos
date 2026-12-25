@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: PanelSeller (Shared Renderer para Backoffice)
+ * @path src/features/financial-hub/components/shared/renderes/PanelSeller.tsx
  * @description Exibe os detalhes do organizador do leilão/evento e do vendedor (seller).
  * 
  * =========================================================================
@@ -12,6 +13,11 @@
  * 3. Tipografia de Dados: Rótulos ajustados para `text-[10px] font-bold uppercase 
  *    tracking-wider` para padronização de labels do painel de auditoria.
  * =========================================================================
+ *
+ * Usado por: Auditoria, Consultas e Simulações do backoffice.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { Briefcase } from "lucide-react";

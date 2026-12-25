@@ -1,6 +1,14 @@
 /**
- * @file financial-gateway-webhook/index.ts
+ * @fileoverview financial-gateway-webhook — entrada dos avisos dos parceiros (Fandi e FlowCredi)
+ * @path supabase/functions/financial-gateway-webhook/index.ts
  * @description Roteador central. Usa o withSecurity para infraestrutura e delega o negócio.
+ *
+ * O parceiro vem no endereço: `/fandi/<simulação>/<registro>/<horário>/<assinatura>` ou `/flowcredi`. Outro nome: 404.
+ * Não usa login: quem confere que o aviso é do parceiro é a assinatura, dentro de cada serviço (fandi-service.ts e
+ * flowcredi-service.ts).
+ *
+ * Histórico:
+ * - 25/12/2026: nome, caminho e explicação do endereço no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";

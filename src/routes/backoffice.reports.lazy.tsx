@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: RelatoriosPage (Página de Relatórios do Backoffice)
+ * @path src/routes/backoffice.reports.lazy.tsx
  * @route /backoffice/reports
  *
  * Cada cartão abre o relatório na própria tela: Funil (src/features/reports/FunnelReport.tsx) e
@@ -23,6 +24,7 @@
  * PublicationsReport.tsx.
  *
  * Histórico:
+ * - 25/12/2026: caminho do arquivo no cabeçalho (v114). Nada muda no funcionamento.
  * - 25/12/2026: SQL da RPC de Publicações passa para PublicationsReport.tsx, que a chama (v104).
  * - 25/12/2026: cartão Funil, antes de Publicações (v97); RPC do Funil documentada em
  *   src/features/reports/FunnelReport.tsx; comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).

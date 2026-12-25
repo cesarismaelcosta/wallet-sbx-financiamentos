@@ -1,6 +1,6 @@
 /**
  * @fileoverview Componente: HowItWorks
- * @path src/components/card/HowItWorks.tsx
+ * @path src/features/financial-hub/components/products/financial/card/HowItWorks.tsx
  * 
  * Exibir os passos de funcionamento da jornada de Card.
  * Serve como o painel informativo lateral (chamariz) que ajuda na conversão.
@@ -13,6 +13,11 @@
  *    cartões em `bg-neutral-900 dark:bg-neutral-100` e bordas refinadas.
  * 3. {SBX Typography}: Títulos monoespaçados, uppercase e espaçados (tracking), com 
  *    descrições em branco puro para leitura fluida.
+ *
+ * Usado por: src/routes/parcelamento.cartao.lazy.tsx.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { ShoppingCart, CreditCard, CheckCircle } from "lucide-react";

@@ -1,5 +1,6 @@
 /**
  * @fileoverview Contrato de Dados: SimulacaoWizardData
+ * @path src/features/financial-hub/components/products/financial/partner/simulacao.types.ts
  * * PROPÓSITO:
  * Define a estrutura de estado global para a jornada de simulação.
  * * INTEGRAÇÃO:
@@ -9,6 +10,12 @@
  * - Neutral Purity & Zero-Radius: Propriedades customizadas de `theme` forçam a consistência de cores e bordas em todos os componentes do Simulador.
  * - Tipografia: Propriedades customizadas de `theme` forçam a consistência de fontes, pesos e tamanhos em todos os componentes do Simulador.
  * - Layout: Propriedades customizadas de `theme` forçam a consistência de espaçamentos, margens e paddings em todos os componentes do Simulador.
+ *
+ * O arquivo só descreve dados: não há `theme` aqui.
+ * Usado por: steps/Step1Simulation.tsx e steps/Step2Confirm.tsx.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import type {

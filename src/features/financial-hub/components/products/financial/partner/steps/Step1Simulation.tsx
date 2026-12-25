@@ -1,6 +1,6 @@
 /**
  * @fileoverview Componente: Step1Simulation (Simulação / Partners)
- * @path src/components/simulacao/steps/Step1Simulation.tsx
+ * @path src/features/financial-hub/components/products/financial/partner/steps/Step1Simulation.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO: STRICT THIN PAYLOAD & ZERO-RADIUS GOVERNANCE
@@ -19,6 +19,13 @@
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
+ *
+ * Etapa 1: o cliente escolhe o valor do lance, a entrada e as parcelas dentro das regras do produto e aceita os
+ * consentimentos obrigatórios. Com a resposta da simulação, segue para a etapa 2.
+ * Usado por: simulacao.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { useState, useEffect, useRef, useMemo } from "react";
