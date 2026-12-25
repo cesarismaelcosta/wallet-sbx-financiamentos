@@ -31,5 +31,10 @@ dist-ssr
 *.sln
 *.sw?
 
-# Lovable sandbox workspace directory
-.workspace/
+# Locais (não versionar)
+Claude outputs/
+test-db.mjs
+
+Claude outputs/
+
+supabase/.temp/
