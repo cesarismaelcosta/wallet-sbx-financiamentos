@@ -17,6 +17,9 @@
  *    "Defense in Depth", mas consumindo a Entidade confiável da Hidratação.
  * 3. {Raw Payload Auditing}: Grava no log o "Thin Payload" original enviado pelo 
  *    cliente, preservando o histórico exato do requirimento HTTP.
+ *
+ * Histórico:
+ * - 25/12/2026: `processSimulationFandi` não recebe mais o cliente do banco (os alertas saíram de lá).
  * 
  * @version 2.0.0 (Zero-Trust Trusted Data Consumer)
  */
@@ -265,7 +268,7 @@ export async function processSimulation(
         // 🛡️ Passa `resolvedConfig.rules` explicitamente (nunca `payload.rules`, que pode
         // ter sido ecoado do cliente) — o motor especializado valida ANTES de acionar
         // a API real da Fandi.
-        gatewayResult = await processSimulationFandi(payload, resolvedConfig.rules ?? {}, supabase);
+        gatewayResult = await processSimulationFandi(payload, resolvedConfig.rules ?? {});
       } catch (err: unknown) {
         gatewayResult = buildFallbackResult(err);
         await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, 'EXECUTE_SIMULATION', true);

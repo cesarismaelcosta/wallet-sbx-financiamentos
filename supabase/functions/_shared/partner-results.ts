@@ -16,6 +16,12 @@
  * Sem limite por hora, de propósito: só quem cria a linha avisa (como em bancos), e com limite a segunda resposta
  * nova da mesma hora nunca geraria alerta.
  *
+ * [RESPOSTA COM ALERTA]: linha com `alert_enabled` avisa a equipe por e-mail (`partner_result_alert`) quando a resposta
+ * chega; `alert_action` é o que a equipe deve fazer. Quem liga é o admin, na tela Resultados: o texto da resposta nunca
+ * decide no código. Vale para qualquer parceiro. Sem limite de envio, por decisão do Cesar: mensagem, um e-mail a cada
+ * vez que chega; código de banco, só quando o status daquele banco muda na simulação (o parceiro reenvia a lista
+ * inteira a cada aviso).
+ *
  * [NUNCA BLOQUEIA]: quem chama trata a falha e grava sem a resposta (`result_partner_id` vazio, status do código),
  * mesma regra de `financial-institutions.ts`.
  *
@@ -32,18 +38,20 @@
  * Quem usa: financial-gateway (persist-data) e financial-gateway-webhook (flowcredi-service).
  *
  * [BANCO] SQL completo no topo de `src/routes/backoffice.results.lazy.tsx`
- *   result_partner_types (id, partner_id, status_id, description, result_id, is_confirmed, created_at, updated_at,
- *     created_by, updated_by); único por partner_id + description. Aqui só SELECT e INSERT (db_edge_worker).
+ *   result_partner_types (id, partner_id, status_id, description, result_id, is_confirmed, alert_enabled,
+ *     alert_action, created_at, updated_at, created_by, updated_by); único por partner_id + description. Aqui só SELECT e INSERT (db_edge_worker).
  *   O alerta usa o cliente de serviço do módulo, criado uma vez.
  *
  * Histórico:
  * - 24/12/2026: criação (resposta nova vira linha pendente, com alerta).
  * - 25/12/2026: cliente de serviço (só para o nome do parceiro e o envio do alerta, que o `db_edge_worker` não lê)
  *   criado uma vez; regra de nunca bloquear escrita aqui.
+ * - 25/12/2026: alerta ligado por resposta na tela Resultados (`alertPartnerResult`), no lugar dos dois alertas da
+ *   Fandi que estavam no código.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
- * @version 1.1.0 (mesmo padrão dos outros de-paras)
+ * @version 1.2.0 (alerta por resposta)
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -53,8 +61,12 @@ import { sendSystemAlert } from "./alert.ts";
 import { getSupabaseSecretKey } from "./supabase-keys.ts";
 import { STATUS } from "./types.ts";
 
-export type PartnerResult = { id: string; status_id: number | null; is_confirmed: boolean };
-type ResultRow = { id: string; status_id: number | string | null; is_confirmed: boolean };
+export type PartnerResult = {
+  id: string; status_id: number | null; is_confirmed: boolean; alert_enabled: boolean; alert_action: string | null;
+};
+type ResultRow = {
+  id: string; status_id: number | string | null; is_confirmed: boolean; alert_enabled: boolean; alert_action: string | null;
+};
 
 /** Id de linha criada sem status (o status de verdade fica em status_id). */
 const NO_STATUS_PREFIX = 99;
@@ -73,6 +85,7 @@ export const partnerResultText = (value: unknown): string =>
 
 const toResult = (row: ResultRow): PartnerResult => ({
   id: row.id, status_id: row.status_id == null ? null : Number(row.status_id), is_confirmed: row.is_confirmed === true,
+  alert_enabled: row.alert_enabled === true, alert_action: row.alert_action ?? null,
 });
 
 /** Status que vale: o da tabela quando a linha está cadastrada; senão, o do código. Aprovação é sempre do código. */
@@ -96,7 +109,7 @@ export async function findOrCreatePartnerResult(
   if (!text || !partnerId) return null;
 
   const [known] = (await sql`
-    select id, status_id, is_confirmed from result_partner_types
+    select id, status_id, is_confirmed, alert_enabled, alert_action from result_partner_types
      where partner_id = ${partnerId} and description = ${text}`) as unknown as ResultRow[];
   if (known) return { ...toResult(known), created: false };
 
@@ -105,7 +118,7 @@ export async function findOrCreatePartnerResult(
     // transação anterior gravou.
     await t`select pg_advisory_xact_lock(1000, ${partnerId}::integer)`;
     const [other] = (await t`
-      select id, status_id, is_confirmed from result_partner_types
+      select id, status_id, is_confirmed, alert_enabled, alert_action from result_partner_types
        where partner_id = ${partnerId} and description = ${text}`) as unknown as ResultRow[];
     if (other) return { ...toResult(other), created: false };
 
@@ -115,7 +128,7 @@ export async function findOrCreatePartnerResult(
       select ${prefix}::text || lpad((coalesce(max(right(id, 4)::integer), 0) + 1)::text, 4, '0'),
              ${partnerId}, ${suggestedStatusId}, ${text}, false
         from result_partner_types where left(id, 4) = ${prefix}::text
-      returning id, status_id, is_confirmed`) as unknown as ResultRow[];
+      returning id, status_id, is_confirmed, alert_enabled, alert_action`) as unknown as ResultRow[];
     return { ...toResult(row), created: true };
   });
 }
@@ -129,6 +142,12 @@ const alertClient = (() => {
   }
 })();
 
+/** Nome do parceiro para o e-mail; sem ele, o número. */
+async function partnerName(client: NonNullable<typeof alertClient>, partnerId: number): Promise<string> {
+  const { data } = await client.from("partners").select("name").eq("id", partnerId).maybeSingle();
+  return data?.name ?? String(partnerId);
+}
+
 /** E-mail de resposta nova (uma vez por resposta: só quem cria a linha avisa). Falha aqui não muda nada. */
 export async function alertNewPartnerResults(
   partnerId: number,
@@ -137,12 +156,12 @@ export async function alertNewPartnerResults(
 ): Promise<void> {
   if (descriptions.length === 0 || !alertClient) return;
   try {
-    const { data: partner } = await alertClient.from("partners").select("name").eq("id", partnerId).maybeSingle();
+    const partner = await partnerName(alertClient, partnerId);
     await sendSystemAlert(alertClient, {
       alert: "bank_status_unmapped",
       context: "partner-results: RESULTADO_A_ASSOCIAR",
       subject: "Alerta: resposta de parceiro a associar ⚠️",
-      message: `O parceiro ${partner?.name ?? partnerId} mandou uma resposta que ainda não está associada a um status nosso: ${descriptions.map(partnerResultText).join("; ")}.
+      message: `O parceiro ${partner} mandou uma resposta que ainda não está associada a um status nosso: ${descriptions.map(partnerResultText).join("; ")}.
 
 O que fazer: no backoffice, abra Configuração › Resultados, aba "Pendentes", clique em Associar e escolha o status. As simulações que já chegaram são corrigidas na hora.`,
       simulationId: context.simulationId ?? null,
@@ -150,5 +169,47 @@ O que fazer: no backoffice, abra Configuração › Resultados, aba "Pendentes",
     });
   } catch (err: unknown) {
     logError("partner-results: alerta", err, { partnerId });
+  }
+}
+
+/** Tamanho da mensagem do parceiro no assunto do e-mail. */
+const SUBJECT_TEXT_MAX = 100;
+
+/**
+ * E-mail da resposta que o admin marcou com "Avisa a equipe" (`alert_enabled`). Sem a marca, não faz nada.
+ * Falha aqui não muda nada.
+ * @param details dados que ajudam a equipe a resolver (oferta, vendedor, banco), sem dado do cliente. Vazios não vão.
+ */
+export async function alertPartnerResult(
+  partnerId: number,
+  description: unknown,
+  result: Pick<PartnerResult, "alert_enabled" | "alert_action">,
+  context: {
+    simulationId?: string | null; visitId?: string | null; visitUpdateId?: string | null;
+    details?: Record<string, unknown>;
+  } = {},
+): Promise<void> {
+  if (!result.alert_enabled || !alertClient) return;
+  try {
+    const text = partnerResultText(description);
+    const oneLine = text.replace(/\s+/g, " ");
+    const short = oneLine.length > SUBJECT_TEXT_MAX ? `${oneLine.slice(0, SUBJECT_TEXT_MAX).trim()}…` : oneLine;
+    const partner = await partnerName(alertClient, partnerId);
+    await sendSystemAlert(alertClient, {
+      alert: "partner_result_alert",
+      context: "partner-results: RESPOSTA_COM_ALERTA",
+      subject: `Alerta ${partner}: ${short} ⚠️`,
+      message: result.alert_action ? `${text}\n\nO que fazer: ${result.alert_action}` : text,
+      visitId: context.visitId ?? null,
+      visitUpdateId: context.visitUpdateId ?? null,
+      simulationId: context.simulationId ?? null,
+      rawPayload: {
+        parceiro: partner,
+        resposta: text,
+        ...Object.fromEntries(Object.entries(context.details ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== "")),
+      },
+    });
+  } catch (err: unknown) {
+    logError("partner-results: alerta da resposta", err, { partnerId });
   }
 }

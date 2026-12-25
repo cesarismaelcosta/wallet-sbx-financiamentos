@@ -19,6 +19,8 @@
  * - 2026-12-25: `category_unmapped` (um por hora por categoria) e os três do webhook da FlowCredi (token ausente,
  *   token recusado e assinatura inválida) passam a contar o limite para todas as instâncias
  *   (`claim_rate_limit_alert`).
+ * - 2026-12-25: `partner_result_alert` (alerta ligado por resposta na tela Resultados), no lugar de
+ *   `seller_not_registered` e `vehicle_code_invalid`.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -128,20 +130,6 @@ export const ALERTS = {
   },
 
   // Operação
-  vehicle_code_invalid: {
-    group: "OPERATION",
-    name: "Fandi: código do modelo FIPE ou Molicar inválido",
-    source: "financial-gateway/fandi-service.ts",
-    when: "O parceiro recusa a simulação pelo código do veículo.",
-    action: "Conferir o código FIPE e o ano do veículo na oferta; os dois vão no e-mail.",
-  },
-  seller_not_registered: {
-    group: "OPERATION",
-    name: "Fandi: vendedor não cadastrado",
-    source: "financial-gateway/fandi-service.ts",
-    when: "O parceiro recusa a simulação porque o vendedor não existe na base dele.",
-    action: "Pedir o cadastro do vendedor na Fandi. O código do vendedor (seller_id) vai no e-mail.",
-  },
   proposal_invalid_data: {
     group: "OPERATION",
     name: "FlowCredi: proposta recusada por dado inválido",
@@ -162,6 +150,13 @@ export const ALERTS = {
     source: "_shared/partner-results.ts",
     when: "Um parceiro manda uma mensagem ou um código de status que não está em result_partner_types (uma vez por resposta nova).",
     action: "Confirmar com o parceiro o que a resposta significa. Abrir Configuração › Resultados, aba Pendentes, clicar em Associar e escolher o status. As simulações que já chegaram são corrigidas na hora. Até lá, a mensagem fica com o status sugerido pelo sistema e o código de banco não conta para o status.",
+  },
+  partner_result_alert: {
+    group: "OPERATION",
+    name: "Resposta de parceiro com alerta",
+    source: "_shared/partner-results.ts",
+    when: "Chega de um parceiro uma resposta marcada com \"Avisa a equipe\" em Configuração › Resultados. Mensagem: a cada vez que chega. Código de banco: quando o status daquele banco muda na simulação.",
+    action: "Fazer o que está escrito no e-mail em \"O que fazer\". Quem escreve esse texto e liga ou desliga o alerta é o admin, em Configuração › Resultados.",
   },
   financial_institution_unmapped: {
     group: "OPERATION",

@@ -28,6 +28,8 @@
  *    código da FlowCredi). Só linha confirmada e com status conta. Código novo é gravado como pendente
  *    (_shared/partner-results.ts), com um alerta por código; ao associar o status na tela
  *    /backoffice/results, a RPC corrige as simulações que esperavam. Código ignorado não conta nem alerta;
+ *  - código marcado com "Avisa a equipe" na tela Resultados (`alert_enabled`): um e-mail quando o status de um banco
+ *    muda para ele naquela simulação. A FlowCredi manda a lista inteira a cada aviso: banco que não mudou não avisa de novo;
  *  - banco principal da simulação: o status mais avançado; empate (ex.: dois aprovados) → o de
  *    maior prazo e, nele, a menor taxa de juros (provisório: o critério pedido é o CET, que a
  *    FlowCredi não informa em nenhuma API). O id da linha do de-para vai em result_partner_id;
@@ -49,6 +51,7 @@
  * - 25/12/2026: `resolveInstitutions` sem o cliente (o módulo cria o seu); alertas do webhook (token ausente, token
  *   recusado e assinatura inválida) com o limite de um por hora contado para todas as instâncias (`claim_rate_limit_alert`,
  *   chamada pelo `sql`/`db_edge_worker`) e cliente do alerta (só o envio) criado uma vez.
+ * - 25/12/2026: alerta por resposta (`alertPartnerResult`), só para o banco que mudou de status.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -60,7 +63,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import type { AlertKey } from "../_shared/alert-catalog.ts";
 import { normalizeInstitution, resolveInstitutions } from "../_shared/financial-institutions.ts";
-import { alertNewPartnerResults, findOrCreatePartnerResult } from "../_shared/partner-results.ts";
+import { alertNewPartnerResults, alertPartnerResult, findOrCreatePartnerResult } from "../_shared/partner-results.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { STATUS, STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
@@ -130,13 +133,14 @@ async function alert(key: AlertKey, kind: string, subject: string, message: stri
  * Resultados. Os 12 status que a FlowCredi informou em 21/12/2026 estão cadastrados. [2026-12-21] Antes era uma conversão por pedaço de
  * palavra no código, e o que não reconhecia virava "Em análise".
  */
-type StatusMapRow = { id: string; status_id: number };
+type StatusMapRow = { id: string; status_id: number; alert_enabled: boolean; alert_action: string | null };
 async function loadStatusMap(): Promise<Map<string, StatusMapRow>> {
   const rows = await sql`
-    select id, status_id, description from result_partner_types
+    select id, status_id, description, alert_enabled, alert_action from result_partner_types
      where partner_id = ${FLOWCREDI_PARTNER_ID} and is_confirmed and status_id is not null`;
-  return new Map(rows.map((r: { id: string; status_id: number; description: string }) =>
-    [String(r.description).trim(), { id: r.id, status_id: Number(r.status_id) }]));
+  return new Map(rows.map((r: StatusMapRow & { description: string }) => [String(r.description).trim(), {
+    id: r.id, status_id: Number(r.status_id), alert_enabled: r.alert_enabled === true, alert_action: r.alert_action ?? null,
+  }]));
 }
 
 /**
@@ -191,6 +195,13 @@ const REFUSED: number[] = [STATUS.RECUSADA, STATUS.NEGADO, STATUS.CANCELADA, STA
 /** Banco como a FlowCredi mandou: o código e, sem ele, o nome. */
 const bankKey = (b: { bankCode?: string | null; bankName?: string | null }) =>
   String(b.bankCode ?? "").trim() || String(b.bankName ?? "").trim();
+
+type BankStatus = { bankCode?: string | null; bankName?: string | null; status?: string | null };
+/** Bancos com status diferente do último aviso gravado da simulação (banco que não estava nele também conta). */
+export function changedBanks<T extends BankStatus>(last: BankStatus[] | null, current: T[]): T[] {
+  const before = new Map((last ?? []).map((b) => [bankKey(b), String(b.status ?? "").trim()]));
+  return current.filter((b) => before.get(bankKey(b)) !== String(b.status ?? "").trim());
+}
 
 /** Compara em tempo constante (o tempo não varia conforme o ponto da diferença). */
 function safeCompare(a: string, b: string): boolean {
@@ -366,6 +377,8 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   };
 
   // 7) Grava só se o quadro mudou. Lock por simulação: dois avisos ao mesmo tempo não gravam em dobro.
+  // `movedBanks`: bancos que mudaram de status, para o alerta das respostas marcadas na tela Resultados.
+  let movedBanks: typeof banks = [];
   const changed: boolean = await sql.begin(async (t: typeof sql) => {
     await t`select pg_advisory_xact_lock(hashtext(${"flowcredi-webhook:" + sim.id}))`;
     const [last] = await t`
@@ -376,6 +389,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     const [cur] = await t`select status_id from simulations where id = ${sim.id}`;
     const isChanged = !lastBanks || JSON.stringify(lastBanks) !== JSON.stringify(banks) || Number(cur?.status_id) !== statusId;
     if (!isChanged) return false;
+    movedBanks = changedBanks(lastBanks, banks);
     await t`
       insert into simulation_updates (
         simulation_id, operation, status_id, stage_id, result_partner_id,
@@ -401,6 +415,18 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
 
   // Código novo: um alerta por código (só quem criou a linha avisa). Depois de gravar, para o e-mail não atrasar o aviso
   await alertNewPartnerResults(FLOWCREDI_PARTNER_ID, newCodes, { simulationId: sim.id });
+  // Resposta marcada com "Avisa a equipe": um e-mail por código, com os bancos que mudaram para ele
+  if (changed) {
+    for (const [code, row] of statusMap) {
+      if (!row.alert_enabled) continue;
+      const moved = movedBanks.filter((b) => String(b.status ?? "").trim() === code);
+      if (moved.length === 0) continue;
+      await alertPartnerResult(FLOWCREDI_PARTNER_ID, code, row, {
+        simulationId: sim.id,
+        details: { etapa: "webhook", processo: processId, bancos: moved.map((b) => b.bankName || b.bankCode).join(", ") },
+      });
+    }
+  }
 
   debugLog(`📬 [FlowCredi Webhook] ${changed ? "Status atualizado" : "Sem mudança"} (${banks.length} banco(s), status ${statusId}).`);
   return ok({ updated: changed });

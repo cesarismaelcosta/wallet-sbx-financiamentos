@@ -49,10 +49,12 @@
  *    (`_shared/category-types.ts`): a oferta entra sem categoria e sai um alerta para cadastrar.
  * 11. {Resultado nunca bloqueia} [2026-12-25]: falha no de-para da resposta (`resolvePartnerResult`) grava a
  *    simulação sem `result_partner_id`, com o status do código, como o de-para de banco.
+ * 12. {Alerta da resposta} [2026-12-25]: resposta marcada com "Avisa a equipe" na tela Resultados manda um e-mail com
+ *    os dados da oferta (`alertPartnerResult`), a cada vez que chega. Vale para qualquer parceiro.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
- * @version 2.3.0 (de-para da resposta do parceiro não bloqueia a gravação)
+ * @version 2.4.0 (alerta por resposta do parceiro)
  */
 
 import { sql } from './../_shared/db.ts';
@@ -73,7 +75,7 @@ import { STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
 
 import { debugLog, logError } from "../_shared/logger.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
-import { alertNewPartnerResults, findOrCreatePartnerResult, statusFromTable } from "../_shared/partner-results.ts";
+import { alertNewPartnerResults, alertPartnerResult, findOrCreatePartnerResult, statusFromTable } from "../_shared/partner-results.ts";
 import { resolveCategoryId } from "../_shared/category-types.ts";
 
 /**
@@ -205,13 +207,17 @@ async function persistCollateral(t: any, simulationId: string | number, payload:
  * Mensagem cadastrada → o status da tabela vale no lugar do status do código, já na resposta ao site: `consult`
  * é o mesmo objeto da resposta. Aprovação (Pré-aprovado, Com ofertas) é sempre do código.
  * Roda com `sql` (fora da transação principal) para a trava do parceiro durar só esta gravação.
+ * Resposta com `alert_enabled` → e-mail para a equipe, com os dados da oferta (`alertDetails`).
  * Nunca bloqueia (25/12/2026): falha aqui grava a simulação sem a resposta (`result_partner_id` vazio, status do
  * código), como o de-para de banco.
  */
 async function resolvePartnerResult(
   partnerId: number,
   consult: { status_id: number | null; message: string | null },
-  context: { simulationId?: string | null; visitId?: string | null },
+  context: {
+    simulationId?: string | null; visitId?: string | null; visitUpdateId?: string | null;
+    details?: Record<string, unknown>;
+  },
 ): Promise<string | null> {
   if (!consult.message || !partnerId || !consult.status_id) return null;
   try {
@@ -219,11 +225,29 @@ async function resolvePartnerResult(
     if (!result) return null;
     consult.status_id = statusFromTable(consult.status_id, result);
     if (result.created) await alertNewPartnerResults(partnerId, [consult.message], context);
+    await alertPartnerResult(partnerId, consult.message, result, context);
     return result.id;
   } catch (error) {
     logError("resolvePartnerResult: falha ao gravar a resposta do parceiro", error);
     return null; // Grava sem a resposta, com o status do código
   }
+}
+
+/** Dados do e-mail da resposta com alerta: só da oferta e do vendedor, nada do cliente. */
+function alertDetails(payload: SimulationPayload, gatewayResult: SimulationResponse, step: string): Record<string, unknown> {
+  const offer = (payload.offer as Offer) ?? {};
+  const eventId = (payload.event as Event)?.event_id;
+  const raw = (gatewayResult as { raw?: { etapa?: unknown } }).raw;
+  return {
+    // Etapa em que o parceiro recusou, quando o serviço dele informa (ex.: guid); senão, a etapa da chamada
+    etapa: typeof raw?.etapa === 'string' ? raw.etapa : step,
+    codigo_parceiro: eventId && offer.offer_id ? `${eventId}/${offer.offer_id}` : null,
+    seller_id: (payload.seller as Seller)?.seller_id,
+    offer_id: offer.offer_id,
+    fipe_code: offer.vehicle_details?.fipe_code,
+    ano_fabricacao: offer.vehicle_details?.manufacture_year,
+    ano_modelo: offer.vehicle_details?.model_year,
+  };
 }
 
 /**
@@ -338,7 +362,10 @@ export async function insertSimulationData(
         bestConsult = selectedConsult;
         // 🔒 [PERFORMANCE] Fora do `sql.begin()` abaixo: a trava do parceiro dura só a gravação da resposta
         // nova, não a transação inteira. Antes de `stageFor`: o status pode vir da tabela.
-        mainResultPartnerId = await resolvePartnerResult(Number(payload.partner_id), bestConsult, { visitId: payload.visit_id });
+        mainResultPartnerId = await resolvePartnerResult(Number(payload.partner_id), bestConsult, {
+          visitId: payload.visit_id, visitUpdateId: payload.visit_update_id, simulationId: payload.simulation_id,
+          details: alertDetails(payload, gatewayResult, step),
+        });
       }
     }
 
@@ -607,7 +634,10 @@ export async function updateSimulationData(
     if (!bestConsult.is_selected) bestConsult.is_selected = true;
 
     // 🔒 [PERFORMANCE] Fora da transação, como no insertSimulationData. Antes de `stageFor`: o status pode vir da tabela.
-    const mainResultPartnerId = await resolvePartnerResult(Number(payload.partner_id), bestConsult, { simulationId: String(simulationId) });
+    const mainResultPartnerId = await resolvePartnerResult(Number(payload.partner_id), bestConsult, {
+      visitId: payload.visit_id, visitUpdateId: payload.visit_update_id, simulationId: String(simulationId),
+      details: alertDetails(payload, gatewayResult, step),
+    });
 
     const stageId = stageFor(bestConsult.status_id, step, payload.partner_id);
 

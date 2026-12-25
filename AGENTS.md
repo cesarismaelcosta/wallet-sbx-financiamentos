@@ -92,6 +92,8 @@ Edge Functions principais:
   tela **Categorias** (`/backoffice/categories`). Toda função que grava a categoria da oferta usa
   `_shared/category-types.ts`: código sem cadastro grava sem categoria e gera um alerta, nunca derruba a visita
   nem a simulação. O código aparece na aba Pendentes; ao cadastrar, a RPC corrige as que já chegaram.
+- **Alerta por resposta de parceiro:** quem decide é a tela Resultados (`alert_enabled` e `alert_action` em
+  `result_partner_types`), nunca o texto da resposta no código. Vale para qualquer parceiro.
 - De-para de status de parceiro: `result_partner_types` (`partner_id` + `description` = resposta do
   parceiro → `status_id`), mantida na tela **Resultados** (`/backoffice/results`). Toda função que recebe
   resposta de parceiro usa `_shared/partner-results.ts`. Situação: `is_confirmed` false = Pendente (com

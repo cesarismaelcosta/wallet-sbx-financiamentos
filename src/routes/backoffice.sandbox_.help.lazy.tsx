@@ -37,7 +37,7 @@
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
  *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
- *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias.
+ *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias; alerta por resposta de parceiro (tela Resultados).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -2104,7 +2104,7 @@ $$);`} />,
                       <><b>Falha (8):</b> erro de rede, erro na sessão ou na inclusão, ou resposta inesperada. O pedido e a resposta ficam em <Code>simulations.raw_payload.gateway_response</Code>, sem os segredos.</>,
                       <>A mensagem da Fandi fica em <Code>result_partner_types</Code> (<Code>partner_id</Code> 2). Mensagem nova é gravada sozinha, com o status acima, e entra em Configuração → Resultados, aba "Pendentes", com um alerta. Depois de associada, vale o status da tabela. A aprovação vem sempre do campo de aprovação da Fandi, nunca do texto.</>,
                       <><b>Aviso de volta (webhook):</b> com código Bacen do banco, vira Aprovada (1); sem ele, Recusada (2). A URL do aviso vale 5 minutos a partir da simulação; depois disso o aviso é recusado. A conferência está no card "Avisos dos parceiros (webhooks)".</>,
-                      <><b>Alertas internos por e-mail:</b> vendedor não cadastrado na Fandi e código FIPE ou Molicar inválido.</>,
+                      <><b>Alertas internos por e-mail:</b> saem das respostas marcadas com "Avisa a equipe" em Configuração → Resultados. Já vêm marcadas: vendedor não cadastrado na Fandi e código FIPE ou Molicar inválido. O e-mail leva a etapa, o código do vendedor, a oferta, o código FIPE e os anos do veículo.</>,
                     ],
                   },
                   {
@@ -2397,7 +2397,9 @@ $$);`} />,
                       <><b>Abas:</b> "Cadastrados" (respostas com o nosso status e a etapa) e "Pendentes" (respostas que chegaram e ninguém confirmou). O número ao lado é a quantidade; em "Pendentes" ele fica azul quando há resposta para resolver. O botão "Novo resultado" aparece só em "Cadastrados". As duas listas vêm ordenadas por parceiro, que é a primeira coluna.</>,
                       <><b>Mensagem nova:</b> a simulação é gravada com o status que o sistema deu, e a mensagem entra em "Pendentes" com esse status na coluna "Sugestão". Confirme ou escolha outro.</>,
                       <><b>Código de banco novo:</b> entra em "Pendentes" sem sugestão e não conta para o status da simulação até ser associado.</>,
-                      <><b>Alerta:</b> cada resposta nova gera um e-mail, uma vez só ("Resposta de parceiro a associar", grupo Operação).</>,
+                      <><b>Resposta nova:</b> cada uma gera um e-mail, uma vez só ("Resposta de parceiro a associar", grupo Operação).</>,
+                      <><b>Avisar a equipe quando a resposta chega:</b> clique em "Editar" (ou em "Novo resultado"), ligue "Avisa a equipe" na seção "3. Alerta" e escreva o que a equipe deve fazer. O e-mail vai para o grupo Operação, com a mensagem do parceiro, esse texto e os dados da oferta. A resposta com alerta tem um sino ao lado. Para parar, desligue no mesmo lugar.</>,
+                      <><b>Quantos e-mails saem:</b> mensagem, um a cada vez que chega, sem limite. Código de banco da FlowCredi, um quando o status daquele banco muda na simulação: ela reenvia a lista inteira de bancos a cada aviso, e banco que não mudou não avisa de novo.</>,
                       <><b>Associar:</b> clique em "Associar" na linha, escolha o status e confirme. As simulações que já chegaram com a resposta são corrigidas na hora, e a tela mostra quantas. No caso dos bancos, a simulação volta a seguir o banco de status mais avançado do último aviso. A que já andou para outro status não muda.</>,
                       <><b>Ignorar:</b> só para resposta sem sugestão. Sai da contagem, vai para o fim da lista e não gera novo alerta; "Voltar" desfaz.</>,
                       <><b>Editar:</b> em "Cadastrados", troca o status. Vale para as próximas simulações; as antigas ficam como estão. A resposta não é apagada e o texto não muda.</>,
