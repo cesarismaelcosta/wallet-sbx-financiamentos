@@ -2,14 +2,14 @@
  * @fileoverview Skeleton: PanelFooterSkeleton (Casca Estrutural do Rodapé Regulatório)
  * @module features/financial-hub/components/layout
  * @path src/features/financial-hub/components/layout/PanelFooterSkeleton.tsx
- * 
+ *
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: ZERO-RADIUS, NEUTRAL PURITY & ANTI-CLS
  * =========================================================================
  * @description Versão esqueleto estrutural autocontida do rodapé regulatório global.
  * Mitiga o Cumulative Layout Shift (CLS) na base da página durante o carregamento
  * assíncrono das configurações institucionais e diretrizes legais de compliance (BFF).
- * 
+ *
  * [MECÂNICA ARQUITETURAL V3 - BLINDAGEM NEUTRA AUTOCONTIDA]:
  * 1. {Bypass de Primitivo Contaminado}: Substitui a dependência do componente
  *    `<Skeleton />` do Shadcn por divs neutras explícitas (`bg-neutral-100 dark:bg-neutral-800`),
@@ -20,7 +20,7 @@
  *    e bordas hairline neutras (`border-neutral-200 dark:border-neutral-800`), independente do CSS raiz.
  * 4. {Anti-CLS Spatial Fidelity}: Espelha com fidelidade dimensional 1:1 as áreas
  *    de respiro, largura máxima e empilhamento de texto do `PanelFooter.tsx`.
- * 
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @version 9.2.0 (Neutral Purity & Self-Contained Shading)

@@ -1,14 +1,14 @@
 /**
  * @fileoverview Skeleton: PanelStepSkeleton (Casca Estrutural do Formulário de Simulação)
  * @path src/features/financial-hub/components/layout/PanelStepSkeleton.tsx
- * 
+ *
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: ZERO-RADIUS, NEUTRAL PURITY & ANTI-CLS
  * =========================================================================
  * Casca esqueleto pré-renderizada do formulário de simulação (Step 1).
  * Implementa renderização puramente neutra e autocontida para mitigar
  * vazamentos de cor (lilás/lavanda) decorrentes de tokens globais herdados.
- * 
+ *
  * [MECÂNICA ARQUITETURAL V3 - BLINDAGEM NEUTRA AUTOCONTIDA]:
  * 1. {Bypass de Primitivo Contaminado}: Substitui o componente `<Skeleton />`
  *    global por marcação neutra explícita (`bg-neutral-200/80 dark:bg-neutral-700/80`, `bg-neutral-100 dark:bg-neutral-800`),
@@ -19,7 +19,7 @@
  *    o slider de prazos e o painel seletor de parcelas do Step 1 real.
  * 4. {Hairline Neutral Borders}: Bordas estruturais calibradas com `border-neutral-200 dark:border-neutral-800`
  *    sobre superfície branca pura (`bg-white dark:bg-neutral-900`).
- * 
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  */
@@ -53,7 +53,10 @@ export function PanelStepSkeleton() {
       {/* Grid de Parcelas Simulado */}
       <div className="grid grid-cols-5 gap-2 pt-1">
         {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="h-10 w-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-none" />
+          <div
+            key={i}
+            className="h-10 w-full bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-none"
+          />
         ))}
       </div>
 

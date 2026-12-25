@@ -22,10 +22,10 @@
  * - Aba "Crons": a lista tem de bater com `select jobname, schedule, command from cron.job;` e com o roteiro da
  *   aba Ambiente novo.
  * - Aba "Imagens (bucket logos)": a tabela tem de bater com a pasta `supabase/storage/logos/`.
- * - Conteúdo revisado em 05/12/2026 (inclui home e ofertas sem login, `public-gateway`,
- *   assinatura da visita anônima, simulação retomada depois do login e o módulo Screening). Em 16/12/2026:
- *   prévia da home enquanto os botões carregam, cabeçalho do celular (logo no alto que some ao rolar e
- *   barra embaixo), cliques que esperam a visita da página e volta do login para o destino do clique de
+ * - Conteúdo revisado em 29/11/2026 (inclui home e ofertas sem login, `public-gateway`,
+ *   assinatura da visita anônima e simulação retomada depois do login). Em 16/12/2026: prévia da
+ *   home enquanto os botões carregam, cabeçalho do celular (logo no alto que some ao rolar e barra
+ *   embaixo), cliques que esperam a visita da página e volta do login para o destino do clique de
  *   navegação (VISIT) com a sessão vencida; link direto sem visita com login de outra aba pede o
  *   login com volta para a mesma página; localização "N/A" nas Edge Functions (o `cf-ipcountry` só
  *   chega ao banco). Em 17/12/2026: localização de volta pelo ipgeolocation.io,
@@ -37,7 +37,7 @@
  *   `orchestrator_configs`, nos secrets e nas etapas (steps). Mudou uma etapa ou uma regra, atualizar aqui.
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
  *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
- *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias; e-mail diário do Screening só pela tela Alertas, e inativar usuário inativa os alertas dele; alerta por resposta de parceiro (tela Resultados); relatório Funil; quem cadastrou e quem alterou (created_by e updated_by) em Usuários, Domínios, Alertas, Rotas e Screening (v103); filtro Período na lista e no Excel de Simulações, com o último dia inteiro (v108); filtro Situação de Simulações na lista inteira e nos cartões (v109); o mesmo em Consultas, com os cartões contando as linhas da lista (v113). Aba Testes automáticos: como rodar, roteiro por produto, contrato com a Superbid e como escrever um teste (v121).
+ *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias; e-mail diário do Screening só pela tela Alertas, e inativar usuário inativa os alertas dele; alerta por resposta de parceiro (tela Resultados); relatório Funil; quem cadastrou e quem alterou (created_by e updated_by) em Usuários, Domínios, Alertas, Rotas e Screening (v103); filtro Período na lista e no Excel de Simulações, com o último dia inteiro (v108); filtro Situação de Simulações na lista inteira e nos cartões (v109); o mesmo em Consultas, com os cartões contando as linhas da lista (v113); de onde vêm os alertas do GitHub, no item 5.1 do roteiro (v117).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -2747,7 +2747,7 @@ $$);`} />,
                       <>Partir do código mais recente e levar o <Code>bun.lockb</Code> junto: é ele que garante as versões já testadas.</>,
                       <>Na pasta do projeto, rodar <Code>bun install --frozen-lockfile</Code> e depois <Code>bun audit</Code>. Aviso crítico ou alto: avaliar e resolver antes de publicar.</>,
                       <>O <Code>bun audit</Code> não vê as Edge Functions. Conferir à parte, em <Code>{"https://github.com/advisories"}</Code>, os pacotes importados nelas: <Code>nodemailer</Code> (e-mail), <Code>jose</Code> (tokens), <Code>postgresjs</Code> (banco) e <Code>supabase-js</Code>.</>,
-                      <>O total de alertas do GitHub não serve de referência: ele lê o <Code>package-lock.json</Code>, que o projeto não usa e está desatualizado.</>,
+                      <>Os alertas do GitHub vêm do <Code>package-lock.json</Code>, que o ambiente de dev usa para instalar (npm). Homologação instala pelo <Code>bun.lockb</Code>. Trocou uma versão: atualizar os dois arquivos na mesma entrega.</>,
                       <>O <Code>xlsx</Code> (exportar planilha) vem do site do fabricante (<Code>cdn.sheetjs.com</Code>), porque a versão corrigida não existe no npm. Não trocar pela do npm.</>,
                       <>Trocou uma versão: testar antes em homologação. <Code>nodemailer</Code>: enviar um e-mail real. <Code>jose</Code>: publicar todas as Edge Functions e fazer um login. <Code>xlsx</Code>: exportar uma planilha e abrir.</>,
                     ],

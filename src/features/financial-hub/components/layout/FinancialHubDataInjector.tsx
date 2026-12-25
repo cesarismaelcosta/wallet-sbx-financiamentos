@@ -2,14 +2,14 @@
  * @fileoverview Componente: FinancialHubDataInjector (Irrigador Downstream de Estado)
  * @module features/financial-hub/components/layout
  * @path src/features/financial-hub/components/layout/FinancialHubDataInjector.tsx
- * 
+ *
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: DUMB INJECTOR & ZERO-FLICKER HYDRATION
  * =========================================================================
  * @description Componente headless irrigador de estado downstream para o formulário.
  * Atua como a ponte passiva entre o `FinancialHubContext` (Orquestrador) e o
  * `WizardProvider` (React Hook Form), garantindo hidratação idempotente e sem flicker.
- * 
+ *
  * [MECÂNICA ARQUITETURAL V3 - BLINDAGEM NEUTRA AUTOCONTIDA & SBX DESIGN SYSTEM]:
  * 1. {Single Source of Truth}: Opera estritamente no fluxo downstream. Não realiza
  *    chamadas de rede nem acessa caches locais de forma autônoma; consome exclusivamente
@@ -21,7 +21,7 @@
  * 4. {Zero-Flicker Micro-Delay}: Aplica delay transicional de 50ms antes de desativar
  *    a cortina global (`setIsOrchestratorHydrating(false)`), garantindo estabilidade
  *    completa do DOM antes da transição de opacidade da casca do layout.
- * 
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @version 9.2.0 (Gemini Pro Architecture & Headless State Irrigation)

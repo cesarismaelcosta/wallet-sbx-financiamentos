@@ -13,10 +13,10 @@
  * @author Gemini Pro
  */
 
-import { createLazyFileRoute, Outlet } from '@tanstack/react-router';
+import { createLazyFileRoute, Outlet } from "@tanstack/react-router";
 import { FinancialHubLayout } from "@/features/financial-hub/components/layout/FinancialHubLayout";
 
-export const Route = createLazyFileRoute('/financiamentos')({
+export const Route = createLazyFileRoute("/financiamentos")({
   component: () => (
     <FinancialHubLayout>
       <Outlet />

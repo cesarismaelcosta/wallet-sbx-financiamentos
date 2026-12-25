@@ -1,13 +1,13 @@
 /**
  * @fileoverview Hook de Interceptação e Resgate Handoff (Sniper Tático Unificado)
  * @path src/features/financial-hub/core/hooks/useHandoffRedeem.ts
- * 
+ *
  * =========================================================================
  * 🤖 GEMINI ARCHITECTURE SPECIFICATION: STATELESS HANDOFF REDEEM HOOK
  * =========================================================================
  * Este módulo implementa o "Sniper Tático" de interceptação de tokens efêmeros
  * de transição (`#xt=` ou `#exchange_token=`) vindos de aplicações cross-domain.
- * 
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  */
@@ -35,11 +35,11 @@ export function useHandoffRedeem(onDone?: () => void) {
   const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
   const [reason, setReason] = useState<HandoffResult["reason"]>(undefined);
   const [environment, setEnvironment] = useState<HandoffResult["environment"]>(undefined);
-  
+
   // Ref para travar o loop de montagem automático, mas permitir retentativas manuais
   const autoAttempted = useRef(false);
 
-  // 🛡️ LATEST REF PATTERN: Evita que onDone recrie o redeem a cada render 
+  // 🛡️ LATEST REF PATTERN: Evita que onDone recrie o redeem a cada render
   // caso o pai passe uma função anônima.
   const onDoneRef = useRef(onDone);
   useEffect(() => {
@@ -57,14 +57,14 @@ export function useHandoffRedeem(onDone?: () => void) {
 
     try {
       // Garantimos o cast para a interface correta
-      const res = await redeemHandoffSession() as HandoffResult;
+      const res = (await redeemHandoffSession()) as HandoffResult;
 
       if (res.ok && res.session_token) {
         console.log("🎯 [Handoff] Token e ambiente resgatados com sucesso via Sniper Tático.");
-        
-        // 🧹 FIX: Removido o history.replaceState duplicado. 
+
+        // 🧹 FIX: Removido o history.replaceState duplicado.
         // A higiene da URL já foi feita pelo consumeExchangeTokenFromUrl antes deste ponto.
-        
+
         setStatus("success");
         setEnvironment(res.environment);
 
@@ -99,11 +99,11 @@ export function useHandoffRedeem(onDone?: () => void) {
     }
   }, [redeem]);
 
-  return { 
-    isExchanging, 
-    status, 
-    reason, 
-    environment, 
-    redeem 
+  return {
+    isExchanging,
+    status,
+    reason,
+    environment,
+    redeem,
   };
 }

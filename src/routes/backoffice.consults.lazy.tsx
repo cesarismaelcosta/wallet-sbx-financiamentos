@@ -321,7 +321,7 @@
  * [BANCO] migração 20261123140000 — só sessão de login Google libera dados do backoffice:
  *   current_backoffice_actor(), check_user_role(), is_current_user_backoffice(),
  *   is_current_user_backoffice_admin() e get_backoffice_session() exigem no token
- *   amr @> [{"method":"oauth"}] e app_metadata.providers ? 'google'.
+ *   amr @> [{"method":"sso/saml"}] (migração 20261130120000).
  *   visit_stats: o e-mail do token só vale com public.is_current_user_backoffice().
  *   get_backoffice_consults / get_backoffice_consult_details: via current_backoffice_actor().
  */

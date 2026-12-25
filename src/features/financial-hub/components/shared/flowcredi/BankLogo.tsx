@@ -36,7 +36,10 @@ export function BankLogo({ src, alt, size = "sm" }: { src?: string | null; alt: 
       const [r0, g0, b0, a0] = [d[4 * (N + 1)], d[4 * (N + 1) + 1], d[4 * (N + 1) + 2], d[4 * (N + 1) + 3]];
       if (a0 < 10 || (r0 > 235 && g0 > 235 && b0 > 235)) return; // canto branco/transparente: imagem inteira
 
-      let minX = N, minY = N, maxX = -1, maxY = -1;
+      let minX = N,
+        minY = N,
+        maxX = -1,
+        maxY = -1;
       for (let y = 0; y < N; y++) {
         for (let x = 0; x < N; x++) {
           const i = 4 * (y * N + x);
@@ -73,7 +76,9 @@ export function BankLogo({ src, alt, size = "sm" }: { src?: string | null; alt: 
           alt={alt}
         />
       ) : (
-        <span className="text-[10px] font-bold uppercase text-neutral-600 dark:text-neutral-300">{alt.slice(0, 3)}</span>
+        <span className="text-[10px] font-bold uppercase text-neutral-600 dark:text-neutral-300">
+          {alt.slice(0, 3)}
+        </span>
       )}
     </div>
   );

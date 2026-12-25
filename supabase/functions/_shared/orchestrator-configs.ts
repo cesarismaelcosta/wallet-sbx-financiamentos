@@ -1,4 +1,3 @@
-
 /**
  * @fileoverview Resolvedor Compartilhado de Configurações de Jornada
  * @path supabase/functions/_shared/orchestrator-configs.ts

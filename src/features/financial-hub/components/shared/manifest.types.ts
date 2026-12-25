@@ -13,7 +13,7 @@ export interface WizardManifest {
     showProgress: boolean;
     // Adicionamos a configuração de grid opcional para flexibilidade
     layoutConfig?: {
-      gridCols?: string; 
+      gridCols?: string;
     };
     // Grid desktop usado pelo BaseWizardLayout (ex.: "lg:grid-cols-[1fr_1.2fr]")
     layout?: {
@@ -21,8 +21,8 @@ export interface WizardManifest {
     };
     steps: {
       [stepNumber: number]: {
-        label?: string;      // Rótulo curto para a régua
-        title: string;       // Título principal do passo
+        label?: string; // Rótulo curto para a régua
+        title: string; // Título principal do passo
         description: string; // Descrição de contexto
       };
     };

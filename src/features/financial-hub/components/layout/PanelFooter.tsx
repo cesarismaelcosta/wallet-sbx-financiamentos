@@ -2,14 +2,14 @@
  * @fileoverview Componente: PanelFooter (Rodapé Institucional Regulatório)
  * @module features/financial-hub/components/layout
  * @path src/features/financial-hub/components/layout/PanelFooter.tsx
- * 
+ *
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: REGULATORY PARSING & NEUTRAL PURITY
  * =========================================================================
  * @description Rodapé global regulatório e institucional parametrizado via JSON/BFF.
  * Suporta parsing dinâmico de chaves e injeção de links de compliance,
  * termos de uso e políticas de privacidade sob arquitetura autocontida.
- * 
+ *
  * [MECÂNICA ARQUITETURAL V3 - BLINDAGEM NEUTRA AUTOCONTIDA & SBX DESIGN SYSTEM]:
  * 1. {Bypass de Tokens Globais Contaminados}: Substitui `bg-background`, `border-border`
  *    e `text-muted-foreground` por classes neutras explícitas (`bg-white dark:bg-neutral-900`, `border-neutral-200 dark:border-neutral-800`,
@@ -20,7 +20,7 @@
  *    `{Empresa}` em hiperlinks externos com atributos de segurança (`rel="noopener noreferrer"`).
  * 4. {Tipografia Tabular & Legal}: Escala tipográfica compacta (`text-[10px] sm:text-[11px]`)
  *    com entrelinhamento otimizado para legibilidade de notas regulatórias do BACEN/CVM.
- * 
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @version 9.2.0 (Neutral Purity & Self-Contained Regulatory Layout)

@@ -5,7 +5,7 @@
  * Tudo por RPC (`security definer`, migração 20261205160000): as tabelas screening_* não têm
  * acesso direto. Erros voltam como código (`{ ok: false, error }`) e viram mensagem aqui
  * (`screeningErrorMessage`); a mensagem do Postgres nunca vai para a tela.
- * "Busca na Superbid": Edge Function `screening-run` (login Google + perfil admin/manager).
+ * "Busca na Superbid": Edge Function `screening-run` (login SAML + perfil admin/manager).
  *
  * -------------------------------------------------------------------------
  * [BANCO] funções usadas — migração 20261205160000 (SQL completo no arquivo da migração)
@@ -39,7 +39,7 @@
  *   get_screening_users()                     -> { ok, users[] } (versão 2, 25/12/2026: sem o e-mail diário)
  *   save_screening_user(p_payload jsonb)      -> { ok, id } (versão 4, 25/12/2026: grava created_by; ativo só com
  *   cadastro ativo no backoffice, senão backoffice_user_required; SQL na tela backoffice.screening-users.lazy.tsx)
- * Todas: `security definer`, search_path fixo, sessão Google + ativo em screening_users e em backoffice_users
+ * Todas: `security definer`, search_path fixo, sessão SAML + ativo em screening_users e em backoffice_users
  * (current_screening_actor, versão 2; SQL em ScreeningAuthContext.tsx); execute só para authenticated.
  *
  * -------------------------------------------------------------------------
@@ -574,7 +574,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   no_active_search: "Nenhuma busca ativa. Ative uma busca na configuração.",
   search_not_active: "A busca escolhida está inativa.",
   unauthenticated: "Sua sessão expirou. Entre de novo.",
-  google_only: "Entre com a conta Google corporativa.",
+  saml_only: "Entre com o login corporativo (SSO Superbid).",
   start_failed: "Não foi possível iniciar a busca. Tente novamente.",
 };
 

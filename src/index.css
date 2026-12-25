@@ -44,7 +44,7 @@
   --color-status-pending: hsl(var(--status-pending));
   --color-status-rejected: hsl(var(--status-rejected));
   --color-status-neutral: hsl(var(--status-neutral));
-  
+
   /* Cores do Sidebar */
   --color-sidebar: hsl(var(--sidebar-background));
   --color-sidebar-foreground: hsl(var(--sidebar-foreground));
@@ -85,10 +85,10 @@
     --status-neutral: var(--muted-foreground);
 
     /* ========== TYPOGRAPHY · MANUAL DA MARCA GRUPO SUPERBID ========== */
-    --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-    --font-heading: 'Inter', system-ui, -apple-system, sans-serif;
-    --font-serif: 'Instrument Serif', Georgia, serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', monospace;
+    --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+    --font-heading: "Inter", system-ui, -apple-system, sans-serif;
+    --font-serif: "Instrument Serif", Georgia, serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", monospace;
 
     /* Tracking oficial */
     --tracking-display: -0.035em;
@@ -99,13 +99,13 @@
     --tracking-eyebrow: 0.18em;
 
     /* ========== SPACING SCALE (4px base) ========== */
-    --spacing-xs: 4px;    /* 1 unit */
-    --spacing-sm: 8px;    /* 2 units */
-    --spacing-md: 16px;   /* 4 units */
-    --spacing-lg: 24px;   /* 6 units */
-    --spacing-xl: 32px;   /* 8 units */
-    --spacing-2xl: 48px;  /* 12 units */
-    --spacing-3xl: 64px;  /* 16 units */
+    --spacing-xs: 4px; /* 1 unit */
+    --spacing-sm: 8px; /* 2 units */
+    --spacing-md: 16px; /* 4 units */
+    --spacing-lg: 24px; /* 6 units */
+    --spacing-xl: 32px; /* 8 units */
+    --spacing-2xl: 48px; /* 12 units */
+    --spacing-3xl: 64px; /* 16 units */
 
     /* ========== RADIUS · institucional = cantos retos ========== */
     --radius: 0;
@@ -146,13 +146,13 @@
 
     /* ========== BRAND (institucional · sem gradiente) ========== */
     /* Preto Grupo #1D1D1B · Branco Puro #FFFFFF */
-    --gradient-start: #1D1D1B;
-    --gradient-end: #1D1D1B;
+    --gradient-start: #1d1d1b;
+    --gradient-end: #1d1d1b;
     --gradient-primary: hsl(var(--primary));
 
     /* Accent funcional · títulos, CTA e ícones */
-    --gradient-accent: linear-gradient(135deg, #64A1E7 0%, #2246A7 100%);
-    --gradient-accent-hover: linear-gradient(135deg, #4B8CD5 0%, #1B3781 100%);
+    --gradient-accent: linear-gradient(135deg, #64a1e7 0%, #2246a7 100%);
+    --gradient-accent-hover: linear-gradient(135deg, #4b8cd5 0%, #1b3781 100%);
 
     /* ========== LIGHT THEME · FUNDO CLARO ========== */
     /* Base */
@@ -183,7 +183,7 @@
     /* Accent */
     --accent: 60 3% 96%;
     --accent-foreground: 60 4% 11%;
-    
+
     /* Destructive */
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
@@ -291,7 +291,7 @@
     /* Primary - Branco Puro sobre fundo escuro */
     --primary: 0 0% 100%;
     --primary-foreground: 60 4% 11%;
-    
+
     /* Secondary */
     --secondary: 60 4% 18%;
     --secondary-foreground: 0 0% 100%;
@@ -352,8 +352,8 @@
 @layer base {
   /* Remove o fundo azul do Autofill do navegador */
   input:-webkit-autofill,
-  input:-webkit-autofill:hover, 
-  input:-webkit-autofill:focus, 
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
   input:-webkit-autofill:active,
   textarea:-webkit-autofill,
   textarea:-webkit-autofill:hover,
@@ -375,28 +375,38 @@
   * {
     border-color: hsl(var(--border));
   }
-  
+
   html {
     font-family: var(--font-sans);
   }
-  
+
   body {
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    font-feature-settings: 'ss01' 1, 'cv11' 1;
+    font-feature-settings:
+      "ss01" 1,
+      "cv11" 1;
     line-height: 1.7;
   }
 
-  h1, h2, h3, h4, h5, h6 {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
     font-family: var(--font-heading);
     font-weight: 500;
     line-height: 1.1;
     letter-spacing: -0.035em;
   }
 
-  h3, h4, h5, h6 {
+  h3,
+  h4,
+  h5,
+  h6 {
     letter-spacing: -0.02em;
   }
 }
@@ -406,7 +416,6 @@
    ============================================ */
 
 @layer utilities {
-
   /* Utilitário Container clássico */
   .container {
     width: 100%;
@@ -564,11 +573,7 @@
   }
 
   .fill-gradient-soft-bg {
-    background-image: linear-gradient(
-      135deg,
-      hsl(211 74% 65% / 0.18) 0%,
-      hsl(224 66% 39% / 0.18) 100%
-    );
+    background-image: linear-gradient(135deg, hsl(211 74% 65% / 0.18) 0%, hsl(224 66% 39% / 0.18) 100%);
   }
 
   /* Anel/borda gradiente sem alterar o fundo (ex.: "hoje" no calendário) */
@@ -633,7 +638,7 @@
   /* Spinner com arco gradiente */
   .spinner-gradient {
     border-radius: 9999px;
-    background: conic-gradient(from 0deg, transparent 0deg, #64A1E7 140deg, #2246A7 320deg, transparent 360deg);
+    background: conic-gradient(from 0deg, transparent 0deg, #64a1e7 140deg, #2246a7 320deg, transparent 360deg);
     -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #fff calc(100% - 2px));
     mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #fff calc(100% - 2px));
     animation: spinner-rotate 0.9s linear infinite;
@@ -656,12 +661,7 @@
     position: absolute;
     inset: 0;
     transform: translateX(-100%);
-    background: linear-gradient(
-      90deg,
-      transparent 0%,
-      hsl(211 74% 65% / 0.25) 50%,
-      transparent 100%
-    );
+    background: linear-gradient(90deg, transparent 0%, hsl(211 74% 65% / 0.25) 50%, transparent 100%);
     animation: skeleton-shimmer 1.6s ease-in-out infinite;
   }
 
@@ -736,8 +736,10 @@
 
   /* Botão institucional: inverte no hover */
   .invert-on-hover {
-    transition: background-color 180ms var(--ease-default),
-      color 180ms var(--ease-default), border-color 180ms var(--ease-default);
+    transition:
+      background-color 180ms var(--ease-default),
+      color 180ms var(--ease-default),
+      border-color 180ms var(--ease-default);
   }
 
   .shadow-soft {
@@ -761,19 +763,19 @@
 
   /* ===== Logo de produto · Mitr ===== */
   .logo-mark {
-    font-family: 'Mitr', var(--font-sans);
+    font-family: "Mitr", var(--font-sans);
     text-transform: uppercase;
     color: hsl(var(--foreground));
     line-height: 1;
   }
 
   .logo-mark-light {
-    font-family: 'Mitr', var(--font-sans);
+    font-family: "Mitr", var(--font-sans);
     font-weight: 200 !important;
   }
 
   .logo-mark-regular {
-    font-family: 'Mitr', var(--font-sans);
+    font-family: "Mitr", var(--font-sans);
     font-weight: 400 !important;
   }
 
@@ -909,7 +911,8 @@
 }
 
 @keyframes breathe {
-  0%, 100% {
+  0%,
+  100% {
     transform: scale(1);
     opacity: 0.8;
   }
@@ -929,7 +932,8 @@
 }
 
 @keyframes float {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateY(0);
   }
   50% {

@@ -13,6 +13,11 @@ export const Route = createFileRoute("/backoffice")({
   head: () => ({
     meta: [
       { title: "Backoffice | Wallet SBX" },
+      { name: "description", content: "Área interna do Backoffice da Wallet SBX." },
+      { property: "og:title", content: "Backoffice | Wallet SBX" },
+      { property: "og:description", content: "Área interna do Backoffice da Wallet SBX." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex, nofollow" },
     ],
   }),

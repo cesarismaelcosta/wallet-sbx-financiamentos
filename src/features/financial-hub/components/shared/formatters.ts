@@ -1,7 +1,7 @@
 /**
  * @fileoverview Utilitários de Formatação Financeira Unificados
  * @path src/features/financial-hub/components/shared/formatters.ts
- * 
+ *
  * ============================================================================
  * [FONTE ÚNICA DA VERDADE]
  * ============================================================================
@@ -16,9 +16,9 @@
  */
 export const BRL = (n: number | string | null | undefined): string => {
   if (n === null || n === undefined || n === "") return "—";
-  
+
   const value = typeof n === "string" ? parseFloat(n) : n;
-  
+
   if (isNaN(value)) return "—";
 
   return new Intl.NumberFormat("pt-BR", {
@@ -35,17 +35,17 @@ export const BRL = (n: number | string | null | undefined): string => {
  */
 export const formatDocument = (doc: string | null | undefined): string => {
   if (!doc) return "—";
-  
-  const clean = String(doc).replace(/\D/g, '');
-  
+
+  const clean = String(doc).replace(/\D/g, "");
+
   if (clean.length === 11) {
-    return `CPF: ${clean.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')}`;
+    return `CPF: ${clean.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4")}`;
   }
-  
+
   if (clean.length === 14) {
-    return `CNPJ: ${clean.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5')}`;
+    return `CNPJ: ${clean.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5")}`;
   }
-  
+
   return `Doc: ${doc}`;
 };
 
@@ -55,9 +55,9 @@ export const formatDocument = (doc: string | null | undefined): string => {
  */
 export const formatPercent = (n: number | string | null | undefined): string => {
   if (n === null || n === undefined || n === "") return "—";
-  
+
   const value = typeof n === "string" ? parseFloat(n) : n;
-  
+
   if (isNaN(value)) return "—";
 
   return new Intl.NumberFormat("pt-BR", {
@@ -73,7 +73,7 @@ export const formatPercent = (n: number | string | null | undefined): string => 
  */
 export function formatDate(iso: string | null | undefined) {
   if (!iso) return { d: "—", h: "" };
-  
+
   try {
     const dt = new Date(iso);
     // Valida se a conversão gerou uma data válida

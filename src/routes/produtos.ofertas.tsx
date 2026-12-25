@@ -14,6 +14,11 @@ export const Route = createFileRoute("/produtos/ofertas")({
     meta: [
       { title: "Ofertas | Wallet SBX" },
       { name: "robots", content: "noindex, nofollow" },
+      { name: "description", content: "Ofertas de produtos para financiamento e parcelamento na Wallet SBX." },
+      { property: "og:title", content: "Ofertas | Wallet SBX" },
+      { property: "og:description", content: "Ofertas de produtos para financiamento e parcelamento na Wallet SBX." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
 });

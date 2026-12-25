@@ -92,7 +92,8 @@ Edge Functions principais:
   simulação; webhooks leem dali (o `db_edge_worker` não lê `orchestrator_configs`).
 - `supabase/seed.sql`: o bucket `logos` e as tabelas de parâmetros, igual em todos os ambientes. O que muda por
   ambiente (ambiente e CNPJ no parceiro, endereços, domínios) entra com valor de exemplo, listado no
-  topo do arquivo; o valor real só no banco. Únicos usuários do seed: os dois primeiros administradores, já nos alertas do sistema e no e-mail diário do Screening. As cidades
+  topo do arquivo; o valor real só no banco. Únicos usuários do seed: os dois primeiros
+  administradores, já nos alertas do sistema e no e-mail diário do Screening. As cidades
   do IBGE ficam em `supabase/seed_municipalities.sql` e os jobs do banco em `supabase/crons.sql`.
 - Histórico da simulação no backoffice: `get_backoffice_simulation_details` devolve cada linha de
   `simulation_updates` com `status_id`, `stage_id` e `simulation_details` (genérico). O painel do
@@ -251,7 +252,7 @@ Três tipos de acesso, sempre com RLS ligado em **todas** as tabelas de `public`
 |---|---|---|
 | Cliente do hub (Superbid) | Nunca usa Supabase Auth. O navegador só chama Edge Functions (chave `anon`) com o token de sessão sbX. | `anon`: nenhuma permissão de tabela. Nada de dados de clientes. |
 | Edge Functions | Validam sessão/assinatura (`withSecurity`, rate limit em `edge_rate_limits`) e acessam o banco no servidor: conexão direta (`_shared/db.ts`) com o papel **`db_edge_worker`** (privilégio mínimo) ou cliente com service role onde já é assim (ex.: `manage-backoffice-users`). | `db_edge_worker`: só as tabelas das jornadas (visitas, simulações, consentimentos, notificações, domínio). **Não** lê tabelas do backoffice: quando precisar de algo de lá, uma função `security definer` que devolve só o necessário, com `execute` só para `db_edge_worker` (ex.: `has_backoffice_access`). É o **único** caminho de escrita dos dados do hub. |
-| Usuário do backoffice | Supabase Auth (`authenticated`) + cadastro ativo em `backoffice_users`. | Acesso direto só de leitura a `backoffice_users` e às tabelas de domínio. Todo o resto por RPCs `get_backoffice_*` / `save_*` / `create_*` / `toggle_*` (`security definer`, `search_path` fixo) que checam o usuário (`is_current_user_backoffice`, `is_current_user_backoffice_admin`, `check_user_role`) e o escopo (`allowed_partners` / `allowed_products`). Gestão de usuários pela Edge Function `manage-backoffice-users` (só admin). Quem entra com Google, tem e-mail de domínio ativo em `allowed_email_domains` e não está em `backoffice_users` pode **pedir acesso** (só produtos + motivo) pela mesma função; o admin libera (parceiros marcados pelos produtos) ou recusa com motivo. |
+| Usuário do backoffice | Supabase Auth (`authenticated`) + cadastro ativo em `backoffice_users`. | Acesso direto só de leitura a `backoffice_users` e às tabelas de domínio. Todo o resto por RPCs `get_backoffice_*` / `save_*` / `create_*` / `toggle_*` (`security definer`, `search_path` fixo) que checam o usuário (`is_current_user_backoffice`, `is_current_user_backoffice_admin`, `check_user_role`) e o escopo (`allowed_partners` / `allowed_products`). Gestão de usuários pela Edge Function `manage-backoffice-users` (só admin). Quem entra com SAML, tem e-mail de domínio ativo em `allowed_email_domains` e não está em `backoffice_users` pode **pedir acesso** (só produtos + motivo) pela mesma função; o admin libera (parceiros marcados pelos produtos) ou recusa com motivo. |
 
 Regras:
 - Políticas: `Leitura_Staff` (leitura para admin/manager/viewer via `check_user_role`) e
@@ -273,9 +274,9 @@ Regras:
   3. A Edge Function chama a função (`select public.<função>(${valor}) as ok`), nunca a tabela.
   4. Falha na consulta não derruba o fluxo do cliente quando o dado é só de exibição (devolve o
      padrão seguro, ex.: `false`) e fica registrada no log, sem dados pessoais.
-- **Backoffice só com sessão de login Google** (migração 20261123140000): toda função que libera
-  acesso (`current_backoffice_actor`, `check_user_role`, `is_current_user_backoffice*`,
-  `get_backoffice_session`) exige no token `amr @> [{"method":"oauth"}]` e
+- **Backoffice só com sessão de login Google** (em DEV; homologação e produção usam SAML; migração de
+  23/11/2026): toda função que libera acesso (`current_backoffice_actor`, `check_user_role`,
+  `is_current_user_backoffice*`, `get_backoffice_session`) exige no token `amr @> [{"method":"oauth"}]` e
   `app_metadata.providers ? 'google'`; função que lê `backoffice_users` pelo e-mail do token usa
   `case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end`. A Edge Function
   `manage-backoffice-users` aplica a mesma regra (`isGoogleSession`). Função nova do backoffice:
@@ -326,19 +327,20 @@ Regras:
   pelo `sql`, nunca só na memória da instância. De-para novo segue o mesmo padrão.
 - **Fila de e-mail** (`notification_outbox`): `pending` → `processing` (dispatcher) → `sending`
   (gateway trava numa única operação antes de enviar; chamada repetida responde 409 sem enviar,
-  migração 20261217180000) → sai da fila e vai para `notifications`. O dispatcher chama o gateway
+  migração de 17/12/2026) → sai da fila e vai para `notifications`. O dispatcher chama o gateway
   assinando com o `SIGNING_SECRET` (prefixo `notify:`, hora + corpo, 60 s,
   `_shared/internal-signature.ts`) e o corpo leva só o `id`: nenhum dado do cliente na chamada.
   Status novo na fila: incluir no CHECK `notification_outbox_status_check`.
-- **Permissões de tabela** (migração 20261125100000, registro do banco real): `anon` sem acesso a nenhuma tabela; `authenticated` sem acesso às tabelas de
-  dados e só leitura nas 8 de domínio e em `financial_institution_partners`; `backoffice_users` só leitura para
+- **Permissões de tabela** (migração de 25/11/2026, registro do banco real): `anon` sem acesso
+  a nenhuma tabela; `authenticated` sem acesso às tabelas de dados e só leitura nas 8 de domínio e em
+  `financial_institution_partners`; `backoffice_users` só leitura para
   `authenticated`. Tabela nova de dados: `revoke all … from anon, authenticated` na própria migration.
 - RPC que pode dar erro de banco previsível (ex.: registro repetido) devolve um código
   (`email_in_use`, `domain_in_use`), nunca a mensagem do Postgres; a tela traduz o código.
 - Perfis do backoffice: `admin`, `manager`, `viewer`. Telas e RPCs administrativas exigem `admin`.
   Admins: só os cadastrados como `admin` em `backoffice_users` (os demais são `manager`).
-- **Pedido de acesso** (`backoffice_access_requests`, migração 20261123100000): tabela só servidor
-  (política `Sem_Acesso_Direto`, migração 20261123110000); só a Edge Function `manage-backoffice-users` (service role) lê e grava. Só login **Google**, domínio
+- **Pedido de acesso** (`backoffice_access_requests`, migração de 23/11/2026): tabela só servidor
+  (política `Sem_Acesso_Direto`, migração de 23/11/2026); só a Edge Function `manage-backoffice-users` (service role) lê e grava. Só login **Google** (em homologação e produção, **SAML**), domínio
   ativo e um pedido pendente por vez. E-mails do pedido/liberação/recusa pela `notification_outbox`.
 - **Erros de Edge Function**: nunca devolver ao navegador a mensagem do banco (`error.message`);
   devolver um código (`email_in_use`, `database_error`…) e registrar o detalhe só no log.
@@ -393,15 +395,15 @@ Regras:
   `pg_trgm`, `pg_net`). Funções usam `search_path` fixo (`public, pg_temp`).
 - **pg_cron + pg_net**: `processar-notificacoes-pendentes` (a cada minuto → `notification-dispatcher`)
   e `resolver-geo-login-history` (a cada 5 min → `log-access`) chamam as funções por
-  `net.http_post`. `screening-daily` (todo dia às 20h de Brasília, `0 23 * * *` UTC) chama a função de
-  mesmo nome com HMAC. Os três jobs usam uma chave só: `cron_signing_secret` no Vault e o mesmo valor
-  no secret `CRON_SIGNING_SECRET`; a assinatura é de `cron:v1|<nome-da-função>|<horário>` (`_shared/hmac.ts`).
-  Sem a `pg_net`, os e-mails e a geolocalização param.
+  `net.http_post`. Sem a `pg_net`, os e-mails e a geolocalização param.
+  `screening-daily` (todo dia às 20h de Brasília, `0 23 * * *` UTC) chama a função de mesmo nome com HMAC.
+  Os três jobs usam uma chave só: `cron_signing_secret` no Vault e o mesmo valor no secret
+  `CRON_SIGNING_SECRET`; a assinatura é de `cron:v1|<nome-da-função>|<horário>` (`_shared/hmac.ts`).
 
 - **`supabase/config.toml`**: nunca enviar o arquivo inteiro em zip; só a mudança pedida. As
   seções `[functions.financial-gateway-gate]`, `[functions.financial-gateway-webhook]` e
-  `[functions.manage-backoffice-users]` e `[functions.screening-daily]` têm `verify_jwt = false` (botão
-  da Superbid, retornos da FlowCredi, backoffice, cron do Screening); tirar isso quebra esses fluxos.
+  `[functions.manage-backoffice-users]` e `[functions.screening-daily]` têm `verify_jwt = false` (botão da Superbid, retornos da
+  FlowCredi, backoffice, cron do Screening); tirar isso quebra esses fluxos.
 
 ### Alertas e e-mails
 
@@ -513,7 +515,7 @@ Todo arquivo começa com um cabeçalho:
 ## 11. Screening (pré-seleção de lotes)
 
 - Módulo `/screening` (`src/routes/screening*.tsx`, `src/features/screening/`): mesmo login do
-  backoffice (Google; em homol, SAML), e só entra quem está ativo em `screening_users` **e** em `backoffice_users` (regra única:
+  backoffice (Google em DEV; SAML em homologação e produção), e só entra quem está ativo em `screening_users` **e** em `backoffice_users` (regra única:
   `has_active_backoffice_user`). Perfis:
   `viewer` (consulta), `manager` (aprova, retira, busca) e `admin` (também altera buscas e filtros).
   Os usuários são cadastrados no backoffice (`/backoffice/screening-users`, só admin do backoffice).
@@ -560,7 +562,7 @@ Todo arquivo começa com um cabeçalho:
   encerrado com `closed_reason` "not_listed" ("Encerrado: saiu do site"); sem consulta pelo id.
 - E-mail diário: depois de toda busca agendada (falha, sem alterações ou com alterações; sem link para o
   Screening), `_shared/screening-email.ts` lê
-  `get_screening_daily_digest` e grava o e-mail na `notification_outbox` (`SCREENING`) para os destinatários
-  ativos de `screening_recipients` (tela Screening › Alertas, a única lista; `screening_users` é só acesso), com
-  os alertas que cada um tem ligados: pré-selecionados novos, os que já existiam e os novos fora dos filtros por
-  motivo (nenhum = não recebe), com o link da Superbid. Falha no e-mail não falha a busca.
+  `get_screening_daily_digest` e grava o e-mail na `notification_outbox` (`SCREENING`) para os destinatários ativos
+  de `screening_recipients` (tela Screening › Alertas, a única lista; `screening_users` é só acesso), com os alertas
+  que cada um tem ligados: pré-selecionados novos, os que já existiam e os novos fora dos filtros por motivo, com
+  o link da Superbid. Falha no e-mail não falha a busca.

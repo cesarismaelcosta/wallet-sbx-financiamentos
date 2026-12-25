@@ -39,8 +39,8 @@ export function HowItWorks() {
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 relative z-10">
         <h2 className="text-center text-2xl sm:text-3xl font-semibold mb-16 text-white dark:text-neutral-900 tracking-tight leading-snug">
-          Do <span className="serif font-normal">crédito</span> ao{" "}
-          <span className="serif font-normal">registro</span>, nossos especialistas acompanham você.
+          Do <span className="serif font-normal">crédito</span> ao <span className="serif font-normal">registro</span>,
+          nossos especialistas acompanham você.
         </h2>
 
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">

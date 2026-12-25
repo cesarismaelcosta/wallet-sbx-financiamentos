@@ -32,4 +32,8 @@ export function fetchCitiesByUf(uf: string): Promise<string[]> {
 
 /** Comparação sem acento e sem diferenciar maiúsculas. */
 export const normalizeCity = (s: string) =>
-  String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  String(s || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .trim();
