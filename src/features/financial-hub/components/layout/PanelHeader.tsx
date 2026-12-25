@@ -51,6 +51,9 @@
  *    Com a sessão vencida, o login devolve a pessoa ao destino do clique (`_shared/session-guard.ts`).
  *    Na falha, o console mostra só o código do erro, nunca o `fallback_url` (leva o destino assinado).
  * 
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @author Claude
@@ -269,6 +272,14 @@ export function PanelHeader({
     }
   };
 
+  /**
+   * Navega pelo cabeçalho registrando a visita (VISIT) antes de trocar de rota, com o
+   * `visit_id`/`visit_update_id` da URL atual, para não abrir a página seguinte sem visita.
+   * @param targetRoute - Destino (padrão: a home).
+   * @param source - Quem disparou: "logo" (logo e "Início") ou "back" ("Voltar"); define
+   *   `action_description` e `utm_campaign` gravados na visita.
+   * Sem sessão, a visita é gravada pela `public-gateway` (visita anônima).
+   */
   const handleHeaderNavigation = async (targetRoute: string = HOME_ROUTE, source: "logo" | "back" = "logo") => {
     if (isNavigating || authPlaceholder) return;
     setIsNavigating(true);

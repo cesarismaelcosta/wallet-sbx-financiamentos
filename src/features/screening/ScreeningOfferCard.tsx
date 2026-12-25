@@ -31,6 +31,9 @@
  * privado") e `footer` (substitui o botão de simular: alertas e botões Aprovar/Retirar do módulo
  * /backoffice/screening). Sem elas, o card fica como antes.
  *
+ * Histórico:
+ * - 25/12/2026: título do componente principal de volta ao lugar, com o nome certo (v110). Nada muda na tela.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
@@ -224,15 +227,15 @@ export function ModalityTag({ category, formattedDate }: { category: OfferCatego
   }
 }
 
-// =========================================================================
-// [COMPONENTE PRINCIPAL]: CardOfferV
-// =========================================================================
 const PHOTO_UNAVAILABLE = (
   <div className="absolute inset-0 flex items-center justify-center bg-neutral-100 text-xs font-bold uppercase tracking-wider text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
     Foto Indisponível
   </div>
 );
 
+// =========================================================================
+// [COMPONENTE PRINCIPAL]: ScreeningOfferCard
+// =========================================================================
 function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, photoBadge, photoBadgeRight, footer, lotSuffix, locationExtra, afterTitle, afterLocation, onOpen }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};

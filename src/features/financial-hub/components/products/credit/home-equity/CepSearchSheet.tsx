@@ -8,6 +8,9 @@
  * Foco: abre no estado → cidade → rua; depois da busca, no primeiro CEP. Escolheu um CEP: `nextFieldRef`;
  * fechou sem escolher: `returnRef`.
  * O CEP escolhido volta por `onSelect`; o endereço digitado fica só na tela (não é gravado).
+ *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v110). Nada muda na tela.
  */
 
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
@@ -32,6 +35,11 @@ interface CepSearchSheetProps {
   returnRef: RefObject<HTMLElement | null>; // quem abriu o painel
 }
 
+/**
+ * Painel "Não sei o CEP", aberto na etapa "Seu imóvel" (Step1Property.tsx).
+ * Só busca com estado, cidade e rua preenchidos (cidade e rua com 3 letras ou mais). Mudou o endereço, a lista some.
+ * Se nenhum CEP da lista atender o número informado, avisa e mostra todos, para o cliente não ficar sem opção.
+ */
 export function CepSearchSheet({ open, onOpenChange, onSelect, nextFieldRef, returnRef }: CepSearchSheetProps) {
   const [uf, setUf] = useState("");
   const [city, setCity] = useState("");

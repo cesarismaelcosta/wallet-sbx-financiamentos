@@ -12,6 +12,9 @@
  * Prof. → Professor) e tira o número do imóvel. Sem resultado, tenta de novo sem a primeira palavra
  * ("Rua Alfredo Gomes" → "Alfredo Gomes"). O número não vai na chamada: `filterByNumber` compara com a
  * faixa que vem em cada CEP. Cidade de CEP único volta sem o nome da rua.
+ *
+ * Histórico:
+ * - 25/12/2026: comentários nas funções que não tinham (v110). Nada muda na tela.
  */
 
 const VIACEP_URL = "https://viacep.com.br/ws";
@@ -22,6 +25,10 @@ export interface CepLocation {
   city: string;
 }
 
+/**
+ * Estado e cidade de um CEP, com ou sem traço. Se não tiver 8 dígitos, devolve `null` sem chamar a API.
+ * `null` também quando o CEP não existe. Falha na consulta rejeita e sai da memória, para poder tentar de novo.
+ */
 export function fetchLocationByCep(cep: string): Promise<CepLocation | null> {
   const key = String(cep || "").replace(/\D/g, "");
   if (key.length !== 8) return Promise.resolve(null);

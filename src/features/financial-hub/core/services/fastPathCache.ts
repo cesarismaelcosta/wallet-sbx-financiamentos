@@ -21,6 +21,9 @@
  *    Isso garante que uma etapa do funil não consuma acidentalmente o cache 
  *    "sujo" da etapa anterior, forçando um GET real caso a chave não bata.
  *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  */
@@ -30,6 +33,10 @@ import type { HubData, OrchestratorPostResponse } from "@/features/financial-hub
 // Guardamos a chave junto com o estado
 let memoryCache: { key: string | null; state: HubData } | null = null;
 
+/**
+ * Salva a árvore de dados (Entity, Offer, Rules) na memória volátil, com a chave `visit_update_id`.
+ * Inicia uma contagem regressiva de 2 segundos para autodestruição.
+ */
 export const setFastPathState = (state: HubData | OrchestratorPostResponse) => {
   // Extrai a chave de forma defensiva (direto do estado ou dentro do nó visit)
   const visit = state?.visit as { visit_update_id?: string } | undefined;
@@ -56,6 +63,7 @@ export const consumeFastPathState = (key?: string) => {
   return null;
 };
 
+/** Força a destruição imediata do cache. */
 export const clearFastPathState = () => {
   memoryCache = null;
 };

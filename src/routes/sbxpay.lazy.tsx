@@ -26,6 +26,9 @@
  * - "Ainda com dúvidas?": "Fale Conosco (SAC)" abre o portal de suporte da SBX em outra aba.
  * - Textos para o Google em `sbxpay.tsx`.
  *
+ * Histórico:
+ * - 25/12/2026: comentário de SbxPayPage de volta para cima da função (v110). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -199,7 +202,6 @@ const boxClass = "bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 da
 // [PÁGINA]
 // =========================================================================
 
-/** Página pública "Conta SBX Pay: como funciona". */
 /** Resposta da pergunta de tarifas: operações e cartão em duas colunas (uma no celular), com linhas finas. */
 function TariffsTable() {
   const rowClass =
@@ -238,6 +240,7 @@ function TariffsTable() {
   );
 }
 
+/** Página pública "Conta SBX Pay: como funciona". */
 function SbxPayPage() {
   const navigate = useNavigate();
   const { sessionToken, userProfile, logout, isLoading } = useFinancialAuth();

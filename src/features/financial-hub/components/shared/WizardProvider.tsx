@@ -2,6 +2,9 @@
  * @fileoverview Componente: WizardProvider
  * @path src/features/financial-hub/components/shared/WizardProvider.tsx
  * * @description Provedor de contexto global com a API completa de motor de jornada (Engine).
+ *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from "react";
@@ -66,6 +69,7 @@ export function WizardProvider({ children, initialData = {} }: { children: React
     }));
   }, []);
 
+  /** Atalho para atualizar só os dados (`data`) da jornada, sem mexer na etapa. É a função que os formulários usam. */
   const updateData: WizardContextValue["updateData"] = useCallback((dataPatch) => {
     setState((s) => ({ ...s, data: { ...s.data, ...dataPatch } }));
   }, []);

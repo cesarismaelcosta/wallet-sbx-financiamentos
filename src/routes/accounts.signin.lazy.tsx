@@ -1,7 +1,7 @@
 /**
  * @fileoverview Componente de Login Customizado (Rota: /accounts/signin)
  * @module routes/accounts
- * @path src/routes/accounts/signin.lazy.tsx
+ * @path src/routes/accounts.signin.lazy.tsx
  *
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: ZERO-RADIUS, NEUTRAL PURITY & ZERO-TRUST
@@ -34,6 +34,9 @@
  *
  * Cabeçalho: só o logo da Wallet SBX, sem a tagline (mais perto do login da Superbid, mantendo
  * a identidade). O login do Sandbox e o do backoffice não mudam.
+ *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído; caminho do arquivo corrigido (v110). Nada muda na tela.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
@@ -164,6 +167,10 @@ export function CustomLogin() {
   const showEnvSelector = mounted && !isEnvFixed && !hasPref;
   const showStageBadge = mounted && ambienteAtivo === "staging" && isEnvFixed;
 
+  /**
+   * [HANDLER]: Troca Manual de Ambiente
+   * Atualiza o estado. A escolha só é guardada ao enviar o login (setSbxEnvironmentPreference, em handleRealLogin).
+   */
   const handleEnvChange = (env: "staging" | "production") => {
     setAmbienteAtivo(env);
   };

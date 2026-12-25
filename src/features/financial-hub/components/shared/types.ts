@@ -1,5 +1,6 @@
 /**
  * @fileoverview Contrato de Tipagem da Engine (Motor)
+ * @path src/features/financial-hub/components/shared/types.ts
  * * PROPÓSITO:
  * Define os tipos genéricos que estruturam o estado de qualquer jornada.
  * Ao separar a "Meta" (controle do wizard) dos "Dados" (informação da jornada),
@@ -9,6 +10,9 @@
  * - Utilizado pelos componentes de `Step` para garantir Type Safety nos dados.
  * * INTERDEPENDÊNCIAS:
  * - Este arquivo é a fundação base para a Engine de jornadas.
+ *
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo no cabeçalho (v110). Nada muda na tela.
  */
 
 // Informações de controle do Wizard (Genérico para todas as jornadas)

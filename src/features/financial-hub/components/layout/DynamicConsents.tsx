@@ -30,6 +30,9 @@
  *    (ex.: "HTTP 500"). Texto do checkbox e do link: os oficiais do parceiro (checkboxLabel e
  *    linkLabel da API), gravados em orchestrator_configs.consent_configs.
  * 
+ * Histórico:
+ * - 25/12/2026: comentário na função principal e título do bloco de volta ao lugar (v110). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @version 9.2.0 (Neutral Purity & LGPD Compliance Enforcement)
@@ -73,12 +76,17 @@ interface DynamicConsentsProps {
   onChange: (value: Record<string, boolean>) => void;
 }
 
-// =========================================================================
-// [COMPONENTE PRINCIPAL: DYNAMIC CONSENTS]
-// =========================================================================
 /** Endereço dos termos oficiais do aceite (primeiro link `terms`). */
 const termsUrlOf = (opt: ConsentConfig) => opt.links?.find((l) => l.type === "terms" && l.terms_url)?.terms_url;
 
+// =========================================================================
+// [COMPONENTE PRINCIPAL: DYNAMIC CONSENTS]
+// =========================================================================
+/**
+ * Lista de aceites da jornada, montada pela configuração da rota (`configs`). `value` guarda o que foi marcado, por id.
+ * Aceite com link `terms` busca o texto oficial na API do parceiro e guarda a versão que foi mostrada ao cliente.
+ * Sem aceites configurados, não mostra nada.
+ */
 export function DynamicConsents({ configs, value, onChange }: DynamicConsentsProps) {
   // Termos oficiais por aceite (consent id → termo carregado)
   const [terms, setTerms] = useState<Record<string, PartnerTerm | null>>({});

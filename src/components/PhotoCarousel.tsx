@@ -1,3 +1,13 @@
+/**
+ * @fileoverview PhotoCarousel — carrossel de fotos, usado nos cards e nos detalhes de oferta
+ * @path src/components/PhotoCarousel.tsx
+ *
+ * Só mostra as fotos recebidas: não busca oferta nem escolhe a ordem. Cores, setas e textos vêm de quem usa.
+ *
+ * Histórico:
+ * - 25/12/2026: cabeçalho do arquivo e comentário na função (v110). Nada muda na tela.
+ */
+
 import {
   useCallback,
   useEffect,
@@ -43,6 +53,11 @@ const EDGE = {
   md: ["left-2", "right-2"],
 } as const;
 
+/**
+ * Carrossel de fotos. Sem foto, mostra `emptyContent`; foto que falhou ao carregar vira `errorContent`.
+ * Quando a lista de fotos muda (outra oferta), volta para a primeira.
+ * O clique na seta não chega ao card em volta, que abriria a oferta.
+ */
 export function PhotoCarousel({
   photos,
   alt = "",

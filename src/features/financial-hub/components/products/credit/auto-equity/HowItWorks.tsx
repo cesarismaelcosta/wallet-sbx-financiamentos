@@ -1,5 +1,6 @@
 /**
  * @fileoverview Componente: HowItWorks (Auto Equity)
+ * @path src/features/financial-hub/components/products/credit/auto-equity/HowItWorks.tsx
  * 
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: ZERO-RADIUS, CLEAN ICONS & DARK INSTITUTIONAL
@@ -14,6 +15,9 @@
  * 3. {SBX Typography}: Títulos monoespaçados, uppercase e espaçados (tracking), com 
  *    ícones mutados (neutral-400) e descrições em branco puro para leitura fluida.
  * 
+ * Histórico:
+ * - 25/12/2026: caminho do arquivo no cabeçalho e comentário na função (v110). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @version 3.0.0 (Dark Institutional Standard)
@@ -52,6 +56,7 @@ const steps = [
 // =========================================================================
 // [COMPONENTE PRINCIPAL: HOW IT WORKS]
 // =========================================================================
+/** Bloco "4 passos" da página do Car Equity (âncora `#como-funciona`). Textos fixos, da lista `steps` acima. */
 export function HowItWorks() {
   return (
     <section id="como-funciona" className="scroll-mt-24 bg-[#1D1D1B] dark:bg-neutral-50 text-white dark:text-neutral-900 py-16 lg:py-20 relative overflow-hidden border-b border-white/20 dark:border-neutral-900/20 rounded-none">

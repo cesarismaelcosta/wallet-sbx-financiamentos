@@ -14,6 +14,9 @@
  * 2. {Neutral Purity}: Monocromia estrita (`neutral-900`, `neutral-600`, `neutral-200`).
  * 3. {Image Filtering}: Tratamento de imagem de erro em escala de cinza limpa.
  *
+ * Histórico:
+ * - 25/12/2026: bloco de segurança de volta para cima de sanitizeReturnUri, com a regra atual (v110). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  */
@@ -33,6 +36,11 @@ interface SearchSchema {
   entity_id?: string;
 }
 
+/** Aberto no domínio de produção (`sbxos.com`): o Lovable sai da lista, como no backend. */
+function onProductionDomain(): boolean {
+  return typeof window !== "undefined" && isProductionHost(window.location.hostname);
+}
+
 // =========================================================================
 // [SEGURANÇA - SBXW-07 FIX]: Open Redirect Shield, mesmo critério já aplicado
 // em accounts.signin.tsx (SBXW-22) e no orchestrator (SBXW-12). Só aceita
@@ -41,11 +49,10 @@ interface SearchSchema {
 // contrato da rota (validateSearch), não só no componente, porque a rota é
 // acessível diretamente por URL.
 // =========================================================================
-/** Aberto no domínio de produção (`sbxos.com`): o Lovable sai da lista, como no backend. */
-function onProductionDomain(): boolean {
-  return typeof window !== "undefined" && isProductionHost(window.location.hostname);
-}
-
+/**
+ * Endereço de volta seguro, ou `undefined`. Além do caminho relativo, hoje aceita URL completa, só de domínio da lista
+ * única (_shared/allowed-domains.ts, a mesma do backend).
+ */
 function sanitizeReturnUri(uri: unknown): string | undefined {
   if (typeof uri !== "string" || !uri) return undefined;
   // Barra invertida e caracteres de controle: o navegador trata "/\site.com" como "//site.com" (externo)

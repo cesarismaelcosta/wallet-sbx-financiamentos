@@ -48,6 +48,9 @@
  *    (`isComponentMounted`). Os outros erros da rodada descartada continuam ignorados. No site
  *    publicado (produção) o efeito roda uma vez só.
  *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
@@ -173,6 +176,7 @@ export function ProdutosLayOut() {
   const { isExchanging, status, reason } = useHandoffRedeem();
   // Caminho pelo router (igual no servidor e no navegador, sem `window`)
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  // A URL atual é a home (/produtos). As páginas que abrem sem login estão em PUBLIC_PATHS
   const isHomePath = (pathname.replace(/\/+$/, "") || "/") === HOME_ROUTE;
 
   useEffect(() => {

@@ -35,6 +35,9 @@
  *    em `callPublicVisit`/`callPublicSignin` e no destino do "Simular" (lista de ofertas). Sem ela,
  *    o servidor não continua a visita anônima nem a entrega no login.
  *
+ * Histórico:
+ * - 25/12/2026: comentários de duas funções de volta ao lugar certo (v110). Nada muda na tela.
+ *
  * @author Claude
  * @version 3.1.0 (Páginas públicas)
  */
@@ -156,7 +159,6 @@ function sanitizePayloadForLogs(data: unknown): unknown {
   return clone;
 }
 
-/** Fábrica centralizada de erros: qualquer falha vira contrato previsível. */
 /** Corpo de erro que pode vir do Edge (ou montado aqui). */
 interface RawGatewayError {
   message?: string;
@@ -166,6 +168,7 @@ interface RawGatewayError {
   [key: string]: unknown;
 }
 
+/** Fábrica centralizada de erros: qualquer falha vira contrato previsível. */
 function buildGatewayError(errorData: RawGatewayError | null | undefined, status: number, currentPath: string): GatewayErrorResponse {
   const message = errorData?.message || errorData?.error || `Erro de rede ou servidor (Status: ${status})`;
   const code = errorData?.code || "GATEWAY_ERROR";
@@ -240,17 +243,17 @@ async function throwFromResponse(response: Response, currentPath: string, code: 
 // [3] ENDPOINTS DO GATEWAY
 // =========================================================================
 
-/**
- * callOrchestrator
- * GET  -> hidratação (exige visit_id + visit_update_id).
- * POST -> registro de intenção (ThinPayload) e decisão de roteamento.
- */
 /** Opções da chamada ao orquestrador. */
 interface CallOrchestratorOptions {
   /** Página de volta se o login for pedido (vai em `x-original-url`); padrão, a URL atual. */
   originPath?: string;
 }
 
+/**
+ * callOrchestrator
+ * GET  -> hidratação (exige visit_id + visit_update_id).
+ * POST -> registro de intenção (ThinPayload) e decisão de roteamento.
+ */
 export async function callOrchestrator(payload: OrchestratorPayload | object, method: "GET", options?: CallOrchestratorOptions): Promise<HubData>;
 export async function callOrchestrator(payload: OrchestratorPayload | object, method: "POST", options?: CallOrchestratorOptions): Promise<OrchestratorPostResponse>;
 export async function callOrchestrator(

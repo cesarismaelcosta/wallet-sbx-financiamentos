@@ -29,6 +29,9 @@
  *    o `sbx-auth` só devolve a jornada se a visita for de quem entrou (senão, home); a oferta é
  *    validada de novo na hidratação do orquestrador. Se a chamada falhar, login simples.
  * 
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  * @author Claude
@@ -80,6 +83,12 @@ interface ErrorCountdownProps {
   onRetry?: () => void;
 }
 
+/**
+ * @component ErrorCountdown
+ * @description Componente interno de fallback para erros críticos da jornada (401, 403, 404).
+ * Mostra a mensagem e conta 5 segundos. No fim, chama `onRetry`, se houver (tira o erro sem mudar de página); senão,
+ * vai para `fallbackUrl`.
+ */
 function ErrorCountdown({ fallbackUrl, message, title, onRetry }: ErrorCountdownProps) {
   const [countdown, setCountdown] = useState(5);
   // 🌙 [DARK MODE FIX]: antes essa tela era sempre bg-white/text-neutral-900 fixos,
@@ -259,6 +268,7 @@ function FinancialHubOrchestrator({ children }: FinancialHubLayoutProps) {
 
   // 2. LISTENER DE EVENTOS DE ERRO DE RUNTIME
   useEffect(() => {
+    // Listener global: qualquer componente pode disparar o erro (evento "app-error"); a tela troca pelo ErrorCountdown
     const handleError = (e: Event) => {
       setRuntimeError((e as CustomEvent<RuntimeError>).detail);
     };

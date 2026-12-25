@@ -14,6 +14,9 @@
  * - `backofficeAccess` (claim do token de sessão, assinado no servidor): login cadastrado
  *   em usuário ativo do backoffice. Lido no login e no F5; só mostra o link "Backoffice"
  *   no menu do avatar.
+ *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
@@ -204,6 +207,10 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
   return <FinancialAuthContext.Provider value={contextValue}>{children}</FinancialAuthContext.Provider>;
 }
 
+/**
+ * Hook personalizado para usar em qualquer componente: sessão e perfil do cliente, `setSession` e `logout`.
+ * Fora do FinancialAuthProvider, dá erro na hora, para o engano aparecer no desenvolvimento.
+ */
 export function useFinancialAuth() {
   const context = useContext(FinancialAuthContext);
   if (context === undefined) {
