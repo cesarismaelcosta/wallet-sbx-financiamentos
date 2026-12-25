@@ -29,7 +29,9 @@ export const Route = createFileRoute("/produtos")({
         content:
           "Financie carros, caminhões e imóveis de leilão da Superbid, parcele no cartão em até 18x e cote seguro auto. Simule 100% online.",
       },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
-    links: [{ rel: "canonical", href: "https://servicosfinanceiros.superbid.net/produtos" }],
+    links: [{ rel: "canonical", href: "https://servicosfinanceiros.sbxos.com/produtos" }],
   }),
 });

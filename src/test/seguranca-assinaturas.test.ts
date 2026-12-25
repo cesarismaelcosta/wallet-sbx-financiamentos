@@ -7,7 +7,11 @@
  * `_shared/allowed-domains.ts`. Segredos falsos, sem rede: confere que assinatura certa passa e que assinatura
  * errada, vencida, de outro escopo ou sem segredo é recusada.
  *
+ * `localhost` só está na lista do repositório de DEV (diferença proposital, explicada em `allowed-domains.ts`): o
+ * teste lê a lista e confere o resultado certo em cada repositório.
+ *
  * Histórico:
+ * - 25/12/2026: localhost conforme a lista do ambiente (v122).
  * - 25/12/2026: criado (estratégia de testes, camada de segurança).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -168,6 +172,7 @@ describe("domínios aceitos (allowed-domains)", () => {
     isAllowedDomain: (host: string, production: boolean) => boolean;
     isAllowedUrl: (url: URL, production: boolean) => boolean;
     isProductionHost: (host: string) => boolean;
+    DEV_DOMAIN_SUFFIXES: string[];
   };
 
   it("aceita os nossos domínios e subdomínios deles", async () => {
@@ -190,11 +195,12 @@ describe("domínios aceitos (allowed-domains)", () => {
     expect(m.isAllowedDomain("localhost", true)).toBe(false);
   });
 
-  it("endereço: só https; http só em localhost fora de produção", async () => {
+  it("endereço: só https; http só em localhost, no repositório de DEV", async () => {
     const m = await load<M>("allowed-domains.ts", {});
     expect(m.isAllowedUrl(new URL("https://servicosfinanceiros.sbxos.com/x"), true)).toBe(true);
     expect(m.isAllowedUrl(new URL("http://servicosfinanceiros.sbxos.com/x"), true)).toBe(false);
-    expect(m.isAllowedUrl(new URL("http://localhost:8080/x"), false)).toBe(true);
+    expect(m.isAllowedUrl(new URL("http://localhost:8080/x"), false)).toBe(m.DEV_DOMAIN_SUFFIXES.includes("localhost"));
+    expect(m.isAllowedUrl(new URL("http://app.lovable.app/x"), false)).toBe(false);
     expect(m.isAllowedUrl(new URL("http://localhost:8080/x"), true)).toBe(false);
     expect(m.isAllowedUrl(new URL("javascript:alert(1)"), false)).toBe(false);
   });

@@ -15,6 +15,9 @@
  * O token nunca aparece: sempre texto de exemplo (`TOKEN_PLACEHOLDER`).
  * A Ajuda (aba "Como a Superbid chama a Wallet") usa os mesmos campos, endereços e códigos daqui.
  *
+ * Histórico:
+ * - 25/12/2026: endereço de produção passa a ser https://servicosfinanceiros.sbxos.com, igual a homologação (v122).
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -26,7 +29,7 @@ import { HOME_ROUTE } from "@/config/routes";
 // ============================================================================
 
 /** Endereço de produção da Wallet SBX (o que vai no site da Superbid). */
-export const PRODUCTION_ORIGIN = "https://servicosfinanceiros.superbid.net";
+export const PRODUCTION_ORIGIN = "https://servicosfinanceiros.sbxos.com";
 
 /** UTMs dos banners da Wallet SBX nos sites da SBX. */
 export const BANNER_UTM_SOURCE = "superbid";

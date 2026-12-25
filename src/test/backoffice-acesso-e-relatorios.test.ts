@@ -3,13 +3,19 @@
  * @fileoverview Testes do backoffice: quem pode administrar usuários, rótulos dos relatórios e nome das logos
  * @path src/test/backoffice-acesso-e-relatorios.test.ts
  *
- * Cobre a barreira de acesso da Edge Function `manage-backoffice-users` (login Google + admin ativo), as funções de
+ * Cobre a barreira de acesso da Edge Function `manage-backoffice-users` (login corporativo + admin ativo), as funções de
  * `src/features/reports/report-ui.tsx` usadas nos gráficos (`barLabel`, `monthOptions`, `fromFirstData`) e os nomes
  * de arquivo das logos dos bancos (`src/lib/bank-logo.ts`). Supabase Auth e banco simulados; nenhum usuário real.
  *
+ * O login do backoffice muda com o ambiente: Google (OAuth) em DEV, SAML em homologação e produção. O teste lê em
+ * `src/integrations/auth/AuthContext.tsx` qual login a tela usa e confere que a Edge Function aceita esse e recusa o
+ * outro. Assim o mesmo arquivo serve aos dois repositórios e acusa a função de um ambiente copiada para o outro.
+ *
  * Histórico:
+ * - 25/12/2026: login conforme o ambiente (Google ou SAML) e mais tempo para carregar os gráficos (v122).
  * - 25/12/2026: criado (estratégia de testes, Backoffice e relatórios, que não tinham teste).
  */
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Handler = (req: Request) => Promise<{ status: number; data: Record<string, unknown> }>;
@@ -50,6 +56,10 @@ vi.mock("https://esm.sh/@supabase/supabase-js@2.103.3", () => ({
 /** Token falso (não é assinado: quem confere a assinatura é o Supabase Auth, simulado aqui). */
 const token = (claims: Record<string, unknown>) => `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.y`;
 const GOOGLE = { amr: [{ method: "oauth" }], app_metadata: { providers: ["google"] } };
+const SAML = { amr: [{ method: "sso/saml" }] };
+/** A tela deste repositório entra por SAML (homologação e produção); se não, por Google (DEV). */
+const usesSaml = readFileSync("src/integrations/auth/AuthContext.tsx", "utf8").includes("supabase.auth.signInWithSSO(");
+const [ACCEPTED, OTHER] = usesSaml ? [SAML, GOOGLE] : [GOOGLE, SAML];
 /** Chama a Edge Function com o token dado (sem cabeçalho Authorization quando vazio) e a ação pedida. */
 const call = (auth: string | null, action = "list") =>
   state.handler!(new Request("https://x/functions/v1/manage-backoffice-users", {
@@ -58,7 +68,7 @@ const call = (auth: string | null, action = "list") =>
     body: JSON.stringify({ action }),
   }));
 
-describe("manage-backoffice-users: só admin ativo com login Google", () => {
+describe("manage-backoffice-users: só admin ativo com o login do ambiente", () => {
   beforeEach(async () => {
     vi.stubGlobal("Deno", { env: { get: () => "https://x" } });
     state.user = { email: "Admin@Superbid.net" };
@@ -67,8 +77,8 @@ describe("manage-backoffice-users: só admin ativo com login Google", () => {
     if (!state.handler) await import(/* @vite-ignore */ String("../../supabase/functions/manage-backoffice-users/index.ts"));
   });
 
-  it("admin ativo com login Google lista os usuários", async () => {
-    const r = await call(token(GOOGLE));
+  it("admin ativo com o login do ambiente lista os usuários", async () => {
+    const r = await call(token(ACCEPTED));
     expect(r.status).toBe(200);
     expect(state.usersListed).toBe(true);
   });
@@ -80,11 +90,11 @@ describe("manage-backoffice-users: só admin ativo com login Google", () => {
 
   it("token que o Supabase Auth não reconhece: 401", async () => {
     state.user = null;
-    expect(await call(token(GOOGLE))).toMatchObject({ status: 401, data: { error: "unauthenticated" } });
+    expect(await call(token(ACCEPTED))).toMatchObject({ status: 401, data: { error: "unauthenticated" } });
   });
 
-  it("login que não é Google (senha, link mágico, SAML): 403", async () => {
-    for (const claims of [{ amr: [{ method: "password" }], app_metadata: { providers: ["email"] } }, { amr: [{ method: "sso/saml" }] }, { amr: [{ method: "oauth" }], app_metadata: { providers: ["github"] } }]) {
+  it("outro login (senha, GitHub e o do outro ambiente): 403", async () => {
+    for (const claims of [{ amr: [{ method: "password" }], app_metadata: { providers: ["email"] } }, OTHER, { amr: [{ method: "oauth" }], app_metadata: { providers: ["github"] } }]) {
       expect(await call(token(claims))).toMatchObject({ status: 403, data: { error: "forbidden" } });
     }
     expect(state.usersListed).toBe(false);
@@ -92,9 +102,11 @@ describe("manage-backoffice-users: só admin ativo com login Google", () => {
 
   it("manager, viewer ou usuário inativo/sem cadastro: 403", async () => {
     state.profile = { role: "manager" };
-    expect((await call(token(GOOGLE))).status).toBe(403);
+    expect((await call(token(ACCEPTED))).status).toBe(403);
+    state.profile = { role: "viewer" };
+    expect((await call(token(ACCEPTED))).status).toBe(403);
     state.profile = null;
-    expect((await call(token(GOOGLE))).status).toBe(403);
+    expect((await call(token(ACCEPTED))).status).toBe(403);
   });
 
   it("só POST e corpo em JSON", async () => {
@@ -117,7 +129,7 @@ describe("relatórios: rótulos e meses", () => {
     expect(barLabel({ start: "2026-12-05" }, "day")).toBe("5");
     expect(barLabel({ start: "2026-12-21" }, "week")).toBe("21/12");
     expect(barLabel({ start: "2026-12-01" }, "month")).toBe("dez/26");
-  });
+  }, 20_000); // o primeiro a carregar os gráficos: passa dos 5 s padrão com o computador ocupado
 
   it("meses do filtro: do atual para trás até o primeiro com dado, virando o ano", async () => {
     const { monthOptions } = await load();

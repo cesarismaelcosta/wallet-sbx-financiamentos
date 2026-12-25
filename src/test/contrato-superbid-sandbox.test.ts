@@ -10,6 +10,7 @@
  * junto. Se alguém mudar um lado sem o outro, o teste quebra antes de a integração quebrar.
  *
  * Histórico:
+ * - 25/12/2026: o endereço dos códigos tem de ser o da produção, não só um domínio aceito (v122).
  * - 25/12/2026: criado (estratégia de testes, contrato da integração com a Superbid).
  */
 import { readFileSync } from "node:fs";
@@ -128,11 +129,12 @@ describe("contrato: campos enviados x campos lidos", () => {
 });
 
 describe("contrato: endereços e banners", () => {
-  it("o endereço de produção dos códigos é de domínio que a Wallet aceita em produção", async () => {
+  it("o endereço de produção dos códigos é o da Wallet em produção (sbxos.com)", async () => {
     const { PRODUCTION_ORIGIN } = await load();
     vi.stubGlobal("Deno", { env: { get: () => undefined } });
-    const { isAllowedUrl } = (await import(/* @vite-ignore */ String("../../supabase/functions/_shared/allowed-domains.ts"))) as unknown as { isAllowedUrl: (u: URL, p: boolean) => boolean };
+    const { isAllowedUrl, isProductionHost } = (await import(/* @vite-ignore */ String("../../supabase/functions/_shared/allowed-domains.ts"))) as unknown as { isAllowedUrl: (u: URL, p: boolean) => boolean; isProductionHost: (h: string) => boolean };
     expect(isAllowedUrl(new URL(PRODUCTION_ORIGIN), true)).toBe(true);
+    expect(isProductionHost(new URL(PRODUCTION_ORIGIN).hostname)).toBe(true);
     vi.unstubAllGlobals();
   });
 

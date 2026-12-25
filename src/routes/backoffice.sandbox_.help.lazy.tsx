@@ -612,7 +612,6 @@ end $$;`;
 // PÁGINA
 // ============================================================================
 
-/** Arquivos do bucket logos (aba Imagens). Mesma lista da pasta supabase/storage/logos/. */
 /** Roteiro de testes por produto: o que cada um confere e em qual arquivo (`src/test`). */
 const TEST_PRODUCT_ROWS: ReactNode[][] = [
   ["Cartão de Crédito", "Parcelas por prazo, maior prazo marcado, taxa ao mês, valor igual ao do lote, sem entrada, limite da rota, e-mail do resultado", <Code>cartao-e-limites</Code>],
@@ -631,11 +630,12 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code></>],
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
-  ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com login Google, rótulos e meses dos gráficos, nome das logos dos bancos", <Code>backoffice-acesso-e-relatorios</Code>],
+  ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção), rótulos e meses dos gráficos, nome das logos dos bancos", <Code>backoffice-acesso-e-relatorios</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
-  ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e domínio de produção aceito", <Code>contrato-superbid-sandbox</Code>],
+  ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
 ];
 
+/** Arquivos do bucket logos (aba Imagens). Mesma lista da pasta supabase/storage/logos/. */
 const LOGO_FILE_ROWS: ReactNode[][] = [
   [<Code>wallet-sbx-header-email.png</Code>, "Cabeçalho dos e-mails", "Todos os e-mails, anexada pelas Edge Functions", "À mão, no Storage"],
   [<><Code>wallet-sbx-200_60.png</Code> <Code>wallet-sbx-400_120.png</Code></>, "Logo da Wallet", "Sem uso no código", "À mão, no Storage"],
