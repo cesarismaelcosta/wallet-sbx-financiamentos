@@ -47,10 +47,7 @@
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
- * Migrations: 20261224150000_result_partner_types_confirmation.sql (tabela),
- *   20261224160000_backoffice_result_partner_types.sql (RPCs e a página na lista de log_access_event) e
- *   20261224170000_created_by_banks_results.sql (created_by). alert_enabled e alert_action: 25/12/2026.
- *   Abaixo, o resultado final.
+ * Estrutura em supabase/migrations/20261217210000_baseline.sql. Abaixo, o resultado final.
  * =========================================================================
  * -- Tabela
  * create table public.result_partner_types (

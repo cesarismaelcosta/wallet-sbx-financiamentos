@@ -27,8 +27,7 @@
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
- * Migration: 20261224180000_backoffice_category_types.sql (colunas, RPCs e a página na lista de log_access_event).
- *   Abaixo, o resultado final.
+ * Estrutura em supabase/migrations/20261217210000_baseline.sql. Abaixo, o resultado final.
  * =========================================================================
  * -- Tabela
  * create table public.category_types (
@@ -60,7 +59,7 @@
  *   for select to authenticated using (check_user_role(array['admin'::text, 'manager'::text, 'viewer'::text]));
  *
  * -- Permissões: anon e authenticated só leitura (a política acima filtra); service_role, tudo; db_edge_worker só
- * -- leitura (migration 20261225100000, usada por _shared/category-types.ts). Gravação da tela só pelas RPCs.
+ * -- leitura (usada por _shared/category-types.ts). Gravação da tela só pelas RPCs.
  * grant select on table public.category_types to db_edge_worker;
  *
  * -- 2.1 Leitura da tela (só admin; os demais recebem listas vazias)

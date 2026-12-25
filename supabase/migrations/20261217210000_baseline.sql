@@ -1,25 +1,27 @@
 -- =============================================================================
--- BASELINE DE DEV — estrutura do banco Wallet sbX de DESENVOLVIMENTO em 17/12/2026
+-- BASELINE DE DEV — estrutura completa do banco Wallet sbX, numa versão única
 --
--- Base: o baseline de homologação (pg_dump, só estrutura) com as 14 funções que
--- são diferentes em DEV trocadas pela versão do banco de DEV (pg_get_functiondef):
--- login do backoffice e do Screening pelo Google (sem SAML) e os ajustes de DEV em
--- simulações, digest do Screening e logs de acesso. Conferido contra o banco de DEV:
--- 42 tabelas (mesmas colunas), 94 funções (corpos iguais), 42 políticas, 37 gatilhos.
+-- 25/12/2026 (v96): o baseline de homologação (v96, SHA-256 c4199da8...) com as 7 funções de login
+-- trocadas pela versão do banco de DEV (login Google, sem SAML): check_user_role, current_backoffice_actor,
+-- current_screening_actor, get_backoffice_session, get_screening_session, is_current_user_backoffice e
+-- is_current_user_backoffice_admin, e o comentário de current_screening_actor e get_screening_session.
+-- Conferido contra o banco de DEV: as 123 funções com o mesmo corpo (as outras 11 que diferem só em
+-- maiúsculas, espaços e comentários ficam na versão de homologação). NUNCA rodar em homologação ou produção.
 --
--- 23/12/2026 (v65): incorporou as migrations 20261223120000, 20261223150000, 20261223151000,
--- 20261223170000, 20261223180000 e 20261223190000 (telas Origem e Rate limit, alertas por grupo,
--- Screening só com cadastro ativo no backoffice; login do Screening mantido no Google) e os
--- privilégios padrão (logo depois de ALTER SCHEMA "public"), que impedem anon de chamar funções novas.
---
--- O que NÃO tem: dados, senhas, Secrets, Vault, jobs do cron e o bucket "logos".
+-- O que tem: tudo do schema public (43 tabelas, 123 funções, 43 políticas de RLS,
+-- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
+-- dos bancos. Login do backoffice e do Screening pelo Google (versão de DEV).
+-- O que NÃO tem: dados (supabase/seed.sql e supabase/seed_municipalities.sql), senhas, Secrets, Vault,
+-- jobs do cron (supabase/crons.sql) e o bucket "logos" do Storage (criado pelo seed).
 --
 -- Como usar:
--- - DEV: NÃO executar (a estrutura já existe). Só registrar como aplicada:
---   supabase migration repair 20261217210000 --status applied
--- - Ambiente novo de DEV: roda inteiro pelo `supabase db push` e segue o
---   "Roteiro de um ambiente novo" da Ajuda do Sandbox.
--- - NUNCA rodar em homologação ou produção (login SAML lá).
+-- - Ambiente NOVO (ex.: produção): roda inteiro pelo `supabase db push`. Depois,
+--   seguir o "Roteiro de um ambiente novo" da Ajuda do Sandbox (senha do
+--   db_edge_worker, Secrets, Vault, crons).
+-- - DEV e HOMOLOGAÇÃO: NÃO executar (a estrutura já existe). Só registrar como
+--   aplicada: supabase migration repair 20261217210000 --status applied
+--
+-- Igual à estrutura do banco de homologação em 25/12/2026.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -121,6 +123,149 @@ CREATE TYPE "public"."backofficerole" AS ENUM (
 ALTER TYPE "public"."backofficerole" OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."apply_financial_institution_partner"(p_id uuid, p_old_id integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_map record;
+  v_key text;
+  v_count integer;
+begin
+  select * into v_map from public.financial_institution_partners where id = p_id;
+  if v_map.financial_institution_id is not distinct from p_old_id then
+    return 0;
+  end if;
+  v_key := public.normalize_partner_description(v_map.description);
+
+  with changed_consults as (
+    update public.simulation_consults c
+       set financial_institution_id = v_map.financial_institution_id
+      from public.simulations s
+     where s.id = c.simulation_id
+       and s.partner_id = v_map.partner_id
+       and c.financial_institution_id is not distinct from p_old_id
+       and public.normalize_partner_description(c.simulation_details ->> 'financial_institution_partner_code') = v_key
+    returning c.simulation_id
+  ), changed_simulations as (
+    update public.simulations s
+       set financial_institution_id = v_map.financial_institution_id
+     where s.partner_id = v_map.partner_id
+       and s.financial_institution_id is not distinct from p_old_id
+       and public.normalize_partner_description(s.simulation_details ->> 'financial_institution_partner_code') = v_key
+    returning s.id
+  )
+  select count(*) into v_count
+    from (select simulation_id from changed_consults union select id from changed_simulations) t;
+  return v_count;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."apply_financial_institution_partner"(p_id uuid, p_old_id integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."apply_result_partner_type"(p_id character varying, p_old_status_id integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  -- Aprovação do parceiro (9 Com ofertas, 12 Pré-aprovado): vem da resposta dele, nunca do texto. A mesma
+  -- regra está em _shared/partner-results.ts
+  c_approval constant integer[] := array[9, 12];
+  -- Do mais avançado para o menos avançado. Mesma ordem de PRIORITY em financial-gateway-webhook/flowcredi-service.ts
+  c_priority constant integer[] := array[6, 5, 14, 1, 12, 4, 3, 11, 2, 13, 7, 8];
+  -- Só recusas: o banco da simulação não muda (REFUSED no mesmo arquivo)
+  c_refused constant integer[] := array[2, 13, 7, 8];
+  v_result record;
+  v_messages integer := 0;
+  v_banks integer := 0;
+begin
+  select * into v_result from public.result_partner_types where id = p_id;
+  if v_result.status_id is null then
+    return 0;
+  end if;
+
+  -- 2.1 A simulação foi gravada com esta resposta e o status sugerido. Se já andou para outro status, não muda
+  if p_old_status_id is not null and p_old_status_id <> v_result.status_id
+     and not (p_old_status_id = any (c_approval)) and not (v_result.status_id = any (c_approval)) then
+    with changed as (
+      update public.simulations s
+         set status_id = v_result.status_id,
+             stage_id = coalesce((select st.stage_id from public.status_types st where st.id = v_result.status_id), s.stage_id)
+       where s.result_partner_id = p_id and s.status_id = p_old_status_id
+      returning s.id
+    ), changed_consults as (
+      update public.simulation_consults c
+         set status_id = v_result.status_id
+        from changed
+       where c.simulation_id = changed.id and c.is_selected and c.status_id = p_old_status_id
+      returning c.id
+    )
+    select count(*) into v_messages from changed;
+  end if;
+
+  -- 2.2 A resposta veio num banco do último aviso do parceiro: refaz a escolha do banco mais avançado, como o
+  -- webhook. Se o status da simulação mudou depois do aviso, não muda
+  with last_notice as (
+    select distinct on (u.simulation_id) u.simulation_id, u.status_id, u.simulation_details -> 'banks' as banks
+      from public.simulation_updates u
+      join public.simulations s on s.id = u.simulation_id
+     where s.partner_id = v_result.partner_id
+       and jsonb_typeof(u.simulation_details -> 'banks') = 'array'
+     order by u.simulation_id, u.created_at desc
+  ), winner as (
+    select n.simulation_id, w.*
+      from last_notice n
+      join public.simulations s on s.id = n.simulation_id and s.status_id is not distinct from n.status_id
+      cross join lateral (
+        select r.id as result_id, r.status_id,
+               coalesce(nullif(btrim(b ->> 'bankCode'), ''), nullif(btrim(b ->> 'bankName'), '')) as bank_code
+          from jsonb_array_elements(n.banks) b
+          join public.result_partner_types r
+            on r.partner_id = v_result.partner_id and r.description = btrim(b ->> 'status')
+           and r.is_confirmed and r.status_id is not null
+         order by array_position(c_priority, r.status_id) nulls last,
+                  case when jsonb_typeof(b -> 'termMonths') = 'number' then (b ->> 'termMonths')::numeric end desc nulls last,
+                  case when jsonb_typeof(b -> 'annualNominalRate') = 'number' then (b ->> 'annualNominalRate')::numeric end asc nulls last
+         limit 1
+      ) w
+     where exists (select 1 from jsonb_array_elements(n.banks) b where btrim(b ->> 'status') = v_result.description)
+  ), target as (
+    select w.simulation_id, w.result_id, w.status_id, coalesce(st.stage_id, 3) as stage_id,
+           case when w.status_id = any (c_refused) then null else w.bank_code end as bank_code,
+           (select m.financial_institution_id from public.financial_institution_partners m
+             where m.partner_id = v_result.partner_id and m.is_active
+               and public.normalize_partner_description(m.description) = public.normalize_partner_description(w.bank_code)) as institution_id
+      from winner w
+      join public.status_types st on st.id = w.status_id
+  ), changed as (
+    update public.simulations s
+       set status_id = t.status_id,
+           stage_id = t.stage_id,
+           result_partner_id = t.result_id,
+           financial_institution_id = case when t.bank_code is null then s.financial_institution_id else t.institution_id end,
+           simulation_details = case when t.bank_code is null then s.simulation_details
+             else coalesce(s.simulation_details, '{}'::jsonb) || jsonb_build_object('financial_institution_partner_code', t.bank_code) end
+      from target t
+     where s.id = t.simulation_id
+       and (s.status_id, s.result_partner_id) is distinct from (t.status_id, t.result_id)
+    returning s.id
+  )
+  select count(*) into v_banks from changed;
+
+  return v_messages + v_banks;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."apply_result_partner_type"(p_id character varying, p_old_status_id integer) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."audit_login_stats"("p_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_status" "text" DEFAULT 'all'::"text", "p_event" "text" DEFAULT 'all'::"text", "p_search" "text" DEFAULT NULL::"text") RETURNS TABLE("total" bigint, "sucessos" bigint, "falhas" bigint, "bloqueios" bigint, "emails_unicos" bigint)
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -153,6 +298,24 @@ $$;
 
 
 ALTER FUNCTION "public"."audit_login_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."can_write_bank_logo"(p_name text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select public.is_current_user_backoffice_admin()
+     and coalesce(p_name, '') ~ '^[a-z0-9_]{1,80}_(400_400|email_96)\.png$'
+     and not exists (
+       select 1 from public.partners p
+        where p.logo_url like '%/logos/' || replace(regexp_replace(p_name, '_(400_400|email_96)\.png$', ''), '_', '\_') || '\_400\_400.png'
+     );
+$function$;
+
+
+ALTER FUNCTION "public"."can_write_bank_logo"(p_name text) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) RETURNS boolean
@@ -214,12 +377,10 @@ COMMENT ON FUNCTION "public"."check_screening_runner"() IS 'Screening: confere q
 
 
 
-CREATE OR REPLACE FUNCTION public.check_user_role(required_roles text[])
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+CREATE OR REPLACE FUNCTION "public"."check_user_role"("required_roles" "text"[]) RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
   select coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
      and coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false)
      and exists (
@@ -228,7 +389,7 @@ AS $function$
           and is_active = true
           and role::text = any(required_roles)
      );
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."check_user_role"("required_roles" "text"[]) OWNER TO "postgres";
@@ -238,10 +399,12 @@ COMMENT ON FUNCTION "public"."check_user_role"("required_roles" "text"[]) IS 'Ob
 
 
 
-CREATE OR REPLACE FUNCTION "public"."claim_rate_limit_alert"("p_bucket_key" "text") RETURNS boolean
-    LANGUAGE "plpgsql"
-    SET "search_path" TO 'public', 'pg_temp'
-    AS $$
+CREATE OR REPLACE FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 begin
   insert into public.edge_rate_limits (bucket_key, window_start, request_count)
   values ('alert:' || p_bucket_key, now(), 1)
@@ -249,10 +412,11 @@ begin
     where public.edge_rate_limits.window_start <= now() - interval '1 hour';
   return found;
 end;
-$$;
+$function$;
 
 
 ALTER FUNCTION "public"."claim_rate_limit_alert"("p_bucket_key" "text") OWNER TO "postgres";
+
 
 CREATE OR REPLACE FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
@@ -330,6 +494,60 @@ $_$;
 ALTER FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text", "p_categories" "text"[]) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_category_type"(p_id integer, p_name text, p_product_id integer)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_name text := btrim(coalesce(p_name, ''));
+  v_visits integer;
+  v_simulations integer;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if p_id is null or p_id < 1 then
+    raise exception 'invalid_id';
+  end if;
+  if length(v_name) not between 1 and 100 then
+    raise exception 'invalid_name';
+  end if;
+  if p_product_id is not null and not exists (select 1 from public.product_types where id = p_product_id) then
+    raise exception 'invalid_product';
+  end if;
+
+  begin
+    insert into public.category_types (id, name, product_id, created_by, updated_by)
+    values (p_id, v_name, p_product_id, lower(auth.email()), lower(auth.email()));
+  exception
+    when unique_violation then raise exception 'id_in_use';
+  end;
+
+  with changed as (
+    update public.visit_offers set category_id = p_id
+     where category_id is null and offer_details ->> 'category_id' = p_id::text
+    returning visit_id
+  )
+  select count(distinct visit_id) into v_visits from changed;
+  with changed as (
+    update public.simulation_offers set category_id = p_id
+     where category_id is null and offer_details ->> 'category_id' = p_id::text
+    returning simulation_id
+  )
+  select count(distinct simulation_id) into v_simulations from changed;
+
+  return jsonb_build_object('visits', v_visits, 'simulations', v_simulations);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."create_backoffice_category_type"(p_id integer, p_name text, p_product_id integer) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."create_backoffice_domain"("p_domain" "text") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -354,12 +572,188 @@ $$;
 ALTER FUNCTION "public"."create_backoffice_domain"("p_domain" "text") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION public.current_backoffice_actor()
- RETURNS TABLE(role text, allowed_partners jsonb, allowed_products jsonb)
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text)
+ RETURNS integer
  LANGUAGE plpgsql
- STABLE SECURITY DEFINER
+ SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
+declare
+  v_actor record;
+  v_id integer := p_id;
+  v_name text := btrim(coalesce(p_name, ''));
+  v_logo text := nullif(btrim(coalesce(p_logo_url, '')), '');
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_name) not between 1 and 120 then
+    raise exception 'invalid_name';
+  end if;
+  if v_id is not null and v_id not between 1 and 999 then
+    raise exception 'invalid_code';
+  end if;
+  if v_logo is not null and v_logo !~ '^https://[a-z0-9-]+\.supabase\.co/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
+    raise exception 'invalid_logo';
+  end if;
+
+  -- Sem COMPE: próximo número interno, a partir de 9001 (um cadastro por vez)
+  if v_id is null then
+    lock table public.financial_institutions in share row exclusive mode;
+    select greatest(coalesce(max(id), 0), 9000) + 1 into v_id from public.financial_institutions;
+  end if;
+
+  begin
+    insert into public.financial_institutions (id, name, logo_url, is_active, created_by, updated_by)
+    values (v_id, v_name, v_logo, true, lower(auth.email()), lower(auth.email()));
+  exception
+    when unique_violation then raise exception 'code_in_use';
+  end;
+  return v_id;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."create_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_financial_institution_partner"(p_partner_id bigint, p_description text, p_partner_name text, p_financial_institution_id integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_id uuid;
+  v_description text := btrim(coalesce(p_description, ''));
+  v_partner_name text := nullif(btrim(coalesce(p_partner_name, '')), '');
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_description) not between 1 and 200 then
+    raise exception 'invalid_description';
+  end if;
+  if length(v_partner_name) > 200 then
+    raise exception 'invalid_partner_name';
+  end if;
+  if p_financial_institution_id is null then
+    raise exception 'invalid_institution';
+  end if;
+
+  begin
+    insert into public.financial_institution_partners
+      (partner_id, financial_institution_id, description, partner_name, created_by, updated_by)
+    values (p_partner_id, p_financial_institution_id, v_description, v_partner_name, lower(auth.email()), lower(auth.email()))
+    returning id into v_id;
+  exception
+    when unique_violation then raise exception 'description_in_use';
+    when foreign_key_violation or not_null_violation then raise exception 'not_found';
+  end;
+  return public.apply_financial_institution_partner(v_id, null);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."create_backoffice_financial_institution_partner"(p_partner_id bigint, p_description text, p_partner_name text, p_financial_institution_id integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_product_type"(p_name text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_id integer;
+  v_name text := btrim(coalesce(p_name, ''));
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_name) not between 1 and 100 then
+    raise exception 'invalid_name';
+  end if;
+
+  -- Um cadastro por vez
+  lock table public.product_types in share row exclusive mode;
+  select coalesce(max(id), 0) + 1 into v_id from public.product_types;
+
+  begin
+    insert into public.product_types (id, name, created_by, updated_by)
+    values (v_id, v_name, lower(auth.email()), lower(auth.email()));
+  exception
+    when unique_violation then raise exception 'name_in_use';
+  end;
+  return v_id;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."create_backoffice_product_type"(p_name text) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean DEFAULT false, p_alert_action text DEFAULT NULL::text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_id varchar;
+  v_prefix text;
+  v_description text := btrim(coalesce(p_description, ''));
+  v_alert_action text := nullif(btrim(coalesce(p_alert_action, '')), '');
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_description) not between 1 and 500 then
+    raise exception 'invalid_description';
+  end if;
+  if p_status_id is null or not exists (select 1 from public.status_types where id = p_status_id) then
+    raise exception 'invalid_status';
+  end if;
+  if p_partner_id is null or not exists (select 1 from public.partners where id = p_partner_id) then
+    raise exception 'invalid_partner';
+  end if;
+  if length(v_alert_action) > 500 then
+    raise exception 'invalid_alert_action';
+  end if;
+
+  -- Mesma trava das Edge Functions (_shared/partner-results.ts): um id novo por vez em cada parceiro
+  perform pg_advisory_xact_lock(1000, p_partner_id);
+  v_prefix := lpad(p_partner_id::text, 2, '0') || lpad(p_status_id::text, 2, '0');
+  select v_prefix || lpad((coalesce(max(right(id, 4)::integer), 0) + 1)::text, 4, '0') into v_id
+    from public.result_partner_types where left(id, 4) = v_prefix;
+
+  begin
+    insert into public.result_partner_types
+      (id, partner_id, status_id, description, is_confirmed, alert_enabled, alert_action, created_by, updated_by)
+    values (v_id, p_partner_id, p_status_id, v_description, true, coalesce(p_alert_enabled, false), v_alert_action,
+            lower(auth.email()), lower(auth.email()));
+  exception
+    when unique_violation then raise exception 'description_in_use';
+  end;
+  return public.apply_result_partner_type(v_id, null);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_action text) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."current_backoffice_actor"() RETURNS TABLE("role" "text", "allowed_partners" "jsonb", "allowed_products" "jsonb")
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
 declare
   v_email text := auth.jwt() ->> 'email';
 begin
@@ -374,7 +768,7 @@ begin
    where lower(b.email) = lower(v_email)
      and b.is_active = true;
 end;
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."current_backoffice_actor"() OWNER TO "postgres";
@@ -676,6 +1070,56 @@ $$;
 ALTER FUNCTION "public"."get_backoffice_audit"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_category_types"()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    return jsonb_build_object('categories', '[]'::jsonb, 'pending', '[]'::jsonb, 'products', '[]'::jsonb);
+  end if;
+
+  return jsonb_build_object(
+    'categories', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', c.id, 'name', c.name, 'product_id', c.product_id,
+        'created_at', c.created_at, 'updated_at', c.updated_at,
+        'created_by', c.created_by, 'updated_by', c.updated_by
+      ) order by c.name)
+        from public.category_types c), '[]'::jsonb),
+    -- Pendentes: códigos que chegaram em ofertas e não estão cadastrados, com o nome e a data da primeira
+    'pending', coalesce((
+      select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'created_at', p.created_at) order by p.created_at desc)
+        from (
+          select o.id, coalesce((array_agg(o.name order by o.created_at desc) filter (where o.name <> ''))[1], '') as name,
+                 min(o.created_at) as created_at
+            from (
+              select offer_details ->> 'category_id' as id, left(btrim(coalesce(offer_details ->> 'category', '')), 100) as name, created_at
+                from public.visit_offers where category_id is null
+              union all
+              select offer_details ->> 'category_id', left(btrim(coalesce(offer_details ->> 'category', '')), 100), created_at
+                from public.simulation_offers where category_id is null
+            ) o
+           where o.id ~ '^[1-9][0-9]{0,8}$'
+             and not exists (select 1 from public.category_types c where c.id::text = o.id)
+           group by o.id
+        ) p), '[]'::jsonb),
+    'products', coalesce((
+      select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name)
+        from public.product_types p), '[]'::jsonb)
+  );
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_category_types"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_id" "uuid") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -868,6 +1312,67 @@ $$;
 ALTER FUNCTION "public"."get_backoffice_domains"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_financial_institutions"()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_waiting jsonb;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    return jsonb_build_object('institutions', '[]'::jsonb, 'mappings', '[]'::jsonb, 'partners', '[]'::jsonb);
+  end if;
+
+  -- Simulações sem banco por causa de cada código a associar (na simulação ou em alguma consulta dela)
+  with pending as (
+    select m.id, m.partner_id, public.normalize_partner_description(m.description) as code
+      from public.financial_institution_partners m
+     where m.financial_institution_id is null
+  ), waiting as (
+    select p.id, s.id as simulation_id
+      from pending p
+      join public.simulations s on s.partner_id = p.partner_id
+     where s.financial_institution_id is null
+       and public.normalize_partner_description(s.simulation_details ->> 'financial_institution_partner_code') = p.code
+    union
+    select p.id, s.id
+      from pending p
+      join public.simulations s on s.partner_id = p.partner_id
+      join public.simulation_consults c on c.simulation_id = s.id
+     where c.financial_institution_id is null
+       and public.normalize_partner_description(c.simulation_details ->> 'financial_institution_partner_code') = p.code
+  )
+  select coalesce(jsonb_object_agg(t.id, t.total), '{}'::jsonb) into v_waiting
+    from (select id, count(*) as total from waiting group by id) t;
+
+  return jsonb_build_object(
+    'institutions', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', fi.id, 'name', fi.name, 'logo_url', fi.logo_url, 'is_active', coalesce(fi.is_active, false),
+        'updated_at', fi.updated_at, 'updated_by', fi.updated_by
+      ) order by fi.name, fi.id) from public.financial_institutions fi), '[]'::jsonb),
+    'mappings', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', m.id, 'partner_id', m.partner_id, 'financial_institution_id', m.financial_institution_id,
+        'description', m.description, 'partner_name', m.partner_name, 'is_active', m.is_active,
+        'created_at', m.created_at,
+        'simulations_count', coalesce((v_waiting ->> m.id::text)::integer, 0)
+      ) order by m.partner_id, m.description) from public.financial_institution_partners m), '[]'::jsonb),
+    'partners', coalesce((
+      select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name)
+        from public.partners p), '[]'::jsonb)
+  );
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_financial_institutions"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_ip_transactions"("p_ip_address" "text", "p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0) RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -914,6 +1419,7 @@ $$;
 
 ALTER FUNCTION "public"."get_backoffice_ip_transactions"("p_ip_address" "text", "p_limit" integer, "p_offset" integer) OWNER TO "postgres";
 
+
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_orchestrator_data"() RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -940,6 +1446,33 @@ $$;
 
 
 ALTER FUNCTION "public"."get_backoffice_orchestrator_data"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_product_types"()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    return '[]'::jsonb;
+  end if;
+
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', p.id, 'name', p.name, 'created_at', p.created_at, 'updated_at', p.updated_at,
+      'created_by', p.created_by, 'updated_by', p.updated_by
+    ) order by p.id)
+      from public.product_types p), '[]'::jsonb);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_product_types"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
@@ -993,6 +1526,223 @@ $$;
 
 ALTER FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") OWNER TO "postgres";
 
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_publications"(p_month date DEFAULT NULL::date, p_view text DEFAULT 'offers'::text, p_category text DEFAULT 'carros,caminhoes,imoveis'::text, p_period text DEFAULT 'day'::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  c_tz constant text := 'America/Sao_Paulo';
+  c_no_live constant jsonb := '{"live":0,"live_by":{},"live_ok":0,"live_ok_by":{},"live_error":0,"live_error_by":{}}';
+  v_actor record;
+  v_partners jsonb;
+  v_products jsonb;
+  v_month date := date_trunc('month', coalesce(p_month, (now() at time zone c_tz)::date))::date;
+  v_last_week timestamp := date_trunc('week', least(v_month::timestamp + interval '1 month' - interval '1 day', now() at time zone c_tz));
+  v_keys text[] := string_to_array(p_category, ',');
+  v_categories integer[];
+  v_result jsonb;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null then
+    raise exception 'forbidden';
+  end if;
+  -- viewer vê só as simulações dos parceiros e produtos liberados, como no Dashboard
+  if v_actor.role not in ('admin', 'manager') then
+    v_partners := v_actor.allowed_partners;
+    v_products := v_actor.allowed_products;
+  end if;
+  if p_view is null or p_view not in ('offers', 'events') then
+    raise exception 'invalid_view';
+  end if;
+  if p_period is null or p_period not in ('day', 'week', 'month') then
+    raise exception 'invalid_period';
+  end if;
+  -- Busca do Screening (search_key) → categoria da Superbid (category_types), que é a da simulação
+  -- p_category aceita uma ou mais, separadas por vírgula
+  select array_agg(case k when 'carros' then 10 when 'caminhoes' then 11 when 'imoveis' then 13 end)
+    into v_categories from unnest(v_keys) k;
+  if v_categories is null or array_position(v_categories, null) is not null then
+    raise exception 'invalid_category';
+  end if;
+
+  with bars as (
+    -- dia: o mês; semana: 30 semanas (segunda a domingo) até a última do mês, ou até a atual; mês: 24 meses até o escolhido
+    select g::date as bar_start,
+           case p_period when 'day' then g::date when 'week' then g::date + 6
+                else (g + interval '1 month')::date - 1 end as bar_end
+      from generate_series(
+        case p_period when 'day' then v_month::timestamp when 'week' then v_last_week - interval '29 weeks'
+             else v_month::timestamp - interval '23 months' end,
+        case p_period when 'month' then v_month::timestamp when 'week' then v_last_week
+             else v_month::timestamp + interval '1 month' - interval '1 day' end,
+        case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
+      ) g
+  ),
+  marks as (
+    select u.screening_offer_id, u.operation, u.created_at,
+           count(*) filter (where u.operation = 'DISABLE') over (
+             partition by u.screening_offer_id order by u.created_at, u.id
+             rows between unbounded preceding and 1 preceding) as segment
+      from public.screening_offer_updates u
+     where (u.operation = 'ENABLE' and u.status in ('enabled', 'enabled_error')) or u.operation = 'DISABLE'
+  ),
+  segments as (
+    select screening_offer_id,
+           min(created_at) filter (where operation = 'ENABLE') as entered_at,
+           max(created_at) filter (where operation = 'DISABLE') as disabled_at
+      from marks group by screening_offer_id, segment
+  ),
+  live as (
+    select case p_view when 'offers' then o.offer_id else o.event_id end as code, q.search_key as category,
+           -- OK = tag de financiamento e "Aceita financiamento" = Sim na última leitura do Screening; faltando um = erro
+           coalesce((o.offer_data->'financing'->>'keyword')::boolean and (o.offer_data->'financing'->>'accepts')::boolean,
+                    o.status = 'enabled') as is_ok,
+           (s.entered_at at time zone c_tz)::date as first_day,
+           (least(s.disabled_at,
+                  case when o.closed_at >= s.entered_at then o.closed_at end,
+                  case when o.end_date >= s.entered_at then o.end_date end,
+                  now()) at time zone c_tz)::date as last_day
+      from segments s
+      join public.screening_offers o on o.id = s.screening_offer_id
+      join public.screening_searches q on q.id = o.search_id
+     where s.entered_at is not null and q.search_key = any (v_keys)
+  ),
+  -- por barra: total (live), OK (live_ok) e erro (live_error). O código conta uma vez em cada um e,
+  -- com ofertas em mais de uma categoria, entra numa só, para a soma das partes ser o total
+  live_codes as (
+    select b.bar_start, k.kind, l.code, min(l.category) as category
+      from bars b
+      join live l on l.first_day <= b.bar_end and l.last_day >= b.bar_start
+      cross join lateral (values ('live'), (case when l.is_ok then 'live_ok' else 'live_error' end)) k(kind)
+     where l.code is not null
+     group by b.bar_start, k.kind, l.code
+  ),
+  live_counts as (
+    select x.bar_start, x.kind, sum(x.n) as total, jsonb_object_agg(x.category, x.n) as by_category
+      from (select bar_start, kind, category, count(*) as n from live_codes group by bar_start, kind, category) x
+     group by x.bar_start, x.kind
+  ),
+  simulated as (
+    select case p_view when 'offers' then nullif(so.offer_id, '') else nullif(so.event_id, '') end as code,
+           case so.category_id when 10 then 'carros' when 11 then 'caminhoes' when 13 then 'imoveis' end as category,
+           so.offer_description, so.event_description, si.created_at,
+           (si.created_at at time zone c_tz)::date as day
+      from public.simulations si
+      join public.simulation_offers so on so.simulation_id = si.id
+     where so.category_id = any (v_categories)
+       and si.created_at >= (select min(bar_start) from bars)::timestamp at time zone c_tz
+       and si.created_at < ((select max(bar_end) from bars) + 1)::timestamp at time zone c_tz
+       and (v_partners is null or v_partners ? '*' or v_partners ? si.partner_id::text)
+       and (v_products is null or v_products ? '*' or v_products ? si.product_id::text)
+  )
+  select jsonb_build_object(
+    'month', v_month,
+    -- meses com publicação, do primeiro ao atual (lista Mês de referência)
+    'first_month', (select date_trunc('month', coalesce(min(created_at), now()) at time zone c_tz)::date
+                      from public.screening_offer_updates where operation = 'ENABLE'),
+    'current_month', date_trunc('month', now() at time zone c_tz)::date,
+    'bars', (select jsonb_agg(c_no_live || coalesce((select jsonb_object_agg(lc.kind, lc.total) || jsonb_object_agg(lc.kind || '_by', lc.by_category)
+                                                 from live_counts lc where lc.bar_start = b.bar_start), '{}'::jsonb) || jsonb_build_object(
+        'start', b.bar_start, 'end', b.bar_end,
+        'simulated', (select count(distinct m.code) from simulated m where m.day between b.bar_start and b.bar_end),
+        -- partes da barra, por categoria
+        'simulated_by', (select coalesce(jsonb_object_agg(c.category, c.n), '{}'::jsonb) from (
+            select f.category, count(*) as n from (
+              select m.code, min(m.category) as category from simulated m
+               where m.code is not null and m.day between b.bar_start and b.bar_end group by m.code
+            ) f group by f.category) c)
+      ) order by b.bar_start) from bars b),
+    'top', coalesce((select jsonb_agg(jsonb_build_object(
+        'code', t.code, 'offer', t.offer, 'event', t.event, 'simulations', t.simulations
+      ) order by t.simulations desc, t.code)
+      from (
+        select code, count(*) as simulations,
+               case p_view when 'offers' then (array_agg(offer_description order by created_at desc))[1] end as offer,
+               (array_agg(event_description order by created_at desc))[1] as event
+          from simulated where code is not null group by code
+      ) t), '[]'::jsonb)
+  ) into v_result;
+  return v_result;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_report_publications"(p_month date, p_view text, p_category text, p_period text) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_report_publications"(p_month date, p_view text, p_category text, p_period text) IS 'Relatório Publicações (/backoffice/reports): ofertas ou eventos no ar e com simulação por dia, semana ou mês, e a lista das mais simuladas.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_result_partner_types"()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_waiting jsonb;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    return jsonb_build_object('results', '[]'::jsonb, 'statuses', '[]'::jsonb, 'partners', '[]'::jsonb);
+  end if;
+
+  -- Simulações que chegaram com cada resposta pendente: gravadas com ela (result_partner_id) ou com ela em
+  -- algum banco do último aviso do parceiro (simulation_updates.simulation_details.banks)
+  with pending as (
+    select r.id, r.partner_id, r.description from public.result_partner_types r where not r.is_confirmed
+  ), last_notice as (
+    select distinct on (u.simulation_id) u.simulation_id, s.partner_id, u.simulation_details -> 'banks' as banks
+      from public.simulation_updates u
+      join public.simulations s on s.id = u.simulation_id
+     where s.partner_id in (select p.partner_id from pending p)
+       and jsonb_typeof(u.simulation_details -> 'banks') = 'array'
+     order by u.simulation_id, u.created_at desc
+  ), waiting as (
+    select p.id, s.id as simulation_id
+      from pending p
+      join public.simulations s on s.result_partner_id = p.id
+    union
+    select p.id, n.simulation_id
+      from pending p
+      join last_notice n on n.partner_id = p.partner_id
+     where exists (select 1 from jsonb_array_elements(n.banks) b where btrim(b ->> 'status') = p.description)
+  )
+  select coalesce(jsonb_object_agg(t.id, t.total), '{}'::jsonb) into v_waiting
+    from (select id, count(*) as total from waiting group by id) t;
+
+  return jsonb_build_object(
+    'results', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', r.id, 'partner_id', r.partner_id, 'status_id', r.status_id, 'description', r.description,
+        'is_confirmed', r.is_confirmed, 'alert_enabled', r.alert_enabled, 'alert_action', r.alert_action,
+        'created_at', r.created_at, 'updated_at', r.updated_at, 'updated_by', r.updated_by,
+        'simulations_count', coalesce((v_waiting ->> r.id)::integer, 0)
+      ) order by p.name, r.description)
+        from public.result_partner_types r
+        join public.partners p on p.id = r.partner_id), '[]'::jsonb),
+    'statuses', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', st.id, 'name', st.name, 'stage_name', sg.name
+      ) order by st.name)
+        from public.status_types st
+        left join public.stage_types sg on sg.id = st.stage_id), '[]'::jsonb),
+    'partners', coalesce((
+      select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name)
+        from public.partners p), '[]'::jsonb)
+  );
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_result_partner_types"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text" DEFAULT NULL::"text", "p_seller_id" "text" DEFAULT NULL::"text", "p_product_id" "text" DEFAULT NULL::"text", "p_category_id" "text" DEFAULT NULL::"text", "p_entity_type" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -1041,12 +1791,10 @@ COMMENT ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", 
 
 
 
-CREATE OR REPLACE FUNCTION public.get_backoffice_session()
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_session"() RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
 declare
   v_caller_email text := auth.jwt() ->> 'email';
   v_user_record record;
@@ -1073,7 +1821,7 @@ begin
     'allowed_products', v_user_record.allowed_products
   );
 end;
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."get_backoffice_session"() OWNER TO "postgres";
@@ -1118,7 +1866,7 @@ begin
     'visits', case when v.id is not null then jsonb_build_object('id', v.id, 'created_at', v.created_at, 'utm_source', v.utm_source, 'utm_campaign', v.utm_campaign, 'country', v.country, 'state', v.state, 'city', v.city, 'ip_address', v.ip_address, 'operating_system', v.operating_system, 'device_type', v.device_type, 'origin_url', v.origin_url, 'target_url', v.target_url) else null end,
     'simulation_offers', (select jsonb_agg(jsonb_build_object('id', so.id, 'simulation_id', so.simulation_id, 'manager_name', so.manager_name, 'seller_id', so.seller_id, 'legal_name', so.legal_name, 'trade_name', so.trade_name, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date, 'event_start_date', so.event_start_date, 'offer_id', so.offer_id, 'offer_description', so.offer_description, 'offer_value', so.offer_value, 'category_id', so.category_id, 'subcategory_id', so.subcategory_id, 'subcategory', so.subcategory, 'offer_details', so.offer_details, 'event_details', so.event_details, 'manager_details', so.manager_details, 'category_types', case when ct.id is not null then jsonb_build_object('id', ct.id, 'name', ct.name) else null end)) from simulation_offers so left join category_types ct on so.category_id = ct.id where so.simulation_id = s.id),
     'simulation_consents', (select jsonb_agg(jsonb_build_object('id', sc.id, 'consent_id', sc.consent_id, 'accepted', sc.accepted, 'accepted_at', sc.accepted_at, 'created_at', sc.created_at, 'ip_address', sc.ip_address, 'country', sc.country, 'state', sc.state, 'city', sc.city, 'operating_system', sc.operating_system, 'device_type', sc.device_type, 'origin_details', sc.origin_details, 'page_snapshot', sc.page_snapshot)) from simulation_consents sc where sc.simulation_id = s.id),
-    'simulation_updates', (select jsonb_agg(jsonb_build_object('id', su.id, 'operation', su.operation, 'created_at', su.created_at, 'ip_address', su.ip_address, 'country', su.country, 'state', su.state, 'city', su.city, 'user_agent', su.user_agent, 'device_type', su.device_type, 'operating_system', su.operating_system, 'origin_details', su.origin_details)) from simulation_updates su where su.simulation_id = s.id),
+    'simulation_updates', (select jsonb_agg(jsonb_build_object('id', su.id, 'operation', su.operation, 'created_at', su.created_at, 'ip_address', su.ip_address, 'country', su.country, 'state', su.state, 'city', su.city, 'user_agent', su.user_agent, 'device_type', su.device_type, 'operating_system', su.operating_system, 'origin_details', su.origin_details, 'status_id', su.status_id, 'stage_id', su.stage_id, 'simulation_details', su.simulation_details) order by su.created_at) from simulation_updates su where su.simulation_id = s.id),
     'simulation_consults', (select jsonb_agg(jsonb_build_object(
         'id', c.id, 'created_at', c.created_at, 'status_id', c.status_id, 'is_selected', c.is_selected,
         'financial_institution_id', c.financial_institution_id,
@@ -1159,64 +1907,62 @@ $$;
 ALTER FUNCTION "public"."get_backoffice_simulation_details"("p_simulation_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION public.get_backoffice_simulations(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_search text DEFAULT NULL::text, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[])
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-declare
-  v_result jsonb;
-  v_caller_email text := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
-  v_role text;
-  v_allowed_partners jsonb;
-  v_allowed_products jsonb;
-begin
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_simulations"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_search" "text" DEFAULT NULL::"text", "p_partner_ids" integer[] DEFAULT NULL::integer[], "p_product_ids" integer[] DEFAULT NULL::integer[]) RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+DECLARE
+  v_result JSONB;
+  v_caller_email TEXT := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
+  v_role TEXT;
+  v_allowed_partners JSONB;
+  v_allowed_products JSONB;
+BEGIN
   -- [FIX F6]: sem isso, uma chamada direta ao RPC podia pedir qualquer
   -- volume de PII (name/document/phone/email) numa única página.
-  p_limit := least(greatest(coalesce(p_limit, 50), 1), 200);
+  p_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
 
-  select role, allowed_partners, allowed_products
-  into v_role, v_allowed_partners, v_allowed_products
-  from backoffice_users
-  where lower(email) = lower(v_caller_email) and is_active = true;
+  SELECT role, allowed_partners, allowed_products
+  INTO v_role, v_allowed_partners, v_allowed_products
+  FROM backoffice_users
+  WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true;
 
-  if v_role is null then return '[]'::jsonb; end if;
+  IF v_role IS NULL THEN RETURN '[]'::jsonb; END IF;
 
-  if v_role in ('admin', 'manager') then
+  IF v_role IN ('admin', 'manager') THEN
     v_allowed_partners := '["*"]'::jsonb;
     v_allowed_products := '["*"]'::jsonb;
-  end if;
+  END IF;
 
-  with paginated_simulations as (
-    select s.id, s.created_at, s.updated_at, s.name, s.document, s.phone, s.email, s.financed_amount, s.installment_value, s.installments, s.down_payment_percentage, s.partner_id, s.product_id, s.status_id, s.stage_id, s.financial_institution_id, p.id as p_id, p.name as p_name, p.logo_url as p_logo_url, pt.id as pt_id, pt.name as pt_name, st.id as st_id, st.name as st_name, stt.id as stt_id, stt.name as stt_name, fi.id as fi_id, fi.name as fi_name, fi.logo_url as fi_logo_url
-    from simulations s
-    left join partners p on s.partner_id = p.id
-    left join product_types pt on s.product_id = pt.id
-    left join stage_types st on s.stage_id = st.id
-    left join status_types stt on s.status_id = stt.id
-    left join financial_institutions fi on s.financial_institution_id = fi.id
-    where (p_search is null or p_search = '' or s.name ilike '%' || p_search || '%' or regexp_replace(s.document, '\D', '', 'g') like '%' || regexp_replace(p_search, '\D', '', 'g') || '%')
-      and (p_partner_ids is null or s.partner_id = any(p_partner_ids))
-      and (p_product_ids is null or s.product_id = any(p_product_ids))
-      and (v_allowed_partners is null or v_allowed_partners ? '*' or v_allowed_partners ? s.partner_id::text)
-      and (v_allowed_products is null or v_allowed_products ? '*' or v_allowed_products ? s.product_id::text)
-    order by s.created_at desc
-    limit p_limit offset p_offset
+  WITH paginated_simulations AS (
+    SELECT s.id, s.created_at, s.updated_at, s.name, s.document, s.phone, s.email, s.financed_amount, s.installment_value, s.installments, s.down_payment_percentage, s.partner_id, s.product_id, s.status_id, s.stage_id, s.financial_institution_id, p.id AS p_id, p.name AS p_name, p.logo_url AS p_logo_url, pt.id AS pt_id, pt.name AS pt_name, st.id AS st_id, st.name AS st_name, stt.id AS stt_id, stt.name AS stt_name, fi.id AS fi_id, fi.name AS fi_name, fi.logo_url AS fi_logo_url
+    FROM simulations s
+    LEFT JOIN partners p ON s.partner_id = p.id
+    LEFT JOIN product_types pt ON s.product_id = pt.id
+    LEFT JOIN stage_types st ON s.stage_id = st.id
+    LEFT JOIN status_types stt ON s.status_id = stt.id
+    LEFT JOIN financial_institutions fi ON s.financial_institution_id = fi.id
+    WHERE (p_search IS NULL OR p_search = '' OR s.name ILIKE '%' || p_search || '%' OR regexp_replace(s.document, '\D', '', 'g') LIKE '%' || regexp_replace(p_search, '\D', '', 'g') || '%')
+      AND (p_partner_ids IS NULL OR s.partner_id = ANY(p_partner_ids))
+      AND (p_product_ids IS NULL OR s.product_id = ANY(p_product_ids))
+      AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? s.partner_id::TEXT)
+      AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? s.product_id::TEXT)
+    ORDER BY s.created_at DESC
+    LIMIT p_limit OFFSET p_offset
   )
-  select jsonb_agg(jsonb_build_object(
+  SELECT jsonb_agg(jsonb_build_object(
     'id', ps.id, 'created_at', ps.created_at, 'updated_at', ps.updated_at, 'name', ps.name, 'document', public.mask_document(ps.document), 'phone', public.mask_phone(ps.phone), 'email', public.mask_email(ps.email), 'financed_amount', ps.financed_amount, 'installment_value', ps.installment_value, 'installments', ps.installments, 'down_payment_percentage', ps.down_payment_percentage, 'partner_id', ps.partner_id, 'product_id', ps.product_id, 'status_id', ps.status_id, 'stage_id', ps.stage_id,
-    'partners', case when ps.p_id is not null then jsonb_build_object('id', ps.p_id, 'name', ps.p_name, 'logo_url', ps.p_logo_url) else null end,
-    'product_types', case when ps.pt_id is not null then jsonb_build_object('id', ps.pt_id, 'name', ps.pt_name) else null end,
-    'stage_types', case when ps.st_id is not null then jsonb_build_object('id', ps.st_id, 'name', ps.st_name) else null end,
-    'status_types', case when ps.stt_id is not null then jsonb_build_object('id', ps.stt_id, 'name', ps.stt_name) else null end,
-    'financial_institutions', case when ps.fi_id is not null then jsonb_build_object('id', ps.fi_id, 'name', ps.fi_name, 'logo_url', ps.fi_logo_url) else null end,
-    'simulation_offers', (select jsonb_agg(jsonb_build_object('offer_description', so.offer_description, 'offer_value', so.offer_value, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date)) from simulation_offers so where so.simulation_id = ps.id)
-  )) into v_result from paginated_simulations ps;
+    'partners', CASE WHEN ps.p_id IS NOT NULL THEN jsonb_build_object('id', ps.p_id, 'name', ps.p_name, 'logo_url', ps.p_logo_url) ELSE NULL END,
+    'product_types', CASE WHEN ps.pt_id IS NOT NULL THEN jsonb_build_object('id', ps.pt_id, 'name', ps.pt_name) ELSE NULL END,
+    'stage_types', CASE WHEN ps.st_id IS NOT NULL THEN jsonb_build_object('id', ps.st_id, 'name', ps.st_name) ELSE NULL END,
+    'status_types', CASE WHEN ps.stt_id IS NOT NULL THEN jsonb_build_object('id', ps.stt_id, 'name', ps.stt_name) ELSE NULL END,
+    'financial_institutions', CASE WHEN ps.fi_id IS NOT NULL THEN jsonb_build_object('id', ps.fi_id, 'name', ps.fi_name, 'logo_url', ps.fi_logo_url) ELSE NULL END,
+    'simulation_offers', (SELECT jsonb_agg(jsonb_build_object('offer_description', so.offer_description, 'offer_value', so.offer_value, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date)) FROM simulation_offers so WHERE so.simulation_id = ps.id)
+  )) INTO v_result FROM paginated_simulations ps;
 
-  return coalesce(v_result, '[]'::jsonb);
-end;
-$function$;
+  RETURN COALESCE(v_result, '[]'::jsonb);
+END;
+$$;
 
 
 ALTER FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[]) OWNER TO "postgres";
@@ -1371,6 +2117,7 @@ $$;
 
 ALTER FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") OWNER TO "postgres";
 
+
 CREATE OR REPLACE FUNCTION "public"."get_dashboard_contact_count"("p_start" timestamp with time zone, "p_end" timestamp with time zone) RETURNS integer
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public'
@@ -1522,7 +2269,7 @@ COMMENT ON FUNCTION "public"."get_screening_config"() IS 'Screening: buscas (com
 
 
 
-CREATE OR REPLACE FUNCTION public.get_screening_daily_digest(p_run_id uuid)
+CREATE OR REPLACE FUNCTION "public"."get_screening_daily_digest"(p_run_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -1536,6 +2283,7 @@ begin
   if not found then
     return jsonb_build_object('ok', false, 'error', 'run_not_found');
   end if;
+  -- Dia da semana da execução no fuso de Brasília (ISO): o cálculo fica aqui para a edge não errar o fuso
   v_dow := extract(isodow from (v_run.started_at at time zone 'America/Sao_Paulo'))::smallint;
   return jsonb_build_object(
     'ok', true,
@@ -1554,52 +2302,17 @@ begin
                + coalesce((v_run.counts->>'reopened')::integer, 0) + coalesce((v_run.counts->>'excluded')::integer, 0)
                + coalesce((v_run.counts->>'preselected')::integer, 0)),
     'recipients', coalesce((
-      with people as (
-        select 'user'::text as kind, u.id, lower(u.email) as email, u.name, u.email_alerts as alerts,
-               u.search_ids, u.send_days, coalesce(u.last_digest_sent_at, v_run.started_at) as since
-          from public.screening_users u
-         where u.is_active and u.email_enabled and u.email_alerts <> '{}'::jsonb
-        union all
-        select 'recipient', r.id, lower(r.email), r.name, r.email_alerts,
-               r.search_ids, r.send_days, coalesce(r.last_digest_sent_at, v_run.started_at)
-          from public.screening_recipients r
-         where r.is_active and r.email_alerts <> '{}'::jsonb
-      ), merged as (
-        select g.email,
-               case when bool_or(g.kind = 'user') then 'user' else 'recipient' end as kind,
-               (array_agg(g.name order by g.kind desc) filter (where g.name is not null))[1] as name,
-               min(g.since) as since,
-               jsonb_agg(jsonb_build_object('kind', g.kind, 'id', g.id) order by g.kind desc) as ids,
-               bool_or(cardinality(g.search_ids) = 0) as all_searches
-          from people g
-         group by g.email
-      )
       select jsonb_agg(jsonb_build_object(
-               'kind', m.kind,
-               'id', m.ids->0->>'id',
-               'ids', m.ids,
-               'email', m.email,
-               'name', m.name,
-               'alerts', x.alerts,
-               'search_ids', to_jsonb(x.search_ids),
-               'send_days', to_jsonb(x.send_days),
-               'send_today', v_dow = any (x.send_days),
-               'since', m.since) order by m.email)
-        from merged m
-        cross join lateral (
-          select
-            (select jsonb_object_agg(a.key, a.value) from (
-               select distinct on (e.key) e.key, e.value
-                 from people p, jsonb_each(p.alerts) e
-                where p.email = m.email
-                order by e.key, (e.value->>'format' = 'cards') desc nulls last,
-                         case when e.value->>'limit' = 'all' then 2147483647
-                              else coalesce((e.value->>'limit')::integer, 0) end desc) a) as alerts,
-            case when m.all_searches then '{}'::uuid[] else
-              (select array_agg(distinct i order by i) from people p, unnest(p.search_ids) i where p.email = m.email) end as search_ids,
-            (select array_agg(distinct d order by d) from people p, unnest(p.send_days) d where p.email = m.email) as send_days
-        ) x
-    ), '[]'::jsonb)
+               'id', r.id,
+               'email', lower(r.email),
+               'name', r.name,
+               'alerts', r.email_alerts,
+               'search_ids', to_jsonb(r.search_ids),
+               'send_days', to_jsonb(r.send_days),
+               'send_today', v_dow = any (r.send_days),
+               'since', coalesce(r.last_digest_sent_at, v_run.started_at)) order by lower(r.email))
+        from public.screening_recipients r
+       where r.is_active and r.email_alerts <> '{}'::jsonb), '[]'::jsonb)
   );
 end;
 $function$;
@@ -1612,12 +2325,10 @@ COMMENT ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") IS 
 
 
 
-CREATE OR REPLACE FUNCTION public.get_screening_digest_sections(p_run_id uuid, p_since timestamp with time zone, p_search_ids uuid[])
- RETURNS jsonb
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+CREATE OR REPLACE FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
 declare
   v_since timestamptz;
 begin
@@ -1668,6 +2379,7 @@ begin
            where o.search_id = s.id and o.status = 'excluded' and o.data_complete
              and o.first_seen_at >= v_since
            order by o.offer_value desc nulls last limit 500) c), '[]'::jsonb),
+      -- Habilitados novos: Habilitado hoje e com registro de habilitação na janela (conta uma vez)
       'enabled_new', coalesce((
         select jsonb_agg(c.card order by c.v desc nulls last) from (
           select public.screening_digest_card(o) as card, o.offer_value as v from public.screening_offers o
@@ -1682,6 +2394,7 @@ begin
            and o.hidden_at is null and o.closed_at is null and (o.end_date is null or o.end_date >= now())
            and exists (select 1 from public.screening_offer_updates up
                         where up.screening_offer_id = o.id and up.status = 'enabled' and up.created_at >= v_since)),
+      -- Habilitados com erro: a lista inteira de hoje (abertos), com o "Falta: …" no card
       'enabled_error', coalesce((
         select jsonb_agg(c.card order by c.v desc nulls last) from (
           select public.screening_digest_card(o) as card, o.offer_value as v from public.screening_offers o
@@ -1706,7 +2419,7 @@ begin
     from public.screening_searches s
     where s.is_active and (cardinality(coalesce(p_search_ids, '{}')) = 0 or s.id = any (p_search_ids))), '[]'::jsonb));
 end;
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) OWNER TO "postgres";
@@ -2395,24 +3108,24 @@ COMMENT ON FUNCTION "public"."get_screening_user_role"("p_email" "text") IS 'Scr
 
 
 
-CREATE OR REPLACE FUNCTION "public"."get_screening_users"() RETURNS "jsonb"
-    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
-    AS $$
+CREATE OR REPLACE FUNCTION "public"."get_screening_users"()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 begin
   if not public.is_current_user_backoffice_admin() then
     return jsonb_build_object('ok', false, 'error', 'forbidden');
   end if;
-  return jsonb_build_object('ok', true, 'searches', public.screening_search_options(), 'users', coalesce((
+  return jsonb_build_object('ok', true, 'users', coalesce((
     select jsonb_agg(jsonb_build_object(
       'id', u.id, 'email', u.email, 'name', u.name, 'sbx_login', u.sbx_login, 'role', u.role,
-      'email_enabled', u.email_enabled, 'email_alerts', u.email_alerts, 'search_ids', to_jsonb(u.search_ids),
-      'send_days', to_jsonb(u.send_days), 'last_digest_sent_at', u.last_digest_sent_at,
       'is_active', u.is_active, 'granted_by', u.granted_by, 'granted_at', u.granted_at,
       'updated_at', u.updated_at, 'updated_by', u.updated_by) order by lower(u.email))
     from public.screening_users u), '[]'::jsonb));
 end;
-$$;
+$function$;
 
 
 ALTER FUNCTION "public"."get_screening_users"() OWNER TO "postgres";
@@ -2453,6 +3166,8 @@ ALTER FUNCTION "public"."has_active_backoffice_user"("p_email" "text") OWNER TO 
 
 COMMENT ON FUNCTION "public"."has_active_backoffice_user"("p_email" "text") IS 'O e-mail tem cadastro ativo em backoffice_users. Uso interno das funções do Screening.';
 
+
+
 CREATE OR REPLACE FUNCTION "public"."has_backoffice_access"("p_login" "text") RETURNS boolean
     LANGUAGE "sql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -2492,12 +3207,38 @@ COMMENT ON FUNCTION "public"."has_screening_access"("p_login" "text") IS 'Screen
 
 
 
-CREATE OR REPLACE FUNCTION public.is_current_user_backoffice()
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
+CREATE OR REPLACE FUNCTION "public"."inactivate_user_alerts"()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
 AS $function$
+begin
+  update public.screening_recipients
+     set is_active = false, updated_by = new.updated_by
+   where is_active and lower(email) in (lower(old.email), lower(new.email));
+
+  if tg_table_name = 'backoffice_users' then
+    -- Uma alteração por vez, como em toggle_backoffice_alert; o último ativo continua ativo
+    lock table public.notification_alert_recipients in share row exclusive mode;
+    update public.notification_alert_recipients r
+       set is_active = false
+     where r.is_active and lower(r.email) in (lower(old.email), lower(new.email))
+       and exists (select 1 from public.notification_alert_recipients o
+                    where o.is_active and lower(o.email) not in (lower(old.email), lower(new.email)));
+  end if;
+  return null;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."inactivate_user_alerts"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."is_current_user_backoffice"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
   select coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
      and coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false)
      and exists (
@@ -2505,7 +3246,7 @@ AS $function$
         where lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
           and is_active = true
      );
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."is_current_user_backoffice"() OWNER TO "postgres";
@@ -2515,12 +3256,10 @@ COMMENT ON FUNCTION "public"."is_current_user_backoffice"() IS 'Objetivo: Valida
 
 
 
-CREATE OR REPLACE FUNCTION public.is_current_user_backoffice_admin()
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+CREATE OR REPLACE FUNCTION "public"."is_current_user_backoffice_admin"() RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
   select coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
      and coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false)
      and exists (
@@ -2529,7 +3268,7 @@ AS $function$
           and bu.is_active = true
           and bu.role = 'admin'
      );
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."is_current_user_backoffice_admin"() OWNER TO "postgres";
@@ -2591,10 +3330,12 @@ COMMENT ON FUNCTION "public"."locate_screening_city"("p_city" "text", "p_state" 
 
 
 
-CREATE OR REPLACE FUNCTION "public"."log_access_event"("p_event" "text", "p_success" boolean DEFAULT true, "p_origin_page" "text" DEFAULT NULL::"text", "p_origin_function" "text" DEFAULT NULL::"text", "p_failure_reason" "text" DEFAULT NULL::"text") RETURNS "void"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
-    AS $$
+CREATE OR REPLACE FUNCTION "public"."log_access_event"(p_event text, p_success boolean DEFAULT true, p_origin_page text DEFAULT NULL::text, p_origin_function text DEFAULT NULL::text, p_failure_reason text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 declare
   v_email text := auth.email();
   v_headers jsonb := current_setting('request.headers', true)::jsonb;
@@ -2647,7 +3388,9 @@ begin
     '/backoffice/domains','/backoffice/alerts','/backoffice/routes',
     '/backoffice/sandbox','/backoffice/sandbox/help',
     '/backoffice/origin','/backoffice/rate-limit',
-    '/backoffice/screening-alerts','/backoffice/screening-users'
+    '/backoffice/screening-alerts','/backoffice/screening-users',
+    '/backoffice/financial-institutions','/backoffice/results',
+    '/backoffice/categories','/backoffice/products'
   ) then p_origin_page else '/backoffice/unknown_route' end;
 
   v_safe_function := coalesce(left(p_origin_function, 100), 'validateUserAccess');
@@ -2678,7 +3421,7 @@ begin
     )
   );
 end;
-$$;
+$function$;
 
 
 ALTER FUNCTION "public"."log_access_event"("p_event" "text", "p_success" boolean, "p_origin_page" "text", "p_origin_function" "text", "p_failure_reason" "text") OWNER TO "postgres";
@@ -2725,12 +3468,10 @@ $$;
 ALTER FUNCTION "public"."log_backoffice_user_change"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION public.log_pii_view(p_record_type text, p_record_id uuid)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
+CREATE OR REPLACE FUNCTION "public"."log_pii_view"("p_record_type" "text", "p_record_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
 declare
   v_email   text := lower(auth.email());
   v_headers jsonb := coalesce(nullif(current_setting('request.headers', true), '')::jsonb, '{}'::jsonb);
@@ -2759,12 +3500,16 @@ begin
     limit 1;
   end if;
 
+  -- 1) menu onde o usuário está AGORA = última página visitada (page_view) por ele.
+  --    Em Simulações/Consultas liga à entrada naquele menu; no "Ver dados completos"
+  --    da Auditoria liga à entrada na Auditoria.
   select lh.id into v_lh_id from login_history lh
   where lower(lh.email) = v_email
     and lh.event = 'page_view'
   order by lh.created_at desc
   limit 1;
 
+  -- 2) sem entrada no menu registrada: evento próprio, para não perder o acesso
   if v_lh_id is null then
     insert into login_history (email, origin_page, origin_function, event, success, ip_address, country, state, city, device_type, operating_system, user_agent)
     values (
@@ -2792,52 +3537,48 @@ begin
 exception when others then
   raise warning '[log_pii_view] falha ao registrar acesso: %', sqlerrm;
 end;
-$function$;
+$$;
 
 
 ALTER FUNCTION "public"."log_pii_view"("p_record_type" "text", "p_record_id" "uuid") OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION public.log_simulation_status_change()
- RETURNS trigger
- LANGUAGE plpgsql
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-begin
+CREATE OR REPLACE FUNCTION "public"."log_simulation_status_change"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
     -- Lógica interna de trigger de auditoria de simulação
-    return new;
-end;
-$function$;
+    RETURN NEW;
+END;
+$$;
 
 
 ALTER FUNCTION "public"."log_simulation_status_change"() OWNER TO "postgres";
 
 
-CREATE OR REPLACE FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
-    AS $$
+CREATE OR REPLACE FUNCTION "public"."mark_screening_digest_sent"(p_targets jsonb, p_sent_at timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 declare
-  v_users integer;
   v_recipients integer;
 begin
   if p_targets is null or jsonb_typeof(p_targets) <> 'array' or p_sent_at is null then
     return jsonb_build_object('ok', false, 'error', 'invalid_payload');
   end if;
-  update public.screening_users u set last_digest_sent_at = p_sent_at
-   where u.id in (select (t->>'id')::uuid from jsonb_array_elements(p_targets) t where t->>'kind' = 'user')
-     and (u.last_digest_sent_at is null or u.last_digest_sent_at < p_sent_at);
-  get diagnostics v_users = row_count;
   update public.screening_recipients r set last_digest_sent_at = p_sent_at
-   where r.id in (select (t->>'id')::uuid from jsonb_array_elements(p_targets) t where t->>'kind' = 'recipient')
+   where r.id in (select (t->>'id')::uuid from jsonb_array_elements(p_targets) t)
      and (r.last_digest_sent_at is null or r.last_digest_sent_at < p_sent_at);
   get diagnostics v_recipients = row_count;
-  return jsonb_build_object('ok', true, 'users', v_users, 'recipients', v_recipients);
+  return jsonb_build_object('ok', true, 'recipients', v_recipients);
 exception
   when invalid_text_representation then
     return jsonb_build_object('ok', false, 'error', 'invalid_payload');
 end;
-$$;
+$function$;
 
 
 ALTER FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) OWNER TO "postgres";
@@ -2889,6 +3630,21 @@ $$;
 
 
 ALTER FUNCTION "public"."mask_phone"("p" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."normalize_partner_description"(p_text text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE PARALLEL SAFE STRICT
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+  select lower(translate(btrim(p_text),
+    'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäéèêëíìîïóòôõöúùûüçñ',
+    'AAAAAEEEEIIIIOOOOOUUUUCNaaaaaeeeeiiiiooooouuuucn'));
+$function$;
+
+
+ALTER FUNCTION "public"."normalize_partner_description"(p_text text) OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."normalize_screening_name"("p_name" "text") RETURNS "text"
@@ -2992,17 +3748,26 @@ COMMENT ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid"
 
 
 
-CREATE OR REPLACE FUNCTION public.register_access_log(_email text, _event text, _success boolean, _failure_reason text, _origin_details jsonb)
- RETURNS void
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-begin
-    insert into public.login_history (email, event, success, failure_reason, origin_details)
-    values (_email, _event, _success, _failure_reason, _origin_details);
-end;
-$function$;
+CREATE OR REPLACE FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+    INSERT INTO public.login_history (
+        email,
+        event,
+        success,
+        failure_reason,
+        origin_details
+    ) VALUES (
+        _email,
+        _event,
+        _success,
+        _failure_reason,
+        _origin_details
+    );
+END;
+$$;
 
 
 ALTER FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") OWNER TO "postgres";
@@ -3298,10 +4063,12 @@ COMMENT ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p_m
 
 
 
-CREATE OR REPLACE FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
-    AS $_$
+CREATE OR REPLACE FUNCTION "public"."save_screening_offer"(p_run_id uuid, p_search_id uuid, p_offer jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 declare
   v_run public.screening_runs%rowtype;
   v_search public.screening_searches%rowtype;
@@ -3384,8 +4151,8 @@ begin
 
   select * into v_old from public.screening_offers where offer_id = v_offer_id;
   v_exists := found;
-  -- O lote é de uma busca só (o primeiro que achou)
-  if v_exists and v_old.search_id <> p_search_id then
+  -- O lote é de uma busca só. Veio aberto em outra: a Superbid mudou o tipo dele, e ele passa para ela
+  if v_exists and v_old.search_id <> p_search_id and v_is_closed then
     return jsonb_build_object('ok', true, 'skipped', 'other_search', 'status', v_old.status);
   end if;
   -- Lote conhecido: campo que não veio (ex.: lote encerrado, fora da listagem) fica com o valor gravado
@@ -3526,6 +4293,7 @@ begin
   else
     v_id := v_old.id;
     update public.screening_offers set
+      search_id = p_search_id,
       event_id = coalesce(nullif(p_offer->>'event_id', '')::bigint, event_id),
       event_description = coalesce(left(p_offer->>'event_description', 500), event_description),
       is_private_event = v_is_private,
@@ -3593,7 +4361,7 @@ begin
                             'is_new', not v_exists,
                             'exclusion_reasons', to_jsonb(case when v_status in ('excluded', 'enabled', 'enabled_error') then v_reasons else '{}' end));
 end;
-$_$;
+$function$;
 
 
 ALTER FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") OWNER TO "postgres";
@@ -4039,19 +4807,18 @@ COMMENT ON FUNCTION "public"."save_screening_search"("p_payload" "jsonb") IS 'Sc
 
 
 
-CREATE OR REPLACE FUNCTION "public"."save_screening_user"("p_payload" "jsonb") RETURNS "jsonb"
-    LANGUAGE "plpgsql" SECURITY DEFINER
-    SET "search_path" TO 'public', 'pg_temp'
-    AS $_$
+CREATE OR REPLACE FUNCTION "public"."save_screening_user"(p_payload jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
 declare
   v_admin text := lower(auth.jwt() ->> 'email');
   v_id uuid;
   v_email text;
   v_role text;
   v_login text;
-  v_alerts jsonb;
-  v_days smallint[];
-  v_searches uuid[];
 begin
   if not public.is_current_user_backoffice_admin() then
     return jsonb_build_object('ok', false, 'error', 'forbidden');
@@ -4071,25 +4838,6 @@ begin
   if v_login is not null and v_login !~ '^\S{2,100}$' then
     return jsonb_build_object('ok', false, 'error', 'invalid_sbx_login');
   end if;
-  -- Campos de envio: sem a chave, mantém (edição) ou usa o padrão (cadastro)
-  if p_payload ? 'email_alerts' then
-    v_alerts := p_payload->'email_alerts';
-    if not public.screening_valid_email_alerts(v_alerts) then
-      return jsonb_build_object('ok', false, 'error', 'invalid_alerts');
-    end if;
-  end if;
-  if p_payload ? 'send_days' then
-    v_days := public.screening_parse_send_days(p_payload->'send_days');
-    if v_days is null then
-      return jsonb_build_object('ok', false, 'error', 'invalid_days');
-    end if;
-  end if;
-  if p_payload ? 'search_ids' then
-    v_searches := public.screening_parse_search_ids(p_payload->'search_ids');
-    if v_searches is null then
-      return jsonb_build_object('ok', false, 'error', 'invalid_searches');
-    end if;
-  end if;
 
   begin
     -- Fica ativo no Screening só quem tem cadastro ativo no backoffice (inativar continua permitido)
@@ -4108,10 +4856,6 @@ begin
         -- sem a chave, mantém o login da Superbid (a tela não mostra o campo)
         sbx_login = case when p_payload ? 'sbx_login' then v_login else sbx_login end,
         role = v_role,
-        email_enabled = coalesce((p_payload->>'email_enabled')::boolean, email_enabled),
-        email_alerts = coalesce(v_alerts, email_alerts),
-        search_ids = coalesce(v_searches, search_ids),
-        send_days = coalesce(v_days, send_days),
         is_active = coalesce((p_payload->>'is_active')::boolean, is_active),
         updated_by = v_admin
       where id = (p_payload->>'id')::uuid
@@ -4120,12 +4864,8 @@ begin
         return jsonb_build_object('ok', false, 'error', 'not_found');
       end if;
     else
-      insert into public.screening_users
-        (email, name, sbx_login, role, email_enabled, email_alerts, search_ids, send_days, is_active, granted_by, updated_by)
+      insert into public.screening_users (email, name, sbx_login, role, is_active, granted_by, updated_by)
       values (v_email, nullif(left(btrim(coalesce(p_payload->>'name', '')), 200), ''), v_login, v_role,
-              coalesce((p_payload->>'email_enabled')::boolean, true),
-              coalesce(v_alerts, public.screening_default_email_alerts()),
-              coalesce(v_searches, '{}'), coalesce(v_days, '{1,2,3,4,5,6,7}'),
               coalesce((p_payload->>'is_active')::boolean, true), v_admin, v_admin)
       returning id into v_id;
     end if;
@@ -4140,7 +4880,7 @@ begin
   end;
   return jsonb_build_object('ok', true, 'id', v_id);
 end;
-$_$;
+$function$;
 
 
 ALTER FUNCTION "public"."save_screening_user"("p_payload" "jsonb") OWNER TO "postgres";
@@ -4748,6 +5488,85 @@ $$;
 ALTER FUNCTION "public"."toggle_backoffice_domain"("p_id" "uuid", "p_active" boolean) OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."toggle_backoffice_financial_institution"(p_id integer, p_active boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  update public.financial_institutions set is_active = coalesce(p_active, false), updated_by = lower(auth.email()) where id = p_id;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."toggle_backoffice_financial_institution"(p_id integer, p_active boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."toggle_backoffice_financial_institution_partner"(p_id uuid, p_active boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  update public.financial_institution_partners set is_active = coalesce(p_active, false), updated_by = lower(auth.email()) where id = p_id;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."toggle_backoffice_financial_institution_partner"(p_id uuid, p_active boolean) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."toggle_backoffice_result_partner_type"(p_id character varying, p_active boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_status integer;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  select status_id into v_status from public.result_partner_types where id = p_id for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+  if v_status is not null then
+    raise exception 'has_status';
+  end if;
+  update public.result_partner_types
+     set is_confirmed = not coalesce(p_active, false), updated_by = lower(auth.email())
+   where id = p_id;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."toggle_backoffice_result_partner_type"(p_id character varying, p_active boolean) OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."update_backoffice_alert"("p_id" "uuid", "p_name" "text", "p_email" "text", "p_categories" "text"[]) RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -4786,6 +5605,193 @@ $_$;
 
 
 ALTER FUNCTION "public"."update_backoffice_alert"("p_id" "uuid", "p_name" "text", "p_email" "text", "p_categories" "text"[]) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."update_backoffice_category_type"(p_id integer, p_name text, p_product_id integer)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_name text := btrim(coalesce(p_name, ''));
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_name) not between 1 and 100 then
+    raise exception 'invalid_name';
+  end if;
+  if p_product_id is not null and not exists (select 1 from public.product_types where id = p_product_id) then
+    raise exception 'invalid_product';
+  end if;
+
+  update public.category_types
+     set name = v_name, product_id = p_product_id, updated_by = lower(auth.email())
+   where id = p_id;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."update_backoffice_category_type"(p_id integer, p_name text, p_product_id integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."update_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_name text := btrim(coalesce(p_name, ''));
+  v_logo text := nullif(btrim(coalesce(p_logo_url, '')), '');
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_name) not between 1 and 120 then
+    raise exception 'invalid_name';
+  end if;
+  if v_logo is not null and v_logo !~ '^https://[a-z0-9-]+\.supabase\.co/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
+    raise exception 'invalid_logo';
+  end if;
+
+  update public.financial_institutions set name = v_name, logo_url = v_logo, updated_by = lower(auth.email()) where id = p_id;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."update_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."update_backoffice_financial_institution_partner"(p_id uuid, p_partner_name text, p_financial_institution_id integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_old integer;
+  v_partner_name text := nullif(btrim(coalesce(p_partner_name, '')), '');
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_partner_name) > 200 then
+    raise exception 'invalid_partner_name';
+  end if;
+
+  select financial_institution_id into v_old
+    from public.financial_institution_partners where id = p_id for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+
+  begin
+    update public.financial_institution_partners
+       set partner_name = v_partner_name, financial_institution_id = p_financial_institution_id,
+           updated_by = lower(auth.email())
+     where id = p_id;
+  exception
+    when foreign_key_violation then raise exception 'not_found';
+  end;
+  return public.apply_financial_institution_partner(p_id, v_old);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."update_backoffice_financial_institution_partner"(p_id uuid, p_partner_name text, p_financial_institution_id integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_name text := btrim(coalesce(p_name, ''));
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_name) not between 1 and 100 then
+    raise exception 'invalid_name';
+  end if;
+
+  begin
+    update public.product_types set name = v_name, updated_by = lower(auth.email()) where id = p_id;
+  exception
+    when unique_violation then raise exception 'name_in_use';
+  end;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name text) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean DEFAULT NULL::boolean, p_alert_action text DEFAULT NULL::text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_old record;
+  v_alert_action text := nullif(btrim(coalesce(p_alert_action, '')), '');
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if p_status_id is null or not exists (select 1 from public.status_types where id = p_status_id) then
+    raise exception 'invalid_status';
+  end if;
+  if length(v_alert_action) > 500 then
+    raise exception 'invalid_alert_action';
+  end if;
+
+  select status_id, is_confirmed into v_old from public.result_partner_types where id = p_id for update;
+  if not found then
+    raise exception 'not_found';
+  end if;
+
+  update public.result_partner_types
+     set status_id = p_status_id, is_confirmed = true,
+         alert_enabled = coalesce(p_alert_enabled, alert_enabled),
+         alert_action = case when p_alert_enabled is null then alert_action else v_alert_action end,
+         updated_by = lower(auth.email())
+   where id = p_id;
+
+  if v_old.is_confirmed then
+    return 0;
+  end if;
+  return public.apply_result_partner_type(p_id, v_old.status_id);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_action text) OWNER TO "postgres";
+
 
 CREATE OR REPLACE FUNCTION "public"."visit_stats"("p_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_partner_ids" bigint[] DEFAULT NULL::bigint[], "p_product_ids" integer[] DEFAULT NULL::integer[], "p_search" "text" DEFAULT NULL::"text", "p_status" "text"[] DEFAULT NULL::"text"[]) RETURNS TABLE("total" bigint, "consultas" bigint, "sites_parceiros" bigint, "simulacoes" bigint)
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
@@ -4935,11 +5941,22 @@ CREATE TABLE IF NOT EXISTS "public"."category_types" (
     "product_id" integer,
     "is_active" boolean DEFAULT true,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
+    "updated_by" "text"
 );
 
 
 ALTER TABLE "public"."category_types" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."category_types"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial.';
+
+
+
+COMMENT ON COLUMN "public"."category_types"."updated_by" IS 'E-mail de quem alterou por último no backoffice. Vazio = nunca alterado pela tela.';
+
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."edge_rate_limit_blocks" (
@@ -4965,17 +5982,71 @@ CREATE TABLE IF NOT EXISTS "public"."edge_rate_limits" (
 ALTER TABLE "public"."edge_rate_limits" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."financial_institution_partners" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "partner_id" bigint NOT NULL,
+    "financial_institution_id" integer,
+    "description" "text" NOT NULL,
+    "partner_name" "text",
+    "is_active" boolean DEFAULT true NOT NULL,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
+    "updated_by" "text",
+    CONSTRAINT "financial_institution_partners_description_check" CHECK ((("length"("btrim"("description")) >= 1) AND ("length"("btrim"("description")) <= 200)))
+);
+
+
+ALTER TABLE "public"."financial_institution_partners" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."financial_institution_partners" IS 'De-para dos bancos: como cada parceiro chama o banco e a qual financial_institutions ele corresponde.';
+
+
+
+COMMENT ON COLUMN "public"."financial_institution_partners"."financial_institution_id" IS 'Banco nosso. Vazio = a associar (linha criada sozinha quando chega um banco novo).';
+
+
+
+COMMENT ON COLUMN "public"."financial_institution_partners"."description" IS 'O que o parceiro mandou: o código, ou o nome quando só vem o nome.';
+
+
+
+COMMENT ON COLUMN "public"."financial_institution_partners"."partner_name" IS 'Nome do banco no parceiro, quando vem junto com o código.';
+
+
+
+COMMENT ON COLUMN "public"."financial_institution_partners"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial ou linha criada sozinha.';
+
+
+
+COMMENT ON COLUMN "public"."financial_institution_partners"."updated_by" IS 'E-mail de quem alterou por último no backoffice. Vazio = nunca alterado pela tela.';
+
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."financial_institutions" (
     "id" integer NOT NULL,
     "name" "text" NOT NULL,
     "logo_url" "text",
     "is_active" boolean DEFAULT true,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
+    "updated_by" "text"
 );
 
 
 ALTER TABLE "public"."financial_institutions" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."financial_institutions"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial ou linha criada sozinha.';
+
+
+
+COMMENT ON COLUMN "public"."financial_institutions"."updated_by" IS 'E-mail de quem alterou por último no backoffice. Vazio = nunca alterado pela tela.';
+
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."login_history" (
@@ -5051,6 +6122,7 @@ ALTER TABLE "public"."notification_alert_recipients" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."notification_alert_recipients" IS 'Destinatários dos alertas de sistema. alert_categories: grupos que a pessoa recebe (ACCESS, INTEGRATION, OPERATION, SECURITY).';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."notification_outbox" (
@@ -5218,11 +6290,22 @@ CREATE TABLE IF NOT EXISTS "public"."product_types" (
     "id" integer NOT NULL,
     "name" "text" NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
+    "updated_by" "text"
 );
 
 
 ALTER TABLE "public"."product_types" OWNER TO "postgres";
+
+
+COMMENT ON COLUMN "public"."product_types"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial.';
+
+
+
+COMMENT ON COLUMN "public"."product_types"."updated_by" IS 'E-mail de quem alterou por último no backoffice. Vazio = nunca alterado pela tela.';
+
+
 
 
 CREATE SEQUENCE IF NOT EXISTS "public"."product_types_id_seq"
@@ -5244,11 +6327,16 @@ ALTER SEQUENCE "public"."product_types_id_seq" OWNED BY "public"."product_types"
 CREATE TABLE IF NOT EXISTS "public"."result_partner_types" (
     "id" character varying NOT NULL,
     "partner_id" integer NOT NULL,
-    "status_id" integer NOT NULL,
+    "status_id" integer,
     "description" "text" NOT NULL,
     "result_id" character varying,
+    "is_confirmed" boolean DEFAULT false NOT NULL,
+    "alert_enabled" boolean DEFAULT false NOT NULL,
+    "alert_action" "text",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
+    "updated_by" "text",
     CONSTRAINT "result_partner_types_id_check" CHECK (("length"(("id")::"text") = 8))
 );
 
@@ -5257,6 +6345,31 @@ ALTER TABLE "public"."result_partner_types" OWNER TO "postgres";
 
 
 COMMENT ON TABLE "public"."result_partner_types" IS 'Mapeamento de mensagens brutas de parceiros para resultados sbX.';
+
+
+
+COMMENT ON COLUMN "public"."result_partner_types"."status_id" IS 'Status nosso (status_types). Vazio e não confirmado = pendente; vazio e confirmado = ignorado.';
+
+
+
+COMMENT ON COLUMN "public"."result_partner_types"."is_confirmed" IS 'false = pendente: a resposta chegou do parceiro e ninguém confirmou o status ainda.';
+
+
+
+COMMENT ON COLUMN "public"."result_partner_types"."alert_enabled" IS 'true = a equipe recebe um e-mail (alerta do grupo Operação) quando esta resposta chega.';
+
+
+
+COMMENT ON COLUMN "public"."result_partner_types"."alert_action" IS 'O que a equipe deve fazer. Vai no corpo do e-mail do alerta.';
+
+
+
+COMMENT ON COLUMN "public"."result_partner_types"."created_by" IS 'E-mail de quem cadastrou no backoffice. Vazio = dado inicial ou linha criada sozinha.';
+
+
+
+COMMENT ON COLUMN "public"."result_partner_types"."updated_by" IS 'E-mail de quem alterou pela tela. Vazio = criado pelo sistema ou por migration.';
+
 
 
 
@@ -5396,7 +6509,7 @@ CREATE TABLE IF NOT EXISTS "public"."screening_recipients" (
 ALTER TABLE "public"."screening_recipients" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."screening_recipients" IS 'Screening: quem recebe o e-mail diário sem ter acesso ao módulo (gestores, listas de e-mail). Cadastro na tela Backoffice › Screening › Alertas (só admin do backoffice). Sem exclusão: desativar com is_active = false. Mesmo e-mail aqui e em screening_users = um e-mail só, com os alertas somados.';
+COMMENT ON TABLE "public"."screening_recipients" IS 'Screening: quem recebe o e-mail diário, usuário do módulo ou não. É a única lista do envio. Cadastro na tela Backoffice › Screening › Alertas (só admin do backoffice). Sem exclusão: desativar com is_active = false. Inativar o usuário do Screening ou do backoffice inativa o destinatário com o mesmo e-mail (inactivate_user_alerts).';
 
 
 
@@ -5429,6 +6542,7 @@ COMMENT ON COLUMN "public"."screening_recipients"."last_digest_sent_at" IS 'Últ
 
 
 COMMENT ON COLUMN "public"."screening_recipients"."is_active" IS 'Recebe o e-mail diário (false = desativado, mantém a configuração).';
+
 
 
 
@@ -5549,48 +6663,22 @@ CREATE TABLE IF NOT EXISTS "public"."screening_users" (
     "name" "text",
     "sbx_login" "text",
     "role" "text" DEFAULT 'viewer'::"text" NOT NULL,
-    "email_enabled" boolean DEFAULT true NOT NULL,
-    "email_alerts" "jsonb" DEFAULT "public"."screening_default_email_alerts"() NOT NULL,
-    "search_ids" "uuid"[] DEFAULT '{}'::"uuid"[] NOT NULL,
-    "send_days" smallint[] DEFAULT '{1,2,3,4,5,6,7}'::smallint[] NOT NULL,
-    "last_digest_sent_at" timestamp with time zone,
     "is_active" boolean DEFAULT true NOT NULL,
     "granted_by" "text",
     "granted_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_by" "text",
-    CONSTRAINT "screening_users_email_alerts_check" CHECK ("public"."screening_valid_email_alerts"("email_alerts")),
     CONSTRAINT "screening_users_email_check" CHECK (("email" ~* '^[^@\s]+@[^@\s]+\.[^@\s]+$'::"text")),
-    CONSTRAINT "screening_users_role_check" CHECK (("role" = ANY (ARRAY['viewer'::"text", 'manager'::"text", 'admin'::"text"]))),
-    CONSTRAINT "screening_users_send_days_check" CHECK (((("cardinality"("send_days") >= 1) AND ("cardinality"("send_days") <= 7)) AND ("send_days" <@ ARRAY[(1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint, (7)::smallint])))
+    CONSTRAINT "screening_users_role_check" CHECK (("role" = ANY (ARRAY['viewer'::"text", 'manager'::"text", 'admin'::"text"])))
 );
 
 
 ALTER TABLE "public"."screening_users" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."screening_users" IS 'Screening: quem acessa o módulo /backoffice/screening e com que perfil, pelo e-mail da conta do SSO do backoffice. viewer = vê lista, alertas e configuração; manager = também aprova e nega; admin = também edita buscas, agentes e vendedores bloqueados. O acesso vale só por estar ativo aqui (independe de backoffice_users). A liberação é dada pelo admin no backoffice. sbx_login (opcional) = login da Superbid da pessoa: mostra o link do Screening no menu do avatar do site (has_screening_access). E-mail diário: email_enabled liga/desliga o envio (sem mexer no acesso nem na configuração); email_alerts, search_ids e send_days dizem o que, de quais buscas e em que dias recebe; last_digest_sent_at marca a janela dos "novos".';
+COMMENT ON TABLE "public"."screening_users" IS 'Screening: quem acessa o módulo /backoffice/screening e com que perfil, pelo e-mail da conta do SSO do backoffice. viewer = vê lista, alertas e configuração; manager = também aprova e nega; admin = também edita buscas, agentes e vendedores bloqueados. O acesso exige estar ativo aqui e em backoffice_users. A liberação é dada pelo admin no backoffice. sbx_login (opcional) = login da Superbid da pessoa: mostra o link do Screening no menu do avatar do site (has_screening_access). O e-mail diário não é configurado aqui: fica em screening_recipients. Inativar aqui inativa também o destinatário com o mesmo e-mail (inactivate_user_alerts).';
 
-
-
-COMMENT ON COLUMN "public"."screening_users"."email_enabled" IS 'Recebe o e-mail diário (true/false). Independe de is_active (acesso ao módulo) e mantém a configuração de envio quando desligado.';
-
-
-
-COMMENT ON COLUMN "public"."screening_users"."email_alerts" IS 'Alertas do e-mail diário (jsonb, validado por screening_valid_email_alerts). Chave ausente = desligado; {} = não recebe.';
-
-
-
-COMMENT ON COLUMN "public"."screening_users"."search_ids" IS 'Buscas do e-mail diário (screening_searches.id). Vazio = todas. Sem FK (array): o save valida; o e-mail ignora id que não existe mais ou busca inativa.';
-
-
-
-COMMENT ON COLUMN "public"."screening_users"."send_days" IS 'Dias de envio do resumo (ISO: 1 = seg … 7 = dom), no fuso de Brasília. O aviso de falha sai todo dia.';
-
-
-
-COMMENT ON COLUMN "public"."screening_users"."last_digest_sent_at" IS 'Último resumo enviado (generated_at da digest). "Novos" contam a partir daqui; nulo = desde o início da execução.';
 
 
 
@@ -6048,6 +7136,11 @@ ALTER TABLE ONLY "public"."edge_rate_limits"
 
 
 
+ALTER TABLE ONLY "public"."financial_institution_partners"
+    ADD CONSTRAINT "financial_institution_partners_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."financial_institutions"
     ADD CONSTRAINT "financial_institutions_pkey" PRIMARY KEY ("id");
 
@@ -6299,7 +7392,15 @@ CREATE INDEX "idx_backoffice_users_lower_email" ON "public"."backoffice_users" U
 
 
 
+CREATE UNIQUE INDEX "financial_institution_partners_partner_description_key" ON "public"."financial_institution_partners" USING "btree" ("partner_id", "public"."normalize_partner_description"("description"));
+
+
+
 CREATE INDEX "idx_category_types_product_id" ON "public"."category_types" USING "btree" ("product_id");
+
+
+
+CREATE INDEX "idx_financial_institution_partners_financial_institution_id" ON "public"."financial_institution_partners" USING "btree" ("financial_institution_id");
 
 
 
@@ -6343,7 +7444,6 @@ CREATE INDEX "idx_notification_alert_recipients_active" ON "public"."notificatio
 
 
 
-
 CREATE INDEX "idx_notification_outbox_status" ON "public"."notification_outbox" USING "btree" ("status");
 
 
@@ -6357,6 +7457,10 @@ CREATE INDEX "idx_orchestrator_configs_lookup_composite" ON "public"."orchestrat
 
 
 CREATE INDEX "idx_result_partner_types_result_id" ON "public"."result_partner_types" USING "btree" ("result_id");
+
+
+
+CREATE INDEX "idx_result_partner_types_status_id" ON "public"."result_partner_types" USING "btree" ("status_id");
 
 
 
@@ -6640,6 +7744,14 @@ CREATE OR REPLACE TRIGGER "trg_backoffice_user_details" AFTER INSERT OR UPDATE O
 
 
 
+CREATE OR REPLACE TRIGGER "trg_inactivate_alerts_backoffice_users" AFTER UPDATE OF "is_active" ON "public"."backoffice_users" FOR EACH ROW WHEN (("old"."is_active" AND (NOT "new"."is_active"))) EXECUTE FUNCTION "public"."inactivate_user_alerts"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_inactivate_alerts_screening_users" AFTER UPDATE OF "is_active" ON "public"."screening_users" FOR EACH ROW WHEN (("old"."is_active" AND (NOT "new"."is_active"))) EXECUTE FUNCTION "public"."inactivate_user_alerts"();
+
+
+
 CREATE OR REPLACE TRIGGER "trg_updated_at_allowed_email_domains" BEFORE UPDATE ON "public"."allowed_email_domains" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
 
 
@@ -6649,6 +7761,10 @@ CREATE OR REPLACE TRIGGER "trg_updated_at_backoffice_users" BEFORE UPDATE ON "pu
 
 
 CREATE OR REPLACE TRIGGER "trg_updated_at_category_types" BEFORE UPDATE ON "public"."category_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_financial_institution_partners" BEFORE UPDATE ON "public"."financial_institution_partners" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
 
 
 
@@ -6804,8 +7920,28 @@ ALTER TABLE ONLY "public"."orchestrator_configs"
 
 
 
+ALTER TABLE ONLY "public"."financial_institution_partners"
+    ADD CONSTRAINT "financial_institution_partners_financial_institution_id_fkey" FOREIGN KEY ("financial_institution_id") REFERENCES "public"."financial_institutions"("id");
+
+
+
+ALTER TABLE ONLY "public"."financial_institution_partners"
+    ADD CONSTRAINT "financial_institution_partners_partner_id_fkey" FOREIGN KEY ("partner_id") REFERENCES "public"."partners"("id");
+
+
+
+ALTER TABLE ONLY "public"."result_partner_types"
+    ADD CONSTRAINT "result_partner_types_partner_id_fkey" FOREIGN KEY ("partner_id") REFERENCES "public"."partners"("id");
+
+
+
 ALTER TABLE ONLY "public"."result_partner_types"
     ADD CONSTRAINT "result_partner_types_result_id_fkey" FOREIGN KEY ("result_id") REFERENCES "public"."result_types"("id");
+
+
+
+ALTER TABLE ONLY "public"."result_partner_types"
+    ADD CONSTRAINT "result_partner_types_status_id_fkey" FOREIGN KEY ("status_id") REFERENCES "public"."status_types"("id");
 
 
 
@@ -7018,6 +8154,10 @@ CREATE POLICY "Leitura_Staff" ON "public"."category_types" FOR SELECT TO "authen
 
 
 
+CREATE POLICY "Leitura_Staff" ON "public"."financial_institution_partners" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
 CREATE POLICY "Leitura_Staff" ON "public"."financial_institutions" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
 
 
@@ -7181,6 +8321,10 @@ ALTER TABLE "public"."edge_rate_limit_blocks" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."edge_rate_limits" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."financial_institution_partners" ENABLE ROW LEVEL SECURITY;
+
 
 
 ALTER TABLE "public"."financial_institutions" ENABLE ROW LEVEL SECURITY;
@@ -7475,8 +8619,21 @@ GRANT USAGE ON SCHEMA "public" TO "db_edge_worker";
 
 
 
+REVOKE ALL ON FUNCTION "public"."apply_financial_institution_partner"(p_id uuid, p_old_id integer) FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."apply_result_partner_type"(p_id character varying, p_old_status_id integer) FROM PUBLIC;
+
+
+
 REVOKE ALL ON FUNCTION "public"."audit_login_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."audit_login_stats"("p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_status" "text", "p_event" "text", "p_search" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."can_write_bank_logo"(p_name text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."can_write_bank_logo"(p_name text) TO "authenticated";
 
 
 
@@ -7496,9 +8653,9 @@ GRANT ALL ON FUNCTION "public"."check_user_role"("required_roles" "text"[]) TO "
 
 
 
-REVOKE ALL ON FUNCTION "public"."claim_rate_limit_alert"("p_bucket_key" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."claim_rate_limit_alert"("p_bucket_key" "text") TO "service_role";
-
+REVOKE ALL ON FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text) TO "service_role";
+GRANT ALL ON FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text) TO "db_edge_worker";
 
 
 
@@ -7513,8 +8670,33 @@ GRANT ALL ON FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_ema
 
 
 
+REVOKE ALL ON FUNCTION "public"."create_backoffice_category_type"(p_id integer, p_name text, p_product_id integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_category_type"(p_id integer, p_name text, p_product_id integer) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."create_backoffice_domain"("p_domain" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."create_backoffice_domain"("p_domain" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_backoffice_financial_institution_partner"(p_partner_id bigint, p_description text, p_partner_name text, p_financial_institution_id integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_financial_institution_partner"(p_partner_id bigint, p_description text, p_partner_name text, p_financial_institution_id integer) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_backoffice_product_type"(p_name text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_product_type"(p_name text) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_action text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_action text) TO "authenticated";
 
 
 
@@ -7569,6 +8751,11 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_audit"("p_limit" integer, "p_offs
 
 
 
+REVOKE ALL ON FUNCTION "public"."get_backoffice_category_types"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_category_types"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_consult_details"("p_visit_update_id" "uuid") TO "authenticated";
 
@@ -7585,9 +8772,13 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_domains"() TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "public"."get_backoffice_financial_institutions"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_financial_institutions"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_backoffice_ip_transactions"("p_ip_address" "text", "p_limit" integer, "p_offset" integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_ip_transactions"("p_ip_address" "text", "p_limit" integer, "p_offset" integer) TO "authenticated";
-
 
 
 
@@ -7596,9 +8787,23 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_orchestrator_data"() TO "authenti
 
 
 
+REVOKE ALL ON FUNCTION "public"."get_backoffice_product_types"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_product_types"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") TO "authenticated";
 
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_report_publications"(p_month date, p_view text, p_category text, p_period text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_report_publications"(p_month date, p_view text, p_category text, p_period text) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_result_partner_types"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_result_partner_types"() TO "authenticated";
 
 
 
@@ -7638,7 +8843,6 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month
 
 
 
-
 REVOKE ALL ON FUNCTION "public"."get_dashboard_contact_count"("p_start" timestamp with time zone, "p_end" timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_dashboard_contact_count"("p_start" timestamp with time zone, "p_end" timestamp with time zone) TO "authenticated";
 
@@ -7660,9 +8864,9 @@ GRANT ALL ON FUNCTION "public"."get_screening_config"() TO "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."get_screening_daily_digest"(p_run_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_screening_daily_digest"(p_run_id uuid) TO "service_role";
+GRANT ALL ON FUNCTION "public"."get_screening_daily_digest"(p_run_id uuid) TO "db_edge_worker";
 
 
 
@@ -7751,7 +8955,6 @@ GRANT ALL ON FUNCTION "public"."get_screening_user_role"("p_email" "text") TO "s
 
 REVOKE ALL ON FUNCTION "public"."get_screening_users"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_screening_users"() TO "authenticated";
-GRANT ALL ON FUNCTION "public"."get_screening_users"() TO "service_role";
 
 
 
@@ -7765,7 +8968,6 @@ REVOKE ALL ON FUNCTION "public"."has_active_backoffice_user"("p_email" "text") F
 
 
 
-
 REVOKE ALL ON FUNCTION "public"."has_backoffice_access"("p_login" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."has_backoffice_access"("p_login" "text") TO "db_edge_worker";
 
@@ -7774,6 +8976,10 @@ GRANT ALL ON FUNCTION "public"."has_backoffice_access"("p_login" "text") TO "db_
 REVOKE ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") TO "db_edge_worker";
 GRANT ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."inactivate_user_alerts"() FROM PUBLIC;
 
 
 
@@ -7791,8 +8997,8 @@ REVOKE ALL ON FUNCTION "public"."locate_screening_city"("p_city" "text", "p_stat
 
 
 
-REVOKE ALL ON FUNCTION "public"."log_access_event"("p_event" "text", "p_success" boolean, "p_origin_page" "text", "p_origin_function" "text", "p_failure_reason" "text") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."log_access_event"("p_event" "text", "p_success" boolean, "p_origin_page" "text", "p_origin_function" "text", "p_failure_reason" "text") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."log_access_event"(p_event text, p_success boolean, p_origin_page text, p_origin_function text, p_failure_reason text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."log_access_event"(p_event text, p_success boolean, p_origin_page text, p_origin_function text, p_failure_reason text) TO "authenticated";
 
 
 
@@ -7810,9 +9016,9 @@ GRANT ALL ON FUNCTION "public"."log_simulation_status_change"() TO "service_role
 
 
 
-REVOKE ALL ON FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."mark_screening_digest_sent"("p_targets" "jsonb", "p_sent_at" timestamp with time zone) TO "service_role";
+REVOKE ALL ON FUNCTION "public"."mark_screening_digest_sent"(p_targets jsonb, p_sent_at timestamp with time zone) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."mark_screening_digest_sent"(p_targets jsonb, p_sent_at timestamp with time zone) TO "service_role";
+GRANT ALL ON FUNCTION "public"."mark_screening_digest_sent"(p_targets jsonb, p_sent_at timestamp with time zone) TO "db_edge_worker";
 
 
 
@@ -7825,6 +9031,12 @@ REVOKE ALL ON FUNCTION "public"."mask_email"("p" "text") FROM PUBLIC;
 
 
 REVOKE ALL ON FUNCTION "public"."mask_phone"("p" "text") FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."normalize_partner_description"(p_text text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."normalize_partner_description"(p_text text) TO "service_role";
+GRANT ALL ON FUNCTION "public"."normalize_partner_description"(p_text text) TO "db_edge_worker";
 
 
 
@@ -7874,9 +9086,9 @@ GRANT ALL ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p
 
 
 
-REVOKE ALL ON FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."save_screening_offer"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer" "jsonb") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."save_screening_offer"(p_run_id uuid, p_search_id uuid, p_offer jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_offer"(p_run_id uuid, p_search_id uuid, p_offer jsonb) TO "service_role";
+GRANT ALL ON FUNCTION "public"."save_screening_offer"(p_run_id uuid, p_search_id uuid, p_offer jsonb) TO "db_edge_worker";
 
 
 
@@ -7916,9 +9128,8 @@ GRANT ALL ON FUNCTION "public"."save_screening_search"("p_payload" "jsonb") TO "
 
 
 
-REVOKE ALL ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") TO "authenticated";
-GRANT ALL ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."save_screening_user"(p_payload jsonb) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."save_screening_user"(p_payload jsonb) TO "authenticated";
 
 
 
@@ -7997,9 +9208,48 @@ GRANT ALL ON FUNCTION "public"."toggle_backoffice_domain"("p_id" "uuid", "p_acti
 
 
 
+REVOKE ALL ON FUNCTION "public"."toggle_backoffice_financial_institution"(p_id integer, p_active boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."toggle_backoffice_financial_institution"(p_id integer, p_active boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."toggle_backoffice_financial_institution_partner"(p_id uuid, p_active boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."toggle_backoffice_financial_institution_partner"(p_id uuid, p_active boolean) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."toggle_backoffice_result_partner_type"(p_id character varying, p_active boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."toggle_backoffice_result_partner_type"(p_id character varying, p_active boolean) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."update_backoffice_alert"("p_id" "uuid", "p_name" "text", "p_email" "text", "p_categories" "text"[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."update_backoffice_alert"("p_id" "uuid", "p_name" "text", "p_email" "text", "p_categories" "text"[]) TO "authenticated";
 
+
+
+REVOKE ALL ON FUNCTION "public"."update_backoffice_category_type"(p_id integer, p_name text, p_product_id integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_backoffice_category_type"(p_id integer, p_name text, p_product_id integer) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."update_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."update_backoffice_financial_institution_partner"(p_id uuid, p_partner_name text, p_financial_institution_id integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_backoffice_financial_institution_partner"(p_id uuid, p_partner_name text, p_financial_institution_id integer) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name text) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_action text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_action text) TO "authenticated";
 
 
 
@@ -8049,6 +9299,7 @@ GRANT SELECT ON TABLE "public"."backoffice_users" TO "authenticated";
 GRANT ALL ON TABLE "public"."category_types" TO "service_role";
 GRANT SELECT ON TABLE "public"."category_types" TO "anon";
 GRANT SELECT ON TABLE "public"."category_types" TO "authenticated";
+GRANT SELECT ON TABLE "public"."category_types" TO "db_edge_worker";
 
 
 
@@ -8057,6 +9308,12 @@ GRANT SELECT,INSERT,UPDATE ON TABLE "public"."edge_rate_limit_blocks" TO "servic
 
 
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."edge_rate_limits" TO "service_role";
+
+
+
+GRANT SELECT ON TABLE "public"."financial_institution_partners" TO "authenticated";
+GRANT SELECT ON TABLE "public"."financial_institution_partners" TO "service_role";
+GRANT SELECT,INSERT ON TABLE "public"."financial_institution_partners" TO "db_edge_worker";
 
 
 
@@ -8237,34 +9494,12 @@ GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visits" TO "db_edge_worker";
 
 
 
+-- Storage, bucket "logos" (criado pelo seed.sql): quem grava as logos dos bancos na tela Bancos. Só admin do
+-- backoffice e só os arquivos que can_write_bank_logo aceita. A leitura é pública (bucket público).
+CREATE POLICY "Logos_Banco_Leitura_Admin" ON "storage"."objects" FOR SELECT TO "authenticated" USING ((("bucket_id" = 'logos'::"text") AND "public"."can_write_bank_logo"("name")));
 
 
+CREATE POLICY "Logos_Banco_Inserir_Admin" ON "storage"."objects" FOR INSERT TO "authenticated" WITH CHECK ((("bucket_id" = 'logos'::"text") AND "public"."can_write_bank_logo"("name")));
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+CREATE POLICY "Logos_Banco_Alterar_Admin" ON "storage"."objects" FOR UPDATE TO "authenticated" USING ((("bucket_id" = 'logos'::"text") AND "public"."can_write_bank_logo"("name"))) WITH CHECK ((("bucket_id" = 'logos'::"text") AND "public"."can_write_bank_logo"("name")));

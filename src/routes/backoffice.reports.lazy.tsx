@@ -19,7 +19,7 @@
  * =========================================================================
  *
  * ============================================================================
- * [BANCO] RPC da tela (migração 20261224240000_report_publications_ok_accepts.sql)
+ * [BANCO] RPC da tela (estrutura em supabase/migrations/20261217210000_baseline.sql)
  * ============================================================================
  * create or replace function public.get_backoffice_report_publications(
  *   p_month date default null, p_view text default 'offers', p_category text default 'carros,caminhoes,imoveis', p_period text default 'day'

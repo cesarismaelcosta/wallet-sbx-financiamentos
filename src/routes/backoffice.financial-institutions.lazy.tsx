@@ -57,11 +57,7 @@
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
- * Migrations: 20261224100000_financial_institution_partners.sql (estrutura),
- *   20261224101000_financial_institutions_data.sql (correção dos bancos e associações conhecidas),
- *   20261224110000_financial_institutions_updated_by.sql (updated_by e RPCs) e
- *   20261224170000_created_by_banks_results.sql (created_by; versão atual das tabelas e das RPCs de cadastro).
- *   Abaixo, o resultado final.
+ * Estrutura em supabase/migrations/20261217210000_baseline.sql. Abaixo, o resultado final.
  * =========================================================================
  * create table public.financial_institutions (  -- já existia; created_by e updated_by são novas
  *   id integer not null primary key,

@@ -248,7 +248,7 @@
  * grant execute on function public.save_screening_offers(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
  * -------------------------------------------------------------------------
- * [BANCO] save_screening_offer — migração 20261224220000 (texto inteiro abaixo, igual ao do banco):
+ * [BANCO] save_screening_offer (texto inteiro abaixo, igual ao do banco):
  *   lote que vem aberto em outra busca passa para ela e, se estava encerrado, reabre.
  * -------------------------------------------------------------------------
  * create or replace function public.save_screening_offer(p_run_id uuid, p_search_id uuid, p_offer jsonb)

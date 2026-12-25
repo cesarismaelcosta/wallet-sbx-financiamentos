@@ -18,7 +18,7 @@
  *
  * Quem usa: orchestrator (persist-data) e financial-gateway (persist-data).
  *
- * [BANCO] category_types é lida com `sql` (db_edge_worker, só leitura: migration 20261225100000), como os outros
+ * [BANCO] category_types é lida com `sql` (db_edge_worker, só leitura), como os outros
  * de-paras. O alerta usa o cliente de serviço do módulo, criado uma vez. SQL completo no topo de
  * `src/routes/backoffice.categories.lazy.tsx`.
  *

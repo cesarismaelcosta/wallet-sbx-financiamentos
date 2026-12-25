@@ -14,8 +14,7 @@
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
- * Migration: 20261224190000_backoffice_product_types.sql (colunas, RPCs e a página na lista de log_access_event).
- *   Abaixo, o resultado final.
+ * Estrutura em supabase/migrations/20261217210000_baseline.sql. Abaixo, o resultado final.
  * =========================================================================
  * -- Tabela
  * create table public.product_types (
