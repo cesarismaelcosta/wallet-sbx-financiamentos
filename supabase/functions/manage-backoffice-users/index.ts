@@ -30,8 +30,12 @@
  *    (register, approve_request, set_active, set_role, update_permissions) e usuário do Screening criado ou
  *    alterado. Dizem quem fez, em quem e o que mudou, com os e-mails mascarados, e lembram do grupo Wallet
  *    Produtos. Gravação que não muda nada não gera alerta.
- * 7. `save_screening_user` [23/12/2026]: grava pela RPC de mesmo nome com a sessão de quem chamou (a RPC, versão 2,
+ * 7. `save_screening_user` [23/12/2026]: grava pela RPC de mesmo nome com a sessão de quem chamou (a RPC, versão 3,
  *    confere o admin de novo, exige cadastro ativo no backoffice e registra o autor) e dispara o alerta aqui, no servidor. Antes a tela chamava a RPC direto.
+ * 8. Inativar usuário inativa os alertas do mesmo e-mail [25/12/2026], no banco (gatilho inactivate_user_alerts; SQL em
+ *    backoffice.users.lazy.tsx): do backoffice, os do sistema e os do Screening; do Screening, só os dele. O último
+ *    destinatário ativo dos alertas do sistema continua ativo; nesse caso `set_active` devolve `alert_kept: true`
+ *    e a tela avisa.
  *
  * -------------------------------------------------------------------------
  * [BANCO] backoffice_access_requests — migração 20261123100000
@@ -540,7 +544,15 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
       }
 
       await alertUserChange("backoffice_user_changed", adminCheck.email, userRecord as UserState, data as UserState);
-      return { status: 200, data: { user: data } };
+
+      // O banco inativa os alertas da pessoa, menos o último destinatário ativo: a tela precisa avisar
+      let alertKept = false;
+      if (payload.is_active === false) {
+        const { data: kept } = await adminClient
+          .from("notification_alert_recipients").select("id").ilike("email", likeExact(userRecord.email)).eq("is_active", true).limit(1);
+        alertKept = (kept || []).length > 0;
+      }
+      return { status: 200, data: { user: data, alert_kept: alertKept } };
     }
 
     case "set_role": {

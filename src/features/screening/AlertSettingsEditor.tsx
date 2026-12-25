@@ -2,14 +2,13 @@
  * @fileoverview Screening — editor de envio do e-mail diário (dias, buscas e alertas)
  * @path src/features/screening/AlertSettingsEditor.tsx
  *
- * Usado nas telas Backoffice › Screening › Alertas (destinatários) e › Usuários. Edita os mesmos campos
- * nas duas (migração 20261207100000):
+ * Usado na tela Backoffice › Screening › Alertas [25/12/2026: saiu da tela Usuários]. Edita:
  * - dias de envio (ISO 1 = seg … 7 = dom; pelo menos 1). O aviso de falha sai todo dia;
  * - buscas ("Todas" = search_ids vazio; desmarcando "Todas", começa com todas marcadas e, se a
  *   última for desmarcada, volta para "Todas");
  * - 8 alertas: 6 de lote, cada um com um seletor ("Não enviar", "Só a quantidade" ou "Com fotos" 5/10/20/30/todos),
  *   e 2 avisos (só liga/desliga).
- * Só monta o valor; quem salva é a tela (save_screening_recipient / save_screening_user), e o banco
+ * Só monta o valor; quem salva é a tela (save_screening_recipient), e o banco
  * valida de novo (screening_valid_email_alerts, invalid_days, invalid_searches).
  *
  * @author César Ismael Pereira da Costa

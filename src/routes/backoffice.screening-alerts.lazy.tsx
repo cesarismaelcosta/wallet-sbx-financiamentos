@@ -2,14 +2,18 @@
  * @fileoverview Backoffice › Screening › Alertas: quem recebe o e-mail diário do Screening
  * @path src/routes/backoffice.screening-alerts.lazy.tsx
  *
- * Destinatários do e-mail diário que NÃO acessam o módulo (gestores, listas de e-mail). Os usuários do
- * Screening configuram o envio na tela Usuários. Só admin do backoffice lista, cadastra, edita e
+ * Única lista do e-mail diário: usuários do Screening, gestores, listas de e-mail. Cadastrar alguém em
+ * Usuários não o põe aqui. Inativar o usuário, no Screening ou no backoffice, inativa o destinatário com o
+ * mesmo e-mail (gatilho inactivate_user_alerts; SQL em backoffice.users.lazy.tsx). Só admin do backoffice lista, cadastra, edita e
  * ativa/inativa (sem exclusão). Cada destinatário escolhe dias, buscas e alertas (AlertSettingsEditor).
  * Regras de envio (screening-daily): só nos dias marcados (o aviso de falha sai todo dia); "novos"
- * desde o último envio da pessoa; mesmo e-mail aqui e em Usuários = um e-mail só, com os alertas somados.
+ * desde o último envio da pessoa.
  * Tabela copiada da tela Usuários do backoffice (nome e e-mail numa coluna só, Status, Ações); textos do
  * cadastro iguais aos da tela Alertas do Sistema. Cadastro e edição no painel lateral
  * do backoffice (FormSheet, padrão dos painéis do Screening).
+ *
+ * [HISTÓRICO]
+ * - 2026-12-25: passa a ser a única lista; quem recebia pelo cadastro de usuário foi cadastrado aqui.
  *
  * Banco (migração 20261207100000; só admin do backoffice, is_current_user_backoffice_admin):
  *   get_screening_recipients()               -> { ok, recipients[], searches[] }

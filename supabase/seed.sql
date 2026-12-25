@@ -15,16 +15,17 @@
 -- bloco. Pode rodar de novo: se o bucket já existir, só ajusta os limites. As imagens não vêm no seed:
 -- subir as da pasta supabase/storage/logos/ (Ajuda do Sandbox, aba Ambiente novo, item 1.7).
 --
--- PRIMEIRO ADMINISTRADOR (fim do arquivo): único usuário do seed. É o ponto de partida do ambiente:
--- sem nenhum admin, ninguém entra no backoffice para cadastrar os outros. Entra como admin no
--- backoffice, com todos os parceiros e produtos ("*"), e como admin no Screening, com o e-mail diário
--- desligado. Se já existir, nada muda (o bloco dele pode rodar de novo, sozinho). O login ainda
--- depende do grupo Wallet Produtos (SAML; no DEV, login Google) e do domínio de e-mail ativo (item 6 abaixo).
+-- PRIMEIROS ADMINISTRADORES (fim do arquivo): os dois únicos usuários do seed. São o ponto de partida do
+-- ambiente: sem nenhum admin, ninguém entra no backoffice para cadastrar os outros. Entram como admin no
+-- backoffice, com todos os parceiros e produtos ("*"), e como admin no Screening. Os dois também recebem os
+-- alertas do sistema (os quatro grupos) e o e-mail diário do Screening (todas as buscas, todos os dias).
+-- Se já existirem, nada muda (o bloco deles pode rodar de novo, sozinho). O login ainda depende do grupo
+-- Wallet Produtos (SAML; no DEV, login Google) e do domínio de e-mail ativo (item 6 abaixo).
 --
 -- CADASTRAR À MÃO num ambiente novo (é de cada ambiente, não entra no seed):
---  - demais usuários do backoffice e do Screening: telas Usuários, pelo primeiro administrador;
---  - destinatários dos alertas do sistema: tela Alertas. Sem nenhum, os alertas não chegam a ninguém;
---  - Screening: buscas, gestores, destinatários do e-mail e vendedores bloqueados, nas telas dele;
+--  - demais usuários do backoffice e do Screening: telas Usuários, pelos primeiros administradores;
+--  - demais destinatários dos alertas do sistema: tela Alertas;
+--  - Screening: buscas, gestores, demais destinatários do e-mail e vendedores bloqueados, nas telas dele;
 --  - Vault e crons: itens 3 e 4 do "Roteiro de um ambiente novo" (supabase/crons.sql).
 --
 -- VALORES DE EXEMPLO: mudam por ambiente. Preencher no banco depois de rodar, nunca neste arquivo:
@@ -210,14 +211,41 @@ end $s$;
 commit;
 
 -- -----------------------------------------------------------------------------
--- Primeiro administrador (explicação no topo). Pode rodar de novo, sozinho.
+-- Primeiros administradores (explicação no topo). Pode rodar de novo, sozinho.
 -- -----------------------------------------------------------------------------
 begin;
 insert into public.backoffice_users (name, email, role, is_active, allowed_partners, allowed_products, updated_by)
-select 'Cesar Costa', 'cesar.costa@superbid.net', 'admin', true, '["*"]', '["*"]', 'seed'
- where not exists (select 1 from public.backoffice_users where lower(email) = 'cesar.costa@superbid.net');
+select p.name, p.email, 'admin', true, '["*"]', '["*"]', 'seed'
+  from (values
+    ('Cesar Costa', 'cesar.costa@superbid.net'),
+    ('João Pedro de Freitas Viana', 'joao.freitas@superbid.net')) as p (name, email)
+ where not exists (select 1 from public.backoffice_users u where lower(u.email) = p.email);
 
-insert into public.screening_users (email, name, role, email_enabled, is_active, granted_by, updated_by)
-select 'cesar.costa@superbid.net', 'Cesar Costa', 'admin', false, true, 'seed', 'seed'
- where not exists (select 1 from public.screening_users where lower(email) = 'cesar.costa@superbid.net');
+insert into public.screening_users (email, name, role, is_active, granted_by, updated_by)
+select p.email, p.name, 'admin', true, 'seed', 'seed'
+  from (values
+    ('Cesar Costa', 'cesar.costa@superbid.net'),
+    ('João Pedro de Freitas Viana', 'joao.freitas@superbid.net')) as p (name, email)
+ where not exists (select 1 from public.screening_users u where lower(u.email) = p.email);
+
+-- Alertas do sistema: os quatro grupos
+insert into public.notification_alert_recipients (name, email, alert_categories, is_active)
+select p.name, p.email, array['ACCESS', 'INTEGRATION', 'OPERATION', 'SECURITY'], true
+  from (values
+    ('Cesar Costa', 'cesar.costa@superbid.net'),
+    ('João Pedro de Freitas Viana', 'joao.freitas@superbid.net')) as p (name, email)
+ where not exists (select 1 from public.notification_alert_recipients r where lower(r.email) = p.email);
+
+-- E-mail diário do Screening: todas as buscas, todos os dias
+insert into public.screening_recipients (name, email, email_alerts, search_ids, send_days, is_active, created_by, updated_by)
+select p.name, p.email,
+       '{"new_preselected": {"format": "cards", "limit": 10}, "open_preselected": {"format": "total"},
+         "new_excluded": {"format": "total"}, "enabled_new": {"format": "cards", "limit": "all"},
+         "enabled_error": {"format": "cards", "limit": 30}, "enabled_all": {"format": "total"},
+         "run_failed": {}, "run_no_changes": {}}'::jsonb,
+       '{}', '{1,2,3,4,5,6,7}', true, 'seed', 'seed'
+  from (values
+    ('Cesar Costa', 'cesar.costa@superbid.net'),
+    ('João Pedro de Freitas Viana', 'joao.freitas@superbid.net')) as p (name, email)
+ where not exists (select 1 from public.screening_recipients r where lower(r.email) = p.email);
 commit;

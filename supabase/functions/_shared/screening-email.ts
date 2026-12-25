@@ -2,10 +2,8 @@
  * @fileoverview Screening — e-mail diário com o resultado da busca agendada, por pessoa
  * @path supabase/functions/_shared/screening-email.ts
  *
- * Ao fim da busca diária (trigger 'schedule'), monta o e-mail de cada pessoa que recebe: usuários ativos
- * do Screening com o e-mail ligado (`screening_users.email_enabled`) e destinatários ativos
- * (`screening_recipients`, tela Backoffice › Screening › Alertas), com algum alerta. Mesmo e-mail nas
- * duas listas = um e-mail só (o banco já junta). Cada pessoa escolhe:
+ * Ao fim da busca diária (trigger 'schedule'), monta o e-mail de cada destinatário ativo com algum alerta
+ * (`screening_recipients`, tela Backoffice › Screening › Alertas, a única lista). Para cada um:
  * - dias de envio (`send_days`, ISO, no fuso de Brasília; o banco devolve `send_today`);
  * - buscas (`search_ids`, vazio = todas);
  * - alertas (`email_alerts`): 6 de lote, cada um "só o total" ou "com fotos" (5, 10, 20, 30 ou todos,
@@ -20,26 +18,101 @@
  * - com conteúdo: o resumo só com os alertas ligados. Grupo com fotos que não cabe: "Rótulo (10 de 47)";
  *   senão "Rótulo (N)". Depois de gravar na fila, `mark_screening_digest_sent(alvos, generated_at)`:
  *   se a gravação falhar, o envio não é marcado e o próximo pega a janela inteira.
- * Quem tem a mesma configuração (tipo, janela, buscas e alertas) recebe o mesmo e-mail (um envio só).
+ * Quem tem a mesma configuração (janela, buscas e alertas) recebe o mesmo e-mail (um envio só).
  * Card de um lote por linha (foto ao lado no desktop, em cima no celular; nome em até 3 linhas), sem botões,
  * só com o link "Ver na Superbid". Sem link para o Screening: ele pede login e abria só a lista da busca.
  * Mesmo padrão dos demais e-mails (`backoffice-access-email.ts`): HTML com escape de todo texto, logo
  * por cid, grava na `notification_outbox` (context_type SCREENING) e o envio é do `notification-gateway`.
  * Não lança: falha no e-mail não desfaz a busca. Logs sem e-mail de ninguém.
  *
+ * [HISTÓRICO]
+ * - 2026-12-25: só `screening_recipients`; sai o tipo "usuário" (rodapé, agrupamento e envio marcado).
+ *
  * -------------------------------------------------------------------------
- * [BANCO] migração 20261207100000_screening_alerts (só db_edge_worker e service_role executam)
+ * [BANCO] só db_edge_worker e service_role executam
  * -------------------------------------------------------------------------
  * get_screening_daily_digest(p_run_id) -> { ok, started_at, generated_at, run{status, mode, started_at,
- *   finished_at, error_message, found, changes}, recipients[{kind, id, ids[{kind,id}], email, name, alerts,
- *   search_ids, send_days, send_today, since}] }
+ *   finished_at, error_message, found, changes}, recipients[{id, email, name, alerts,
+ *   search_ids, send_days, send_today, since}] } (versão 2, SQL abaixo)
  * get_screening_digest_sections(p_run_id, p_since, p_search_ids) -> { ok, searches[{ search_key, name,
  *   new_preselected[], new_preselected_total, open_preselected[], open_preselected_total,
  *   new_excluded{motivo: n}, new_excluded_total, excluded_sample[], enabled_new[], enabled_new_total,
  *   enabled_error[], enabled_error_total, enabled_all[], enabled_all_total }] } (listas até 500 cards)
- * mark_screening_digest_sent(p_targets jsonb, p_sent_at timestamptz) -> { ok, users, recipients }
+ * mark_screening_digest_sent(p_targets jsonb, p_sent_at timestamptz) -> { ok, recipients } (versão 2, SQL abaixo;
+ *   p_targets = [{ id }])
  * notification_outbox: context_type 'SCREENING' permitido (migração 20261205120000); db_edge_worker
  * tem INSERT nela.
+ *
+ * create or replace function public.get_screening_daily_digest(p_run_id uuid)
+ *  returns jsonb
+ *  language plpgsql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ * declare
+ *   v_run public.screening_runs%rowtype;
+ *   v_dow smallint;
+ * begin
+ *   select * into v_run from public.screening_runs where id = p_run_id;
+ *   if not found then
+ *     return jsonb_build_object('ok', false, 'error', 'run_not_found');
+ *   end if;
+ *   -- Dia da semana da execução no fuso de Brasília (ISO): o cálculo fica aqui para a edge não errar o fuso
+ *   v_dow := extract(isodow from (v_run.started_at at time zone 'America/Sao_Paulo'))::smallint;
+ *   return jsonb_build_object(
+ *     'ok', true,
+ *     'run_id', v_run.id,
+ *     'started_at', v_run.started_at,
+ *     'generated_at', now(),
+ *     'run', jsonb_build_object(
+ *       'status', v_run.status,
+ *       'mode', v_run.mode,
+ *       'started_at', v_run.started_at,
+ *       'finished_at', v_run.finished_at,
+ *       'error_message', v_run.error_message,
+ *       'found', coalesce((v_run.counts->>'found')::integer, 0),
+ *       'changes', coalesce((v_run.counts->>'new_offers')::integer, 0) + coalesce((v_run.counts->>'enabled')::integer, 0)
+ *                + coalesce((v_run.counts->>'enabled_error')::integer, 0) + coalesce((v_run.counts->>'disabled')::integer, 0)
+ *                + coalesce((v_run.counts->>'reopened')::integer, 0) + coalesce((v_run.counts->>'excluded')::integer, 0)
+ *                + coalesce((v_run.counts->>'preselected')::integer, 0)),
+ *     'recipients', coalesce((
+ *       select jsonb_agg(jsonb_build_object(
+ *                'id', r.id,
+ *                'email', lower(r.email),
+ *                'name', r.name,
+ *                'alerts', r.email_alerts,
+ *                'search_ids', to_jsonb(r.search_ids),
+ *                'send_days', to_jsonb(r.send_days),
+ *                'send_today', v_dow = any (r.send_days),
+ *                'since', coalesce(r.last_digest_sent_at, v_run.started_at)) order by lower(r.email))
+ *         from public.screening_recipients r
+ *        where r.is_active and r.email_alerts <> '{}'::jsonb), '[]'::jsonb)
+ *   );
+ * end;
+ * $function$;
+ *
+ * create or replace function public.mark_screening_digest_sent(p_targets jsonb, p_sent_at timestamp with time zone)
+ *  returns jsonb
+ *  language plpgsql
+ *  security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ * declare
+ *   v_recipients integer;
+ * begin
+ *   if p_targets is null or jsonb_typeof(p_targets) <> 'array' or p_sent_at is null then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+ *   end if;
+ *   update public.screening_recipients r set last_digest_sent_at = p_sent_at
+ *    where r.id in (select (t->>'id')::uuid from jsonb_array_elements(p_targets) t)
+ *      and (r.last_digest_sent_at is null or r.last_digest_sent_at < p_sent_at);
+ *   get diagnostics v_recipients = row_count;
+ *   return jsonb_build_object('ok', true, 'recipients', v_recipients);
+ * exception
+ *   when invalid_text_representation then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+ * end;
+ * $function$;
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -125,11 +198,8 @@ type DigestRun = {
   changes: number;
 };
 
-type Kind = "user" | "recipient";
-type Target = { kind: Kind; id: string };
 type Person = {
-  kind: Kind;
-  ids: Target[];
+  id: string;
   email: string;
   alerts: Alerts;
   search_ids: string[];
@@ -352,13 +422,10 @@ function brParts(iso: string | null | undefined) {
   return { dm: f({ day: "2-digit", month: "2-digit" }), dmy: f({ day: "2-digit", month: "2-digit", year: "numeric" }), hh, hhmm: `${hh}h${mm}` };
 }
 
-const FOOTER: Record<Kind, string> = {
-  user: "Você recebe porque o e-mail diário está ligado no seu cadastro de usuário do Screening. Para parar de receber, fale com o administrador do backoffice.",
-  recipient: "Você recebe porque está na lista de destinatários do Screening. Para parar de receber, fale com o administrador do backoffice.",
-};
+const FOOTER = "Você recebe porque está na lista de destinatários do Screening. Para parar de receber, fale com o administrador do backoffice.";
 
-/** Moldura padrão do e-mail (logo, título, corpo e rodapé por tipo de destinatário). */
-function frame(title: string, body: string, kind: Kind): string {
+/** Moldura padrão do e-mail (logo, título, corpo e rodapé). */
+function frame(title: string, body: string): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>@media only screen and (max-width:660px){.phc,.txc{display:block!important;width:100%!important;box-sizing:border-box}.ph{max-width:100%!important;margin:0 auto}}@media only screen and (max-width:480px){.pad{padding:20px 14px!important}.outer{padding:0!important}.gh{font-size:10px!important;letter-spacing:.02em!important}.tt{font-size:11px!important;line-height:1.3!important}.pr{font-size:14px!important}.ti{font-size:16px!important}}</style></head>
 <body style="margin:0;padding:0;background-color:#f5f5f5;font-family:'Inter',Arial,sans-serif;">
@@ -369,14 +436,14 @@ function frame(title: string, body: string, kind: Kind): string {
 <h2 class="ti" style="margin:0 0 12px;color:#171717;font-size:20px;">${esc(title)}</h2>
 ${body}
 </td></tr>
-<tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do Screening Wallet SBX. ${esc(FOOTER[kind])}</p></td></tr>
+<tr><td style="background-color:#fafafa;padding:20px 32px;border-top:1px solid #e5e5e5;text-align:center;"><p style="margin:0;font-size:11px;color:#737373;">Mensagem automática do Screening Wallet SBX. ${esc(FOOTER)}</p></td></tr>
 </table></td></tr></table></body></html>`;
 }
 
 const para = (text: string) => `<p style="font-size:15px;line-height:1.6;color:#525252;margin:0 0 10px;">${esc(text)}</p>`;
 
 /** Busca que não terminou (status diferente de success). */
-function renderFailure(run: DigestRun, kind: Kind): { subject: string; html: string } {
+function renderFailure(run: DigestRun): { subject: string; html: string } {
   const p = brParts(run.started_at);
   const reason = String(run.error_message || "erro sem detalhe").trim().replace(/[.\s]+$/, "");
   return {
@@ -384,19 +451,19 @@ function renderFailure(run: DigestRun, kind: Kind): { subject: string; html: str
     html: frame(`Screening de ${p.dmy}`,
       para(`A busca completa das ${p.hh}h de ${p.dmy} não terminou. Motivo: ${reason}.`) +
       para("Os lotes não foram atualizados nesta execução.") +
-      para("Para rodar de novo: Screening → Buscar na Superbid → Busca completa."), kind),
+      para("Para rodar de novo: Screening → Buscar na Superbid → Busca completa.")),
   };
 }
 
 /** Terminou sem erro e não há nada novo na janela da pessoa nem pré-selecionado aberto. */
-function renderNoChanges(run: DigestRun, kind: Kind): { subject: string; html: string } {
+function renderNoChanges(run: DigestRun): { subject: string; html: string } {
   const p = brParts(run.started_at);
   const n = Number(run.found || 0);
   return {
     subject: `Screening · busca de ${p.dm}: sem alterações`,
     html: frame(`Screening de ${p.dmy}`,
       para(`A busca completa rodou às ${p.hhmm} de ${p.dmy} e terminou sem erro. ${n} ${n === 1 ? "lote lido" : "lotes lidos"}.`) +
-      para("Nenhum lote novo desde o último e-mail e nenhum pré-selecionado aguardando avaliação."), kind),
+      para("Nenhum lote novo desde o último e-mail e nenhum pré-selecionado aguardando avaliação.")),
   };
 }
 
@@ -407,7 +474,7 @@ function hasNews(searches: DigestSearch[]): boolean {
 }
 
 /** Resumo com só os alertas de lote ligados, no formato e limite de cada um. */
-function renderDigest(run: DigestRun, startedAt: string, searches: DigestSearch[], alerts: Alerts, kind: Kind): { subject: string; html: string } {
+function renderDigest(run: DigestRun, startedAt: string, searches: DigestSearch[], alerts: Alerts): { subject: string; html: string } {
   const on = LOT_ALERTS.filter((a) => alerts[a.key]);
   const totalNew = searches.reduce((n, s) => n + (s.new_preselected_total || 0), 0);
   const day = new Date(startedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
@@ -420,7 +487,7 @@ function renderDigest(run: DigestRun, startedAt: string, searches: DigestSearch[
   const subject = alerts.new_preselected
     ? `Screening ${day}: ${totalNew} ${totalNew === 1 ? "novo pré-selecionado" : "novos pré-selecionados"}`
     : `Screening ${day}`;
-  return { subject, html: frame(`Screening de ${day}`, runLine + intro + sections, kind) };
+  return { subject, html: frame(`Screening de ${day}`, runLine + intro + sections) };
 }
 
 // =========================================================================
@@ -457,22 +524,21 @@ export async function queueScreeningDailyEmail(runId: string): Promise<void> {
 
     // 1. Falha: aviso para quem tem run_failed, todo dia, sem gravar o envio
     if (run.status !== "success") {
-      for (const kind of ["user", "recipient"] as Kind[]) {
-        const to = people.filter((p) => p.kind === kind && p.alerts.run_failed).map((p) => p.email);
-        if (!to.length) continue;
-        const { subject, html } = renderFailure(run, kind);
-        await enqueue(runId, to, subject, html, { type: "run_failed", kind });
+      const to = people.filter((p) => p.alerts.run_failed).map((p) => p.email);
+      if (to.length) {
+        const { subject, html } = renderFailure(run);
+        await enqueue(runId, to, subject, html, { type: "run_failed" });
       }
       return;
     }
 
-    // 2. Sucesso: quem recebe hoje, agrupado por configuração igual (tipo, janela, buscas, alertas)
-    const groups = new Map<string, { kind: Kind; since: string; searchIds: string[]; alerts: Alerts; people: Person[] }>();
+    // 2. Sucesso: quem recebe hoje, agrupado por configuração igual (janela, buscas, alertas)
+    const groups = new Map<string, { since: string; searchIds: string[]; alerts: Alerts; people: Person[] }>();
     for (const p of people) {
       if (!p.send_today) continue;
       const searchIds = [...(p.search_ids || [])].sort();
-      const key = [p.kind, p.since, searchIds.join(","), alertsKey(p.alerts)].join("|");
-      if (!groups.has(key)) groups.set(key, { kind: p.kind, since: p.since, searchIds, alerts: p.alerts, people: [] });
+      const key = [p.since, searchIds.join(","), alertsKey(p.alerts)].join("|");
+      if (!groups.has(key)) groups.set(key, { since: p.since, searchIds, alerts: p.alerts, people: [] });
       groups.get(key)!.people.push(p);
     }
     if (!groups.size) {
@@ -505,20 +571,20 @@ export async function queueScreeningDailyEmail(runId: string): Promise<void> {
       // Sem nada novo (ou sem alerta de lote): "sem alterações" só para quem tem run_no_changes; não grava o envio
       if (!hasNews(searches) || !hasLotAlert) {
         if (!hasNews(searches) && g.alerts.run_no_changes) {
-          const { subject, html } = renderNoChanges(run, g.kind);
-          await enqueue(runId, to, subject, html, { type: "run_no_changes", kind: g.kind });
+          const { subject, html } = renderNoChanges(run);
+          await enqueue(runId, to, subject, html, { type: "run_no_changes" });
         }
         continue;
       }
-      const { subject, html } = renderDigest(run, digest.started_at || run.started_at, searches, g.alerts, g.kind);
+      const { subject, html } = renderDigest(run, digest.started_at || run.started_at, searches, g.alerts);
       try {
-        await enqueue(runId, to, subject, html, { type: "digest", kind: g.kind, alerts: Object.keys(g.alerts) });
+        await enqueue(runId, to, subject, html, { type: "digest", alerts: Object.keys(g.alerts) });
       } catch (err) {
         // Sem gravar na fila, não marca o envio: o próximo resumo pega a janela inteira
         logError("[screening-email] Falha ao gravar o resumo de um grupo", err, { runId, recipients: to.length });
         continue;
       }
-      const targets = g.people.flatMap((p) => p.ids || []);
+      const targets = g.people.map((p) => ({ id: p.id }));
       const [m] = await sql`select public.mark_screening_digest_sent(${targets as never}::jsonb, ${digest.generated_at ?? null}::timestamptz) as r`;
       if ((m?.r as { ok?: boolean } | undefined)?.ok !== true) debugLog("[screening-email] Envio não marcado:", (m?.r as { error?: string } | undefined)?.error);
       sent++;

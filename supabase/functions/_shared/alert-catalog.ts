@@ -72,7 +72,7 @@ export const ALERTS = {
     group: "ACCESS",
     name: "Usuário do Screening criado ou alterado",
     source: "manage-backoffice-users/index.ts",
-    when: "Cadastro, ativação, inativação, troca de perfil ou de e-mail. Mudança só nas preferências do e-mail diário não dispara.",
+    when: "Cadastro, ativação, inativação, troca de perfil ou de e-mail.",
     action: "Conferir se a mudança era esperada e se a pessoa tem cadastro no backoffice e está no grupo Wallet Produtos. Se não era esperada, inativar o usuário em Screening › Usuários.",
   },
 

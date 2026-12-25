@@ -29,6 +29,8 @@
  *   do hub para esse login, a partir do próximo login dele. Único por usuário.
  * - Aviso do grupo Wallet Produtos (AccessGroupNotice) no cadastro e na edição de permissões; criar ou
  *   alterar um usuário manda o alerta do grupo Acesso, no servidor [23/12/2026].
+ * - Inativar o usuário inativa os alertas do mesmo e-mail, os do sistema e os do Screening [25/12/2026]. O último
+ *   destinatário ativo dos alertas do sistema continua ativo, e a tela avisa. Ativar não ativa os alertas.
  * 
  * [ENTERPRISE ZERO-TRUST - OBFUSCATION V3]:
  * - As 4 consultas originais de LEITURA (`backoffice_users`, `domains`, `partners`, 
@@ -117,6 +119,44 @@
  *     'old_values', d.old_values, 'new_values', d.new_values, 'created_at', d.created_at)
  *     ORDER BY d.created_at DESC)
  *   FROM backoffice_user_details d WHERE d.backoffice_user_id = p_user_id;
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] inactivate_user_alerts (versão 1, 25/12/2026) — inativar o usuário inativa os alertas dele
+ * -------------------------------------------------------------------------
+ * create or replace function public.inactivate_user_alerts()
+ *  returns trigger
+ *  language plpgsql
+ *  security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ * begin
+ *   update public.screening_recipients
+ *      set is_active = false, updated_by = new.updated_by
+ *    where is_active and lower(email) in (lower(old.email), lower(new.email));
+ *
+ *   if tg_table_name = 'backoffice_users' then
+ *     -- Uma alteração por vez, como em toggle_backoffice_alert; o último ativo continua ativo
+ *     lock table public.notification_alert_recipients in share row exclusive mode;
+ *     update public.notification_alert_recipients r
+ *        set is_active = false
+ *      where r.is_active and lower(r.email) in (lower(old.email), lower(new.email))
+ *        and exists (select 1 from public.notification_alert_recipients o
+ *                     where o.is_active and lower(o.email) not in (lower(old.email), lower(new.email)));
+ *   end if;
+ *   return null;
+ * end;
+ * $function$;
+ * -- EXECUTE: ninguém (só pelos gatilhos)
+ *
+ * create or replace trigger trg_inactivate_alerts_backoffice_users
+ *   after update of is_active on public.backoffice_users
+ *   for each row when (old.is_active and not new.is_active)
+ *   execute function public.inactivate_user_alerts();
+ *
+ * create or replace trigger trg_inactivate_alerts_screening_users
+ *   after update of is_active on public.screening_users
+ *   for each row when (old.is_active and not new.is_active)
+ *   execute function public.inactivate_user_alerts();
  * ============================================================================
  */
 
@@ -522,8 +562,11 @@ function UsuariosPage() {
       return;
     }
     try {
-      await callManage({ action: "set_active", id: u.id, is_active: !u.is_active });
+      const result = await callManage({ action: "set_active", id: u.id, is_active: !u.is_active });
       toast.success(`Usuário ${!u.is_active ? 'ativado' : 'inativado'} com sucesso.`);
+      if ((result as { alert_kept?: boolean } | null)?.alert_kept) {
+        toast.error("Esta pessoa é o último destinatário ativo dos alertas do sistema e continua recebendo. Cadastre outro em Alertas e inative o dela.");
+      }
       load();
     } catch (caught: unknown) {
       const e = caught as Error;

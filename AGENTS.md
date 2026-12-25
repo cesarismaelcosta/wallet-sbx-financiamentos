@@ -82,7 +82,7 @@ Edge Functions principais:
   simulação; webhooks leem dali (o `db_edge_worker` não lê `orchestrator_configs`).
 - `supabase/seed.sql`: o bucket `logos` e as tabelas de parâmetros, igual em todos os ambientes. O que muda por
   ambiente (ambiente e CNPJ no parceiro, endereços, domínios) entra com valor de exemplo, listado no
-  topo do arquivo; o valor real só no banco. Único usuário do seed: o primeiro administrador. As cidades
+  topo do arquivo; o valor real só no banco. Únicos usuários do seed: os dois primeiros administradores, já nos alertas do sistema e no e-mail diário do Screening. As cidades
   do IBGE ficam em `supabase/seed_municipalities.sql` e os jobs do banco em `supabase/crons.sql`.
 - Histórico da simulação no backoffice: `get_backoffice_simulation_details` devolve cada linha de
   `simulation_updates` com `status_id`, `stage_id` e `simulation_details` (genérico). O painel do
@@ -402,6 +402,9 @@ Regras:
   aba Alertas da Ajuda do Sandbox leem dele, e a chave é obrigatória em `sendSystemAlert`. Vai só para os
   destinatários ativos do grupo (`notification_alert_recipients.alert_categories`);
   grupo sem ninguém ativo → todos os ativos, com aviso no e-mail. Quem define o grupo é o servidor, nunca o navegador.
+- **Inativar usuário inativa os alertas dele** (mesmo e-mail), no banco, pelo gatilho `inactivate_user_alerts`: no
+  backoffice, os alertas do sistema e os do Screening; no Screening, só os dele. O último destinatário ativo dos
+  alertas do sistema continua ativo e a tela avisa. Ativar o usuário não ativa os alertas.
 - Alerta de rate limit: no máximo um por hora para cada função e IP (RPC `claim_rate_limit_alert`).
 - Entrar no Screening exige cadastro no backoffice, e entrar no backoffice exige o grupo **Wallet Produtos** (Google
   SAML), pedido pelo formulário de CDA (Controle de Acesso da SBX). Os avisos ficam em `ACCESS_GROUP_NOTICE`
@@ -509,8 +512,7 @@ Todo arquivo começa com um cabeçalho:
   encerrado com `closed_reason` "not_listed" ("Encerrado: saiu do site"); sem consulta pelo id.
 - E-mail diário: depois de toda busca agendada (falha, sem alterações ou com alterações; sem link para o
   Screening), `_shared/screening-email.ts` lê
-  `get_screening_daily_digest` e grava na `notification_outbox` (`SCREENING`) o e-mail dos usuários
-  ativos, cada um só com as seções marcadas em `screening_users.email_alerts` (pré-selecionados novos,
-  os que já existiam e os novos fora dos filtros por motivo; nenhuma = não recebe), com o link da
-  Superbid. Os alertas são escolhidos no cadastro do usuário no backoffice. Falha no e-mail não falha a
-  busca.
+  `get_screening_daily_digest` e grava o e-mail na `notification_outbox` (`SCREENING`) para os destinatários
+  ativos de `screening_recipients` (tela Screening › Alertas, a única lista; `screening_users` é só acesso), com
+  os alertas que cada um tem ligados: pré-selecionados novos, os que já existiam e os novos fora dos filtros por
+  motivo (nenhum = não recebe), com o link da Superbid. Falha no e-mail não falha a busca.

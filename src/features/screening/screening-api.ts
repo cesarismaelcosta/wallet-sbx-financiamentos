@@ -33,13 +33,12 @@
  * save_screening_blocked_seller(p_search_id uuid, p_seller_id text, p_seller_name text, p_reason text, p_is_active bool)
  * get_screening_lost_opportunities(p_search_id uuid, p_days int)
  *                                                          -> { ok, by_reason, by_manager[], by_seller[] }
- * E-mail diário (migração 20261207100000; só admin do backoffice, is_current_user_backoffice_admin):
+ * Usuários e e-mail diário (só admin do backoffice, is_current_user_backoffice_admin):
  *   get_screening_recipients()                -> { ok, recipients[], searches[] }
  *   save_screening_recipient(p_payload jsonb) -> { ok, id }
- *   (as telas Usuários e Alertas usam os tipos ScreeningEmailAlerts, ScreeningWeekday e o AlertSettingsEditor)
- *   get_screening_users()                     -> { ok, users[], searches[] }
- *   save_screening_user(p_payload jsonb)      -> { ok, id } (versão 2, no baseline: ativo só com cadastro ativo no
- *   backoffice, senão backoffice_user_required; SQL na tela backoffice.screening-users.lazy.tsx)
+ *   get_screening_users()                     -> { ok, users[] } (versão 2, 25/12/2026: sem o e-mail diário)
+ *   save_screening_user(p_payload jsonb)      -> { ok, id } (versão 3, 25/12/2026: sem o e-mail diário; ativo só com
+ *   cadastro ativo no backoffice, senão backoffice_user_required; SQL na tela backoffice.screening-users.lazy.tsx)
  * Todas: `security definer`, search_path fixo, sessão Google + ativo em screening_users e em backoffice_users
  * (current_screening_actor, versão 2; SQL em ScreeningAuthContext.tsx); execute só para authenticated.
  *
@@ -209,7 +208,7 @@ export type LostOpportunities = { since: string; by_reason: Record<string, numbe
 
 
 // -------------------------------------------------------------------------
-// E-mail diário: alertas, dias e destinatários (migração 20261207100000)
+// E-mail diário: alertas, dias e destinatários (só screening_recipients)
 // -------------------------------------------------------------------------
 
 export type ScreeningAlertKey =
@@ -228,7 +227,7 @@ export type ScreeningWeekday = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 /** Busca para o seletor de envio. */
 export type ScreeningSearchOption = { id: string; search_key: string; name: string; is_active: boolean };
 
-/** Campos de envio editados pelo AlertSettingsEditor (iguais em usuário e destinatário). */
+/** Campos de envio editados pelo AlertSettingsEditor (destinatário). */
 export type ScreeningSendSettings = {
   email_alerts: ScreeningEmailAlerts;
   search_ids: string[];
@@ -248,16 +247,13 @@ export type ScreeningRecipient = ScreeningSendSettings & {
   updated_by: string | null;
 };
 
-/** Usuário do Screening (tela Usuários): acesso ao módulo + envio do e-mail diário. */
-export type ScreeningUser = ScreeningSendSettings & {
+/** Usuário do Screening (tela Usuários): só o acesso ao módulo. */
+export type ScreeningUser = {
   id: string;
   email: string;
   name: string | null;
   sbx_login: string | null;
   role: ScreeningRole;
-  /** Recebe o e-mail diário (independe do acesso; desligado mantém a configuração). */
-  email_enabled: boolean;
-  last_digest_sent_at: string | null;
   is_active: boolean;
   granted_by: string | null;
   granted_at: string | null;
@@ -704,11 +700,10 @@ export async function saveScreeningRecipient(payload: Partial<ScreeningRecipient
   return unwrap<{ id: string }>(data, error).id;
 }
 
-/** Usuários do Screening e as buscas (só admin do backoffice). */
-export async function getScreeningUsers(): Promise<{ users: ScreeningUser[]; searches: ScreeningSearchOption[] }> {
+/** Usuários do Screening (só admin do backoffice). */
+export async function getScreeningUsers(): Promise<ScreeningUser[]> {
   const { data, error } = await untypedRpc("get_screening_users");
-  const r = unwrap<{ users: ScreeningUser[]; searches: ScreeningSearchOption[] }>(data, error);
-  return { users: r.users ?? [], searches: r.searches ?? [] };
+  return unwrap<{ users: ScreeningUser[] }>(data, error).users ?? [];
 }
 
 /**
