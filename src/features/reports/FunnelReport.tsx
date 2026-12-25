@@ -537,7 +537,7 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
               info={[["Usuários", number(data.visits.users)], ["Visitas sem login", number(data.visits.no_login)], ["Páginas por visita", ratio(data.visits.pages, data.visits.total)], ["Consultas por visita", ratio(consults.total, data.visits.total, 2)]]}
             />
             <Step
-              aligned label="Consultaram" value={consults.visits} base={data.visits.total} color={VISIT_COLOR} note={data.visits.total > 0 ? `${percent(consults.visits, data.visits.total)} das visitas` : undefined}
+              aligned label="Consultaram" value={consults.visits} base={data.visits.total} color={VISIT_COLOR} note={data.visits.total > 0 ? `visitas · ${percent(consults.visits, data.visits.total)} do total` : "visitas"}
               info={[["Usuários", number(consults.users)], ["Consultas", number(consults.total)], ["Páginas por visita", ratio(consults.pages, consults.visits)], ["Consultas por visita", ratio(consults.total, consults.visits)]]}
             />
           </section>
