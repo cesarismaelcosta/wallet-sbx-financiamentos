@@ -25,23 +25,57 @@
  * podia extrair qualquer volume de login_history (ip_address, geo,
  * user_agent) numa única página. Adicionado
  * p_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200) no início.
- * CREATE OR REPLACE FUNCTION get_backoffice_audit(p_limit INT DEFAULT 50, ...) ... AS $$
- * DECLARE v_result JSONB;
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_audit(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_date_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_date_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_status text DEFAULT 'all'::text, p_event text DEFAULT 'all'::text, p_search text DEFAULT NULL::text)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * DECLARE
+ *   v_result JSONB;
+ *   v_actor RECORD;
  * BEGIN
  *   p_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
  *
+ *   SELECT * INTO v_actor FROM public.current_backoffice_actor();
+ *   IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+ *       RETURN '[]'::jsonb;
+ *   END IF;
+ *
  *   WITH paginated_audit AS (
- *     SELECT lh.id, lh.email, lh.event, lh.success, lh.failure_reason, lh.ip_address, lh.country, lh.state, lh.city, lh.user_agent, lh.device_type, lh.operating_system, lh.origin_details, lh.created_at, lh.origin_page, lh.origin_function
- *     FROM login_history lh WHERE (p_date_from IS NULL OR lh.created_at >= p_date_from) AND (p_date_to IS NULL OR lh.created_at <= p_date_to) AND (p_status = 'all' OR (p_status = 'success' AND lh.success = true) OR (p_status = 'fail' AND lh.success = false)) AND (p_event = 'all' OR lh.event = p_event) AND (p_search IS NULL OR p_search = '' OR lh.email ILIKE '%' || p_search || '%' OR lh.ip_address ILIKE '%' || p_search || '%' OR (length(regexp_replace(p_search, '\D', '', 'g')) IN (11, 14) AND EXISTS (SELECT 1 FROM login_history_details lhd WHERE lhd.login_history_id = lh.id AND lhd.subject_document_hash = public.document_sha256(p_search)))) ORDER BY lh.created_at DESC LIMIT p_limit OFFSET p_offset
+ *     SELECT
+ *       lh.id, lh.email, lh.event, lh.success, lh.failure_reason, lh.ip_address, lh.country, lh.state, lh.city,
+ *       lh.user_agent, lh.device_type, lh.operating_system, lh.origin_details, lh.created_at, lh.origin_page, lh.origin_function
+ *     FROM login_history lh
+ *     WHERE
+ *       (p_date_from IS NULL OR lh.created_at >= p_date_from)
+ *       AND (p_date_to IS NULL OR lh.created_at <= p_date_to)
+ *       AND (p_status = 'all' OR (p_status = 'success' AND lh.success = true) OR (p_status = 'fail' AND lh.success = false))
+ *       AND (p_event = 'all' OR lh.event = p_event)
+ *       AND (p_search IS NULL OR p_search = '' OR lh.email ILIKE '%' || replace(replace(replace(p_search, '\', '\\'), '%', '\%'), '_', '\_') || '%' OR lh.ip_address ILIKE '%' || replace(replace(replace(p_search, '\', '\\'), '%', '\%'), '_', '\_') || '%'
+ *            OR (length(regexp_replace(p_search, '\D', '', 'g')) IN (11, 14) AND EXISTS (
+ *                  SELECT 1 FROM login_history_details lhd
+ *                  WHERE lhd.login_history_id = lh.id
+ *                    AND lhd.subject_document_hash = public.document_sha256(p_search))))
+ *     ORDER BY lh.created_at DESC
+ *     LIMIT p_limit OFFSET p_offset
  *   )
- *   SELECT jsonb_agg(jsonb_build_object('id', pa.id, 'email', pa.email, 'event', pa.event, 'success', pa.success, 'failure_reason', pa.failure_reason, 'ip_address', pa.ip_address, 'country', pa.country, 'state', pa.state, 'city', pa.city, 'user_agent', pa.user_agent, 'device_type', pa.device_type, 'operating_system', pa.operating_system, 'origin_details', pa.origin_details, 'created_at', pa.created_at, 'origin_page', pa.origin_page, 'origin_function', pa.origin_function, 'details', (SELECT jsonb_agg(jsonb_build_object('id', lhd.id, 'record_type', lhd.record_type, 'record_id', lhd.record_id, 'created_at', lhd.created_at, 'ip_address', lhd.ip_address) ORDER BY lhd.created_at) FROM login_history_details lhd WHERE lhd.login_history_id = pa.id))) INTO v_result FROM paginated_audit pa;
+ *   SELECT jsonb_agg(
+ *     jsonb_build_object(
+ *       'id', pa.id, 'email', pa.email, 'event', pa.event, 'success', pa.success, 'failure_reason', pa.failure_reason,
+ *       'ip_address', pa.ip_address, 'country', pa.country, 'state', pa.state, 'city', pa.city,
+ *       'user_agent', pa.user_agent, 'device_type', pa.device_type, 'operating_system', pa.operating_system,
+ *       'origin_details', pa.origin_details, 'created_at', pa.created_at, 'origin_page', pa.origin_page, 'origin_function', pa.origin_function,
+ *       'details', (SELECT jsonb_agg(jsonb_build_object('id', lhd.id, 'record_type', lhd.record_type, 'record_id', lhd.record_id,
+ *                                                       'created_at', lhd.created_at, 'ip_address', lhd.ip_address) ORDER BY lhd.created_at)
+ *                   FROM login_history_details lhd WHERE lhd.login_history_id = pa.id)
+ *     )
+ *   ) INTO v_result FROM paginated_audit pa;
+ *
  *   RETURN COALESCE(v_result, '[]'::jsonb);
  * END;
- *
- * [LGPD] RPC get_backoffice_access_summary(p_detail_id uuid) — migração 20260930190300.
- *   Só admin. Lê login_history_details (record_type/record_id) e devolve o resumo MASCARADO
- *   do registro acessado (mask_document/mask_phone/mask_email), usado pelo AccessDetailPanel.
- *   Tabela login_history_details: migração 20260930190000 (FK login_history_id, RLS admin).
+ * $function$;
+ * -- EXECUTE: authenticated (postgres dono)
  *
  * [BANCO] Busca (p_search, ILIKE) usa os índices GIN de trigramas de login_history:
  *   CREATE INDEX idx_login_history_email_trgm ON public.login_history USING gin (email gin_trgm_ops);
@@ -50,7 +84,6 @@
  * [BANCO] migração 20261125100000: em audit_login_stats e get_backoffice_audit, p_search tem
  *   % e _ escapados (deixam de ser curinga): '%' || replace(replace(replace(p_search, '\', '\\'),
  *   '%', '\%'), '_', '\_') || '%'.
- * $$;
  * ============================================================================
  *
  * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
@@ -64,6 +97,7 @@
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
+ * - 25/12/2026: SQL de get_backoffice_audit igual ao do banco (v104).
  * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
  */
 

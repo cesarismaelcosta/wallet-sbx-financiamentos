@@ -36,12 +36,15 @@
  * -------------------------------------------------------------------------
  * PROCEDURE 1: Busca Segura de Simulações para Agregação
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION get_dashboard_simulations_raw(
- *   p_start TIMESTAMPTZ, p_end TIMESTAMPTZ, p_partner_ids INT[] DEFAULT NULL, p_product_ids INT[] DEFAULT NULL
- * ) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER AS $$
- * DECLARE 
+ * CREATE OR REPLACE FUNCTION public.get_dashboard_simulations_raw(p_start timestamp with time zone, p_end timestamp with time zone, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[])
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public'
+ * AS $function$
+ * DECLARE
  *   v_result JSONB;
- *   v_caller_email TEXT := auth.jwt() ->> 'email';
+ *   v_caller_email TEXT := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
  *   v_role TEXT;
  *   v_allowed_partners JSONB;
  *   v_allowed_products JSONB;
@@ -49,9 +52,8 @@
  *   SELECT role, allowed_partners, allowed_products INTO v_role, v_allowed_partners, v_allowed_products FROM backoffice_users WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true;
  *   IF v_role IS NULL THEN RETURN '[]'::jsonb; END IF;
  *   IF v_role IN ('admin', 'manager') THEN v_allowed_partners := '["*"]'::jsonb; v_allowed_products := '["*"]'::jsonb; END IF;
- * 
+ *
  *   SELECT jsonb_agg(jsonb_build_object(
- *     -- [LGPD] mig. 20260930190100: 'document' = document_fingerprint (md5 dos dígitos), só para contar CPFs únicos.
  *       'id', s.id, 'financed_amount', s.financed_amount, 'document', public.document_fingerprint(s.document), 'created_at', s.created_at,
  *       'partner_id', s.partner_id, 'product_id', s.product_id,
  *       'status_types', CASE WHEN stt.id IS NOT NULL THEN jsonb_build_object('name', stt.name) ELSE NULL END,
@@ -66,27 +68,34 @@
  *   LIMIT 5000;
  *   RETURN COALESCE(v_result, '[]'::jsonb);
  * END;
- * $$;
+ * $function$;
+ * -- EXECUTE: authenticated (postgres dono)
  * 
  * -------------------------------------------------------------------------
  * PROCEDURE 2: Busca Segura de Visitas para Agregação
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION get_dashboard_visits_raw(p_start TIMESTAMPTZ, p_end TIMESTAMPTZ) 
- * RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER AS $$
- * DECLARE 
+ * CREATE OR REPLACE FUNCTION public.get_dashboard_visits_raw(p_start timestamp with time zone, p_end timestamp with time zone)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public'
+ * AS $function$
+ * DECLARE
  *   v_result JSONB;
- *   v_caller_email TEXT := auth.jwt() ->> 'email';
+ *   v_caller_email TEXT := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
  *   v_role TEXT;
  *   v_allowed_partners JSONB;
  *   v_allowed_products JSONB;
  * BEGIN
- *   SELECT role, allowed_partners, allowed_products INTO v_role, v_allowed_partners, v_allowed_products FROM backoffice_users WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true;
+ *   SELECT role, allowed_partners, allowed_products INTO v_role, v_allowed_partners, v_allowed_products
+ *   FROM backoffice_users WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true;
  *   IF v_role IS NULL THEN RETURN '[]'::jsonb; END IF;
  *   IF v_role IN ('admin', 'manager') THEN v_allowed_partners := '["*"]'::jsonb; v_allowed_products := '["*"]'::jsonb; END IF;
- * 
+ *
  *   SELECT jsonb_agg(jsonb_build_object(
  *       'id', v.id, 'action', v.action, 'utm_source', v.utm_source, 'created_at', v.created_at, 'ip_address', v.ip_address,
  *       'visit_entities', (SELECT jsonb_agg(jsonb_build_object('document', public.document_fingerprint(ve.document))) FROM visit_entities ve WHERE ve.visit_id = v.id),
+ *       -- [FIX F2]: mesmo filtro de escopo aplicado aqui dentro, não só no EXISTS do WHERE externo.
  *       'visit_updates', (
  *         SELECT jsonb_agg(jsonb_build_object('id', vu.id, 'partner_id', vu.partner_id, 'product_id', vu.product_id, 'action', vu.action))
  *         FROM visit_updates vu
@@ -101,16 +110,21 @@
  *   LIMIT 10000;
  *   RETURN COALESCE(v_result, '[]'::jsonb);
  * END;
- * $$;
+ * $function$;
+ * -- EXECUTE: authenticated (postgres dono)
  * 
  * -------------------------------------------------------------------------
  * PROCEDURE 3: Contagem Otimizada de Contatos (BLINDADA)
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION get_dashboard_contact_count(p_start TIMESTAMPTZ, p_end TIMESTAMPTZ) 
- * RETURNS INT LANGUAGE plpgsql SECURITY DEFINER AS $$
- * DECLARE 
+ * CREATE OR REPLACE FUNCTION public.get_dashboard_contact_count(p_start timestamp with time zone, p_end timestamp with time zone)
+ *  RETURNS integer
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public'
+ * AS $function$
+ * DECLARE
  *   v_count INT;
- *   v_caller_email TEXT := auth.jwt() ->> 'email';
+ *   v_caller_email TEXT := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
  *   v_role TEXT;
  *   v_allowed_partners JSONB;
  *   v_allowed_products JSONB;
@@ -118,14 +132,15 @@
  *   SELECT role, allowed_partners, allowed_products INTO v_role, v_allowed_partners, v_allowed_products FROM backoffice_users WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true;
  *   IF v_role IS NULL THEN RETURN 0; END IF;
  *   IF v_role IN ('admin', 'manager') THEN v_allowed_partners := '["*"]'::jsonb; v_allowed_products := '["*"]'::jsonb; END IF;
- * 
+ *
  *   SELECT COUNT(DISTINCT v.id) INTO v_count FROM visits v JOIN visit_updates vu ON v.id = vu.visit_id
  *   WHERE vu.action = 'CONTACT' AND v.created_at >= p_start AND v.created_at <= p_end
  *     AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? vu.partner_id::TEXT)
  *     AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? vu.product_id::TEXT);
  *   RETURN COALESCE(v_count, 0);
  * END;
- * $$;
+ * $function$;
+ * -- EXECUTE: authenticated (postgres dono)
  * ============================================================================
  *
  * [BANCO] migração 20261123140000 — só sessão de login Google libera dados do backoffice:
@@ -134,6 +149,9 @@
  *   amr @> [{"method":"oauth"}] e app_metadata.providers ? 'google'.
  *   get_dashboard_simulations_raw, get_dashboard_visits_raw e get_dashboard_contact_count: o e-mail
  *   do token só vale com public.is_current_user_backoffice() (case when ... then auth.jwt() ->> 'email' end).
+ *
+ * Histórico:
+ * - 25/12/2026: SQL das três RPCs igual ao do banco (v104).
  */
 
 import { createLazyFileRoute } from "@tanstack/react-router";

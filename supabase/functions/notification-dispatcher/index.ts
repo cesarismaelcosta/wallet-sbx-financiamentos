@@ -31,6 +31,9 @@
  * teto de `CONCURRENCY` simultâneos em vez de um `for` sequencial — evita que
  * uma fila grande estoure o tempo limite da Edge Function no meio do loop.
  * --------------------------------------------------------------------------------
+ *
+ * Histórico:
+ * - 25/12/2026: SQL de handle_updated_at e nome do gatilho de notifications iguais aos do banco (v104).
  */
 
 /**
@@ -43,15 +46,19 @@
  *
  * -- 1. Cria a função que atualiza o timestamp
  * CREATE OR REPLACE FUNCTION public.handle_updated_at()
- * RETURNS TRIGGER AS $$
+ *  RETURNS trigger
+ *  LANGUAGE plpgsql
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * BEGIN
- * NEW.updated_at = timezone('utc'::text, now());
- *   RETURN NEW;
+ *     NEW.updated_at = now();
+ *     RETURN NEW;
  * END;
- * $$ LANGUAGE plpgsql;
+ * $function$;
+ * -- EXECUTE: ninguém (só pelos gatilhos)
  *
  * -- 2. Cria o Trigger que liga a função à tabela notifications
- * CREATE TRIGGER set_notifications_updated_at
+ * CREATE TRIGGER trg_updated_at_notifications
  * BEFORE UPDATE ON public.notifications
  * FOR EACH ROW
  * EXECUTE FUNCTION public.handle_updated_at();

@@ -39,37 +39,39 @@
  * 
  * [BANCO] get_backoffice_session — migração 20261123140000 (só sessão de login Google)
  * CREATE OR REPLACE FUNCTION public.get_backoffice_session()
- * RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
- * DECLARE
- *   v_caller_email TEXT := auth.jwt() ->> 'email';
- *   v_user_record RECORD;
- * BEGIN
- *   IF v_caller_email IS NULL THEN 
- *     RETURN jsonb_build_object('error', 'token_ausente_ou_invalido'); 
- *   END IF;
- *   IF NOT coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
- *      OR NOT coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) THEN
- *     RETURN jsonb_build_object('error', 'login_google_obrigatorio');
- *   END IF;
- *   
- *   SELECT * INTO v_user_record FROM backoffice_users WHERE LOWER(email) = LOWER(v_caller_email);
- *   
- *   IF NOT FOUND THEN 
- *     RETURN jsonb_build_object('error', 'user_does_not_exist');
- *   ELSIF v_user_record.is_active = FALSE THEN 
- *     RETURN jsonb_build_object('error', 'user_inactive');
- *   END IF;
- *   
- *   RETURN jsonb_build_object(
- *     'email', v_user_record.email, 
- *     'name', v_user_record.name, 
- *     'role', v_user_record.role, 
- *     'is_active', v_user_record.is_active, 
- *     'allowed_partners', v_user_record.allowed_partners, 
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_caller_email text := auth.jwt() ->> 'email';
+ *   v_user_record record;
+ * begin
+ *   if v_caller_email is null then
+ *     return jsonb_build_object('error', 'token_ausente_ou_invalido');
+ *   end if;
+ *   if not coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+ *      or not coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) then
+ *     return jsonb_build_object('error', 'login_google_obrigatorio');
+ *   end if;
+ *   select * into v_user_record from public.backoffice_users where lower(email) = lower(v_caller_email);
+ *   if not found then
+ *     return jsonb_build_object('error', 'user_does_not_exist');
+ *   elsif v_user_record.is_active = false then
+ *     return jsonb_build_object('error', 'user_inactive');
+ *   end if;
+ *   return jsonb_build_object(
+ *     'email', v_user_record.email,
+ *     'name', v_user_record.name,
+ *     'role', v_user_record.role,
+ *     'is_active', v_user_record.is_active,
+ *     'allowed_partners', v_user_record.allowed_partners,
  *     'allowed_products', v_user_record.allowed_products
  *   );
- * END;
- * $$;
+ * end;
+ * $function$;
+ * -- EXECUTE: authenticated (postgres dono)
  * =========================================================================
  *
  * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
@@ -78,7 +80,9 @@
  *     p_origin_function text default null, p_failure_reason text default null) -> void
  *
  * Histórico:
+ * - 25/12/2026: SQL de get_backoffice_session igual ao do banco (v104).
  * - 25/12/2026: assinatura da RPC log_access_event no cabeçalho.
+ * - 25/12/2026: SQL de get_backoffice_session igual ao do banco de DEV (login Google) (v104).
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro

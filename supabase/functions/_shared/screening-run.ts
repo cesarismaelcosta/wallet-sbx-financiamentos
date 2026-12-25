@@ -239,16 +239,16 @@
  * -------------------------------------------------------------------------
  * [BANCO] save_screening_offers — migração 20261205180000 (na 20261206170000 conta enabled_error)
  * -------------------------------------------------------------------------
- * create or replace function public.save_screening_offers(p_run_id uuid, p_search_id uuid, p_offers jsonb)
- * returns jsonb
- * language plpgsql
- * volatile security definer
- * set search_path to 'public', 'pg_temp'
- * as $$
+ * CREATE OR REPLACE FUNCTION public.save_screening_offers(p_run_id uuid, p_search_id uuid, p_offers jsonb)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * declare
  *   v_item jsonb;
  *   v_result jsonb;
- *   v_counts jsonb := jsonb_build_object('saved', 0, 'new', 0, 'preselected', 0, 'excluded', 0, 'enabled', 0,
+ *   v_counts jsonb := jsonb_build_object('saved', 0, 'new', 0, 'preselected', 0, 'excluded', 0, 'enabled', 0, 'enabled_error', 0,
  *                                        'disabled', 0, 'reopened', 0, 'hidden', 0, 'errors', 0);
  *   v_key text;
  * begin
@@ -269,7 +269,7 @@
  *       v_counts := jsonb_set(v_counts, '{new}', to_jsonb((v_counts->>'new')::int + 1));
  *     end if;
  *     v_key := case v_result->>'operation'
- *                when 'PRESELECT' then 'preselected' when 'EXCLUDE' then 'excluded' when 'ENABLE' then 'enabled'
+ *                when 'PRESELECT' then 'preselected' when 'EXCLUDE' then 'excluded' when 'ENABLE' then case when v_result->>'status' = 'enabled_error' then 'enabled_error' else 'enabled' end
  *                when 'DISABLE' then 'disabled' when 'REOPEN' then 'reopened' end;
  *     if v_key is not null then
  *       v_counts := jsonb_set(v_counts, array[v_key], to_jsonb((v_counts->>v_key)::int + 1));
@@ -280,7 +280,7 @@
  *   end loop;
  *   return jsonb_build_object('ok', true, 'counts', v_counts);
  * end;
- * $$;
+ * $function$;
  * revoke execute on function public.save_screening_offers(uuid, uuid, jsonb) from public, anon, authenticated;
  * grant execute on function public.save_screening_offers(uuid, uuid, jsonb) to db_edge_worker, service_role;
  *
@@ -592,17 +592,15 @@
  *
  * -------------------------------------------------------------------------
  * [BANCO] get_screening_exclusion_reasons — migração 20261205280000; na 20261206110000 ganha o 9º
- *   argumento p_fipe_value numeric (motivo below_fipe: offer_value < p_fipe_value × min_fipe_percent / 100)
+ *   argumento p_fipe_value numeric (motivo below_fipe: offer_value < p_fipe_value × min_fipe_percent / 100);
+ *   o 10º, p_channel jsonb, é o canal do evento (motivo channel_not_allowed)
  * -------------------------------------------------------------------------
- * create or replace function public.get_screening_exclusion_reasons(
- *   p_search_id uuid, p_manager_id bigint, p_seller_id text,
- *   p_manufacture_year integer, p_model_year integer, p_subcategory_id integer, p_text text default null,
- *   p_offer_value numeric default null)
- * returns text[]
- * language plpgsql
- * stable
- * set search_path to 'public', 'pg_temp'
- * as $$
+ * CREATE OR REPLACE FUNCTION public.get_screening_exclusion_reasons(p_search_id uuid, p_manager_id bigint, p_seller_id text, p_manufacture_year integer, p_model_year integer, p_subcategory_id integer, p_text text DEFAULT NULL::text, p_offer_value numeric DEFAULT NULL::numeric, p_fipe_value numeric DEFAULT NULL::numeric, p_channel jsonb DEFAULT NULL::jsonb)
+ *  RETURNS text[]
+ *  LANGUAGE plpgsql
+ *  STABLE
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * declare
  *   v_search public.screening_searches%rowtype;
  *   v_reasons text[] := '{}';
@@ -628,14 +626,37 @@
  *      and (p_subcategory_id is null or not (p_subcategory_id = any (v_search.allowed_subcategory_ids))) then
  *     v_reasons := v_reasons || 'subcategory_not_allowed'::text;
  *   end if;
+ *   -- Canal do evento: sem canal = opção da busca; com canal fora dos permitidos (lista vazia = qualquer) = retira.
+ *   -- Sem a informação (lote gravado antes do campo): não retira.
+ *   if jsonb_typeof(p_channel->'ids') = 'array' then
+ *     if jsonb_array_length(p_channel->'ids') = 0 then
+ *       if not v_search.allow_no_channel then
+ *         v_reasons := v_reasons || 'channel_not_allowed'::text;
+ *       end if;
+ *     elsif cardinality(v_search.allowed_channel_ids) > 0 and not exists (
+ *       select 1 from jsonb_array_elements_text(p_channel->'ids') c
+ *        where c ~ '^\d+$' and c::integer = any (v_search.allowed_channel_ids)) then
+ *       v_reasons := v_reasons || 'channel_not_allowed'::text;
+ *     end if;
+ *   end if;
  *   -- Termo que tira da lista no título ou na descrição
  *   if cardinality(v_search.exclusion_terms) > 0
  *      and jsonb_array_length(public.screening_term_matches(v_search.exclusion_terms, p_text, 'excluded_term')) > 0 then
  *     v_reasons := v_reasons || 'term_found'::text;
  *   end if;
+ *   -- Quilometragem acima do máximo (pelo texto; sem km informada não exclui)
+ *   if v_search.max_mileage_km is not null
+ *      and coalesce(public.screening_mileage_from_text(p_text), 0) > v_search.max_mileage_km then
+ *     v_reasons := v_reasons || 'above_max_mileage'::text;
+ *   end if;
  *   -- Valor (lance atual/venda) abaixo do mínimo
  *   if v_search.min_offer_value is not null and p_offer_value is not null and p_offer_value < v_search.min_offer_value then
  *     v_reasons := v_reasons || 'below_min_value'::text;
+ *   end if;
+ *   -- Valor muito abaixo da FIPE (provável sinistro/destruído); sem FIPE não exclui
+ *   if v_search.min_fipe_percent is not null and p_offer_value is not null and coalesce(p_fipe_value, 0) > 0
+ *      and p_offer_value < p_fipe_value * v_search.min_fipe_percent / 100 then
+ *     v_reasons := v_reasons || 'below_fipe'::text;
  *   end if;
  *   -- Laudo: itens avariados acima do máximo e motor ruim
  *   if v_search.max_damaged_items is not null or v_search.exclude_bad_engine then
@@ -649,8 +670,9 @@
  *   end if;
  *   return v_reasons;
  * end;
- * $$;
- * revoke execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer, text, numeric) from public, anon, authenticated;
+ * $function$;
+ * revoke execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer, text, numeric, numeric, jsonb) from public, anon, authenticated;
+ * grant execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer, text, numeric, numeric, jsonb) to service_role;
  *
  * -------------------------------------------------------------------------
  * [BANCO] save_screening_progress — migração 20261205170000
@@ -842,6 +864,7 @@
  * revoke execute on function public.normalize_screening_name(text) from public, anon, authenticated;
  *
  * Histórico:
+ * - 25/12/2026: SQL de save_screening_offers e get_screening_exclusion_reasons igual ao do banco (v104).
  * - 25/12/2026: screening_runs com mode depois de trigger_type e progress antes de counts; só a ordem das colunas (v103).
  * - 25/12/2026: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
  *

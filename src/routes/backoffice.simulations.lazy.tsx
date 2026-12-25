@@ -38,63 +38,65 @@
  * -------------------------------------------------------------------------
  * PROCEDURE 1: Listagem Geral de Simulações (BLINDADA SERVER-SIDE)
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION get_backoffice_simulations(
- *   p_limit INT DEFAULT 50, 
- *   p_offset INT DEFAULT 0, 
- *   p_search TEXT DEFAULT NULL, 
- *   p_partner_ids INT[] DEFAULT NULL, 
- *   p_product_ids INT[] DEFAULT NULL
- * ) RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER AS $$
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_simulations(p_limit integer DEFAULT 50, p_offset integer DEFAULT 0, p_search text DEFAULT NULL::text, p_partner_ids integer[] DEFAULT NULL::integer[], p_product_ids integer[] DEFAULT NULL::integer[])
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * DECLARE
  *   v_result JSONB;
- *   v_caller_email TEXT := auth.jwt() ->> 'email';
+ *   v_caller_email TEXT := case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end;
  *   v_role TEXT;
  *   v_allowed_partners JSONB;
  *   v_allowed_products JSONB;
  * BEGIN
+ *   -- [FIX F6]: sem isso, uma chamada direta ao RPC podia pedir qualquer
+ *   -- volume de PII (name/document/phone/email) numa única página.
  *   p_limit := LEAST(GREATEST(COALESCE(p_limit, 50), 1), 200);
  *
  *   SELECT role, allowed_partners, allowed_products
- *   INTO v_role, v_allowed_partners, v_allowed_products 
- *   FROM backoffice_users 
- *   WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true; 
- *   
- *   IF v_role IS NULL THEN RETURN '[]'::jsonb; END IF; 
- *   
- *   IF v_role IN ('admin', 'manager') THEN 
- *     v_allowed_partners := '["*"]'::jsonb; 
- *     v_allowed_products := '["*"]'::jsonb; 
- *   END IF; 
- *   
- *   WITH paginated_simulations AS ( 
- *     SELECT s.id, s.created_at, s.updated_at, s.name, s.document, s.phone, s.email, s.financed_amount, s.installment_value, s.installments, s.down_payment_percentage, s.partner_id, s.product_id, s.status_id, s.stage_id, s.financial_institution_id, p.id AS p_id, p.name AS p_name, p.logo_url AS p_logo_url, pt.id AS pt_id, pt.name AS pt_name, st.id AS st_id, st.name AS st_name, stt.id AS stt_id, stt.name AS stt_name, fi.id AS fi_id, fi.name AS fi_name, fi.logo_url AS fi_logo_url 
- *     FROM simulations s 
- *     LEFT JOIN partners p ON s.partner_id = p.id 
- *     LEFT JOIN product_types pt ON s.product_id = pt.id 
- *     LEFT JOIN stage_types st ON s.stage_id = st.id 
- *     LEFT JOIN status_types stt ON s.status_id = stt.id 
- *     LEFT JOIN financial_institutions fi ON s.financial_institution_id = fi.id 
- *     WHERE (p_search IS NULL OR p_search = '' OR s.name ILIKE '%' || p_search || '%' OR regexp_replace(s.document, '\D', '', 'g') LIKE '%' || regexp_replace(p_search, '\D', '', 'g') || '%') 
- *       AND (p_partner_ids IS NULL OR s.partner_id = ANY(p_partner_ids)) 
- *       AND (p_product_ids IS NULL OR s.product_id = ANY(p_product_ids)) 
- *       AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? s.partner_id::TEXT) 
- *       AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? s.product_id::TEXT) 
- *     ORDER BY s.created_at DESC 
- *     LIMIT p_limit OFFSET p_offset 
- *   ) 
+ *   INTO v_role, v_allowed_partners, v_allowed_products
+ *   FROM backoffice_users
+ *   WHERE LOWER(email) = LOWER(v_caller_email) AND is_active = true;
+ *
+ *   IF v_role IS NULL THEN RETURN '[]'::jsonb; END IF;
+ *
+ *   IF v_role IN ('admin', 'manager') THEN
+ *     v_allowed_partners := '["*"]'::jsonb;
+ *     v_allowed_products := '["*"]'::jsonb;
+ *   END IF;
+ *
+ *   WITH paginated_simulations AS (
+ *     SELECT s.id, s.created_at, s.updated_at, s.name, s.document, s.phone, s.email, s.financed_amount, s.installment_value, s.installments, s.down_payment_percentage, s.partner_id, s.product_id, s.status_id, s.stage_id, s.financial_institution_id, p.id AS p_id, p.name AS p_name, p.logo_url AS p_logo_url, pt.id AS pt_id, pt.name AS pt_name, st.id AS st_id, st.name AS st_name, stt.id AS stt_id, stt.name AS stt_name, fi.id AS fi_id, fi.name AS fi_name, fi.logo_url AS fi_logo_url
+ *     FROM simulations s
+ *     LEFT JOIN partners p ON s.partner_id = p.id
+ *     LEFT JOIN product_types pt ON s.product_id = pt.id
+ *     LEFT JOIN stage_types st ON s.stage_id = st.id
+ *     LEFT JOIN status_types stt ON s.status_id = stt.id
+ *     LEFT JOIN financial_institutions fi ON s.financial_institution_id = fi.id
+ *     WHERE (p_search IS NULL OR p_search = '' OR s.name ILIKE '%' || p_search || '%' OR regexp_replace(s.document, '\D', '', 'g') LIKE '%' || regexp_replace(p_search, '\D', '', 'g') || '%')
+ *       AND (p_partner_ids IS NULL OR s.partner_id = ANY(p_partner_ids))
+ *       AND (p_product_ids IS NULL OR s.product_id = ANY(p_product_ids))
+ *       AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? s.partner_id::TEXT)
+ *       AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? s.product_id::TEXT)
+ *     ORDER BY s.created_at DESC
+ *     LIMIT p_limit OFFSET p_offset
+ *   )
  *   SELECT jsonb_agg(jsonb_build_object(
- *     'id', ps.id, 'created_at', ps.created_at, 'updated_at', ps.updated_at, 'name', ps.name, 'document', public.mask_document(ps.document), 'phone', public.mask_phone(ps.phone), 'email', public.mask_email(ps.email), 'financed_amount', ps.financed_amount, 'installment_value', ps.installment_value, 'installments', ps.installments, 'down_payment_percentage', ps.down_payment_percentage, 'partner_id', ps.partner_id, 'product_id', ps.product_id, 'status_id', ps.status_id, 'stage_id', ps.stage_id, 
- *     'partners', CASE WHEN ps.p_id IS NOT NULL THEN jsonb_build_object('id', ps.p_id, 'name', ps.p_name, 'logo_url', ps.p_logo_url) ELSE NULL END, 
- *     'product_types', CASE WHEN ps.pt_id IS NOT NULL THEN jsonb_build_object('id', ps.pt_id, 'name', ps.pt_name) ELSE NULL END, 
- *     'stage_types', CASE WHEN ps.st_id IS NOT NULL THEN jsonb_build_object('id', ps.st_id, 'name', ps.st_name) ELSE NULL END, 
- *     'status_types', CASE WHEN ps.stt_id IS NOT NULL THEN jsonb_build_object('id', ps.stt_id, 'name', ps.stt_name) ELSE NULL END, 
- *     'financial_institutions', CASE WHEN ps.fi_id IS NOT NULL THEN jsonb_build_object('id', ps.fi_id, 'name', ps.fi_name, 'logo_url', ps.fi_logo_url) ELSE NULL END, 
+ *     'id', ps.id, 'created_at', ps.created_at, 'updated_at', ps.updated_at, 'name', ps.name, 'document', public.mask_document(ps.document), 'phone', public.mask_phone(ps.phone), 'email', public.mask_email(ps.email), 'financed_amount', ps.financed_amount, 'installment_value', ps.installment_value, 'installments', ps.installments, 'down_payment_percentage', ps.down_payment_percentage, 'partner_id', ps.partner_id, 'product_id', ps.product_id, 'status_id', ps.status_id, 'stage_id', ps.stage_id,
+ *     'partners', CASE WHEN ps.p_id IS NOT NULL THEN jsonb_build_object('id', ps.p_id, 'name', ps.p_name, 'logo_url', ps.p_logo_url) ELSE NULL END,
+ *     'product_types', CASE WHEN ps.pt_id IS NOT NULL THEN jsonb_build_object('id', ps.pt_id, 'name', ps.pt_name) ELSE NULL END,
+ *     'stage_types', CASE WHEN ps.st_id IS NOT NULL THEN jsonb_build_object('id', ps.st_id, 'name', ps.st_name) ELSE NULL END,
+ *     'status_types', CASE WHEN ps.stt_id IS NOT NULL THEN jsonb_build_object('id', ps.stt_id, 'name', ps.stt_name) ELSE NULL END,
+ *     'financial_institutions', CASE WHEN ps.fi_id IS NOT NULL THEN jsonb_build_object('id', ps.fi_id, 'name', ps.fi_name, 'logo_url', ps.fi_logo_url) ELSE NULL END,
  *     'simulation_offers', (SELECT jsonb_agg(jsonb_build_object('offer_description', so.offer_description, 'offer_value', so.offer_value, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date)) FROM simulation_offers so WHERE so.simulation_id = ps.id)
- *   )) INTO v_result FROM paginated_simulations ps; 
- *   
- *   RETURN COALESCE(v_result, '[]'::jsonb); 
- * END; 
- * $$;
+ *   )) INTO v_result FROM paginated_simulations ps;
+ *
+ *   RETURN COALESCE(v_result, '[]'::jsonb);
+ * END;
+ * $function$;
+ * -- EXECUTE: authenticated (postgres dono)
  * 
  * -------------------------------------------------------------------------
  * PROCEDURE 2: Detalhes Profundos da Simulação (Modal)
@@ -108,64 +110,83 @@
  * replicando o mesmo filtro de escopo usado na listagem. Migration:
  * 20260915180000_fix_backoffice_detail_rpc_scope.sql — aplicar em dev e homologação.
  * CREATE OR REPLACE FUNCTION public.get_backoffice_simulation_details(p_simulation_id uuid)
- * RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
- * DECLARE
- *   v_result JSONB;
- *   v_actor RECORD;
- *   v_allowed_partners JSONB;
- *   v_allowed_products JSONB;
- * BEGIN
- *   SELECT * INTO v_actor FROM public.current_backoffice_actor();
- *   IF v_actor.role IS NULL THEN
- *       RETURN jsonb_build_object('error', 'forbidden');
- *   END IF;
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_result jsonb;
+ *   v_actor record;
+ *   v_allowed_partners jsonb;
+ *   v_allowed_products jsonb;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null then
+ *     return jsonb_build_object('error', 'forbidden');
+ *   end if;
  *
+ *   -- mesmo escopo de allowed_partners/allowed_products das listas
  *   v_allowed_partners := v_actor.allowed_partners;
  *   v_allowed_products := v_actor.allowed_products;
- *   IF v_actor.role IN ('admin', 'manager') THEN
+ *   if v_actor.role in ('admin', 'manager') then
  *     v_allowed_partners := '["*"]'::jsonb;
  *     v_allowed_products := '["*"]'::jsonb;
- *   END IF;
+ *   end if;
  *
- *   SELECT jsonb_build_object(
- *     'id', s.id, 'created_at', s.created_at, 'updated_at', s.updated_at, 'name', s.name, 'document', s.document, 'phone', s.phone, 'email', s.email, 'financed_amount', s.financed_amount, 'installment_value', s.installment_value, 'installments', s.installments, 'down_payment_percentage', s.down_payment_percentage, 'raw_payload', s.raw_payload, 'entity_details', s.entity_details, 'birth_date', s.birth_date, 'gender', s.gender, 'entity_type', s.entity_type, 'requested_value', s.requested_value, 'cet_rate', s.cet_rate, 'simulation_details', s.simulation_details,
- *     'partners', CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('id', p.id, 'name', p.name, 'logo_url', p.logo_url) ELSE NULL END,
- *     'product_types', CASE WHEN pt.id IS NOT NULL THEN jsonb_build_object('id', pt.id, 'name', pt.name) ELSE NULL END,
- *     'stage_types', CASE WHEN st.id IS NOT NULL THEN jsonb_build_object('id', st.id, 'name', st.name) ELSE NULL END,
- *     'status_types', CASE WHEN stt.id IS NOT NULL THEN jsonb_build_object('id', stt.id, 'name', stt.name) ELSE NULL END,
- *     'financial_institutions', CASE WHEN fi.id IS NOT NULL THEN jsonb_build_object('id', fi.id, 'name', fi.name, 'logo_url', fi.logo_url) ELSE NULL END,
- *     'result_partner_types', CASE WHEN rpt.id IS NOT NULL THEN jsonb_build_object('id', rpt.id, 'description', rpt.description) ELSE NULL END,
- *     'visits', CASE WHEN v.id IS NOT NULL THEN jsonb_build_object('id', v.id, 'created_at', v.created_at, 'utm_source', v.utm_source, 'utm_campaign', v.utm_campaign, 'country', v.country, 'state', v.state, 'city', v.city, 'ip_address', v.ip_address, 'operating_system', v.operating_system, 'device_type', v.device_type, 'origin_url', v.origin_url, 'target_url', v.target_url) ELSE NULL END,
- *     'simulation_offers', (SELECT jsonb_agg(jsonb_build_object('id', so.id, 'simulation_id', so.simulation_id, 'manager_name', so.manager_name, 'seller_id', so.seller_id, 'legal_name', so.legal_name, 'trade_name', so.trade_name, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date, 'event_start_date', so.event_start_date, 'offer_id', so.offer_id, 'offer_description', so.offer_description, 'offer_value', so.offer_value, 'category_id', so.category_id, 'subcategory_id', so.subcategory_id, 'subcategory', so.subcategory, 'offer_details', so.offer_details, 'event_details', so.event_details, 'manager_details', so.manager_details, 'category_types', CASE WHEN ct.id IS NOT NULL THEN jsonb_build_object('id', ct.id, 'name', ct.name) ELSE NULL END)) FROM simulation_offers so LEFT JOIN category_types ct ON so.category_id = ct.id WHERE so.simulation_id = s.id),
- *     'simulation_consents', (SELECT jsonb_agg(jsonb_build_object('id', sc.id, 'consent_id', sc.consent_id, 'accepted', sc.accepted, 'accepted_at', sc.accepted_at, 'created_at', sc.created_at, 'ip_address', sc.ip_address, 'country', sc.country, 'state', sc.state, 'city', sc.city, 'operating_system', sc.operating_system, 'device_type', sc.device_type, 'origin_details', sc.origin_details, 'page_snapshot', sc.page_snapshot)) FROM simulation_consents sc WHERE sc.simulation_id = s.id),
- *     'simulation_updates', (SELECT jsonb_agg(jsonb_build_object('id', su.id, 'operation', su.operation, 'created_at', su.created_at, 'ip_address', su.ip_address, 'country', su.country, 'state', su.state, 'city', su.city, 'user_agent', su.user_agent, 'device_type', su.device_type, 'operating_system', su.operating_system, 'origin_details', su.origin_details, 'status_id', su.status_id, 'stage_id', su.stage_id, 'simulation_details', su.simulation_details) ORDER BY su.created_at) FROM simulation_updates su WHERE su.simulation_id = s.id), -- status, etapa e detalhe: migration 20261221170000
- *     'simulation_consults', (SELECT jsonb_agg(jsonb_build_object('id', sc.id, 'installments', sc.installments, 'installment_value', sc.installment_value, 'cet_rate', sc.cet_rate, 'created_at', sc.created_at, 'financial_institution_id', sc.financial_institution_id)) FROM simulation_consults sc WHERE sc.simulation_id = s.id)
- *   ) INTO v_result
- *   FROM simulations s
- *   LEFT JOIN partners p ON s.partner_id = p.id
- *   LEFT JOIN product_types pt ON s.product_id = pt.id
- *   LEFT JOIN stage_types st ON s.stage_id = st.id
- *   LEFT JOIN status_types stt ON s.status_id = stt.id
- *   LEFT JOIN financial_institutions fi ON s.financial_institution_id = fi.id
- *   LEFT JOIN result_partner_types rpt ON s.result_partner_id = rpt.id
- *   LEFT JOIN visits v ON s.visit_id = v.id
- *   WHERE s.id = p_simulation_id
- *     -- [FIX]: registro tem que estar dentro do escopo do usuário logado.
- *     AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? s.partner_id::TEXT)
- *     AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? s.product_id::TEXT);
+ *   select jsonb_build_object(
+ *     'id', s.id, 'created_at', s.created_at, 'updated_at', s.updated_at, 'name', s.name, 'document', s.document, 'phone', s.phone, 'email', s.email,
+ *     'amortization_type', s.amortization_type, 'installment_value', s.installment_value, 'last_installment_value', s.last_installment_value,
+ *     'requested_value', s.requested_value, 'down_payment_amount', s.down_payment_amount, 'down_payment_percentage', s.down_payment_percentage,
+ *     'financed_amount', s.financed_amount, 'installments', s.installments, 'cet_rate', s.cet_rate,
+ *     'raw_payload', s.raw_payload, 'entity_details', s.entity_details, 'birth_date', s.birth_date, 'gender', s.gender, 'entity_type', s.entity_type,
+ *     'simulation_details', s.simulation_details, 'product_id', s.product_id, 'partner_id', s.partner_id, 'stage_id', s.stage_id, 'status_id', s.status_id,
+ *     'partners', case when p.id is not null then jsonb_build_object('id', p.id, 'name', p.name, 'logo_url', p.logo_url) else null end,
+ *     'product_types', case when pt.id is not null then jsonb_build_object('id', pt.id, 'name', pt.name) else null end,
+ *     'stage_types', case when st.id is not null then jsonb_build_object('id', st.id, 'name', st.name, 'description', st.description) else null end,
+ *     'status_types', case when stt.id is not null then jsonb_build_object('id', stt.id, 'name', stt.name, 'description', stt.description) else null end,
+ *     'financial_institutions', case when fi.id is not null then jsonb_build_object('id', fi.id, 'name', fi.name, 'logo_url', fi.logo_url) else null end,
+ *     'result_partner_types', case when rpt.id is not null then jsonb_build_object('id', rpt.id, 'description', rpt.description) else null end,
+ *     'visits', case when v.id is not null then jsonb_build_object('id', v.id, 'created_at', v.created_at, 'utm_source', v.utm_source, 'utm_campaign', v.utm_campaign, 'country', v.country, 'state', v.state, 'city', v.city, 'ip_address', v.ip_address, 'operating_system', v.operating_system, 'device_type', v.device_type, 'origin_url', v.origin_url, 'target_url', v.target_url) else null end,
+ *     'simulation_offers', (select jsonb_agg(jsonb_build_object('id', so.id, 'simulation_id', so.simulation_id, 'manager_name', so.manager_name, 'seller_id', so.seller_id, 'legal_name', so.legal_name, 'trade_name', so.trade_name, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date, 'event_start_date', so.event_start_date, 'offer_id', so.offer_id, 'offer_description', so.offer_description, 'offer_value', so.offer_value, 'category_id', so.category_id, 'subcategory_id', so.subcategory_id, 'subcategory', so.subcategory, 'offer_details', so.offer_details, 'event_details', so.event_details, 'manager_details', so.manager_details, 'category_types', case when ct.id is not null then jsonb_build_object('id', ct.id, 'name', ct.name) else null end)) from simulation_offers so left join category_types ct on so.category_id = ct.id where so.simulation_id = s.id),
+ *     'simulation_consents', (select jsonb_agg(jsonb_build_object('id', sc.id, 'consent_id', sc.consent_id, 'accepted', sc.accepted, 'accepted_at', sc.accepted_at, 'created_at', sc.created_at, 'ip_address', sc.ip_address, 'country', sc.country, 'state', sc.state, 'city', sc.city, 'operating_system', sc.operating_system, 'device_type', sc.device_type, 'origin_details', sc.origin_details, 'page_snapshot', sc.page_snapshot)) from simulation_consents sc where sc.simulation_id = s.id),
+ *     'simulation_updates', (select jsonb_agg(jsonb_build_object('id', su.id, 'operation', su.operation, 'created_at', su.created_at, 'ip_address', su.ip_address, 'country', su.country, 'state', su.state, 'city', su.city, 'user_agent', su.user_agent, 'device_type', su.device_type, 'operating_system', su.operating_system, 'origin_details', su.origin_details, 'status_id', su.status_id, 'stage_id', su.stage_id, 'simulation_details', su.simulation_details) order by su.created_at) from simulation_updates su where su.simulation_id = s.id),
+ *     'simulation_consults', (select jsonb_agg(jsonb_build_object(
+ *         'id', c.id, 'created_at', c.created_at, 'status_id', c.status_id, 'is_selected', c.is_selected,
+ *         'financial_institution_id', c.financial_institution_id,
+ *         'financial_institutions', case when cfi.id is not null then jsonb_build_object('id', cfi.id, 'name', cfi.name, 'logo_url', cfi.logo_url) else null end,
+ *         'amortization_type', c.amortization_type, 'installment_value', c.installment_value, 'last_installment_value', c.last_installment_value,
+ *         'requested_value', c.requested_value, 'down_payment_amount', c.down_payment_amount, 'financed_amount', c.financed_amount,
+ *         'installments', c.installments, 'cet_rate', c.cet_rate, 'external_operation_id', c.external_operation_id,
+ *         'simulation_details', c.simulation_details
+ *       ) order by c.is_selected desc nulls last, c.installment_value nulls last)
+ *       from simulation_consults c
+ *       left join financial_institutions cfi on cfi.id::text = c.financial_institution_id::text
+ *       where c.simulation_id = s.id),
+ *     'collateral_home', (select to_jsonb(h) - 'simulation_id' from simulation_collateral_home h where h.simulation_id = s.id limit 1),
+ *     'collateral_vehicle', (select to_jsonb(cv) - 'simulation_id' from simulation_collateral_vehicle cv where cv.simulation_id = s.id limit 1)
+ *   ) into v_result
+ *   from simulations s
+ *   left join partners p on s.partner_id = p.id
+ *   left join product_types pt on s.product_id = pt.id
+ *   left join stage_types st on s.stage_id = st.id
+ *   left join status_types stt on s.status_id = stt.id
+ *   left join financial_institutions fi on s.financial_institution_id = fi.id
+ *   left join result_partner_types rpt on s.result_partner_id = rpt.id
+ *   left join visits v on s.visit_id = v.id
+ *   where s.id = p_simulation_id
+ *     and (v_allowed_partners is null or v_allowed_partners ? '*' or v_allowed_partners ? s.partner_id::text)
+ *     and (v_allowed_products is null or v_allowed_products ? '*' or v_allowed_products ? s.product_id::text);
  *
- *   -- [LGPD] (migração 20260930190200): registra quem abriu o detalhe.
- *   --   log_pii_view (mig. 20260930190300) grava 1 linha em login_history_details por registro aberto
- *   --   (uma vez por registro em cada entrada no menu; reabrir no mesmo grupo não duplica)
- *   --   (quem, registro, hash do CPF, IP, UA), ligada à última página visitada pelo usuário
- *   --   (linha 'page_view' do menu onde ele está). Não cria linha nova em login_history.
- *   IF v_result IS NOT NULL THEN
- *     PERFORM public.log_pii_view('simulation', p_simulation_id);
- *   END IF;
+ *   -- LGPD: registra quem abriu o detalhe (dados pessoais completos)
+ *   if v_result is not null then
+ *     perform public.log_pii_view('simulation', p_simulation_id);
+ *   end if;
  *
- *   RETURN v_result;
- * END;
- * $$;
+ *   return v_result;
+ * end;
+ * $function$;
+ * -- EXECUTE: authenticated (postgres dono)
  * ============================================================================
  *
  * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
@@ -178,6 +199,7 @@
  *   get_backoffice_simulation_details(p_simulation_id uuid) -> jsonb
  *
  * Histórico:
+ * - 25/12/2026: SQL de get_backoffice_simulations e get_backoffice_simulation_details igual ao do banco (v104).
  * - 25/12/2026: assinaturas das RPCs da tela no cabeçalho.
  *
  * @author César Ismael Pereira da Costa
