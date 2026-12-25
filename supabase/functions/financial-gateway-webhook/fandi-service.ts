@@ -1,7 +1,11 @@
 /**
- * @file fandi-service.ts
+ * @fileoverview Webhook da Fandi (MeResolve) — recebe o retorno da proposta e atualiza a simulação
+ * @path supabase/functions/financial-gateway-webhook/fandi-service.ts
  * @description Especialista em processamento de Webhooks da MeResolve (Fandi).
  * Implementa pipeline de segurança severa (HMAC, TTL, Cross-Tenant) e Idempotência nativa.
+ *
+ * Histórico:
+ * - 25/12/2026: descrição e caminho no cabeçalho; comentário em `tratarWebhookFandi` (v112). Nada muda no funcionamento.
  */
 
 // 1. Cliente REST (para leitura rápida com RLS e Outer Joins)
@@ -144,6 +148,13 @@ async function updateSimulationData(
 // BUSINESS LOGIC LAYER (WEBHOOK HANDLER)
 // ============================================================================
 
+/**
+ * Trata um aviso da Fandi. `params` vem da URL: simulação, id do registro a gravar, horário e assinatura.
+ * Só segue com assinatura válida, de até 5 minutos, e simulação da Fandi. Aviso repetido: responde sucesso e não
+ * grava de novo.
+ * Com código do banco no retorno, a simulação fica Aprovada; sem ele, Recusada. Banco fora do nosso cadastro não impede
+ * a gravação: grava sem o banco e avisa a equipe.
+ */
 export async function tratarWebhookFandi(req: Request, params: string[]) {
   // --------------------------------------------------------------------------
   // FASE 1: VALIDAÇÃO DE SEGURANÇA CROSS-ORIGIN E CRIPTOGRÁFICA

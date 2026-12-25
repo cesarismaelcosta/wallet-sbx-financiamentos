@@ -1,5 +1,5 @@
 /**
- * FLOWCREDI SERVICE — chamadas e regras comuns aos produtos da FlowCredi
+ * @fileoverview FLOWCREDI SERVICE — chamadas e regras comuns aos produtos da FlowCredi
  * @path supabase/functions/financial-gateway/flowcredi-service.ts
  *
  * Usado pelos serviços de produto (flowcredi-mortgage-service.ts,
@@ -46,6 +46,7 @@
  * --- HISTÓRICO ---
  * - 25/12/2026: `loadInstitutions` chama `resolveInstitutions` sem o cliente (o módulo cria o seu); `flowAlert` usa
  *   o cliente de serviço criado uma vez no módulo.
+ * - 25/12/2026: descrição no padrão e volta do comentário de `toConsult` (v112). Nada muda no funcionamento.
  */
 
 import { Consultation, Entity, SimulationPayload, JourneyRules } from "../_shared/types.ts";
@@ -541,6 +542,11 @@ function applySchedule(consult: FlowConsultation, schedule: FlowParcela[]) {
   }
 }
 
+/**
+ * Converte uma simulação da FlowCredi em uma linha de consulta (simulation_consults).
+ * As condições do banco vão em `details`, inclusive se a renda informada atende à mínima (`rendaSuficiente`).
+ * `isSelected`: condição que aparece no card do banco. `visivel`: se a rota deixa mostrar essa condição ao cliente.
+ */
 function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSelected: boolean, message: string | null, inst?: ResolvedInstitution, renda?: number, visivel = true): Consultation {
   const consult: FlowConsultation = {
     status_id: statusId,

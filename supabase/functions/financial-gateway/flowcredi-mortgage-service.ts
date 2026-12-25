@@ -1,5 +1,5 @@
 /**
- * FLOWCREDI · FINANCIAMENTO IMOBILIÁRIO
+ * @fileoverview FLOWCREDI · FINANCIAMENTO IMOBILIÁRIO
  * @path supabase/functions/financial-gateway/flowcredi-mortgage-service.ts
  *
  * @description Jornada de Financiamento Imobiliário com a FlowCredi
@@ -23,6 +23,9 @@
  * aceites, refId (= simulation_id), valor_credito (a financiar), valor_garantia (imóvel),
  * prazo_meses, participantes[PRINCIPAL] e dados_imovel (cidade/UF da oferta; a oferta não
  * traz CEP). Banco escolhido não é enviado (a FlowCredi escolhe na análise).
+ *
+ * Histórico:
+ * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
 
 import { SimulationResponse, SimulationPayload, SimulationFinancials, Entity, Offer } from "../_shared/types.ts";

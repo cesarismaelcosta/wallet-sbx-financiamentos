@@ -1,5 +1,6 @@
 /**
- * NOTIFICATION GATEWAY (WORKER)
+ * @fileoverview NOTIFICATION GATEWAY (WORKER)
+ * @path supabase/functions/notification-gateway/index.ts
  * @description Envia por SMTP uma notificação da fila quente (notification_outbox), incluindo
  * anexos inline/CID. Chamada só pela `notification-dispatcher`, uma vez por notificação.
  * - Quem chama [2026-12-17]: só a `notification-dispatcher`, com a assinatura `notify:` do
@@ -12,6 +13,9 @@
  *   volta a 'pending'/'dead_letter' (erro antes do envio terminar).
  * - Depois do envio: Arquivamento (Histórico) e Faxina; falhas excessivas vão para a Dead
  *   Letter Queue (DLQ) com alerta.
+ *
+ * Histórico:
+ * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v112). Nada muda no funcionamento.
  */
 
 import { createClient } from 'jsr:@supabase/supabase-js@2'

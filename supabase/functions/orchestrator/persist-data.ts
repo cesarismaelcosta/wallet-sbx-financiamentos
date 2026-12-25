@@ -34,6 +34,9 @@
  * CREATE UNIQUE INDEX IF NOT EXISTS visit_entities_visit_id_key
  *   ON public.visit_entities (visit_id);
  *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v112). Nada muda no funcionamento.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
@@ -45,6 +48,14 @@ import { resolveCategoryId } from "../_shared/category-types.ts";
 import type { OrchestratorPayload, OriginDetails } from "../_shared/types.ts";
 import type { HydratedContext } from "../_shared/hydrate-data.ts";
 
+/**
+ * Função: persistVisitData
+ * @description Realiza a persistência atômica da jornada sbX.
+ * Utiliza transações nativas do PostgreSQL para garantir que, em caso de falha,
+ * nenhum dado parcial (zumbi) seja gravado no banco de dados.
+ * Os ids da visita e do registro já chegam prontos do Orquestrador, que também diz se são novos (INSERT) ou
+ * existentes (UPDATE). O cliente só é ligado à visita quando a identidade dele veio assinada (`hasSignedEntity`).
+ */
 export async function persistVisitData(
   sql: any,
   // ============================================================================

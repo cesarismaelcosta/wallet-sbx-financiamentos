@@ -1,5 +1,5 @@
 /**
- * WEBHOOK FLOWCREDI — mudança de status da proposta nos bancos
+ * @fileoverview WEBHOOK FLOWCREDI — mudança de status da proposta nos bancos
  * @path supabase/functions/financial-gateway-webhook/flowcredi-service.ts
  *
  * A FlowCredi (Partner Webhook Dispatcher, evento `bank.status_changed`) faz um POST para
@@ -52,6 +52,7 @@
  *   recusado e assinatura inválida) com o limite de um por hora contado para todas as instâncias (`claim_rate_limit_alert`,
  *   chamada pelo `sql`/`db_edge_worker`) e cliente do alerta (só o envio) criado uma vez.
  * - 25/12/2026: alerta por resposta (`alertPartnerResult`), só para o banco que mudou de status.
+ * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude

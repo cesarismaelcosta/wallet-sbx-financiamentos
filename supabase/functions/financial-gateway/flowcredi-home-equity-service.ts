@@ -1,5 +1,5 @@
 /**
- * FLOWCREDI · CRÉDITO COM GARANTIA DE IMÓVEL (HOME EQUITY / CGI)
+ * @fileoverview FLOWCREDI · CRÉDITO COM GARANTIA DE IMÓVEL (HOME EQUITY / CGI)
  * @path supabase/functions/financial-gateway/flowcredi-home-equity-service.ts
  *
  * @description Jornada de Home Equity com a FlowCredi (parceiro 3, produto 6). Chamadas e regras
@@ -27,6 +27,9 @@
  * aceites, refId (= simulation_id), valor_credito, valor_garantia (imóvel), prazo_meses,
  * participantes[PRINCIPAL] com a residência do cadastro Superbid (cep, cidade, estado) e
  * dados_imovel: tipo_imovel (lista da API), cep/cidade/UF do imóvel, imovel_quitado, saldo_devedor.
+ *
+ * Histórico:
+ * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
 
 import { SimulationResponse, SimulationPayload, SimulationFinancials, Entity } from "../_shared/types.ts";

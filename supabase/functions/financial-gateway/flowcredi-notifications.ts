@@ -1,5 +1,5 @@
 /**
- * E-mails das simulações da FlowCredi (um módulo por parceiro, como fandi-notifications.ts).
+ * @fileoverview E-mails das simulações da FlowCredi (um módulo por parceiro, como fandi-notifications.ts).
  * @path supabase/functions/financial-gateway/flowcredi-notifications.ts
  *
  * Produtos: "mortgage" (Financiamento Imobiliário), "home_equity" (Crédito com garantia de imóvel) e
@@ -7,6 +7,9 @@
  * Enviados a cada simulação com condições. Mostram os mesmos cards do site (um por banco: logo,
  * tabela e taxa, 1ª e última parcela). Imóveis traz o botão "Consultar oferta" (oferta da Superbid);
  * home equity não tem oferta. Logos via CID (anexos do bucket `logos`).
+ *
+ * Histórico:
+ * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
 
 import { Consultation, SimulationPayload, EmailTemplateResult } from "../_shared/types.ts";

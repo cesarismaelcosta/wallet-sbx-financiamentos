@@ -47,6 +47,9 @@
  * ao `notification-system-message` voltava 401 e o alerta se perdia.
  * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v112). Nada muda no funcionamento.
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
@@ -92,6 +95,11 @@ const ENV_URLS = {
   },
 };
 
+/**
+ * RESOLUÇÃO DA ORIGEM DO APP DE DESTINO: só o domínio de uma URL completa; caminho relativo ou URL inválida = vazio.
+ * Nunca passar aqui o Origin/Referer da chamada: no form POST cross-domain eles apontam para o REMETENTE (Superbid),
+ * e o destino sairia no domínio errado. A origem da chamada só é aceita em `resolveAppOrigin`, quando é o próprio app.
+ */
 const originFromUrl = (candidate?: string): string => {
   if (!candidate || !/^https?:\/\//i.test(candidate)) return "";
   try {

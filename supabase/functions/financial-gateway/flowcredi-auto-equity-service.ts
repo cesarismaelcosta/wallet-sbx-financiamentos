@@ -1,5 +1,5 @@
 /**
- * FLOWCREDI · CRÉDITO COM GARANTIA DE VEÍCULO (CAR EQUITY / CGA)
+ * @fileoverview FLOWCREDI · CRÉDITO COM GARANTIA DE VEÍCULO (CAR EQUITY / CGA)
  * @path supabase/functions/financial-gateway/flowcredi-auto-equity-service.ts
  *
  * @description Jornada de Car Equity com a FlowCredi (parceiro 3, produto 7). Mesmas três ações de
@@ -32,6 +32,9 @@
  * CEP e o endereço digitados. dados_garantia: placa, tipo_veiculo "Carro", uf_licenciamento,
  * propriedade_objeto, ano_fabricacao, veiculo_quitado, saldo_devedor e banco_saldo_devedor.
  * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
+ *
+ * Histórico:
+ * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
 
 import { SimulationResponse, SimulationPayload, SimulationFinancials, Entity } from "../_shared/types.ts";

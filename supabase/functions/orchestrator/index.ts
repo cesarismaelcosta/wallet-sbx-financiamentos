@@ -27,6 +27,9 @@
  *    de login (SESSION_EXPIRED) e chancelas para contornar bloqueios de PII 
  *    em comunicações Server-to-Server seguras.
  *
+ * Histórico:
+ * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v112). Nada muda no funcionamento.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  * @author Claude
@@ -156,11 +159,11 @@ function toUiError(err: unknown, fallbacks: { origin: string; auth: string }, me
   return uiError;
 }
 
-// ✨ FIX: Prevenção de Injeção em Logs - Chaves criptográficas NUNCA podem ser 
-// persistidas no banco na coluna raw_payload.
 /** Runtime do Supabase Edge (waitUntil para tarefas em segundo plano). */
 type EdgeRuntimeLike = { waitUntil?: (p: Promise<unknown>) => void };
 
+// ✨ FIX: Prevenção de Injeção em Logs - Chaves criptográficas NUNCA podem ser 
+// persistidas no banco na coluna raw_payload.
 const SECRET_KEYS = new Set([
   "auth_token",
   "session_token",
@@ -173,6 +176,13 @@ const SECRET_KEYS = new Set([
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+/**
+ * @function sanitizePayload
+ * @description Purifica recursivamente o payload de entrada transformando
+ * quaisquer valores undefined em null, prevenindo falhas críticas de tipo
+ * no driver postgres.js do ambiente Deno.
+ * Também tira os segredos (SECRET_KEYS: tokens e senha) e as chaves que mexem no protótipo (FORBIDDEN_KEYS).
+ */
 const sanitizePayload = <T,>(obj: T): T => {
   if (obj === null || obj === undefined) return null as T;
   if (typeof obj !== "object") return obj;
@@ -270,6 +280,7 @@ serve(
               ctx.trustedSeller
             );
             
+            // Delega a atualização da oferta para o Runtime do Deno (Fire and Forget seguro): a tela não espera
             const rt = (globalThis as typeof globalThis & { EdgeRuntime?: EdgeRuntimeLike }).EdgeRuntime;
             if (rt && typeof rt.waitUntil === "function") {
               rt.waitUntil(syncPromise);
@@ -629,6 +640,7 @@ serve(
           // [v3.1.3]: gravação do dono da visita (s2s do login) é síncrona — o login só responde
           // depois do dono gravado, para a próxima chamada da tela já achar a visita como do cliente.
           const isNavigationAction = NAVIGATION_ACTIONS.includes(targetAction) && !isNewVisit && !hasSignedEntity;
+          // Delega a transação para o Runtime do Deno (Fire and Forget seguro), só na navegação; o resto espera gravar
           const rt = (globalThis as typeof globalThis & { EdgeRuntime?: EdgeRuntimeLike }).EdgeRuntime;
 
           if (isNavigationAction && rt && typeof rt.waitUntil === "function") {

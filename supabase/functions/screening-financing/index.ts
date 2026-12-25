@@ -47,6 +47,9 @@
  * get_screening_user_role(p_email text) — versão 2, no baseline (perfil ativo ou null; exige também
  *   cadastro ativo em backoffice_users; SQL no topo de screening-run/index.ts)
  *
+ * Histórico:
+ * - 25/12/2026: comentário na função `isEnv` (v112). Nada muda no funcionamento.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
@@ -96,6 +99,7 @@ async function ensureReviewer(authHeader: string | null) {
   return { ok: true as const, email };
 }
 
+/** O ambiente informado é um dos dois aceitos (staging ou production). Qualquer outro valor é recusado. */
 const isEnv = (v: unknown): v is SuperbidEnv => v === "staging" || v === "production";
 
 /** Endereço de volta do login: só a rota do Screening, num domínio da lista única (_shared/allowed-domains.ts). */

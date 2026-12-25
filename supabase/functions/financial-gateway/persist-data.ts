@@ -52,6 +52,9 @@
  * 12. {Alerta da resposta} [2026-12-25]: resposta marcada com "Avisa a equipe" na tela Resultados manda um e-mail com
  *    os dados da oferta (`alertPartnerResult`), a cada vez que chega. Vale para qualquer parceiro.
  *
+ * Histórico:
+ * - 25/12/2026: volta do comentário antigo de `buildConsentRows` (v112). Nada muda no funcionamento.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  * @version 2.4.0 (alerta por resposta do parceiro)
@@ -280,6 +283,12 @@ type ConsentInput = {
   legal_text_snapshot?: unknown;
 };
 
+/**
+ * CONSENTIMENTOS (simulation_consents)
+ * @description Linhas de aceite com o snapshot legal (prova de consentimento, LGPD).
+ * Usado no INSERT e no UPDATE: nas jornadas em que a simulação vem antes (FlowCredi
+ * imóveis/home equity), os aceites só chegam no envio do lead, que é um UPDATE.
+ */
 function buildConsentRows(t: any, simulationId: string | number, payload: SimulationPayload, infra: OriginDetails): any[] {
   const consents = payload.consents ?? [];
   if (!Array.isArray(consents) || consents.length === 0) return [];
