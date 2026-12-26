@@ -78,7 +78,7 @@ export function CardSimulationCard({
                   <span className="shrink-0 text-[11px] font-normal text-neutral-500 dark:text-neutral-400">
                     {o.n}x
                   </span>
-                  <span className="truncate text-base font-bold tabular-nums text-[#2246A7] dark:text-[#64A1E7]">
+                  <span className="truncate text-sm font-bold tabular-nums text-[#2246A7] dark:text-[#64A1E7] xl:text-base">
                     {BRL(o.value)}
                   </span>
                 </div>
