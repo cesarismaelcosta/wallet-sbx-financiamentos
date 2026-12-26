@@ -8,6 +8,7 @@
  * os valores e pede "Simular novamente".
  *
  * Histórico:
+ * - 26/12/2026: parcelas mais baixas e estreitas, só com divisores verticais finos (como no veículo); as duas fileiras não se cruzam.
  * - 26/12/2026: Encerrada só mostra (sem botão); Expirada pede Simular novamente.
  * - 26/12/2026: parcelas em grade de caixinhas (estilo do step, cinza claro, 2 por linha) via prop `extra`; valores = valor do lote × fator da tabela vigente (rules.payment_factors).
  * - 26/12/2026: cartão com fatores desatualizados vira Expirada (selo na foto + só o botão), em vez do texto "tabela mudou".
@@ -45,23 +46,36 @@ export function CardSimulationCard({
           .sort((a, b) => Number(a[0]) - Number(b[0]))
           .map(([n, f]) => ({ n, value: lotValue * f }))
       : [];
-  // Grade de parcelas: 3 por linha, sem caixa cinza, só linhas finas separando colunas e linhas (sutil).
+  // Grade de parcelas: 3 por linha, baixas e estreitas, só com divisores verticais finos entre as colunas
+  // (como no veículo). Entre as duas fileiras há uma horizontal RECUADA (mx-): começa um pouco depois da
+  // borda e termina um pouco antes, sem encostar nas pontas nem cruzar as verticais nas extremidades.
+  const parcelaRows: { n: string; value: number }[][] = [];
+  for (let i = 0; i < options.length; i += 3) parcelaRows.push(options.slice(i, i + 3));
   const parcelasExtra =
     options.length > 0 ? (
       <div>
-        <div className="grid grid-cols-3 gap-px overflow-hidden bg-neutral-200 dark:bg-neutral-800">
-          {options.map((o) => (
-            <div key={o.n} className="bg-white px-2 py-2 text-center dark:bg-neutral-900">
-              <div className="text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
-                {o.n}x
-              </div>
-              <div className="text-xs font-bold tracking-tight tabular-nums text-neutral-900 dark:text-neutral-100">
-                {BRL(o.value)}
+        <div>
+          {parcelaRows.map((row, ri) => (
+            <div key={ri}>
+              {ri > 0 && (
+                <div className="mx-5 border-t border-neutral-200 dark:border-neutral-800" />
+              )}
+              <div className="grid grid-cols-3 divide-x divide-neutral-200 dark:divide-neutral-800">
+                {row.map((o) => (
+                  <div key={o.n} className="px-1.5 py-1 text-center">
+                    <div className="text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
+                      {o.n}x
+                    </div>
+                    <div className="text-[11px] font-bold tabular-nums text-neutral-900 dark:text-neutral-100">
+                      {BRL(o.value)}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-center text-[11px] text-neutral-400 dark:text-neutral-500">
+        <p className="mt-1.5 text-[11px] text-neutral-400 dark:text-neutral-500">
           * Sobre o valor do lote, sem comissões ou taxas.
         </p>
       </div>

@@ -157,10 +157,18 @@ export function SimulationCard({
   const hideRows = Boolean(closed || expired || noValues);
   // Status na tag azul da foto (chama atenção): Encerrada > Expirada > status da simulação. A data fica na tag preta.
   const displayStatus = closed ? "Encerrada" : expired ? "Expirada" : statusName || null;
-  // Valor do lote (mostrado na expirada/encerrada, no lugar dos valores da simulação): o atual, senão o simulado.
-  const lotValue = offer?.offer_current_value ?? offer?.offer_value ?? null;
   // WhatsApp: nas válidas (publicadas) e expiradas, não nas encerradas. Precisa do contato.
   const showWhatsapp = Boolean(whatsappContact) && !closed;
+  // Coluna da direita só aparece quando tem algo (valores, parcelas, aviso, erro ou botões). Na encerrada
+  // fica vazia, então some junto com a linha divisória — o meio e a foto ocupam o espaço direto.
+  const hasRightColumn =
+    Boolean(bankLogoUrl) ||
+    (!hideRows && visibleRows.length > 0) ||
+    (!hideRows && Boolean(extra)) ||
+    (!hideRows && Boolean(note)) ||
+    Boolean(error) ||
+    Boolean(onSimulateAgain) ||
+    showWhatsapp;
 
   // Dados do lote no formato do card de ofertas (mesmos helpers de modalidade, preço e link).
   const offerData: CardOfferData = {
@@ -334,105 +342,107 @@ export function SimulationCard({
         )}
       </div>
 
-      {/* DIREITA — valores e ações (embaixo no celular). Valor centralizado; logo do banco no canto. */}
-      <div
-        className={`relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[300px] md:border-l md:border-t-0 ${valueAlign === "left" ? "text-left" : "text-center"}`}
-      >
-        {bankLogoUrl && (
-          <span className="absolute right-4 top-4 h-8 w-8 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
-            <img
-              src={bankLogoUrl}
-              alt={bankName || "Banco"}
-              loading="lazy"
-              className="h-full w-full object-cover"
-            />
-          </span>
-        )}
-        {/* O valor do lote agora fica no meio do card (rodapé). Aqui à direita vão só os valores da simulação. */}
-        {!hideRows && visibleRows.length > 0 && (
-          <div>
-            {/* Valor em destaque, centralizado. */}
-            <div className="mb-1 text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">
-              {visibleRows[0].label}
-            </div>
-            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
-              {visibleRows[0].value}
-              {showMetric && !hideValueMetric && (
-                <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500 dark:text-neutral-400">
-                  /{offerData.system_metric}
-                </span>
+      {/* DIREITA — valores e ações (embaixo no celular). Só aparece quando tem conteúdo (na encerrada some com a linha). */}
+      {hasRightColumn && (
+        <div
+          className={`relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[300px] md:border-l md:border-t-0 ${valueAlign === "left" ? "text-left" : "text-center"}`}
+        >
+          {bankLogoUrl && (
+            <span className="absolute right-4 top-4 h-8 w-8 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
+              <img
+                src={bankLogoUrl}
+                alt={bankName || "Banco"}
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            </span>
+          )}
+          {/* O valor do lote agora fica no meio do card (rodapé). Aqui à direita vão só os valores da simulação. */}
+          {!hideRows && visibleRows.length > 0 && (
+            <div>
+              {/* Valor em destaque, centralizado. */}
+              <div className="mb-1 text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">
+                {visibleRows[0].label}
+              </div>
+              <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
+                {visibleRows[0].value}
+                {showMetric && !hideValueMetric && (
+                  <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500 dark:text-neutral-400">
+                    /{offerData.system_metric}
+                  </span>
+                )}
+              </div>
+              {visibleRows.length > 1 && (
+                <dl className="mt-2 space-y-1 text-xs">
+                  {visibleRows.slice(1).map((row) => (
+                    <div key={row.label} className="flex items-baseline justify-between gap-3">
+                      <dt className="text-neutral-500 dark:text-neutral-400">{row.label}</dt>
+                      <dd className="text-right font-medium tabular-nums text-neutral-900 dark:text-neutral-100">
+                        {row.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               )}
             </div>
-            {visibleRows.length > 1 && (
-              <dl className="mt-2 space-y-1 text-xs">
-                {visibleRows.slice(1).map((row) => (
-                  <div key={row.label} className="flex items-baseline justify-between gap-3">
-                    <dt className="text-neutral-500 dark:text-neutral-400">{row.label}</dt>
-                    <dd className="text-right font-medium tabular-nums text-neutral-900 dark:text-neutral-100">
-                      {row.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-          </div>
-        )}
+          )}
 
-        {/* Conteúdo extra (ex.: grade de parcelas do cartão). */}
-        {!hideRows && extra}
+          {/* Conteúdo extra (ex.: grade de parcelas do cartão). */}
+          {!hideRows && extra}
 
-        {note && !hideRows && (
-          <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{note}</p>
-        )}
+          {note && !hideRows && (
+            <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{note}</p>
+          )}
 
-        {error && (
-          <p className="border border-red-200 bg-red-50 p-2 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-            {error}
-          </p>
-        )}
+          {error && (
+            <p className="border border-red-200 bg-red-50 p-2 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+              {error}
+            </p>
+          )}
 
-        {/* Ações no rodapé da coluna (alinha entre os cards). */}
-        {(onSimulateAgain || showWhatsapp) && (
-          <div className="mt-auto flex flex-col gap-2 pt-2">
-            {onSimulateAgain && (
-              <Button
-                onClick={onSimulateAgain}
-                disabled={simulating}
-                variant="outline"
-                className="group flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-all duration-300 ease-out hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
-              >
-                {simulating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Aguarde...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Simular novamente</span>
-                    <ArrowRight
-                      size={15}
-                      strokeWidth={1.5}
-                      className="transition-transform duration-300 group-hover:translate-x-1"
-                    />
-                  </>
-                )}
-              </Button>
-            )}
-            {/* WhatsApp (simples, 1 linha, mesmo estilo do botão Simular novamente). */}
-            {showWhatsapp && whatsappContact && (
-              <a
-                href={whatsappUrl(whatsappContact, offerDesc)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-10 w-full items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
-              >
-                <MessageCircle size={16} strokeWidth={1.5} />
-                Continuar pelo WhatsApp
-              </a>
-            )}
-          </div>
-        )}
-      </div>
+          {/* Ações logo abaixo do conteúdo (sem mt-auto, para não abrir um vão quando o meio é mais alto). */}
+          {(onSimulateAgain || showWhatsapp) && (
+            <div className="flex flex-col gap-2 pt-2">
+              {onSimulateAgain && (
+                <Button
+                  onClick={onSimulateAgain}
+                  disabled={simulating}
+                  variant="outline"
+                  className="group flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-all duration-300 ease-out hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
+                >
+                  {simulating ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Aguarde...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Simular novamente</span>
+                      <ArrowRight
+                        size={15}
+                        strokeWidth={1.5}
+                        className="transition-transform duration-300 group-hover:translate-x-1"
+                      />
+                    </>
+                  )}
+                </Button>
+              )}
+              {/* WhatsApp (simples, 1 linha, mesmo estilo do botão Simular novamente). */}
+              {showWhatsapp && whatsappContact && (
+                <a
+                  href={whatsappUrl(whatsappContact, offerDesc)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
+                >
+                  <MessageCircle size={16} strokeWidth={1.5} />
+                  Continuar pelo WhatsApp
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </article>
   );
 }
