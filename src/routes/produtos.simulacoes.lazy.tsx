@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: aba padrão = primeira COM conteúdo (não cai em aba vazia); grid 1 coluna (card horizontal) / 2 no xl; main sem scroll horizontal (overflow-x-clip).
  * - 26/12/2026: carrossel sobe/some aos poucos ao rolar (scroll-driven CSS, sem linha cinza, sem tremor), no desktop e no celular.
  * - 26/12/2026: carrossel rola junto com a página (sem sticky, não cobre as abas/cards); pílula cinza vira gradiente azul no hover da caixa (classe carousel-box/carousel-pill-idle).
  * - 26/12/2026: pílula da seção fica azul no hover (não selecionada).
@@ -188,7 +189,6 @@ function SimulationsPage() {
   const selectedSection = sections.find((sec) => sec.key === sectionKey) ?? sections[0] ?? null;
   const group = selectedSection ? groupOf(selectedSection.products[0]) : null;
   const tabs = group ? TABS_BY_GROUP[group] : [];
-  const currentTab = tabs.find((t) => t.key === tab)?.key ?? tabs[0]?.key ?? null;
 
   const sectionSimulations = useMemo(
     () => (data && selectedSection ? data.simulations.filter((s) => selectedSection.products.includes(s.product_id)) : []),
@@ -206,6 +206,11 @@ function SimulationsPage() {
     if (sectionRedirects.length > 0) counts.all = (counts.all ?? 0) + sectionRedirects.length;
     return counts;
   }, [sectionSimulations, sectionRedirects]);
+
+  // Aba atual: a escolhida pelo cliente; senão a primeira COM conteúdo (não cai numa aba vazia, ex.: "Em andamento" 0
+  // com 15 em Expirados); se tudo zero, a primeira.
+  const firstNonEmptyTab = tabs.find((t) => (tabCounts[t.key] ?? 0) > 0)?.key;
+  const currentTab = (tab && tabs.some((t) => t.key === tab) ? tab : firstNonEmptyTab ?? tabs[0]?.key) ?? null;
 
   /** "Simular novamente": CONSULT com o produto e o lote (o orquestrador decide a rota). */
   const handleSimulateAgain = useCallback(
@@ -343,7 +348,7 @@ function SimulationsPage() {
         backTo={HOME_ROUTE}
       />
 
-      <main className="max-w-7xl mx-auto px-4 pt-4 pb-8">
+      <main className="max-w-7xl mx-auto px-4 pt-4 pb-8 overflow-x-clip">
         {/* Carrossel no topo do conteúdo: rola junto com a página e sobe/some aos poucos (efeito do celular), sem cobrir as abas nem os cards. */}
         {sections.length > 0 && (
           <div className="carousel-scroll-fade -mx-4 mb-2">
@@ -375,7 +380,7 @@ function SimulationsPage() {
             </div>
 
             {/* Cards fantasma */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               {(() => {
                 const SkeletonCard = (search.produto && SIMULATION_CARD_SKELETONS[Number(search.produto)]) || ImoveisSimulationCardSkeleton;
                 return [0, 1, 2, 3].map((i) => <SkeletonCard key={i} />);
@@ -411,7 +416,7 @@ function SimulationsPage() {
               ))}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
               {group === "insurance" ? sectionRedirects.map(renderRedirect) : pagedSimulations.map(renderSimulation)}
             </div>
 

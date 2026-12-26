@@ -52,6 +52,7 @@
  *    Na falha, o console mostra só o código do erro, nunca o `fallback_url` (leva o destino assinado).
  * 
  * Histórico:
+ * - 26/12/2026: item "Minhas simulações" desabilitado quando o cliente não tem nenhuma simulação (fetchSimulationsQuery light).
  * - 26/12/2026: item "Minhas simulações" no menu do avatar (leva a /produtos/simulacoes com a visita da URL).
  * - 25/12/2026: `as any` trocado por `as never`; comentário nas funções que não tinham e retirada da cópia do comentário
  *   de handleHeaderNavigation que estava em cima de waitForPageVisit (v120). Nada muda na tela.
@@ -73,6 +74,7 @@ import { HOME_ROUTE, SIGNIN_ROUTE, SUPERBID_SIGNUP_URL } from "@/config/routes";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
+import { fetchSimulationsQuery } from "@/services/simulation";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 // =========================================================================
@@ -188,6 +190,18 @@ export function PanelHeader({
   
   // Link "Backoffice" no menu do avatar: só para login cadastrado em usuário ativo do backoffice
   const showBackofficeLink = (userData?.backofficeAccess ?? userProfile?.backofficeAccess) === true;
+
+  // "Minhas simulações" fica desabilitado quando o cliente logado não tem nenhuma simulação.
+  // null = ainda não conferido (mantém habilitado); false = confirmado sem nenhuma.
+  const [hasSimulations, setHasSimulations] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!hubLogin) return; // só para quem está logado
+    const controller = new AbortController();
+    fetchSimulationsQuery("light", { signal: controller.signal })
+      .then((r) => setHasSimulations(((r.simulations?.length ?? 0) + (r.partner_redirects?.length ?? 0)) > 0))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [hubLogin]);
 
   let identityString = "??";
   if (hubName && hubName !== "N/A" && hubName !== "Visitante Logado") {
@@ -390,6 +404,8 @@ export function PanelHeader({
       {menuDivider}
       <button
         type="button"
+        disabled={hasSimulations === false}
+        title={hasSimulations === false ? "Você ainda não tem simulações" : undefined}
         onClick={() => {
           close?.();
           const current = new URLSearchParams(window.location.search);
@@ -400,7 +416,7 @@ export function PanelHeader({
           }
           navigate({ to: "/produtos/simulacoes" as never, search: searchParams as never });
         }}
-        className={menuItemClass}
+        className={`${menuItemClass} ${hasSimulations === false ? "pointer-events-none opacity-40" : ""}`}
       >
         <GradientIcon icon={ClipboardList} size={16} /> Minhas simulações
       </button>

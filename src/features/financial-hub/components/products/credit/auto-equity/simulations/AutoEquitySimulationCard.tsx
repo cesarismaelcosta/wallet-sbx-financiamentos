@@ -33,6 +33,7 @@ export function AutoEquitySimulationCard({ simulation, onSimulateAgain, simulati
       noValues={noOffer}
       bankLogoUrl={simulation.financial_institution?.logo_url}
       bankName={simulation.financial_institution?.name}
+      whatsappContact={simulation.whatsapp}
       onSimulateAgain={expired || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}

@@ -13,6 +13,7 @@
  * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
  *
  * Histórico:
+ * - 26/12/2026: CustomerSimulation.whatsapp (contato do parceiro, integration_details) para o botão WhatsApp do card.
  * - 26/12/2026: expiradas viram aba própria (Expiradas) em cartão e financiamento; tabOf prioriza Encerrada > Expirada > Publicada.
  * - 26/12/2026: CustomerOffer ganhou os campos do card de ofertas (fotos, local, lote, modalidade/evento, vendedor).
  * - 26/12/2026: criação.
@@ -75,6 +76,8 @@ export interface CustomerSimulation {
   last_installment_value: number | null;
   cet_rate: number | null;
   amortization_type: string | null;
+  /** Contato de WhatsApp do parceiro (integration_details do produto): número ou URL pronta. */
+  whatsapp: string | null;
   offer: CustomerOffer | null;
   rules: SimulationRules | null;
 }

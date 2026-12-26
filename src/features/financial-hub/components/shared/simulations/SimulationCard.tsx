@@ -1,19 +1,25 @@
 /**
- * @fileoverview SimulationCard — card vertical da tela Simulações do cliente (/produtos/simulacoes)
+ * @fileoverview SimulationCard — card da tela Simulações do cliente (/produtos/simulacoes)
  * @path src/features/financial-hub/components/shared/simulations/SimulationCard.tsx
  *
  * Mesmo padrão visual do card de ofertas (`renderes/CardOfferV.tsx`), reaproveitando os helpers dele
- * (`PhotoCarousel`, `ModalityTag`, `getOfferCategory`, `getSuperbidUrl`, `formatEventDate`): foto no topo com
- * carrossel e placeholder "Foto Indisponível", selos azuis sobre a foto (Encerrado/Expirado), faixa de
- * modalidade + link para o Superbid, linha "Lote # · Oferta", título em maiúscula, vendedor, local e o painel
- * de valor. Os ajustes da simulação: "Simulado em", status, aviso de valor alterado e o botão "Simular
- * novamente". Cada produto (`products/<tipo>/<produto>/simulations/`) escolhe as linhas; regras em
+ * (`PhotoCarousel`, `ModalityTag`, `getOfferCategory`, `getSuperbidUrl`, `formatEventDate`): carrossel de
+ * fotos e placeholder "Foto Indisponível", selos azuis sobre a foto (Encerrada/Expirada), faixa de
+ * modalidade + link para o Superbid, linha "Lote # · Oferta", título em maiúscula e o painel de valor.
+ * Os ajustes da simulação: "Simulado em", status, aviso de valor alterado e o botão "Simular novamente".
+ * Cada produto (`products/<tipo>/<produto>/simulations/`) escolhe as linhas; regras em
  * `simulations/simulation-rules.ts`. Sem lote (seguro), o card não mostra foto nem bloco de oferta.
+ *
+ * Layout: no desktop o card é horizontal (foto à esquerda, dados no meio, valores/ações à direita, no
+ * padrão do `ScreeningOfferRow`); no celular inverte e fica vertical (foto no topo, dados, valores).
+ * O skeleton espelho é `SimulationCardSkeleton` (mesmas medidas, horizontal/vertical).
  *
  * Aviso de valor alterado (texto aprovado em 26/12/2026): "Valor atual: R$ X em DD/MM/AAAA HH:MM. O valor pode
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 26/12/2026: card horizontal no desktop / vertical no celular (base ScreeningOfferRow); botão WhatsApp simples
+ *   ("Continuar pelo WhatsApp / Falar agora com um especialista") nas válidas/expiradas quando há número.
  * - 26/12/2026: slot `extra` no painel de valor (grade de parcelas do cartão); logo do banco centralizado na vertical com o bloco título+valor; mais respiro antes do botão.
  * - 26/12/2026: status vira tag azul na foto (Pré-aprovado/Sem ofertas/Expirada/Encerrada); data na tag preta; expirada/encerrada mostra o valor do lote; logo do banco no topo direito (sem a linha Banco).
  * - 26/12/2026: expirada/encerrada mostra só o botão (sem valores nem status); "Sem ofertas" esconde só os valores; aviso de valor vira link sutil que abre o painel; selos EXPIRADA/ENCERRADA no feminino (Expirada em preto).
@@ -24,7 +30,7 @@
  * - 26/12/2026: criação.
  */
 
-import { ArrowLeft, ArrowRight, ExternalLink, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Loader2, MessageCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
@@ -37,7 +43,10 @@ import {
   type CardEventData,
 } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
-import { offerValueChanged, type CustomerOffer } from "@/features/financial-hub/simulations/simulation-rules";
+import {
+  offerValueChanged,
+  type CustomerOffer,
+} from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Uma linha do card: rótulo e valor. Linha sem valor não aparece. A primeira vira o valor em destaque. */
 export interface SimulationCardRow {
@@ -53,9 +62,9 @@ export interface SimulationCardProps {
   createdAt: string;
   /** Status da simulação (`status_types`). */
   statusName?: string | null;
-  /** Selo "Encerrado" (lote fora de negócio). */
+  /** Selo "Encerrada" (lote fora de negócio). */
   closed?: boolean;
-  /** Selo "Expirado" (passou a validade). */
+  /** Selo "Expirada" (passou a validade). */
   expired?: boolean;
   rows: SimulationCardRow[];
   /** Lote da simulação (campos do card de ofertas + situação). Sem ele, card simples (seguro). */
@@ -76,6 +85,8 @@ export interface SimulationCardProps {
   bankName?: string | null;
   /** Conteúdo extra no painel de valor, abaixo das linhas (ex.: grade de parcelas do cartão). Some na expirada/encerrada. */
   extra?: ReactNode;
+  /** Contato de WhatsApp do parceiro (integration_details). Com ele, nas válidas/expiradas aparece o botão. */
+  whatsappContact?: string | null;
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -85,19 +96,52 @@ const PHOTO_UNAVAILABLE = (
   </div>
 );
 
-/** Selo sobre a foto (mesmo padrão dos selos do card de ofertas): azul por padrão, preto para "Expirado". */
+/** Selo sobre a foto (mesmo padrão dos selos do card de ofertas): azul por padrão, preto para "Expirada". */
 function PhotoBadge({ children, tone = "blue" }: { children: ReactNode; tone?: "blue" | "black" }) {
   return (
-    <span className={`${tone === "black" ? "bg-neutral-900" : "bg-[#2246A7]"} text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none`}>
+    <span
+      className={`${tone === "black" ? "bg-neutral-900" : "bg-[#2246A7]"} text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none`}
+    >
       {children}
     </span>
   );
 }
 
-/** Card vertical de uma simulação, no padrão visual do card de ofertas. */
-export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error, onOpenDetail, noValues, bankLogoUrl, bankName, extra }: SimulationCardProps) {
+/** Monta o link do WhatsApp a partir do contato (URL pronta ou número) + mensagem institucional. */
+function whatsappUrl(contact: string, productName: string): string {
+  const msg = `Olá! Estou na Superbid e gostaria de mais informações sobre ${productName}.`;
+  if (contact.startsWith("http")) return `${contact}?text=${encodeURIComponent(msg)}`;
+  const digits = contact.replace(/[^0-9]/g, "");
+  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+}
+
+/**
+ * Card de uma simulação, no padrão visual do card de ofertas.
+ * Horizontal no desktop (foto · dados · valores) e vertical no celular.
+ */
+export function SimulationCard({
+  title,
+  createdAt,
+  statusName,
+  closed,
+  expired,
+  rows,
+  offer,
+  note,
+  onSimulateAgain,
+  simulating,
+  error,
+  onOpenDetail,
+  noValues,
+  bankLogoUrl,
+  bankName,
+  extra,
+  whatsappContact,
+}: SimulationCardProps) {
   const created = formatDate(createdAt);
-  const visibleRows = rows.filter((row) => row.value !== null && row.value !== undefined && row.value !== "");
+  const visibleRows = rows.filter(
+    (row) => row.value !== null && row.value !== undefined && row.value !== "",
+  );
   const hasOffer = Boolean(offer);
   // Expirada/encerrada esconde os valores da simulação (só o botão). "Sem ofertas" (noValues) esconde só os valores.
   const hideRows = Boolean(closed || expired || noValues);
@@ -105,6 +149,8 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
   const displayStatus = closed ? "Encerrada" : expired ? "Expirada" : statusName || null;
   // Valor do lote (mostrado na expirada/encerrada, no lugar dos valores da simulação): o atual, senão o simulado.
   const lotValue = offer?.offer_current_value ?? offer?.offer_value ?? null;
+  // WhatsApp: nas válidas (publicadas) e expiradas, não nas encerradas. Precisa do contato.
+  const showWhatsapp = Boolean(whatsappContact) && !closed;
 
   // Dados do lote no formato do card de ofertas (mesmos helpers de modalidade, preço e link).
   const offerData: CardOfferData = {
@@ -117,7 +163,9 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
     price_formatted: offer?.price_formatted ?? undefined,
     system_metric: offer?.system_metric ?? undefined,
     photos: offer?.photos ?? undefined,
-    location: offer?.location ? { city: offer.location.city ?? undefined, state: offer.location.state ?? undefined } : undefined,
+    location: offer?.location
+      ? { city: offer.location.city ?? undefined, state: offer.location.state ?? undefined }
+      : undefined,
     offer_status_sold: offer?.offer_status_sold ?? undefined,
   };
   const eventData: CardEventData = offer?.event
@@ -141,163 +189,221 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
   const showMetric = !isLeilao && !isTomadaDePreco && !!offerData.system_metric;
 
   return (
-    <div className="group flex flex-col justify-between rounded-none border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden shadow-xs hover:shadow-md transition-shadow">
-      <div className="flex flex-col h-full">
+    <article className="group flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:min-h-[200px] md:flex-row">
+      {/* FOTO — topo no celular, esquerda no desktop */}
+      {hasOffer && (
+        <div
+          onClick={onOpenDetail}
+          className={`relative h-44 w-full shrink-0 overflow-hidden md:h-auto md:w-72 ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"} ${onOpenDetail ? "cursor-pointer" : ""}`}
+        >
+          <PhotoCarousel
+            photos={sortedPhotos}
+            alt={offerDesc}
+            noUpscale
+            imgClassName={`object-cover ${expired || closed ? "grayscale" : ""}`}
+            emptyContent={PHOTO_UNAVAILABLE}
+            errorContent={PHOTO_UNAVAILABLE}
+            prevIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
+            nextIcon={<ArrowRight size={16} strokeWidth={1.5} />}
+            buttonClassName="bg-neutral-900/40 hover:bg-neutral-900/60 backdrop-blur-sm text-white p-1.5 transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
+          />
+          {/* Status na tag azul (chama atenção): Pré-aprovado / Sem ofertas / Expirada / Encerrada */}
+          {displayStatus && (
+            <span className="absolute top-2 left-2 z-10">
+              <PhotoBadge>{displayStatus}</PhotoBadge>
+            </span>
+          )}
+          {/* Data da simulação na tag preta (hora em fonte menor) */}
+          <span className="absolute bottom-2 left-2 z-10 bg-neutral-900 text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none">
+            Simulado em {created.d} <span className="text-[8px] opacity-90">{created.h}</span>
+          </span>
+        </div>
+      )}
+
+      {/* MEIO — modalidade, lote/oferta, título */}
+      <div className="flex min-w-0 flex-1 flex-col px-4 py-4 md:px-5">
         {hasOffer && (
-          <>
-            <div
-              onClick={onOpenDetail}
-              className={`relative h-44 w-full overflow-hidden shrink-0 rounded-none ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"} ${onOpenDetail ? "cursor-pointer" : ""}`}
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            <ModalityTag category={offerCategory} formattedDate={formattedDate} />
+            <a
+              href={getSuperbidUrl(offerData)}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Ver oferta no Superbid"
+              className="ml-auto p-1 text-neutral-500 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
             >
-              <PhotoCarousel
-                photos={sortedPhotos}
-                alt={offerDesc}
-                noUpscale
-                emptyContent={PHOTO_UNAVAILABLE}
-                errorContent={PHOTO_UNAVAILABLE}
-                prevIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
-                nextIcon={<ArrowRight size={16} strokeWidth={1.5} />}
-                buttonClassName="bg-neutral-900/40 hover:bg-neutral-900/60 backdrop-blur-sm text-white p-1.5 transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
-              />
-              {/* Status na tag azul (chama atenção): Pré-aprovado / Sem ofertas / Expirada / Encerrada */}
-              {displayStatus && (
-                <span className="absolute top-2 left-2 z-10"><PhotoBadge>{displayStatus}</PhotoBadge></span>
-              )}
-              {/* Data da simulação na tag preta (hora em fonte menor) */}
-              <span className="absolute bottom-2 left-2 z-10 bg-neutral-900 text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none">
-                Simulado em {created.d} <span className="text-[8px] opacity-90">{created.h}</span>
-              </span>
-            </div>
-            <div className="h-px w-full bg-neutral-200 dark:bg-neutral-800" />
-          </>
+              <ExternalLink size={18} strokeWidth={1.5} />
+            </a>
+          </div>
         )}
 
-        <div className="p-4 flex flex-col grow space-y-3">
-          <div className="space-y-3">
-            {hasOffer && (
-              <div className="flex items-center justify-between w-full">
-                <ModalityTag category={offerCategory} formattedDate={formattedDate} />
-                <a
-                  href={getSuperbidUrl(offerData)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Ver oferta no Superbid"
-                  className="text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors p-1 ml-auto"
-                >
-                  <ExternalLink size={18} strokeWidth={1.5} />
-                </a>
-              </div>
-            )}
-
-            <div className="space-y-1">
-              {hasOffer && (offer?.lot_number || offer?.offer_id) && (
-                <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 truncate">
-                  {offer?.lot_number ? `Lote #${offer.lot_number} · ` : ""}
-                  {offer?.offer_id ? `Oferta ${offer.offer_id}` : ""}
-                </div>
-              )}
-              <h3
-                onClick={onOpenDetail}
-                className={`font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em] ${onOpenDetail ? "cursor-pointer hover:underline" : ""}`}
-              >
-                {offerDesc}
-              </h3>
+        <div className="mt-2 space-y-1">
+          {hasOffer && (offer?.lot_number || offer?.offer_id) && (
+            <div className="truncate text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+              {offer?.lot_number ? `Lote #${offer.lot_number} · ` : ""}
+              {offer?.offer_id ? `Oferta ${offer.offer_id}` : ""}
             </div>
+          )}
+          <h3
+            onClick={onOpenDetail}
+            className={`line-clamp-2 text-[13px] font-normal uppercase leading-snug text-neutral-900 dark:text-neutral-100 md:text-sm ${onOpenDetail ? "cursor-pointer hover:underline" : ""}`}
+          >
+            {offerDesc}
+          </h3>
+        </div>
 
-            {/* Sem foto (seguro/crédito): a data e o status vão aqui (não há foto para as tags). */}
-            {!hasOffer && (
-              <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums pt-1">
-                <span>Simulado em {created.d} <span className="text-[10px]">{created.h}</span></span>
-                {displayStatus && <span className="uppercase text-neutral-400 dark:text-neutral-500">{displayStatus}</span>}
-              </div>
+        {/* Sem foto (seguro/crédito): a data e o status vão aqui (não há foto para as tags). */}
+        {!hasOffer && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 pt-1 text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
+            <span>
+              Simulado em {created.d} <span className="text-[10px]">{created.h}</span>
+            </span>
+            {displayStatus && (
+              <span className="uppercase text-neutral-400 dark:text-neutral-500">
+                {displayStatus}
+              </span>
             )}
           </div>
+        )}
+      </div>
 
-          {/* Valor logo após os metadados (altura fixa): alinha o valor entre os cards. Logo do banco centralizado com o bloco do valor. */}
-          <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
-            {/* Expirada/encerrada: no lugar dos valores da simulação, mostra o valor do lote (como no card de ofertas). */}
-            {hideRows && hasOffer && lotValue != null && (
+      {/* DIREITA — valores e ações (embaixo no celular) */}
+      <div className="flex shrink-0 flex-col gap-3 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[300px] md:border-l md:border-t-0 md:p-5">
+        {/* Expirada/encerrada: no lugar dos valores da simulação, mostra o valor do lote (como no card de ofertas). */}
+        {hideRows && hasOffer && lotValue != null && (
+          <div>
+            <div className="mb-1 text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">
+              Valor do lote
+            </div>
+            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
+              {BRL(lotValue)}
+              {showMetric && (
+                <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500 dark:text-neutral-400">
+                  /{offerData.system_metric}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!hideRows && visibleRows.length > 0 && (
+          <div>
+            {/* Título + valor à esquerda; logo do banco centralizado na vertical à direita. */}
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">Valor do lote</div>
-                <div className="text-lg md:text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
-                  {BRL(lotValue)}
-                  {showMetric && <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 ml-1 uppercase">/{offerData.system_metric}</span>}
+                <div className="mb-1 text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">
+                  {visibleRows[0].label}
                 </div>
-              </div>
-            )}
-
-            {!hideRows && visibleRows.length > 0 && (
-              <div>
-                {/* Título + valor à esquerda; logo do banco centralizado na vertical à direita. */}
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">{visibleRows[0].label}</div>
-                    <div className="text-lg md:text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
-                      {visibleRows[0].value}
-                      {showMetric && <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 ml-1 uppercase">/{offerData.system_metric}</span>}
-                    </div>
-                  </div>
-                  {bankLogoUrl && (
-                    <span className="h-8 w-8 shrink-0 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
-                      <img src={bankLogoUrl} alt={bankName || "Banco"} loading="lazy" className="h-full w-full object-cover" />
+                <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
+                  {visibleRows[0].value}
+                  {showMetric && (
+                    <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500 dark:text-neutral-400">
+                      /{offerData.system_metric}
                     </span>
                   )}
                 </div>
-                {visibleRows.length > 1 && (
-                  <dl className="mt-2 space-y-1 text-xs">
-                    {visibleRows.slice(1).map((row) => (
-                      <div key={row.label} className="flex items-baseline justify-between gap-3">
-                        <dt className="text-neutral-500 dark:text-neutral-400">{row.label}</dt>
-                        <dd className="text-right font-medium text-neutral-900 dark:text-neutral-100 tabular-nums">{row.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {/* Valor do lote mudou: link sutil que abre o painel com o detalhe e o valor atual. */}
-                {offerValueChanged(offer) && onOpenDetail && (
-                  <button type="button" onClick={onOpenDetail} className="mt-2 text-[11px] text-[#2246A7] hover:underline dark:text-[#64A1E7]">
-                    O valor do lote mudou — ver atual
-                  </button>
-                )}
               </div>
+              {bankLogoUrl && (
+                <span className="h-8 w-8 shrink-0 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
+                  <img
+                    src={bankLogoUrl}
+                    alt={bankName || "Banco"}
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                  />
+                </span>
+              )}
+            </div>
+            {visibleRows.length > 1 && (
+              <dl className="mt-2 space-y-1 text-xs">
+                {visibleRows.slice(1).map((row) => (
+                  <div key={row.label} className="flex items-baseline justify-between gap-3">
+                    <dt className="text-neutral-500 dark:text-neutral-400">{row.label}</dt>
+                    <dd className="text-right font-medium tabular-nums text-neutral-900 dark:text-neutral-100">
+                      {row.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             )}
-
-            {/* Conteúdo extra (ex.: grade de parcelas do cartão). */}
-            {!hideRows && extra}
-
-            {note && !hideRows && <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{note}</p>}
-
-            {error && (
-              <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-2 text-[11px] text-red-700 dark:text-red-300">{error}</p>
+            {/* Valor do lote mudou: link sutil que abre o painel com o detalhe e o valor atual. */}
+            {offerValueChanged(offer) && onOpenDetail && (
+              <button
+                type="button"
+                onClick={onOpenDetail}
+                className="mt-2 text-[11px] text-[#2246A7] hover:underline dark:text-[#64A1E7]"
+              >
+                O valor do lote mudou — ver atual
+              </button>
             )}
-
           </div>
+        )}
 
-          {/* Botão no rodapé do card, com respiro em relação aos valores (alinha entre os cards, como nas ofertas). */}
-          {onSimulateAgain && (
-            <div className="mt-auto pt-5">
+        {/* Conteúdo extra (ex.: grade de parcelas do cartão). */}
+        {!hideRows && extra}
+
+        {note && !hideRows && (
+          <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{note}</p>
+        )}
+
+        {error && (
+          <p className="border border-red-200 bg-red-50 p-2 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+            {error}
+          </p>
+        )}
+
+        {/* Ações no rodapé da coluna (alinha entre os cards). */}
+        {(onSimulateAgain || showWhatsapp) && (
+          <div className="mt-auto flex flex-col gap-2 pt-2">
+            {onSimulateAgain && (
               <Button
                 onClick={onSimulateAgain}
                 disabled={simulating}
                 variant="outline"
-                className="group flex items-center justify-center gap-2 w-full rounded-none shadow-xs bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white font-medium text-[13px] h-11 cursor-pointer transition-all duration-300 ease-out"
+                className="group flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-all duration-300 ease-out hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
               >
                 {simulating ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Aguarde...</span>
                   </>
                 ) : (
                   <>
                     <span>Simular novamente</span>
-                    <ArrowRight size={15} strokeWidth={1.5} className="transition-transform duration-300 group-hover:translate-x-1" />
+                    <ArrowRight
+                      size={15}
+                      strokeWidth={1.5}
+                      className="transition-transform duration-300 group-hover:translate-x-1"
+                    />
                   </>
                 )}
               </Button>
-            </div>
-          )}
-        </div>
+            )}
+            {/* WhatsApp (simples): nas válidas/expiradas, fala com um especialista. */}
+            {showWhatsapp && whatsappContact && (
+              <a
+                href={whatsappUrl(whatsappContact, offerDesc)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex w-full items-center gap-3 rounded-none border border-neutral-200 bg-white p-3 text-left shadow-xs transition-colors hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800"
+              >
+                <MessageCircle
+                  className="h-5 w-5 shrink-0 text-neutral-900 dark:text-neutral-100"
+                  strokeWidth={1.5}
+                />
+                <span className="text-xs">
+                  <span className="block font-semibold text-neutral-900 dark:text-neutral-100">
+                    Continuar pelo WhatsApp
+                  </span>
+                  <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Falar agora com um especialista
+                  </span>
+                </span>
+              </a>
+            )}
+          </div>
+        )}
       </div>
-    </div>
+    </article>
   );
 }

@@ -5,69 +5,59 @@
  * Espelha a estrutura do `SimulationCard` em modo fantasma (pulse), no mesmo padrão do `CardOfferVSkeleton`
  * das ofertas, para não haver salto visual no carregamento. Cada produto tem seu próprio skeleton em
  * `products/<tipo>/<produto>/simulations/`, que só escolhe se há foto e quantas linhas, como os cards reais.
+ * Acompanha o card real: horizontal no desktop (foto · dados · valores) e vertical no celular — um só
+ * componente responsivo cobre os dois (o "espelho horizontal" e o "vertical").
  * Tons fixos do Tailwind (imune ao tema global; `dark:` só dentro de um wrapper `.dark`), igual ao de ofertas.
  *
  * Histórico:
+ * - 26/12/2026: horizontal no desktop / vertical no celular, acompanhando o novo card (foto à esquerda, valores à direita).
  * - 26/12/2026: criação.
  */
 
-/** Esqueleto base: `hasOffer` desenha a foto e o bloco do lote; `rows` é quantas linhas de valor mostrar. */
-export function SimulationCardSkeleton({ hasOffer = true, rows = 4 }: { hasOffer?: boolean; rows?: number }) {
+/** Esqueleto base: `hasOffer` desenha a foto; `rows` é quantas linhas de valor mostrar. Horizontal no desktop. */
+export function SimulationCardSkeleton({
+  hasOffer = true,
+  rows = 4,
+}: {
+  hasOffer?: boolean;
+  rows?: number;
+}) {
   return (
-    <div className="flex flex-col justify-between rounded-none border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden shadow-xs animate-pulse">
-      <div className="flex flex-col h-full">
-        {hasOffer && (
-          <>
-            {/* Mídia fantasma + selo */}
-            <div className="relative h-44 w-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden shrink-0 rounded-none">
-              <div className="absolute top-2 right-2 h-5 w-20 bg-neutral-400/25 rounded-none" />
-            </div>
-            <div className="h-px w-full bg-neutral-200 dark:bg-neutral-800" />
-          </>
-        )}
-
-        <div className="p-4 flex flex-col grow justify-between space-y-3">
-          <div className="space-y-3">
-            {hasOffer && (
-              /* Modalidade + link fantasma */
-              <div className="flex items-center justify-between w-full">
-                <div className="h-5 w-28 bg-neutral-100 dark:bg-neutral-800 rounded-none border border-neutral-200 dark:border-neutral-700" />
-                <div className="h-5 w-5 bg-neutral-400/15 rounded-none" />
-              </div>
-            )}
-
-            {/* Título fantasma (2 linhas) */}
-            <div className="space-y-1.5 min-h-[2.5rem]">
-              <div className="h-4 w-full bg-neutral-400/15 rounded-none" />
-              <div className="h-4 w-3/4 bg-neutral-400/15 rounded-none" />
-            </div>
-
-            {hasOffer && (
-              /* Vendedor e local fantasmas */
-              <div className="space-y-1 pt-1">
-                <div className="h-3 w-32 bg-neutral-100 dark:bg-neutral-800 rounded-none" />
-                <div className="h-3 w-24 bg-neutral-100 dark:bg-neutral-800 rounded-none" />
-              </div>
-            )}
-
-            {/* "Simulado em" fantasma */}
-            <div className="h-3 w-40 bg-neutral-100 dark:bg-neutral-800 rounded-none" />
-          </div>
-
-          {/* Painel de valor fantasma */}
-          <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 mt-auto space-y-2">
-            <div className="h-3 w-24 bg-neutral-100 dark:bg-neutral-800 rounded-none" />
-            <div className="h-6 w-36 bg-neutral-400/15 rounded-none" />
-            {Array.from({ length: Math.max(0, rows - 1) }).map((_, i) => (
-              <div key={i} className="flex items-center justify-between gap-3 pt-1">
-                <div className="h-3 w-20 bg-neutral-100 dark:bg-neutral-800 rounded-none" />
-                <div className="h-3 w-16 bg-neutral-400/15 rounded-none" />
-              </div>
-            ))}
-            {/* Botão fantasma */}
-            <div className="h-11 w-full bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-none mt-2" />
-          </div>
+    <div className="flex animate-pulse flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs dark:border-neutral-800 dark:bg-neutral-900 md:min-h-[200px] md:flex-row">
+      {/* Foto fantasma — topo no celular, esquerda no desktop */}
+      {hasOffer && (
+        <div className="relative h-44 w-full shrink-0 overflow-hidden bg-neutral-100 dark:bg-neutral-800 md:h-auto md:w-72">
+          <div className="absolute left-2 top-2 h-5 w-20 rounded-none bg-neutral-400/25" />
+          <div className="absolute bottom-2 left-2 h-5 w-32 rounded-none bg-neutral-900/20" />
         </div>
+      )}
+
+      {/* Meio — modalidade, lote/oferta, título */}
+      <div className="flex min-w-0 flex-1 flex-col gap-2 px-4 py-4 md:px-5">
+        {hasOffer && (
+          <div className="flex items-center justify-between">
+            <div className="h-5 w-28 rounded-none border border-neutral-200 bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800" />
+            <div className="h-5 w-5 rounded-none bg-neutral-400/15" />
+          </div>
+        )}
+        {hasOffer && <div className="h-3 w-32 rounded-none bg-neutral-100 dark:bg-neutral-800" />}
+        <div className="h-4 w-3/4 rounded-none bg-neutral-400/15" />
+        <div className="h-4 w-1/2 rounded-none bg-neutral-400/15" />
+        {!hasOffer && <div className="h-3 w-40 rounded-none bg-neutral-100 dark:bg-neutral-800" />}
+      </div>
+
+      {/* Direita — valores e botão */}
+      <div className="flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[300px] md:border-l md:border-t-0 md:p-5">
+        <div className="h-3 w-24 rounded-none bg-neutral-100 dark:bg-neutral-800" />
+        <div className="h-6 w-36 rounded-none bg-neutral-400/15" />
+        {Array.from({ length: Math.max(0, rows - 1) }).map((_, i) => (
+          <div key={i} className="flex items-center justify-between gap-3 pt-1">
+            <div className="h-3 w-20 rounded-none bg-neutral-100 dark:bg-neutral-800" />
+            <div className="h-3 w-16 rounded-none bg-neutral-400/15" />
+          </div>
+        ))}
+        {/* Botão fantasma */}
+        <div className="mt-auto h-11 w-full rounded-none border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900" />
       </div>
     </div>
   );

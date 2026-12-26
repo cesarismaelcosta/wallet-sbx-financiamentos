@@ -65,6 +65,7 @@ function simulation(productId: number, createdAt: string, overrides: Partial<Cus
     last_installment_value: null,
     cet_rate: null,
     amortization_type: null,
+    whatsapp: null,
     offer: productId === 6 || productId === 7 ? null : offer(),
     rules: { simulation_validity_days: 30, payment_factors_valid_from: productId === 8 ? "2026-11-01" : null },
     ...overrides,
