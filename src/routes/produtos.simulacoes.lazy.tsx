@@ -349,11 +349,38 @@ function SimulationsPage() {
       />
 
       <main className="mx-auto max-w-[1600px] px-4 pt-4 pb-8">
+        {/* Abas no topo (largura total): carrossel e cards começam sempre na mesma linha, embaixo das abas. */}
+        {!loadError && !data && (
+          <div className="mb-4 flex gap-5 border-b border-neutral-200 dark:border-neutral-800 animate-pulse">
+            <div className="mb-3 h-5 w-28 bg-neutral-100 dark:bg-neutral-800" />
+            <div className="mb-3 h-5 w-24 bg-neutral-100 dark:bg-neutral-800" />
+          </div>
+        )}
+        {!loadError && data && sections.length > 0 && (
+          <div className="mb-4 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-neutral-200 dark:border-neutral-800 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTab(t.key)}
+                className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors ${
+                  currentTab === t.key ? "border-[#2246A7] font-semibold text-neutral-900 dark:text-neutral-100" : "border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+                }`}
+              >
+                <span>{t.label}</span>
+                <Badge variant={currentTab === t.key ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
+                  {(tabCounts[t.key] ?? 0).toLocaleString("pt-BR")}
+                </Badge>
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="md:flex md:gap-6">
           {/* Produtos: horizontal no topo (celular), coluna vertical fixa à esquerda (desktop). */}
           {(sections.length > 0 || !data) && (
-            <aside className="mb-2 md:mb-0 md:mt-14 md:w-56 md:shrink-0">
-              <div className="carousel-scroll-fade md:sticky md:top-24">
+            <aside className="mb-2 md:mb-0 md:w-56 md:shrink-0">
+              <div className="carousel-scroll-fade md:sticky md:top-20">
                 {!data ? (
                   <div className="flex gap-3 overflow-hidden py-3 animate-pulse md:flex-col md:gap-2 md:py-0">
                     {[0, 1, 2, 3].map((i) => (
@@ -378,12 +405,6 @@ function SimulationsPage() {
           <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">{loadError}</p>
         ) : !data ? (
           <>
-            {/* Abas fantasma */}
-            <div className="mb-5 flex gap-5 border-b border-neutral-200 dark:border-neutral-800 animate-pulse">
-              <div className="mb-3 h-5 w-28 bg-neutral-100 dark:bg-neutral-800" />
-              <div className="mb-3 h-5 w-24 bg-neutral-100 dark:bg-neutral-800" />
-            </div>
-
             {/* Cards fantasma */}
             <div className="grid grid-cols-1 gap-4">
               {(() => {
@@ -401,25 +422,6 @@ function SimulationsPage() {
             {!data.offers_refreshed && (
               <p className="mb-3 text-[11px] text-neutral-500 dark:text-neutral-400">Não foi possível conferir os lotes agora; os dados são da última consulta.</p>
             )}
-
-            {/* Abas do grupo: mesmo desenho da tela Bancos */}
-            <div className="mb-5 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-neutral-200 dark:border-neutral-800 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {tabs.map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setTab(t.key)}
-                  className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors ${
-                    currentTab === t.key ? "border-[#2246A7] font-semibold text-neutral-900 dark:text-neutral-100" : "border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
-                  }`}
-                >
-                  <span>{t.label}</span>
-                  <Badge variant={currentTab === t.key ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
-                    {(tabCounts[t.key] ?? 0).toLocaleString("pt-BR")}
-                  </Badge>
-                </button>
-              ))}
-            </div>
 
             <div className="grid grid-cols-1 gap-4">
               {group === "insurance" ? sectionRedirects.map(renderRedirect) : pagedSimulations.map(renderSimulation)}
