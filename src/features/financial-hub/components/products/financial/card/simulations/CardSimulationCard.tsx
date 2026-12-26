@@ -8,7 +8,7 @@
  * os valores e pede "Simular novamente".
  *
  * Histórico:
- * - 26/12/2026: mostra todas as parcelas (1x, 3x, 6x, 12x, 15x, 18x) = valor do lote × fator da tabela vigente (rules.payment_factors).
+ * - 26/12/2026: parcelas em grade de caixinhas (estilo do step, cinza claro, 2 por linha) via prop `extra`; valores = valor do lote × fator da tabela vigente (rules.payment_factors).
  * - 26/12/2026: cartão com fatores desatualizados vira Expirada (selo na foto + só o botão), em vez do texto "tabela mudou".
  * - 26/12/2026: sem o status (status_name) no card: no cartão é sempre "COM OFERTAS", não informa nada.
  * - 26/12/2026: card base no padrão das ofertas; sem a prop photo (o lote já vem no mesmo formato do card de ofertas).
@@ -30,12 +30,35 @@ export function CardSimulationCard({ simulation, onSimulateAgain, simulating, er
   // Todas as parcelas: valor do lote × cada fator da tabela vigente (1x, 3x, 6x, 12x, 15x, 18x).
   const factors = simulation.rules?.payment_factors;
   const lotValue = offer?.offer_value;
-  const parcelaRows =
+  const options =
     factors && lotValue != null
       ? Object.entries(factors)
           .sort((a, b) => Number(a[0]) - Number(b[0]))
-          .map(([n, f]) => ({ label: `${n}x`, value: BRL(lotValue * f) }))
-      : [{ label: "Parcelas", value: simulation.installments && simulation.installment_value != null ? `${simulation.installments}x de ${BRL(simulation.installment_value)}` : null }];
+          .map(([n, f]) => ({ n, value: lotValue * f }))
+      : [];
+  // Grade resumida de parcelas, no estilo das caixinhas do step do cartão (cinza claro, 2 por linha).
+  const parcelasExtra =
+    options.length > 0 ? (
+      <div>
+        <div className="grid grid-cols-2 gap-2">
+          {options.map((o) => (
+            <div
+              key={o.n}
+              className="flex items-baseline gap-1.5 rounded-none border border-neutral-200 bg-neutral-50 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-800"
+            >
+              <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">{o.n}x</span>
+              <span className="text-sm font-bold tracking-tight tabular-nums text-neutral-900 dark:text-neutral-100">{BRL(o.value)}</span>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-[11px] text-neutral-400 dark:text-neutral-500">* Sobre o valor do lote, sem comissões ou taxas.</p>
+      </div>
+    ) : null;
+  // Sem os fatores da tabela, cai no que foi gravado (parcela única).
+  const fallbackRow =
+    options.length === 0 && simulation.installments && simulation.installment_value != null
+      ? [{ label: "Parcelas", value: `${simulation.installments}x de ${BRL(simulation.installment_value)}` }]
+      : [];
   return (
     <SimulationCard
       title={offer?.offer_description || simulation.product_name || "Parcelamento no cartão"}
@@ -45,8 +68,9 @@ export function CardSimulationCard({ simulation, onSimulateAgain, simulating, er
       offer={offer}
       rows={[
         { label: "Valor simulado", value: offer?.offer_value != null ? BRL(offer.offer_value) : null },
-        ...parcelaRows,
+        ...fallbackRow,
       ]}
+      extra={parcelasExtra}
       noValues={noOffer}
       onOpenDetail={onOpenDetail}
       onSimulateAgain={closed || expired || noOffer ? onSimulateAgain : undefined}

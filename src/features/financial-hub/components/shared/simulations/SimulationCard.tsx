@@ -14,6 +14,7 @@
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 26/12/2026: slot `extra` no painel de valor (grade de parcelas do cartão); logo do banco centralizado na vertical com o bloco título+valor; mais respiro antes do botão.
  * - 26/12/2026: status vira tag azul na foto (Pré-aprovado/Sem ofertas/Expirada/Encerrada); data na tag preta; expirada/encerrada mostra o valor do lote; logo do banco no topo direito (sem a linha Banco).
  * - 26/12/2026: expirada/encerrada mostra só o botão (sem valores nem status); "Sem ofertas" esconde só os valores; aviso de valor vira link sutil que abre o painel; selos EXPIRADA/ENCERRADA no feminino (Expirada em preto).
  * - 26/12/2026: sem vendedor/local (menos importante aqui); VALOR alinhado entre cards; botão no rodapé.
@@ -73,6 +74,8 @@ export interface SimulationCardProps {
   /** Logo do banco (financial_institution.logo_url), no canto superior direito do painel de valor. */
   bankLogoUrl?: string | null;
   bankName?: string | null;
+  /** Conteúdo extra no painel de valor, abaixo das linhas (ex.: grade de parcelas do cartão). Some na expirada/encerrada. */
+  extra?: ReactNode;
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -92,7 +95,7 @@ function PhotoBadge({ children, tone = "blue" }: { children: ReactNode; tone?: "
 }
 
 /** Card vertical de uma simulação, no padrão visual do card de ofertas. */
-export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error, onOpenDetail, noValues, bankLogoUrl, bankName }: SimulationCardProps) {
+export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error, onOpenDetail, noValues, bankLogoUrl, bankName, extra }: SimulationCardProps) {
   const created = formatDate(createdAt);
   const visibleRows = rows.filter((row) => row.value !== null && row.value !== undefined && row.value !== "");
   const hasOffer = Boolean(offer);
@@ -210,15 +213,8 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
             )}
           </div>
 
-          {/* Valor logo após os metadados (altura fixa): alinha o valor entre os cards. Logo do banco no canto superior direito. */}
-          <div className="relative pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
-            {/* Logo do banco: só quando mostra os valores da simulação (na expirada/encerrada não faz sentido). */}
-            {bankLogoUrl && !hideRows && (
-              <span className="absolute right-0 top-2 h-8 w-8 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
-                <img src={bankLogoUrl} alt={bankName || "Banco"} loading="lazy" className="h-full w-full object-cover" />
-              </span>
-            )}
-
+          {/* Valor logo após os metadados (altura fixa): alinha o valor entre os cards. Logo do banco centralizado com o bloco do valor. */}
+          <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
             {/* Expirada/encerrada: no lugar dos valores da simulação, mostra o valor do lote (como no card de ofertas). */}
             {hideRows && hasOffer && lotValue != null && (
               <div>
@@ -232,10 +228,20 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
 
             {!hideRows && visibleRows.length > 0 && (
               <div>
-                <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">{visibleRows[0].label}</div>
-                <div className="text-lg md:text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
-                  {visibleRows[0].value}
-                  {showMetric && <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 ml-1 uppercase">/{offerData.system_metric}</span>}
+                {/* Título + valor à esquerda; logo do banco centralizado na vertical à direita. */}
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">{visibleRows[0].label}</div>
+                    <div className="text-lg md:text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+                      {visibleRows[0].value}
+                      {showMetric && <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 ml-1 uppercase">/{offerData.system_metric}</span>}
+                    </div>
+                  </div>
+                  {bankLogoUrl && (
+                    <span className="h-8 w-8 shrink-0 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
+                      <img src={bankLogoUrl} alt={bankName || "Banco"} loading="lazy" className="h-full w-full object-cover" />
+                    </span>
+                  )}
                 </div>
                 {visibleRows.length > 1 && (
                   <dl className="mt-2 space-y-1 text-xs">
@@ -256,6 +262,9 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
               </div>
             )}
 
+            {/* Conteúdo extra (ex.: grade de parcelas do cartão). */}
+            {!hideRows && extra}
+
             {note && !hideRows && <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{note}</p>}
 
             {error && (
@@ -264,9 +273,9 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
 
           </div>
 
-          {/* Botão no rodapé do card (alinha entre os cards, como nas ofertas). */}
+          {/* Botão no rodapé do card, com respiro em relação aos valores (alinha entre os cards, como nas ofertas). */}
           {onSimulateAgain && (
-            <div className="mt-auto pt-1">
+            <div className="mt-auto pt-5">
               <Button
                 onClick={onSimulateAgain}
                 disabled={simulating}
