@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: carrossel de produtos com as ilustrações da home (card quadrado, nome embaixo, selecionado com borda); contador em pílula.
  * - 26/12/2026: cards e skeleton no padrão visual das ofertas (CardOfferV); carrossel de produtos fixo no
  * desktop (sticky, abaixo do header); skeleton-espelho por produto; abas com Badge azul (ativa) / cinza; sem título na página.
  * - 26/12/2026: criação.
@@ -24,7 +25,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
-import { Building2, Car, CarFront, CreditCard, Home, ShieldCheck, Truck, Tractor, type LucideIcon } from "lucide-react";
+import { CreditCard } from "lucide-react";
 import { Badge } from "@/design-system/sbx-design-system-9f1c03/components/ui/badge";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
@@ -62,18 +63,18 @@ export const Route = createLazyFileRoute("/produtos/simulacoes")({
   component: SimulationsPage,
 });
 
-/** Ícone do box de cada produto (product_types.id). */
-const PRODUCT_ICONS: Record<number, LucideIcon> = {
-  1: Building2,
-  2: Car,
-  3: Tractor,
-  4: Tractor,
-  5: Truck,
-  6: Home,
-  7: CarFront,
-  8: CreditCard,
-  9: ShieldCheck,
-  10: ShieldCheck,
+/** Ilustração do box de cada produto (as mesmas da home, em public/assets/home). */
+const PRODUCT_IMAGE: Record<number, string> = {
+  1: "financiamentoimoveis",
+  2: "financiamentoveiculos",
+  3: "financiamentoveiculos",
+  4: "financiamentoveiculos",
+  5: "financiamentoveiculos",
+  6: "carhomeequity",
+  7: "carhomeequity",
+  8: "cartao",
+  9: "seguros",
+  10: "seguros",
 };
 
 /** Card de cada produto com simulação (o seguro usa o card de ida ao parceiro). */
@@ -227,9 +228,9 @@ function SimulationsPage() {
 
   /** Carrossel de produtos (box azul: ícone, nome e quantidade). */
   const productBoxes = (
-    <div className="flex gap-2 overflow-x-auto px-4 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="flex gap-3 overflow-x-auto px-4 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {products.map((p) => {
-        const Icon = PRODUCT_ICONS[p.productId] ?? CreditCard;
+        const base = PRODUCT_IMAGE[p.productId];
         const active = selectedProduct?.productId === p.productId;
         return (
           <button
@@ -240,13 +241,28 @@ function SimulationsPage() {
               setTab(null);
             }}
             aria-pressed={active}
-            className={`flex shrink-0 items-center gap-2 px-3 py-2 text-xs font-semibold text-white rounded-none transition-opacity ${
-              active ? "bg-[#2246A7]" : "bg-[#2246A7]/60 hover:bg-[#2246A7]/80"
+            className={`relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
+              active ? "border-2 border-[#2246A7]" : "border border-neutral-200 hover:border-[#2246A7]/60 dark:border-neutral-700"
             }`}
           >
-            <Icon className="h-4 w-4" />
-            <span className="whitespace-nowrap">{p.name}</span>
-            <span className="min-w-6 bg-white/20 px-1.5 py-0.5 text-center tabular-nums">{p.total.toLocaleString("pt-BR")}</span>
+            <span className="absolute right-1.5 top-1.5 z-10 min-w-5 rounded-full fill-gradient px-1.5 py-0.5 text-center text-[10px] font-bold text-white tabular-nums">
+              {p.total.toLocaleString("pt-BR")}
+            </span>
+            <div className="flex h-20 w-full items-center justify-center p-2">
+              {base ? (
+                <img
+                  src={nightMode ? `/assets/home/${base}-dark-240.webp` : `/assets/home/${base}-240.webp`}
+                  alt=""
+                  loading="lazy"
+                  className="h-full w-auto object-contain"
+                />
+              ) : (
+                <CreditCard className="h-8 w-8 text-neutral-400" />
+              )}
+            </div>
+            <span className={`w-full px-2 pb-2 text-center text-xs font-semibold leading-tight ${active ? "text-[#2246A7] dark:text-neutral-100" : "text-neutral-700 dark:text-neutral-300"}`}>
+              {p.name}
+            </span>
           </button>
         );
       })}

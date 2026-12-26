@@ -14,13 +14,14 @@
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 26/12/2026: sem vendedor/local (menos importante aqui); VALOR alinhado entre cards; botão no rodapé.
  * - 26/12/2026: "Simulado em" vira tag azul sobre a foto (hora em fonte menor); sem foto, fica no corpo.
  * - 26/12/2026: refeito no padrão visual do card de ofertas (foto/carrossel, selos, modalidade, vendedor,
  *   local, painel de valor, botão igual). Antes era um card próprio fora do padrão.
  * - 26/12/2026: criação.
  */
 
-import { ArrowLeft, ArrowRight, ExternalLink, Loader2, MapPin } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Loader2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
@@ -114,11 +115,7 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
     .map((p) => p.link)
     .filter((l): l is string => !!l);
 
-  const city = offerData.location?.city || "";
-  const state = offerData.location?.state || "";
-  const locationDisplay = city.includes(" - ") ? city : [city, state].filter(Boolean).join(" - ");
   const offerDesc = offerData.offer_description || title || "Produto sem descrição";
-  const sellerName = offer?.seller?.trade_name;
 
   const formattedDate = formatEventDate(eventData.event_end_date);
   const offerCategory = getOfferCategory(offerData, eventData, formattedDate);
@@ -185,18 +182,6 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
                 {offerDesc}
               </h3>
             </div>
-
-            {(sellerName || locationDisplay) && (
-              <div className="space-y-1 mt-2">
-                {sellerName && <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate uppercase">{sellerName}</div>}
-                {locationDisplay && (
-                  <div className="flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
-                    <MapPin size={12} strokeWidth={1.5} className="shrink-0" />
-                    <span className="truncate">{locationDisplay}</span>
-                  </div>
-                )}
-              </div>
-            )}
 
             {/* Sem foto (ex.: seguro/crédito), a data vai aqui; com foto, ela fica no tag sobre a foto. */}
             {(!hasOffer || statusName) && (
