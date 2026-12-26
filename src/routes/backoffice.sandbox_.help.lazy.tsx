@@ -38,6 +38,8 @@
  *   Checklist de endereços, lista única de domínios (`_shared/allowed-domains.ts`), `VITE_SBX_ENVIRONMENT`, grupo Wallet Produtos e itens 2.2 a 2.4 e 5.1 (pacotes de terceiros) do roteiro.
  *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
  *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias; e-mail diário do Screening só pela tela Alertas, e inativar usuário inativa os alertas dele; alerta por resposta de parceiro (tela Resultados); relatório Funil; quem cadastrou e quem alterou (created_by e updated_by) em Usuários, Domínios, Alertas, Rotas e Screening (v103); filtro Período na lista e no Excel de Simulações, com o último dia inteiro (v108); filtro Situação de Simulações na lista inteira e nos cartões (v109); o mesmo em Consultas, com os cartões contando as linhas da lista (v113); de onde vêm os alertas do GitHub, no item 5.1 do roteiro (v117). Aba Testes automáticos: como rodar, roteiro por produto, contrato com a Superbid e como escrever um teste (v121).
+ *   Em 26/12/2026: aba RPCs do banco: catálogo das funções por grupo (`src/lib/sandbox-rpc-catalog.ts`), conferência com o
+ *   banco e o código atual lido pela `get_backoffice_rpc_catalog`.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -68,11 +70,14 @@ import {
   TriangleAlert,
   Filter,
   FlaskConical,
+  Braces,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { supabase } from "@/integrations/supabase/client";
+import { RPC_CATALOG, RPC_GROUPS, rpcComment, rpcsOfGroup, type RpcCatalogEntry, type RpcGroup } from "@/lib/sandbox-rpc-catalog";
 import { ALERT_GROUP_CODES, ALERT_GROUPS, ALERTS, alertsOfGroup, type AlertGroup } from "../../supabase/functions/_shared/alert-catalog";
 import {
   BANNER_UTM_MEDIUM,
@@ -321,6 +326,132 @@ function alertHelpItems(group: AlertGroup): HelpItem[] {
   }));
 }
 
+/** Função como o banco devolve em `get_backoffice_rpc_catalog` (aba RPCs do banco). */
+interface DbRpc {
+  name: string;
+  args: string;
+  returns: string;
+  security_definer: boolean;
+  executors: string[];
+  comment: string | null;
+  definition: string;
+}
+
+/** Leitura do banco para a aba RPCs: carregando, erro (código da RPC) ou as funções pelo nome. */
+type DbRpcState = { status: "loading" } | { status: "error"; error: string } | { status: "ready"; byName: Map<string, DbRpc> };
+
+/** Estado da leitura do banco, compartilhado pelos blocos da aba RPCs. */
+const DbRpcContext = createContext<DbRpcState>({ status: "loading" });
+
+/** Lê as funções do banco (só admin) uma vez, quando a aba RPCs abre. */
+function useDbRpcs(): DbRpcState {
+  const [state, setState] = useState<DbRpcState>({ status: "loading" });
+  useEffect(() => {
+    let alive = true;
+    supabase.rpc("get_backoffice_rpc_catalog" as never).then(({ data, error }) => {
+      if (!alive) return;
+      const result = data as { ok?: boolean; error?: string; functions?: DbRpc[] } | null;
+      if (error || !result?.ok) {
+        setState({ status: "error", error: result?.error ?? error?.message ?? "database_error" });
+        return;
+      }
+      setState({ status: "ready", byName: new Map((result.functions ?? []).map((fn) => [fn.name, fn])) });
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return state;
+}
+
+/** Código atual da função, lido do banco só quando a pessoa pede. No PDF, só o aviso. */
+function RpcCode({ name }: { name: string }) {
+  const printing = useContext(PrintContext);
+  const db = useContext(DbRpcContext);
+  const [open, setOpen] = useState(false);
+  if (printing) return null;
+  if (db.status === "loading") return <p className="mt-3 text-[11px] text-neutral-500 animate-pulse">Lendo o código no banco…</p>;
+  if (db.status === "error") return <p className="mt-3 text-[11px] text-red-700 dark:text-red-400">Não foi possível ler o código no banco: {db.error}</p>;
+  const fn = db.byName.get(name);
+  if (!fn) return <p className="mt-3 text-[11px] text-red-700 dark:text-red-400">Esta função não existe no banco.</p>;
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold text-[#2246A7] hover:opacity-70 bg-transparent border-none cursor-pointer p-0">
+        <Braces className="h-3 w-3" /> Ver código
+      </button>
+    );
+  }
+  return <CodeBlock title="Código atual no banco" code={fn.definition} />;
+}
+
+/** Uma função do catálogo como pergunta da Ajuda: para que serve, assinatura, quem executa e quem chama. */
+function rpcHelpItem(rpc: RpcCatalogEntry): HelpItem {
+  return {
+    q: rpc.name,
+    a: rpc.objective,
+    bullets: [
+      <><b>Parâmetros:</b> {rpc.args ? <Code>{rpc.args}</Code> : "nenhum"} <b>· Retorno:</b> <Code>{rpc.returns}</Code></>,
+      <><b>Quem executa:</b> {rpc.executors.length > 0 ? rpc.executors.map((role) => <Code key={role}>{role}</Code>).reduce<ReactNode[]>((acc, el, i) => (i ? [...acc, " ", el] : [el]), []) : "só postgres"}{rpc.securityDefiner ? <> · <Code>security definer</Code></> : null}</>,
+      <><b>Usada por:</b> {rpc.usedBy.length > 0 ? rpc.usedBy.map((file) => <Code key={file}>{file}</Code>).reduce<ReactNode[]>((acc, el, i) => (i ? [...acc, " ", el] : [el]), []) : "só outras funções do banco"}</>,
+    ],
+    extra: <RpcCode name={rpc.name} />,
+  };
+}
+
+/** Diferenças entre o catálogo e o banco: função sem entrada no catálogo, entrada sem função e comentário diferente. */
+function RpcCatalogCheck() {
+  const db = useContext(DbRpcContext);
+  if (db.status !== "ready") return null;
+  const missingInCatalog = [...db.byName.keys()].filter((name) => !RPC_CATALOG.some((rpc) => rpc.name === name));
+  const missingInDb = RPC_CATALOG.filter((rpc) => !db.byName.has(rpc.name)).map((rpc) => rpc.name);
+  const commentDiffers = RPC_CATALOG.filter((rpc) => db.byName.has(rpc.name) && db.byName.get(rpc.name)?.comment !== rpcComment(rpc)).map((rpc) => rpc.name);
+  if (missingInCatalog.length + missingInDb.length + commentDiffers.length === 0) {
+    return <p className="text-xs text-neutral-600 dark:text-neutral-400">Catálogo igual ao banco: {db.byName.size} funções, todas com o comentário do catálogo.</p>;
+  }
+  /** Uma linha da faixa de diferenças. */
+  const line = (label: string, names: string[]) =>
+    names.length > 0 ? <p><b>{label}:</b> {names.map((name) => <Code key={name}>{name}</Code>).reduce<ReactNode[]>((acc, el, i) => (i ? [...acc, " ", el] : [el]), [])}</p> : null;
+  return (
+    <div className="border border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-800 dark:text-red-300 space-y-1">
+      {line("No banco e fora do catálogo", missingInCatalog)}
+      {line("No catálogo e fora do banco", missingInDb)}
+      {line("Comentário no banco diferente do catálogo", commentDiffers)}
+    </div>
+  );
+}
+
+/** Descrição de cada grupo da aba RPCs. */
+const RPC_GROUP_DESCRIPTIONS: Record<RpcGroup, string> = {
+  Backoffice: "Telas do backoffice (cadastros, listas, relatórios e Sandbox). Checam o usuário e o escopo de parceiros e produtos.",
+  Screening: "Módulo /backoffice/screening e o motor da busca na Superbid (Edge Functions do Screening).",
+  Jornada: "Usadas pelas Edge Functions da jornada do cliente (db_edge_worker).",
+  "Segurança": "Quem é o usuário, perfis, mascaramento de dados pessoais, registro de acesso e limites de chamadas.",
+  Sistema: "Gatilhos das tabelas.",
+};
+
+/** Conteúdo da aba RPCs do banco: conferência com o banco e um bloco por grupo. */
+function RpcCatalogTab() {
+  const db = useDbRpcs();
+  return (
+    <DbRpcContext.Provider value={db}>
+      <HelpCard
+        title="Catálogo das RPCs"
+        description={<>Para que serve cada função do banco ({RPC_CATALOG.length} funções). O texto vem de <Code>src/lib/sandbox-rpc-catalog.ts</Code> e é o mesmo do <Code>comment on function</Code>; o código é lido na hora no banco.</>}
+        items={[
+          {
+            q: "Como manter",
+            a: <>Função nova ou alterada atualiza, na mesma entrega: a entrada em <Code>src/lib/sandbox-rpc-catalog.ts</Code>, o <Code>comment on function</Code> com o mesmo texto e o bloco [BANCO] no cabeçalho de quem usa (AGENTS.md, seção 7).</>,
+            extra: <div className="mt-3"><RpcCatalogCheck /></div>,
+          },
+        ]}
+      />
+      {RPC_GROUPS.map((group) => (
+        <HelpCard key={group} title={`${group} (${rpcsOfGroup(group).length})`} description={RPC_GROUP_DESCRIPTIONS[group]} items={rpcsOfGroup(group).map(rpcHelpItem)} />
+      ))}
+    </DbRpcContext.Provider>
+  );
+}
+
 // ============================================================================
 // ABAS
 // ============================================================================
@@ -331,6 +462,7 @@ const TABS = [
   { value: "superbid", label: "Como a Superbid chama a Wallet", icon: Link2 },
   { value: "new-environment", label: "Ambiente novo", icon: ServerCog },
   { value: "tests", label: "Testes automáticos", icon: FlaskConical },
+  { value: "rpcs", label: "RPCs do banco", icon: Braces },
   { value: "images", label: "Imagens (bucket logos)", icon: ImageIcon },
   { value: "integrations", label: "Integrações externas", icon: Plug },
   { value: "crons", label: "Crons (rotinas agendadas)", icon: Clock },
@@ -631,6 +763,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
   ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção), rótulos e meses dos gráficos, nome das logos dos bancos", <Code>backoffice-acesso-e-relatorios</Code>],
+  ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
 ];
@@ -2829,6 +2962,10 @@ $$);`} />,
                   },
                 ]}
               />
+            </HelpTab>
+
+            <HelpTab value="rpcs">
+              <RpcCatalogTab />
             </HelpTab>
 
             <HelpTab value="screening">

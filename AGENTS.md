@@ -391,6 +391,15 @@ Regras:
   - Tabela/coluna nova ou alterada: descrever colunas, índices, RLS/políticas e permissões no mesmo
     formato, com a migration.
 
+- **Catálogo das RPCs** (obrigatório): toda função do banco em `public` tem uma entrada em
+  `src/lib/sandbox-rpc-catalog.ts` (grupo Backoffice, Screening, Jornada, Segurança ou Sistema; para que serve;
+  parâmetros; retorno; quem executa; arquivos que chamam) e o `comment on function` com o mesmo texto
+  (`<grupo>: <objetivo>`). Função nova, alterada ou apagada: atualizar o catálogo e o comentário na mesma entrega
+  do SQL, além do bloco [BANCO] acima. A aba "RPCs do banco" da Ajuda do Sandbox mostra o catálogo, lê o código
+  atual no banco (`get_backoffice_rpc_catalog`, só admin) e avisa o que estiver diferente; o teste
+  `catalogo-rpcs.test.ts` confere o catálogo e os arquivos citados. O código das funções nunca entra no catálogo
+  (o arquivo vai para o site).
+
 - **Extensões** ficam no esquema `extensions`, nunca em `public` (migração de 23/11/2026:
   `pg_trgm`, `pg_net`). Funções usam `search_path` fixo (`public, pg_temp`).
 - **pg_cron + pg_net**: `processar-notificacoes-pendentes` (a cada minuto → `notification-dispatcher`)
