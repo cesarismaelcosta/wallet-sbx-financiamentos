@@ -72,7 +72,9 @@ export function ImoveisSimulationCard({
       rows={[]}
       extra={
         hasOfferFound && inst && instVal != null ? (
-          <>
+          <div className="flex flex-col gap-3">
+            {/* Bancos no topo: o selecionado maior e colorido; os demais menores e mais claros. */}
+            <BankCarousel banks={banks} selected={sel} onSelect={setSel} />
             <OfertaEncontrada
               installments={inst}
               installmentValue={instVal}
@@ -83,8 +85,7 @@ export function ImoveisSimulationCard({
               bankLogoUrl={bankLogo}
               bankName={bankName}
             />
-            <BankCarousel banks={banks} selected={sel} onSelect={setSel} />
-          </>
+          </div>
         ) : null
       }
       noValues={noOffer}

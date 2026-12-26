@@ -7,6 +7,7 @@
  * os desse banco. Nas aprovadas, a lista já vem só com os bancos aprovados.
  *
  * Histórico:
+ * - 26/12/2026: bancos no topo, sem rótulo; o selecionado maior e colorido, os demais menores e mais claros (cinza).
  * - 26/12/2026: criação.
  */
 
@@ -23,21 +24,20 @@ export function BankCarousel({
 }) {
   if (banks.length < 2) return null;
   return (
-    <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
-      <div className="mb-1.5 text-[10px] font-normal uppercase tracking-[0.12em] text-neutral-500 dark:text-neutral-400">
-        Bancos ({banks.length})
-      </div>
-      <div className="flex items-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {banks.map((b, i) => (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      {banks.map((b, i) => {
+        const active = i === selected;
+        return (
           <button
             key={b.consult_id}
             type="button"
             title={b.bank || "Banco"}
+            aria-pressed={active}
             onClick={() => onSelect(i)}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border transition-colors ${
-              i === selected
-                ? "border-2 border-[#2246A7] dark:border-[#64A1E7]"
-                : "border border-neutral-200 opacity-70 hover:opacity-100 dark:border-neutral-700"
+            className={`flex shrink-0 items-center justify-center overflow-hidden rounded-[8px] border transition-all ${
+              active
+                ? "h-11 w-11 border-2 border-[#2246A7] opacity-100 shadow-sm dark:border-[#64A1E7]"
+                : "h-8 w-8 border border-neutral-200 opacity-60 grayscale hover:opacity-100 hover:grayscale-0 dark:border-neutral-700"
             }`}
           >
             {b.logo ? (
@@ -53,8 +53,8 @@ export function BankCarousel({
               </span>
             )}
           </button>
-        ))}
-      </div>
+        );
+      })}
     </div>
   );
 }
