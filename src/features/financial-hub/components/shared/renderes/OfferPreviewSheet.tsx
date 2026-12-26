@@ -15,13 +15,16 @@
  * ou fora da faixa: sem o botão, como no card.
  * Os dados vêm da própria lista (sbx-offer-query já traz a descrição completa): não faz consulta nova.
  *
+ * Histórico:
+ * - 26/12/2026: bloco "Dados da oferta" com a categoria sozinha na 1ª linha e encerramento + evento na linha de baixo.
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Claude
  */
 
 import { useMemo, type ReactNode } from "react";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
-import { ArrowLeft, ArrowRight, ExternalLink, FileText, Info, Loader2, Lock, MapPin, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, FileText, Loader2, Lock, MapPin, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -172,11 +175,10 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
             </div>
           </div>
 
-          {/* Dados */}
-          <div className={blockClass}>
-            <h4 className={blockTitleClass}><Info className="h-3.5 w-3.5" /> Dados da oferta</h4>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {field("Categoria", [productType, subcategory].filter(Boolean).join(" · "))}
+          {/* Dados (sem box): categoria sozinha na 1ª linha (pode ser longa); encerramento e evento na linha de baixo. */}
+          <div className="space-y-3">
+            {field("Categoria", [productType, subcategory].filter(Boolean).join(" · "))}
+            <div className="grid grid-cols-2 gap-3">
               {field("Encerramento", formattedDate !== "—" ? formattedDate : null)}
               {field("Evento", eventDesc)}
             </div>
