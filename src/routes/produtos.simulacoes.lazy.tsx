@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: carrossel sobe/some aos poucos ao rolar (scroll-driven CSS, sem linha cinza, sem tremor), no desktop e no celular.
  * - 26/12/2026: carrossel rola junto com a página (sem sticky, não cobre as abas/cards); pílula cinza vira gradiente azul no hover da caixa (classe carousel-box/carousel-pill-idle).
  * - 26/12/2026: pílula da seção fica azul no hover (não selecionada).
  * - 26/12/2026: carrossel sempre visível (sticky, sem esconder ao rolar) — o esconde-ao-rolar sumia as seções; descrição do lote no painel (RPC e toOfferItem passam offer_detailed_description).
@@ -343,9 +344,9 @@ function SimulationsPage() {
       />
 
       <main className="max-w-7xl mx-auto px-4 pt-4 pb-8">
-        {/* Carrossel no topo do conteúdo: rola junto com a página (sobe e sai), sem cobrir as abas nem os cards. */}
+        {/* Carrossel no topo do conteúdo: rola junto com a página e sobe/some aos poucos (efeito do celular), sem cobrir as abas nem os cards. */}
         {sections.length > 0 && (
-          <div className="-mx-4 mb-2 border-b border-neutral-200 dark:border-neutral-800">
+          <div className="carousel-scroll-fade -mx-4 mb-2">
             <div className="mx-auto max-w-7xl">{productBoxes}</div>
           </div>
         )}
