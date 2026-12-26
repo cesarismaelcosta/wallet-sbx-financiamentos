@@ -212,8 +212,11 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
 
           {/* Valor logo após os metadados (altura fixa): alinha o valor entre os cards. Logo do banco no canto superior direito. */}
           <div className="relative pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
-            {bankLogoUrl && (
-              <img src={bankLogoUrl} alt={bankName || "Banco"} loading="lazy" className="absolute right-0 top-3 h-6 w-auto max-w-[40%] object-contain" />
+            {/* Logo do banco: só quando mostra os valores da simulação (na expirada/encerrada não faz sentido). */}
+            {bankLogoUrl && !hideRows && (
+              <span className="absolute right-0 top-2 h-8 w-8 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
+                <img src={bankLogoUrl} alt={bankName || "Banco"} loading="lazy" className="h-full w-full object-cover" />
+              </span>
             )}
 
             {/* Expirada/encerrada: no lugar dos valores da simulação, mostra o valor do lote (como no card de ofertas). */}
