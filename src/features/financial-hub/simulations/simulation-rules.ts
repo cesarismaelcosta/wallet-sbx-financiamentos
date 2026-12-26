@@ -50,6 +50,8 @@ export interface CustomerOffer {
 export interface SimulationRules {
   simulation_validity_days?: number | null;
   payment_factors_valid_from?: string | null;
+  /** Cartão: fator por nº de parcelas (parcela = valor do lote × fator). Ex.: { "1": 1.03, "18": 0.07 }. */
+  payment_factors?: Record<string, number> | null;
 }
 
 /** Uma simulação do cliente. */
