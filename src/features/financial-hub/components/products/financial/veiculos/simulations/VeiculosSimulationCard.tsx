@@ -34,9 +34,10 @@ export function VeiculosSimulationCard({ simulation, onSimulateAgain, simulating
         { label: "Entrada", value: simulation.down_payment_amount != null ? BRL(simulation.down_payment_amount) : null },
         { label: "Parcelas", value: simulation.installments && simulation.installment_value != null ? `${simulation.installments}x de ${BRL(simulation.installment_value)}` : null },
         { label: "CET", value: simulation.cet_rate != null ? formatPercent(simulation.cet_rate) : null },
-        { label: "Banco", value: simulation.financial_institution?.name },
       ]}
       noValues={noOffer}
+      bankLogoUrl={simulation.financial_institution?.logo_url}
+      bankName={simulation.financial_institution?.name}
       onOpenDetail={onOpenDetail}
       onSimulateAgain={closed || needsNewSimulation(simulation, now) || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}

@@ -29,9 +29,10 @@ export function AutoEquitySimulationCard({ simulation, onSimulateAgain, simulati
         { label: "Valor do crédito", value: simulation.financed_amount != null ? BRL(simulation.financed_amount) : null },
         { label: "Prazo", value: simulation.installments ? `${simulation.installments} meses` : null },
         { label: "Parcela", value: simulation.installment_value != null ? BRL(simulation.installment_value) : null },
-        { label: "Banco", value: simulation.financial_institution?.name },
       ]}
       noValues={noOffer}
+      bankLogoUrl={simulation.financial_institution?.logo_url}
+      bankName={simulation.financial_institution?.name}
       onSimulateAgain={expired || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}

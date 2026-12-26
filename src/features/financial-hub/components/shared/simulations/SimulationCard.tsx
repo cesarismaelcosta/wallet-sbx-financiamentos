@@ -14,6 +14,7 @@
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 26/12/2026: status vira tag azul na foto (Pré-aprovado/Sem ofertas/Expirada/Encerrada); data na tag preta; expirada/encerrada mostra o valor do lote; logo do banco no topo direito (sem a linha Banco).
  * - 26/12/2026: expirada/encerrada mostra só o botão (sem valores nem status); "Sem ofertas" esconde só os valores; aviso de valor vira link sutil que abre o painel; selos EXPIRADA/ENCERRADA no feminino (Expirada em preto).
  * - 26/12/2026: sem vendedor/local (menos importante aqui); VALOR alinhado entre cards; botão no rodapé.
  * - 26/12/2026: "Simulado em" vira tag azul sobre a foto (hora em fonte menor); sem foto, fica no corpo.
@@ -34,7 +35,7 @@ import {
   type CardOfferData,
   type CardEventData,
 } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
-import { formatDate } from "@/features/financial-hub/components/shared/formatters";
+import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
 import { offerValueChanged, type CustomerOffer } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Uma linha do card: rótulo e valor. Linha sem valor não aparece. A primeira vira o valor em destaque. */
@@ -69,6 +70,9 @@ export interface SimulationCardProps {
   onOpenDetail?: () => void;
   /** Esconde os valores da simulação (sem alterar o status): ex.: "Sem ofertas". Mostra só status + botão. */
   noValues?: boolean;
+  /** Logo do banco (financial_institution.logo_url), no canto superior direito do painel de valor. */
+  bankLogoUrl?: string | null;
+  bankName?: string | null;
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -88,13 +92,16 @@ function PhotoBadge({ children, tone = "blue" }: { children: ReactNode; tone?: "
 }
 
 /** Card vertical de uma simulação, no padrão visual do card de ofertas. */
-export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error, onOpenDetail, noValues }: SimulationCardProps) {
+export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error, onOpenDetail, noValues, bankLogoUrl, bankName }: SimulationCardProps) {
   const created = formatDate(createdAt);
   const visibleRows = rows.filter((row) => row.value !== null && row.value !== undefined && row.value !== "");
   const hasOffer = Boolean(offer);
-  // Expirada/encerrada: esconde valores E status (só o botão). "Sem ofertas" (noValues): esconde só os valores, mantém o status.
-  const hideStatus = Boolean(closed || expired);
+  // Expirada/encerrada esconde os valores da simulação (só o botão). "Sem ofertas" (noValues) esconde só os valores.
   const hideRows = Boolean(closed || expired || noValues);
+  // Status na tag azul da foto (chama atenção): Encerrada > Expirada > status da simulação. A data fica na tag preta.
+  const displayStatus = closed ? "Encerrada" : expired ? "Expirada" : statusName || null;
+  // Valor do lote (mostrado na expirada/encerrada, no lugar dos valores da simulação): o atual, senão o simulado.
+  const lotValue = offer?.offer_current_value ?? offer?.offer_value ?? null;
 
   // Dados do lote no formato do card de ofertas (mesmos helpers de modalidade, preço e link).
   const offerData: CardOfferData = {
@@ -149,14 +156,12 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
                 nextIcon={<ArrowRight size={16} strokeWidth={1.5} />}
                 buttonClassName="bg-neutral-900/40 hover:bg-neutral-900/60 backdrop-blur-sm text-white p-1.5 transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
               />
-              {(closed || expired) && (
-                <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1">
-                  {closed && <PhotoBadge>Encerrada</PhotoBadge>}
-                  {expired && <PhotoBadge tone="black">Expirada</PhotoBadge>}
-                </div>
+              {/* Status na tag azul (chama atenção): Pré-aprovado / Sem ofertas / Expirada / Encerrada */}
+              {displayStatus && (
+                <span className="absolute top-2 left-2 z-10"><PhotoBadge>{displayStatus}</PhotoBadge></span>
               )}
-              {/* Data da simulação como tag azul sobre a foto (hora em fonte menor) */}
-              <span className="absolute bottom-2 left-2 z-10 bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none">
+              {/* Data da simulação na tag preta (hora em fonte menor) */}
+              <span className="absolute bottom-2 left-2 z-10 bg-neutral-900 text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none">
                 Simulado em {created.d} <span className="text-[8px] opacity-90">{created.h}</span>
               </span>
             </div>
@@ -196,17 +201,32 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
               </h3>
             </div>
 
-            {/* Status: só publicada e não expirada (expirada/encerrada mostra só o botão). Sem foto (seguro/crédito): a data vai aqui. */}
-            {(!hasOffer || (statusName && !hideStatus)) && (
+            {/* Sem foto (seguro/crédito): a data e o status vão aqui (não há foto para as tags). */}
+            {!hasOffer && (
               <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums pt-1">
-                {!hasOffer && <span>Simulado em {created.d} <span className="text-[10px]">{created.h}</span></span>}
-                {statusName && !hideStatus && <span className="uppercase text-neutral-400 dark:text-neutral-500">{statusName}</span>}
+                <span>Simulado em {created.d} <span className="text-[10px]">{created.h}</span></span>
+                {displayStatus && <span className="uppercase text-neutral-400 dark:text-neutral-500">{displayStatus}</span>}
               </div>
             )}
           </div>
 
-          {/* Valor logo após os metadados (altura fixa): alinha o "VALOR SIMULADO" entre os cards. Expirada/encerrada: só o botão. */}
-          <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
+          {/* Valor logo após os metadados (altura fixa): alinha o valor entre os cards. Logo do banco no canto superior direito. */}
+          <div className="relative pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
+            {bankLogoUrl && (
+              <img src={bankLogoUrl} alt={bankName || "Banco"} loading="lazy" className="absolute right-0 top-3 h-6 w-auto max-w-[40%] object-contain" />
+            )}
+
+            {/* Expirada/encerrada: no lugar dos valores da simulação, mostra o valor do lote (como no card de ofertas). */}
+            {hideRows && hasOffer && lotValue != null && (
+              <div>
+                <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">Valor do lote</div>
+                <div className="text-lg md:text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+                  {BRL(lotValue)}
+                  {showMetric && <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 ml-1 uppercase">/{offerData.system_metric}</span>}
+                </div>
+              </div>
+            )}
+
             {!hideRows && visibleRows.length > 0 && (
               <div>
                 <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">{visibleRows[0].label}</div>

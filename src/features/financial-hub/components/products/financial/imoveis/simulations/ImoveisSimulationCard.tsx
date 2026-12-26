@@ -36,9 +36,10 @@ export function ImoveisSimulationCard({ simulation, onSimulateAgain, simulating,
         { label: "Tabela", value: simulation.amortization_type },
         { label: "1ª parcela", value: simulation.installment_value != null ? BRL(simulation.installment_value) : null },
         { label: "Última parcela", value: simulation.last_installment_value != null ? BRL(simulation.last_installment_value) : null },
-        { label: "Banco", value: simulation.financial_institution?.name },
       ]}
       noValues={noOffer}
+      bankLogoUrl={simulation.financial_institution?.logo_url}
+      bankName={simulation.financial_institution?.name}
       onOpenDetail={onOpenDetail}
       onSimulateAgain={closed || needsNewSimulation(simulation, now) || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}
