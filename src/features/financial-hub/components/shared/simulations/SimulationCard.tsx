@@ -87,6 +87,8 @@ export interface SimulationCardProps {
   extra?: ReactNode;
   /** Contato de WhatsApp do parceiro (integration_details). Com ele, nas válidas/expiradas aparece o botão. */
   whatsappContact?: string | null;
+  /** Esconde o sufixo de métrica (/UN, /PC) no valor em destaque. Usado no financiamento, cujo destaque é a parcela/mês. */
+  hideValueMetric?: boolean;
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -137,6 +139,7 @@ export function SimulationCard({
   bankName,
   extra,
   whatsappContact,
+  hideValueMetric,
 }: SimulationCardProps) {
   const created = formatDate(createdAt);
   const visibleRows = rows.filter(
@@ -296,7 +299,7 @@ export function SimulationCard({
                 </div>
                 <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
                   {visibleRows[0].value}
-                  {showMetric && (
+                  {showMetric && !hideValueMetric && (
                     <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500 dark:text-neutral-400">
                       /{offerData.system_metric}
                     </span>
