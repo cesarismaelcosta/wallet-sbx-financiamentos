@@ -9,6 +9,7 @@
  * horizontal. Não aparece em expirada/encerrada (o card base esconde o `extra` nesses casos).
  *
  * Histórico:
+ * - 26/12/2026: valor da parcela em destaque em azul (como as parcelas do cartão).
  * - 26/12/2026: criação (padrão do box do e-mail/passo de ofertas, centralizado).
  */
 
@@ -54,7 +55,7 @@ export function OfertaEncontrada({
         <span className="text-sm font-medium text-neutral-500 dark:text-neutral-400">
           {installments}x
         </span>
-        <span className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+        <span className="text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
           {BRL(installmentValue)}
         </span>
         <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400">
