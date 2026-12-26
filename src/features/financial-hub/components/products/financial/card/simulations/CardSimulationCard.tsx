@@ -83,13 +83,7 @@ export function CardSimulationCard({
       closed={closed}
       expired={expired}
       offer={offer}
-      rows={[
-        {
-          label: "Valor simulado",
-          value: offer?.offer_value != null ? BRL(offer.offer_value) : null,
-        },
-        ...fallbackRow,
-      ]}
+      rows={fallbackRow}
       extra={parcelasExtra}
       noValues={noOffer}
       valueAlign="left"

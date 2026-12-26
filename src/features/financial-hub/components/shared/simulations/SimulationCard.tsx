@@ -91,6 +91,8 @@ export interface SimulationCardProps {
   hideValueMetric?: boolean;
   /** Alinhamento da coluna de valores à direita: "center" (padrão) ou "left" (ex.: cartão). */
   valueAlign?: "center" | "left";
+  /** Conteúdo no meio do card para produtos sem lote (ex.: crédito): o que o cliente informou. */
+  middleInfo?: ReactNode;
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -143,6 +145,7 @@ export function SimulationCard({
   whatsappContact,
   hideValueMetric,
   valueAlign = "center",
+  middleInfo,
 }: SimulationCardProps) {
   const created = formatDate(createdAt);
   const visibleRows = rows.filter(
@@ -244,10 +247,12 @@ export function SimulationCard({
         )}
 
         <div className="mt-2 space-y-1">
+          {/* Lote · Oferta · Encerra numa linha só (como no card do screening). */}
           {hasOffer && (offer?.lot_number || offer?.offer_id) && (
             <div className="truncate text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-              {offer?.lot_number ? `Lote #${offer.lot_number} · ` : ""}
-              {offer?.offer_id ? `Oferta ${offer.offer_id}` : ""}
+              {offer?.lot_number ? `Lote #${offer.lot_number}` : ""}
+              {offer?.offer_id ? `${offer?.lot_number ? " · " : ""}Oferta ${offer.offer_id}` : ""}
+              {!isLeilao && formattedDate !== "—" ? ` · Encerra ${formattedDate}` : ""}
             </div>
           )}
           <h3
@@ -256,9 +261,14 @@ export function SimulationCard({
           >
             {offerDesc}
           </h3>
-          {/* Infos do lote (como no card do screening): local, vendedor, encerramento. */}
+          {/* Infos do lote (como no card do screening): categoria·subcategoria, local, vendedor, evento. */}
           {hasOffer && (
             <div className="space-y-0.5 pt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+              {(offer?.category || offer?.subcategory) && (
+                <div className="truncate">
+                  {[offer?.category, offer?.subcategory].filter(Boolean).join(" · ")}
+                </div>
+              )}
               {(offer?.location?.city || offer?.location?.state) && (
                 <div className="flex items-center gap-1">
                   <MapPin size={12} className="shrink-0" />
@@ -272,7 +282,9 @@ export function SimulationCard({
                   Vendedor: <span className="uppercase">{offer.seller.trade_name}</span>
                 </div>
               )}
-              {!isLeilao && formattedDate !== "—" && <div>Encerra {formattedDate}</div>}
+              {offer?.event_description && (
+                <div className="truncate">Evento: {offer.event_description}</div>
+              )}
             </div>
           )}
         </div>
@@ -290,6 +302,9 @@ export function SimulationCard({
             )}
           </div>
         )}
+
+        {/* Infos informadas pelo cliente (ex.: crédito — valor do imóvel/veículo, prazo), para preencher o meio. */}
+        {!hasOffer && middleInfo}
       </div>
 
       {/* DIREITA — valores e ações (embaixo no celular). Valor centralizado; logo do banco no canto. */}
