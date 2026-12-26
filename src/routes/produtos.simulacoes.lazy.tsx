@@ -310,7 +310,7 @@ function SimulationsPage() {
               setTab(null);
             }}
             aria-pressed={active}
-            className={`carousel-box group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors md:w-full ${
+            className={`carousel-box group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
               active ? "border-2 border-[#64A1E7]" : "border border-neutral-200 hover:border-[#64A1E7]/60 dark:border-neutral-700"
             }`}
           >

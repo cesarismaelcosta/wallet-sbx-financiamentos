@@ -45,26 +45,23 @@ export function CardSimulationCard({
           .sort((a, b) => Number(a[0]) - Number(b[0]))
           .map(([n, f]) => ({ n, value: lotValue * f }))
       : [];
-  // Grade resumida de parcelas, no estilo das caixinhas do step do cartão (cinza claro, 2 por linha).
+  // Grade de parcelas: 3 por linha, sem caixa cinza, só linhas finas separando colunas e linhas (sutil).
   const parcelasExtra =
     options.length > 0 ? (
       <div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-px overflow-hidden bg-neutral-200 dark:bg-neutral-800">
           {options.map((o) => (
-            <div
-              key={o.n}
-              className="flex items-baseline gap-1.5 rounded-none border border-neutral-200 bg-neutral-50 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-800"
-            >
-              <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+            <div key={o.n} className="bg-white px-2 py-2 text-center dark:bg-neutral-900">
+              <div className="text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
                 {o.n}x
-              </span>
-              <span className="text-sm font-bold tracking-tight tabular-nums text-neutral-900 dark:text-neutral-100">
+              </div>
+              <div className="text-xs font-bold tracking-tight tabular-nums text-neutral-900 dark:text-neutral-100">
                 {BRL(o.value)}
-              </span>
+              </div>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-neutral-400 dark:text-neutral-500">
+        <p className="mt-2 text-center text-[11px] text-neutral-400 dark:text-neutral-500">
           * Sobre o valor do lote, sem comissões ou taxas.
         </p>
       </div>
