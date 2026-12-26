@@ -58,23 +58,24 @@ export function CardSimulationCard({
         <div className="flex flex-1 flex-col">
           {parcelaRows.map((row, ri) => (
             <div key={ri} className="relative flex flex-1 items-stretch">
-              {/* Horizontal entre as fileiras: recuada nas laterais (não encosta nas pontas). */}
-              {ri > 0 && (
-                <div className="pointer-events-none absolute inset-x-6 top-0 border-t border-neutral-200 dark:border-neutral-800" />
-              )}
               {row.map((o, ci) => (
                 <div
                   key={o.n}
-                  className="relative flex flex-1 items-baseline justify-center gap-1.5 px-2 py-2"
+                  className="relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-hidden px-2 py-2 text-center"
                 >
+                  {/* Horizontal entre as fileiras: segmento recuado DENTRO da célula (folga nas laterais e no
+                      meio), então não encosta na vertical nem corre contínuo. */}
+                  {ri > 0 && (
+                    <div className="pointer-events-none absolute inset-x-4 top-0 border-t border-neutral-200 dark:border-neutral-800" />
+                  )}
                   {/* Vertical entre as colunas: recuada em cima/embaixo (não encosta na horizontal). */}
                   {ci > 0 && (
                     <div className="pointer-events-none absolute inset-y-3 left-0 border-l border-neutral-200 dark:border-neutral-800" />
                   )}
-                  <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400">
+                  <span className="text-[11px] font-normal text-neutral-500 dark:text-neutral-400">
                     {o.n}x
                   </span>
-                  <span className="text-lg font-bold tabular-nums text-neutral-900 dark:text-neutral-100">
+                  <span className="max-w-full truncate text-base font-bold tabular-nums text-[#2246A7] dark:text-[#64A1E7]">
                     {BRL(o.value)}
                   </span>
                 </div>
