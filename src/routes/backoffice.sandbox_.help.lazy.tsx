@@ -2986,7 +2986,7 @@ $$);`} />,
                       <><b>Cards:</b> um por produto, em <Code>products/&lt;tipo&gt;/&lt;produto&gt;/simulations/</Code>, sobre o card base <Code>shared/simulations/SimulationCard.tsx</Code>, no mesmo padrão visual do card de ofertas (<Code>CardOfferV</Code>): foto com carrossel e placeholder "Foto Indisponível", selos azuis sobre a foto, modalidade, vendedor, local, lote e painel de valor. Cada produto tem também seu skeleton-espelho (<Code>*SimulationCardSkeleton</Code>), como o <Code>CardOfferVSkeleton</Code>. Mostram o que foi gravado na simulação.</>,
                       <><b>Valor do lote mudou:</b> o card mostra &quot;Valor atual: R$ X em DD/MM/AAAA HH:MM. O valor pode mudar até o fim do evento.&quot;, só quando o valor atual é diferente do simulado.</>,
                       <><b>Simular novamente:</b> CONSULT no orquestrador com o produto e o lote, como o Simular da lista de ofertas; o orquestrador decide a rota. Aparece no financiamento expirado, no cartão com fatores novos, no crédito expirado e no seguro.</>,
-                      <><b>Home:</b> cada seção de produto ganha o botão Minhas simulações (azul degradê, com a quantidade de vigentes numa caixa branca), só com login e só com simulação vigente. No menu do avatar também há o item Minhas simulações (sempre, com login).</>,
+                      <><b>Home:</b> cada seção de produto ganha o botão Minhas simulações (contorno, com a quantidade de vigentes numa pílula com degradê), só com login e só com simulação vigente. No menu do avatar também há o item Minhas simulações (sempre, com login).</>,
                     ],
                   },
                   {
