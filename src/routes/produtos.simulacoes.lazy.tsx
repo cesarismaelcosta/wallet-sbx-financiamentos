@@ -322,12 +322,34 @@ function SimulationsPage() {
         {loadError ? (
           <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">{loadError}</p>
         ) : !data ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {(() => {
-              const SkeletonCard = (search.produto && SIMULATION_CARD_SKELETONS[Number(search.produto)]) || ImoveisSimulationCardSkeleton;
-              return [0, 1, 2, 3].map((i) => <SkeletonCard key={i} />);
-            })()}
-          </div>
+          <>
+            {/* Carrossel fantasma (acinzentado, como na home): a opção escolhida já com destaque, sem a quantidade. */}
+            <div className="-mx-4 mb-2 flex gap-3 overflow-hidden px-4 py-3 animate-pulse">
+              {[0, 1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className={`flex w-32 shrink-0 flex-col items-center gap-2 rounded-none bg-white p-3 dark:bg-neutral-900 ${i === 0 ? "border-2 border-[#64A1E7]" : "border border-neutral-200 dark:border-neutral-700"}`}
+                >
+                  <div className="h-14 w-16 bg-neutral-100 dark:bg-neutral-800" />
+                  <div className="h-3 w-16 bg-neutral-100 dark:bg-neutral-800" />
+                </div>
+              ))}
+            </div>
+
+            {/* Abas fantasma */}
+            <div className="mb-5 flex gap-5 border-b border-neutral-200 dark:border-neutral-800 animate-pulse">
+              <div className="mb-3 h-5 w-28 bg-neutral-100 dark:bg-neutral-800" />
+              <div className="mb-3 h-5 w-24 bg-neutral-100 dark:bg-neutral-800" />
+            </div>
+
+            {/* Cards fantasma */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {(() => {
+                const SkeletonCard = (search.produto && SIMULATION_CARD_SKELETONS[Number(search.produto)]) || ImoveisSimulationCardSkeleton;
+                return [0, 1, 2, 3].map((i) => <SkeletonCard key={i} />);
+              })()}
+            </div>
+          </>
         ) : sections.length === 0 ? (
           <div className="bg-neutral-50 dark:bg-neutral-900 p-12 text-center border border-neutral-200 dark:border-neutral-700 my-12">
             <p className="text-neutral-500 dark:text-neutral-400 text-sm">Você ainda não tem simulações.</p>
