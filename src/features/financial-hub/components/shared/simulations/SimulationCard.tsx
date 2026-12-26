@@ -157,7 +157,7 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
           </>
         )}
 
-        <div className="p-4 flex flex-col grow justify-between space-y-3">
+        <div className="p-4 flex flex-col grow space-y-3">
           <div className="space-y-3">
             {hasOffer && (
               <div className="flex items-center justify-between w-full">
@@ -207,7 +207,8 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
             )}
           </div>
 
-          <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 mt-auto space-y-3">
+          {/* Valor logo após os metadados (altura fixa): alinha o "VALOR SIMULADO" entre os cards. */}
+          <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
             {visibleRows.length > 0 && (
               <div>
                 <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">{visibleRows[0].label}</div>
@@ -240,7 +241,11 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
               <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-2 text-[11px] text-red-700 dark:text-red-300">{error}</p>
             )}
 
-            {onSimulateAgain && (
+          </div>
+
+          {/* Botão no rodapé do card (alinha entre os cards, como nas ofertas). */}
+          {onSimulateAgain && (
+            <div className="mt-auto pt-1">
               <Button
                 onClick={onSimulateAgain}
                 disabled={simulating}
@@ -259,8 +264,8 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
                   </>
                 )}
               </Button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
