@@ -52,6 +52,7 @@
  *    Na falha, o console mostra só o código do erro, nunca o `fallback_url` (leva o destino assinado).
  * 
  * Histórico:
+ * - 26/12/2026: item "Minhas simulações" no menu do avatar (leva a /produtos/simulacoes com a visita da URL).
  * - 25/12/2026: `as any` trocado por `as never`; comentário nas funções que não tinham e retirada da cópia do comentário
  *   de handleHeaderNavigation que estava em cima de waitForPageVisit (v120). Nada muda na tela.
  * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
@@ -66,7 +67,7 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { WalletLogo } from "@/components/brand/WalletLogo";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
-import { LogOut, AppWindow, Home, Sun, Moon, ArrowLeft, User, LayoutGrid } from "lucide-react";
+import { LogOut, AppWindow, Home, Sun, Moon, ArrowLeft, User, LayoutGrid, ClipboardList } from "lucide-react";
 import { callOrchestrator, callPublicSignin, callPublicVisit } from "@/features/financial-hub/core/services/gateway";
 import { HOME_ROUTE, SIGNIN_ROUTE, SUPERBID_SIGNUP_URL } from "@/config/routes";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
@@ -384,6 +385,24 @@ export function PanelHeader({
         className={menuItemClass}
       >
         <GradientIcon icon={Home} size={16} /> Início
+      </button>
+
+      {menuDivider}
+      <button
+        type="button"
+        onClick={() => {
+          close?.();
+          const current = new URLSearchParams(window.location.search);
+          const searchParams: Record<string, string> = {};
+          for (const key of ["visit_id", "visit_update_id"]) {
+            const value = current.get(key);
+            if (value) searchParams[key] = value;
+          }
+          navigate({ to: "/produtos/simulacoes" as never, search: searchParams as never });
+        }}
+        className={menuItemClass}
+      >
+        <GradientIcon icon={ClipboardList} size={16} /> Minhas simulações
       </button>
 
       {showBackofficeLink && (

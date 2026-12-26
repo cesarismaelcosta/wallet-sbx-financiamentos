@@ -23,7 +23,9 @@
  *   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
  * AS $$
  * -- simulations (entity_id = p_entity_id) + simulation_offers + product_types + partners + status_types +
- * -- financial_institutions; regras da rota (orchestrator_configs ativa do parceiro: PRODUCT pelo product_id vence
+ * -- financial_institutions; o lote ('offer') vem no mesmo formato do card de ofertas (CardOfferV): fotos, local,
+ * -- lote, modalidade (event: modality_id/desc), vendedor (trade_name), tipo e valor, + a situação (offer_available,
+ * -- offer_current_value, offer_checked_at); regras da rota (orchestrator_configs ativa do parceiro: PRODUCT pelo product_id vence
  * -- CATEGORY pelo category_id do lote): simulation_validity_days e payment_factors_valid_from.
  * -- partner_redirects: visit_updates com action_description = 'REDIRECT_PARTNER_PAGE', dono em visit_entities,
  * -- feitas na página da rota PRODUCT do produto (origin_url = page_url), com simulation_validity_days da rota.
@@ -33,6 +35,7 @@
  * GRANT EXECUTE ON FUNCTION public.get_customer_simulations(text) TO db_edge_worker;
  *
  * Histórico:
+ * - 26/12/2026: o lote da RPC passou a trazer os campos do card de ofertas (fotos, local, modalidade, vendedor).
  * - 26/12/2026: criação.
  */
 

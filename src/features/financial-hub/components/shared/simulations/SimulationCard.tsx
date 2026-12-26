@@ -2,24 +2,39 @@
  * @fileoverview SimulationCard — card vertical da tela Simulações do cliente (/produtos/simulacoes)
  * @path src/features/financial-hub/components/shared/simulations/SimulationCard.tsx
  *
- * Base visual dos cards de cada produto (`products/<tipo>/<produto>/simulations/`): foto do lote (se houver),
- * título, tags (status da simulação, "Encerrado", "Expirado"), linhas com os valores da simulação, o aviso de valor
- * alterado e o botão "Simular novamente". Cada produto escolhe as linhas; as regras vêm de
- * `simulations/simulation-rules.ts`. Tons neutros e cantos retos, como `CardOfferV` (que não muda por causa disto).
+ * Mesmo padrão visual do card de ofertas (`renderes/CardOfferV.tsx`), reaproveitando os helpers dele
+ * (`PhotoCarousel`, `ModalityTag`, `getOfferCategory`, `getSuperbidUrl`, `formatEventDate`): foto no topo com
+ * carrossel e placeholder "Foto Indisponível", selos azuis sobre a foto (Encerrado/Expirado), faixa de
+ * modalidade + link para o Superbid, linha "Lote # · Oferta", título em maiúscula, vendedor, local e o painel
+ * de valor. Os ajustes da simulação: "Simulado em", status, aviso de valor alterado e o botão "Simular
+ * novamente". Cada produto (`products/<tipo>/<produto>/simulations/`) escolhe as linhas; regras em
+ * `simulations/simulation-rules.ts`. Sem lote (seguro), o card não mostra foto nem bloco de oferta.
  *
  * Aviso de valor alterado (texto aprovado em 26/12/2026): "Valor atual: R$ X em DD/MM/AAAA HH:MM. O valor pode
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 26/12/2026: refeito no padrão visual do card de ofertas (foto/carrossel, selos, modalidade, vendedor,
+ *   local, painel de valor, botão igual). Antes era um card próprio fora do padrão.
  * - 26/12/2026: criação.
  */
 
-import { Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Loader2, MapPin } from "lucide-react";
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { PhotoCarousel } from "@/components/PhotoCarousel";
+import {
+  ModalityTag,
+  getOfferCategory,
+  getSuperbidUrl,
+  formatEventDate,
+  type CardOfferData,
+  type CardEventData,
+} from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
 import { offerValueChanged, type CustomerOffer } from "@/features/financial-hub/simulations/simulation-rules";
 
-/** Uma linha do card: rótulo e valor. Linha sem valor não aparece. */
+/** Uma linha do card: rótulo e valor. Linha sem valor não aparece. A primeira vira o valor em destaque. */
 export interface SimulationCardRow {
   label: string;
   value: ReactNode | null | undefined;
@@ -27,97 +42,219 @@ export interface SimulationCardRow {
 
 /** Propriedades do card base. */
 export interface SimulationCardProps {
+  /** Título de reserva (usado quando não há lote, ex.: seguro). Com lote, vale a descrição da oferta. */
   title: string;
-  /** Foto do lote (miniatura da Superbid). */
-  photo?: string | null;
   /** Data e hora da simulação ou da ida ao parceiro. */
   createdAt: string;
-  /** Status da simulação (`status_types`), mostrado como tag. */
+  /** Status da simulação (`status_types`). */
   statusName?: string | null;
-  /** Tag "Encerrado" (lote fora de negócio). */
+  /** Selo "Encerrado" (lote fora de negócio). */
   closed?: boolean;
-  /** Tag "Expirado" (passou a validade). */
+  /** Selo "Expirado" (passou a validade). */
   expired?: boolean;
   rows: SimulationCardRow[];
-  /** Lote da simulação, para o aviso de valor alterado. */
+  /** Lote da simulação (campos do card de ofertas + situação). Sem ele, card simples (seguro). */
   offer?: CustomerOffer | null;
   /** Texto curto acima do botão (ex.: tabela de fatores nova no cartão). */
   note?: string | null;
   /** Mostra "Simular novamente". */
   onSimulateAgain?: () => void;
   simulating?: boolean;
-  /** Erro da última tentativa, mostrado dentro do card (AGENTS.md §1 item 11). */
+  /** Erro da última tentativa, mostrado dentro do card. */
   error?: string | null;
 }
 
-/** Tag pequena do card. */
-function Tag({ children }: { children: ReactNode }) {
+/** Placeholder da foto, igual ao card de ofertas. */
+const PHOTO_UNAVAILABLE = (
+  <div className="absolute inset-0 flex items-center justify-center bg-neutral-100 text-xs font-bold uppercase tracking-wider text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+    Foto Indisponível
+  </div>
+);
+
+/** Selo azul sobre a foto (mesmo padrão dos selos do card de ofertas). */
+function PhotoBadge({ children }: { children: ReactNode }) {
   return (
-    <span className="inline-flex items-center border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-neutral-700 dark:text-neutral-300 rounded-none">
+    <span className="bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none">
       {children}
     </span>
   );
 }
 
-/** Card vertical de uma simulação. */
-export function SimulationCard({ title, photo, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error }: SimulationCardProps) {
+/** Card vertical de uma simulação, no padrão visual do card de ofertas. */
+export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error }: SimulationCardProps) {
   const created = formatDate(createdAt);
   const checked = formatDate(offer?.offer_checked_at);
   const visibleRows = rows.filter((row) => row.value !== null && row.value !== undefined && row.value !== "");
+  const hasOffer = Boolean(offer);
+
+  // Dados do lote no formato do card de ofertas (mesmos helpers de modalidade, preço e link).
+  const offerData: CardOfferData = {
+    offer_id: offer?.offer_id ?? undefined,
+    offer_description: offer?.offer_description ?? undefined,
+    offer_value: offer?.offer_value ?? undefined,
+    offer_type_id: offer?.offer_type_id ?? undefined,
+    is_shopping: offer?.is_shopping ?? undefined,
+    lot_number: offer?.lot_number ?? undefined,
+    price_formatted: offer?.price_formatted ?? undefined,
+    system_metric: offer?.system_metric ?? undefined,
+    photos: offer?.photos ?? undefined,
+    location: offer?.location ? { city: offer.location.city ?? undefined, state: offer.location.state ?? undefined } : undefined,
+    offer_status_sold: offer?.offer_status_sold ?? undefined,
+  };
+  const eventData: CardEventData = offer?.event
+    ? {
+        event_end_date: offer.event.event_end_date ?? undefined,
+        modality_id: offer.event.modality_id ?? undefined,
+        modality_desc: offer.event.modality_desc ?? undefined,
+      }
+    : {};
+  const sortedPhotos = [...(offer?.photos ?? [])]
+    .sort((a, b) => (a.highlight === b.highlight ? 0 : a.highlight ? -1 : 1))
+    .map((p) => p.link)
+    .filter((l): l is string => !!l);
+
+  const city = offerData.location?.city || "";
+  const state = offerData.location?.state || "";
+  const locationDisplay = city.includes(" - ") ? city : [city, state].filter(Boolean).join(" - ");
+  const offerDesc = offerData.offer_description || title || "Produto sem descrição";
+  const sellerName = offer?.seller?.trade_name;
+
+  const formattedDate = formatEventDate(eventData.event_end_date);
+  const offerCategory = getOfferCategory(offerData, eventData, formattedDate);
+  const isLeilao = offerCategory === "leilao_tradicional";
+  const isTomadaDePreco = offerCategory === "tomada_de_preco";
+  const showMetric = !isLeilao && !isTomadaDePreco && !!offerData.system_metric;
 
   return (
-    <article className="flex flex-col border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950 rounded-none shadow-xs">
-      {photo ? (
-        <img src={photo} alt="" loading="lazy" className="h-40 w-full object-cover bg-neutral-100 dark:bg-neutral-900" />
-      ) : null}
+    <div className="group flex flex-col justify-between rounded-none border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 overflow-hidden shadow-xs hover:shadow-md transition-shadow">
+      <div className="flex flex-col h-full">
+        {hasOffer && (
+          <>
+            <div className={`relative h-44 w-full overflow-hidden shrink-0 rounded-none ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"}`}>
+              <PhotoCarousel
+                photos={sortedPhotos}
+                alt={offerDesc}
+                noUpscale
+                emptyContent={PHOTO_UNAVAILABLE}
+                errorContent={PHOTO_UNAVAILABLE}
+                prevIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
+                nextIcon={<ArrowRight size={16} strokeWidth={1.5} />}
+                buttonClassName="bg-neutral-900/40 hover:bg-neutral-900/60 backdrop-blur-sm text-white p-1.5 transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
+              />
+              {(closed || expired) && (
+                <div className="absolute top-2 right-2 z-10 flex flex-col items-end gap-1">
+                  {closed && <PhotoBadge>Encerrado</PhotoBadge>}
+                  {expired && <PhotoBadge>Expirado</PhotoBadge>}
+                </div>
+              )}
+            </div>
+            <div className="h-px w-full bg-neutral-200 dark:bg-neutral-800" />
+          </>
+        )}
 
-      <div className="flex flex-1 flex-col gap-3 p-4">
-        <div className="flex flex-wrap gap-1.5">
-          {statusName ? <Tag>{statusName}</Tag> : null}
-          {closed ? <Tag>Encerrado</Tag> : null}
-          {expired ? <Tag>Expirado</Tag> : null}
-        </div>
-
-        <h3 className="text-sm font-semibold leading-snug text-neutral-900 dark:text-neutral-100 line-clamp-2">{title}</h3>
-        <p className="text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums">
-          Simulado em {created.d} {created.h}
-        </p>
-
-        {visibleRows.length > 0 && (
-          <dl className="space-y-1.5 border-t border-neutral-100 dark:border-neutral-800 pt-3 text-xs">
-            {visibleRows.map((row) => (
-              <div key={row.label} className="flex items-baseline justify-between gap-3">
-                <dt className="text-neutral-500 dark:text-neutral-400">{row.label}</dt>
-                <dd className="text-right font-medium text-neutral-900 dark:text-neutral-100 tabular-nums">{row.value}</dd>
+        <div className="p-4 flex flex-col grow justify-between space-y-3">
+          <div className="space-y-3">
+            {hasOffer && (
+              <div className="flex items-center justify-between w-full">
+                <ModalityTag category={offerCategory} formattedDate={formattedDate} />
+                <a
+                  href={getSuperbidUrl(offerData)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Ver oferta no Superbid"
+                  className="text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 transition-colors p-1 ml-auto"
+                >
+                  <ExternalLink size={18} strokeWidth={1.5} />
+                </a>
               </div>
-            ))}
-          </dl>
-        )}
+            )}
 
-        {offerValueChanged(offer) && offer?.offer_current_value != null && (
-          <p className="border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 p-2 text-[11px] leading-relaxed text-neutral-700 dark:text-neutral-300">
-            Valor atual: {BRL(offer.offer_current_value)} em {checked.d} {checked.h}. O valor pode mudar até o fim do evento.
-          </p>
-        )}
+            <div className="space-y-1">
+              {hasOffer && (offer?.lot_number || offer?.offer_id) && (
+                <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 truncate">
+                  {offer?.lot_number ? `Lote #${offer.lot_number} · ` : ""}
+                  {offer?.offer_id ? `Oferta ${offer.offer_id}` : ""}
+                </div>
+              )}
+              <h3 className="font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em]">
+                {offerDesc}
+              </h3>
+            </div>
 
-        {note ? <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{note}</p> : null}
+            {(sellerName || locationDisplay) && (
+              <div className="space-y-1 mt-2">
+                {sellerName && <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate uppercase">{sellerName}</div>}
+                {locationDisplay && (
+                  <div className="flex items-center gap-1 text-[11px] text-neutral-500 dark:text-neutral-400 truncate">
+                    <MapPin size={12} strokeWidth={1.5} className="shrink-0" />
+                    <span className="truncate">{locationDisplay}</span>
+                  </div>
+                )}
+              </div>
+            )}
 
-        {error ? (
-          <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-2 text-[11px] text-red-700 dark:text-red-300">{error}</p>
-        ) : null}
+            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums pt-1">
+              <span>Simulado em {created.d} {created.h}</span>
+              {statusName && <span className="uppercase text-neutral-400 dark:text-neutral-500">· {statusName}</span>}
+            </div>
+          </div>
 
-        {onSimulateAgain ? (
-          <button
-            type="button"
-            onClick={onSimulateAgain}
-            disabled={simulating}
-            className="mt-auto inline-flex h-10 w-full items-center justify-center gap-2 bg-[#2246A7] text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 rounded-none"
-          >
-            {simulating ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Simular novamente
-          </button>
-        ) : null}
+          <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 mt-auto space-y-3">
+            {visibleRows.length > 0 && (
+              <div>
+                <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">{visibleRows[0].label}</div>
+                <div className="text-lg md:text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+                  {visibleRows[0].value}
+                  {showMetric && <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 ml-1 uppercase">/{offerData.system_metric}</span>}
+                </div>
+                {visibleRows.length > 1 && (
+                  <dl className="mt-2 space-y-1 text-xs">
+                    {visibleRows.slice(1).map((row) => (
+                      <div key={row.label} className="flex items-baseline justify-between gap-3">
+                        <dt className="text-neutral-500 dark:text-neutral-400">{row.label}</dt>
+                        <dd className="text-right font-medium text-neutral-900 dark:text-neutral-100 tabular-nums">{row.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </div>
+            )}
+
+            {offerValueChanged(offer) && offer?.offer_current_value != null && (
+              <p className="border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 p-2 text-[11px] leading-relaxed text-neutral-700 dark:text-neutral-300">
+                Valor atual: {BRL(offer.offer_current_value)} em {checked.d} {checked.h}. O valor pode mudar até o fim do evento.
+              </p>
+            )}
+
+            {note && <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{note}</p>}
+
+            {error && (
+              <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-2 text-[11px] text-red-700 dark:text-red-300">{error}</p>
+            )}
+
+            {onSimulateAgain && (
+              <Button
+                onClick={onSimulateAgain}
+                disabled={simulating}
+                variant="outline"
+                className="group flex items-center justify-center gap-2 w-full rounded-none shadow-xs bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white font-medium text-[13px] h-11 cursor-pointer transition-all duration-300 ease-out"
+              >
+                {simulating ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Aguarde...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Simular novamente</span>
+                    <ArrowRight size={15} strokeWidth={1.5} className="transition-transform duration-300 group-hover:translate-x-1" />
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
+        </div>
       </div>
-    </article>
+    </div>
   );
 }

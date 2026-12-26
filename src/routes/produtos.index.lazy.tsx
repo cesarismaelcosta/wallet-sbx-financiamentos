@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 26/12/2026: botão "Minhas simulações" no azul degradê (cta-gradient), com a quantidade em caixa branca.
  * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  * - 26/12/2026: botão "Minhas simulações" em cada seção de produto, só com login e só com simulação vigente:
@@ -659,10 +660,10 @@ export function ProdutosHome() {
       <button
         type="button"
         onClick={openSimulations}
-        className={`${baseButtonClasses} border border-[#2246A7] text-[#2246A7] dark:text-neutral-100 dark:border-neutral-500 bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800`}
+        className={`${baseButtonClasses} cta-gradient border-0 text-white hover:text-white`}
       >
         <span className="font-jakarta tracking-tight text-center">Minhas simulações</span>
-        <span className="min-w-6 bg-[#2246A7] px-1.5 py-0.5 text-center text-[11px] font-semibold text-white tabular-nums">{total.toLocaleString("pt-BR")}</span>
+        <span className="min-w-6 bg-white px-1.5 py-0.5 text-center text-[11px] font-semibold text-[#2246A7] tabular-nums">{total.toLocaleString("pt-BR")}</span>
       </button>
     );
   };

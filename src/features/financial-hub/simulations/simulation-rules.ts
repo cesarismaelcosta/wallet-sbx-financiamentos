@@ -13,6 +13,7 @@
  * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
  *
  * Histórico:
+ * - 26/12/2026: CustomerOffer ganhou os campos do card de ofertas (fotos, local, lote, modalidade/evento, vendedor).
  * - 26/12/2026: criação.
  */
 
@@ -22,7 +23,7 @@ export type SimulationGroup = "financing" | "card" | "credit" | "insurance";
 /** Aba de uma simulação dentro do grupo. */
 export type SimulationTab = "published" | "closed" | "active" | "expired" | "all";
 
-/** Lote da simulação, como a `sbx-simulation-query` devolve. */
+/** Lote da simulação, como a `sbx-simulation-query` devolve. Mesmos campos do card de ofertas (CardOfferV). */
 export interface CustomerOffer {
   offer_id: string | null;
   offer_description: string | null;
@@ -30,9 +31,18 @@ export interface CustomerOffer {
   offer_current_value: number | null;
   offer_available: boolean | null;
   offer_checked_at: string | null;
-  event_description: string | null;
+  event_description?: string | null;
   event_end_date: string | null;
-  photo: string | null;
+  offer_type_id?: number | null;
+  is_shopping?: boolean | null;
+  lot_number?: string | number | null;
+  price_formatted?: string | null;
+  system_metric?: string | null;
+  offer_status_sold?: boolean | null;
+  location?: { city?: string | null; state?: string | null } | null;
+  photos?: { link?: string; highlight?: boolean }[] | null;
+  event?: { event_end_date?: string | null; modality_id?: number | null; modality_desc?: string | null } | null;
+  seller?: { trade_name?: string | null } | null;
 }
 
 /** Regras da rota que valem para a tela. */

@@ -39,7 +39,7 @@ function offer(overrides: Partial<CustomerOffer> = {}): CustomerOffer {
     offer_checked_at: null,
     event_description: null,
     event_end_date: null,
-    photo: null,
+    photos: null,
     ...overrides,
   };
 }

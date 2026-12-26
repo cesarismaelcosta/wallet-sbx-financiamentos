@@ -17,6 +17,8 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: cards e skeleton no padrão visual das ofertas (CardOfferV); carrossel de produtos fixo no
+ * desktop (sticky, abaixo do header); skeleton-espelho por produto; abas com Badge azul (ativa) / cinza; sem título na página.
  * - 26/12/2026: criação.
  */
 
@@ -48,6 +50,12 @@ import { CardSimulationCard } from "@/features/financial-hub/components/products
 import { HomeEquitySimulationCard } from "@/features/financial-hub/components/products/credit/home-equity/simulations/HomeEquitySimulationCard";
 import { AutoEquitySimulationCard } from "@/features/financial-hub/components/products/credit/auto-equity/simulations/AutoEquitySimulationCard";
 import { SeguroAutoSimulationCard } from "@/features/financial-hub/components/products/insurance/auto/simulations/SeguroAutoSimulationCard";
+import { ImoveisSimulationCardSkeleton } from "@/features/financial-hub/components/products/financial/imoveis/simulations/ImoveisSimulationCardSkeleton";
+import { VeiculosSimulationCardSkeleton } from "@/features/financial-hub/components/products/financial/veiculos/simulations/VeiculosSimulationCardSkeleton";
+import { CardSimulationCardSkeleton } from "@/features/financial-hub/components/products/financial/card/simulations/CardSimulationCardSkeleton";
+import { HomeEquitySimulationCardSkeleton } from "@/features/financial-hub/components/products/credit/home-equity/simulations/HomeEquitySimulationCardSkeleton";
+import { AutoEquitySimulationCardSkeleton } from "@/features/financial-hub/components/products/credit/auto-equity/simulations/AutoEquitySimulationCardSkeleton";
+import { SeguroAutoSimulationCardSkeleton } from "@/features/financial-hub/components/products/insurance/auto/simulations/SeguroAutoSimulationCardSkeleton";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 
 export const Route = createLazyFileRoute("/produtos/simulacoes")({
@@ -78,6 +86,20 @@ const SIMULATION_CARDS: Record<number, (props: ProductSimulationCardProps) => Re
   6: HomeEquitySimulationCard,
   7: AutoEquitySimulationCard,
   8: CardSimulationCard,
+};
+
+/** Skeleton-espelho de cada produto (mesma lógica do card real: um por produto). */
+const SIMULATION_CARD_SKELETONS: Record<number, () => ReactElement> = {
+  1: ImoveisSimulationCardSkeleton,
+  2: VeiculosSimulationCardSkeleton,
+  3: VeiculosSimulationCardSkeleton,
+  4: VeiculosSimulationCardSkeleton,
+  5: VeiculosSimulationCardSkeleton,
+  6: HomeEquitySimulationCardSkeleton,
+  7: AutoEquitySimulationCardSkeleton,
+  8: CardSimulationCardSkeleton,
+  9: SeguroAutoSimulationCardSkeleton,
+  10: SeguroAutoSimulationCardSkeleton,
 };
 
 /** Erro de uma tentativa de "Simular novamente", mostrado dentro do card. */
@@ -232,7 +254,7 @@ function SimulationsPage() {
   );
 
   return (
-    <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 pb-20 rounded-none transition-colors">
+    <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 pb-20 md:pt-16 rounded-none transition-colors">
       <PanelHeader
         showNav={false}
         showAuth={true}
@@ -252,18 +274,22 @@ function SimulationsPage() {
         </div>
       )}
 
-      <main className="max-w-7xl mx-auto px-4 pt-[124px] md:pt-[80px] pb-8">
-        <h1 className="text-lg font-bold mb-3">Minhas simulações</h1>
+      {/* Desktop: carrossel fixo abaixo do header (h-16); os cards passam por baixo ao rolar */}
+      {products.length > 0 && (
+        <div className="hidden md:block sticky top-16 z-30 bg-white dark:bg-neutral-950 border-b border-neutral-200 dark:border-neutral-800">
+          <div className="max-w-7xl mx-auto">{productBoxes}</div>
+        </div>
+      )}
 
-        {products.length > 0 && <div className="hidden md:block -mx-4 mb-4">{productBoxes}</div>}
-
+      <main className="max-w-7xl mx-auto px-4 pt-[124px] md:pt-6 pb-8">
         {loadError ? (
           <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">{loadError}</p>
         ) : !data ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 animate-pulse">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-72 bg-neutral-100 dark:bg-neutral-900" />
-            ))}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {(() => {
+              const SkeletonCard = (productId && SIMULATION_CARD_SKELETONS[productId]) || ImoveisSimulationCardSkeleton;
+              return [0, 1, 2, 3].map((i) => <SkeletonCard key={i} />);
+            })()}
           </div>
         ) : products.length === 0 ? (
           <div className="bg-neutral-50 dark:bg-neutral-900 p-12 text-center border border-neutral-200 dark:border-neutral-700 my-12">
@@ -287,7 +313,7 @@ function SimulationsPage() {
                   }`}
                 >
                   <span>{t.label}</span>
-                  <Badge variant="default" className="min-w-6 justify-center px-2 text-[10px]">
+                  <Badge variant={currentTab === t.key ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
                     {(tabCounts[t.key] ?? 0).toLocaleString("pt-BR")}
                   </Badge>
                 </button>

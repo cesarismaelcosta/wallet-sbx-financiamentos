@@ -1099,7 +1099,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_customer_simulations",
     group: "Jornada",
-    objective: "Simulações do cliente (/produtos/simulacoes) — simulações do usuário da sessão (entity_id) com produto, parceiro, status, banco, valores, lote e regras da rota (simulation_validity_days, payment_factors_valid_from), e as idas ao site do parceiro. Só db_edge_worker (sbx-simulation-query).",
+    objective: "Simulações do cliente (/produtos/simulacoes) — simulações do usuário da sessão (entity_id) com produto, parceiro, status, banco, valores, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor) e regras da rota (simulation_validity_days, payment_factors_valid_from), e as idas ao site do parceiro. Só db_edge_worker (sbx-simulation-query).",
     args: "p_entity_id text",
     returns: "jsonb",
     executors: ["db_edge_worker"],

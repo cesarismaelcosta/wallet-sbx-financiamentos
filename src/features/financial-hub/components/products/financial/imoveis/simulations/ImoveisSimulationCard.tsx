@@ -6,6 +6,7 @@
  * Mostra só o que foi gravado na simulação (AGENTS.md §6).
  *
  * Histórico:
+ * - 26/12/2026: card base no padrão das ofertas; sem a prop photo (o lote já vem no mesmo formato do card de ofertas).
  * - 26/12/2026: criação.
  */
 
@@ -22,7 +23,6 @@ export function ImoveisSimulationCard({ simulation, onSimulateAgain, simulating,
   return (
     <SimulationCard
       title={offer?.offer_description || simulation.product_name || "financiamento imobiliário"}
-      photo={offer?.photo}
       createdAt={simulation.created_at}
       statusName={simulation.status_name}
       closed={closed}
