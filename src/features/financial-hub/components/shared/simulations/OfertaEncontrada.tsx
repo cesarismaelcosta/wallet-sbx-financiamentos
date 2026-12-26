@@ -69,9 +69,8 @@ export function OfertaEncontrada({
           </span>
         </div>
       )}
-      <div className="my-3 border-t border-neutral-200 dark:border-neutral-800" />
-      {/* Duas colunas separadas por uma linha fina (como o box do e-mail). */}
-      <div className="grid grid-cols-2 divide-x divide-neutral-200 dark:divide-neutral-800">
+      {/* Linha horizontal + duas colunas com a vertical encostando nela (como a grade do cartão). */}
+      <div className="mt-2 grid grid-cols-2 divide-x divide-neutral-200 border-t border-neutral-200 pt-2 dark:divide-neutral-800 dark:border-neutral-800">
         <div className="px-3">
           <div className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
             Valor financiado

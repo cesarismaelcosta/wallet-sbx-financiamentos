@@ -92,6 +92,7 @@ export function CardSimulationCard({
       ]}
       extra={parcelasExtra}
       noValues={noOffer}
+      valueAlign="left"
       whatsappContact={simulation.whatsapp}
       onOpenDetail={onOpenDetail}
       onSimulateAgain={!closed ? onSimulateAgain : undefined}

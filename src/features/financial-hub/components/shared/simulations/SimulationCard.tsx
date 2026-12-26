@@ -89,6 +89,8 @@ export interface SimulationCardProps {
   whatsappContact?: string | null;
   /** Esconde o sufixo de métrica (/UN, /PC) no valor em destaque. Usado no financiamento, cujo destaque é a parcela/mês. */
   hideValueMetric?: boolean;
+  /** Alinhamento da coluna de valores à direita: "center" (padrão) ou "left" (ex.: cartão). */
+  valueAlign?: "center" | "left";
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -140,6 +142,7 @@ export function SimulationCard({
   extra,
   whatsappContact,
   hideValueMetric,
+  valueAlign = "center",
 }: SimulationCardProps) {
   const created = formatDate(createdAt);
   const visibleRows = rows.filter(
@@ -192,7 +195,7 @@ export function SimulationCard({
   const showMetric = !isLeilao && !isTomadaDePreco && !!offerData.system_metric;
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-[248px] md:flex-row">
+    <article className="group flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-[224px] md:flex-row">
       {/* FOTO — topo no celular, esquerda no desktop */}
       {hasOffer && (
         <div
@@ -290,7 +293,9 @@ export function SimulationCard({
       </div>
 
       {/* DIREITA — valores e ações (embaixo no celular). Valor centralizado; logo do banco no canto. */}
-      <div className="relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 text-center dark:border-neutral-800 md:w-[300px] md:border-l md:border-t-0">
+      <div
+        className={`relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[300px] md:border-l md:border-t-0 ${valueAlign === "left" ? "text-left" : "text-center"}`}
+      >
         {bankLogoUrl && (
           <span className="absolute right-4 top-4 h-8 w-8 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
             <img
@@ -378,7 +383,7 @@ export function SimulationCard({
                 onClick={onSimulateAgain}
                 disabled={simulating}
                 variant="outline"
-                className="group flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-all duration-300 ease-out hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
+                className="group flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-all duration-300 ease-out hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
               >
                 {simulating ? (
                   <>
@@ -403,7 +408,7 @@ export function SimulationCard({
                 href={whatsappUrl(whatsappContact, offerDesc)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
               >
                 <MessageCircle size={16} strokeWidth={1.5} />
                 Continuar pelo WhatsApp
