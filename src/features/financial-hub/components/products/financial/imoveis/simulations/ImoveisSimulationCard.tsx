@@ -48,8 +48,6 @@ export function ImoveisSimulationCard({
   const instVal = bank?.installment_value ?? simulation.installment_value;
   const lastVal = bank?.last_installment_value ?? simulation.last_installment_value;
   const rate = bank?.taxa_mensal ?? simulation.cet_rate;
-  const bankLogo = bank?.logo ?? simulation.financial_institution?.logo_url;
-  const bankName = bank?.bank ?? simulation.financial_institution?.name;
   const financed =
     bank?.financed_amount ??
     simulation.financed_amount ??
@@ -82,8 +80,6 @@ export function ImoveisSimulationCard({
               lastInstallment={isSac ? lastVal : null}
               financed={financed}
               rate={rate}
-              bankLogoUrl={bankLogo}
-              bankName={bankName}
             />
           </div>
         ) : null
