@@ -14,6 +14,7 @@
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 26/12/2026: "Simulado em" vira tag azul sobre a foto (hora em fonte menor); sem foto, fica no corpo.
  * - 26/12/2026: refeito no padrão visual do card de ofertas (foto/carrossel, selos, modalidade, vendedor,
  *   local, painel de valor, botão igual). Antes era um card próprio fora do padrão.
  * - 26/12/2026: criação.
@@ -147,6 +148,10 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
                   {expired && <PhotoBadge>Expirado</PhotoBadge>}
                 </div>
               )}
+              {/* Data da simulação como tag azul sobre a foto (hora em fonte menor) */}
+              <span className="absolute bottom-2 left-2 z-10 bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none">
+                Simulado em {created.d} <span className="text-[8px] opacity-90">{created.h}</span>
+              </span>
             </div>
             <div className="h-px w-full bg-neutral-200 dark:bg-neutral-800" />
           </>
@@ -193,10 +198,13 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums pt-1">
-              <span>Simulado em {created.d} {created.h}</span>
-              {statusName && <span className="uppercase text-neutral-400 dark:text-neutral-500">· {statusName}</span>}
-            </div>
+            {/* Sem foto (ex.: seguro/crédito), a data vai aqui; com foto, ela fica no tag sobre a foto. */}
+            {(!hasOffer || statusName) && (
+              <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums pt-1">
+                {!hasOffer && <span>Simulado em {created.d} <span className="text-[10px]">{created.h}</span></span>}
+                {statusName && <span className="uppercase text-neutral-400 dark:text-neutral-500">{statusName}</span>}
+              </div>
+            )}
           </div>
 
           <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 mt-auto space-y-3">
