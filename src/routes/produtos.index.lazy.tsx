@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 26/12/2026: rótulos dos botões dos produtos sem a palavra "Ver" (ex.: "Carros financiados").
  * - 26/12/2026: botão "Minhas simulações" com contorno neutro (igual ao botão do card de simulação); quantidade numa pílula cinza.
  * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
@@ -1085,7 +1086,7 @@ export function ProdutosHome() {
                       </div>
                     </div>
                     <div className="pt-2 flex flex-col md:flex-row gap-4">
-                      {renderButton("Ver ofertas parceladas", "cartao")}
+                      {renderButton("Ofertas parceladas", "cartao")}
                       {renderSimulationsButton([8])}
                     </div>
                   </div>
@@ -1200,8 +1201,8 @@ export function ProdutosHome() {
                       </div>
                     </div>
                     <div className="flex flex-col md:flex-row gap-4 w-full max-w-2xl mt-6">
-                      {renderButton("Ver carros financiados", "carros")}
-                      {renderButton("Ver caminhões financiados", "caminhoes")}
+                      {renderButton("Carros financiados", "carros")}
+                      {renderButton("Caminhões financiados", "caminhoes")}
                       {renderSimulationsButton([2, 5])}
                     </div>
                   </div>
@@ -1291,7 +1292,7 @@ export function ProdutosHome() {
                       Imóveis com valores abaixo do mercado, com 35 anos para pagar. Buscamos as melhores
                       condições nos principais bancos do país.
                     </p>
-                    <div className="pt-2 flex flex-col md:flex-row gap-4">{renderButton("Ver imóveis financiados", "imoveis")}{renderSimulationsButton([1])}</div>
+                    <div className="pt-2 flex flex-col md:flex-row gap-4">{renderButton("Imóveis financiados", "imoveis")}{renderSimulationsButton([1])}</div>
                   </div>
                   {showDesktopArt && (
                     <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
@@ -1471,7 +1472,7 @@ export function ProdutosHome() {
                       Você é lojista? Aproveite nossa linha de crédito exclusiva para a compra de veículos na nossa
                       plataforma com pagamento em até 90 dias.
                     </p>
-                    <div className="pt-2">{renderButton("Ver condições", "floorPlan")}</div>
+                    <div className="pt-2">{renderButton("Condições", "floorPlan")}</div>
                   </div>
                   {showDesktopArt && (
                     <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
