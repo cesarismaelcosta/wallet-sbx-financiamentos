@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: carrossel rola junto com a página (sem sticky, não cobre as abas/cards); pílula cinza vira gradiente azul no hover da caixa (classe carousel-box/carousel-pill-idle).
  * - 26/12/2026: pílula da seção fica azul no hover (não selecionada).
  * - 26/12/2026: carrossel sempre visível (sticky, sem esconder ao rolar) — o esconde-ao-rolar sumia as seções; descrição do lote no painel (RPC e toOfferItem passam offer_detailed_description).
  * - 26/12/2026: carrossel sticky (não muda a altura da página) corrige o tremor ao rolar; lote encerrado também mostra Simular novamente.
@@ -303,11 +304,11 @@ function SimulationsPage() {
               setTab(null);
             }}
             aria-pressed={active}
-            className={`group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
+            className={`carousel-box group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
               active ? "border-2 border-[#64A1E7]" : "border border-neutral-200 hover:border-[#64A1E7]/60 dark:border-neutral-700"
             }`}
           >
-            <span className={`absolute right-1.5 top-1.5 z-10 min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums transition-colors ${active ? "fill-gradient text-white" : "bg-neutral-200 text-neutral-600 group-hover/box:text-white group-hover/box:[background-image:var(--gradient-accent)] dark:bg-neutral-700 dark:text-neutral-300"}`}>
+            <span className={`absolute right-1.5 top-1.5 z-10 min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums transition-colors ${active ? "fill-gradient text-white" : "carousel-pill-idle bg-neutral-200 text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300"}`}>
               {sec.total.toLocaleString("pt-BR")}
             </span>
             <div className="flex h-20 w-full items-center justify-center p-3">
@@ -342,9 +343,9 @@ function SimulationsPage() {
       />
 
       <main className="max-w-7xl mx-auto px-4 pt-4 pb-8">
-        {/* Carrossel sticky que colapsa ao rolar (desktop e celular): sobe devagar ao descer, cards passam por baixo. Sticky não muda a altura da página, então não treme. */}
+        {/* Carrossel no topo do conteúdo: rola junto com a página (sobe e sai), sem cobrir as abas nem os cards. */}
         {sections.length > 0 && (
-          <div className="sticky top-16 z-30 -mx-4 mb-2 bg-white/80 backdrop-blur-md dark:bg-neutral-950/80">
+          <div className="-mx-4 mb-2 border-b border-neutral-200 dark:border-neutral-800">
             <div className="mx-auto max-w-7xl">{productBoxes}</div>
           </div>
         )}

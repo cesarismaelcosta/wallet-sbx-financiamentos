@@ -6,6 +6,7 @@
  * Mostra só o que foi gravado na simulação (AGENTS.md §6).
  *
  * Histórico:
+ * - 26/12/2026: Encerrada só mostra (sem botão); Expirada pede Simular novamente.
  * - 26/12/2026: card base no padrão das ofertas; sem a prop photo (o lote já vem no mesmo formato do card de ofertas).
  * - 26/12/2026: criação.
  */
@@ -41,7 +42,7 @@ export function ImoveisSimulationCard({ simulation, onSimulateAgain, simulating,
       bankLogoUrl={simulation.financial_institution?.logo_url}
       bankName={simulation.financial_institution?.name}
       onOpenDetail={onOpenDetail}
-      onSimulateAgain={closed || needsNewSimulation(simulation, now) || noOffer ? onSimulateAgain : undefined}
+      onSimulateAgain={needsNewSimulation(simulation, now) || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}
     />

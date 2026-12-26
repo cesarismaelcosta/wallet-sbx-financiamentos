@@ -13,6 +13,7 @@
  * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
  *
  * Histórico:
+ * - 26/12/2026: expiradas viram aba própria (Expiradas) em cartão e financiamento; tabOf prioriza Encerrada > Expirada > Publicada.
  * - 26/12/2026: CustomerOffer ganhou os campos do card de ofertas (fotos, local, lote, modalidade/evento, vendedor).
  * - 26/12/2026: criação.
  */
@@ -108,10 +109,12 @@ const GROUP_BY_PRODUCT: Record<number, SimulationGroup> = {
 export const TABS_BY_GROUP: Record<SimulationGroup, { key: SimulationTab; label: string }[]> = {
   financing: [
     { key: "published", label: "Publicadas" },
+    { key: "expired", label: "Expiradas" },
     { key: "closed", label: "Encerradas" },
   ],
   card: [
     { key: "published", label: "Publicadas" },
+    { key: "expired", label: "Expiradas" },
     { key: "closed", label: "Encerradas" },
   ],
   credit: [
@@ -150,7 +153,10 @@ export function tabOf(simulation: CustomerSimulation, now: Date = new Date()): S
     return isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now) ? "expired" : "active";
   }
   if (group === "insurance") return "all";
-  return simulation.offer?.offer_available === false ? "closed" : "published";
+  // Encerrada (lote fora de negócio) tem prioridade; depois expirada (pede nova simulação); senão publicada.
+  if (simulation.offer?.offer_available === false) return "closed";
+  if (needsNewSimulation(simulation, now)) return "expired";
+  return "published";
 }
 
 /** A simulação pede "Simular novamente": expirou (financiamento) ou os fatores mudaram (cartão). */

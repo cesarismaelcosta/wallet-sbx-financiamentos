@@ -8,6 +8,7 @@
  * os valores e pede "Simular novamente".
  *
  * Histórico:
+ * - 26/12/2026: Encerrada só mostra (sem botão); Expirada pede Simular novamente.
  * - 26/12/2026: parcelas em grade de caixinhas (estilo do step, cinza claro, 2 por linha) via prop `extra`; valores = valor do lote × fator da tabela vigente (rules.payment_factors).
  * - 26/12/2026: cartão com fatores desatualizados vira Expirada (selo na foto + só o botão), em vez do texto "tabela mudou".
  * - 26/12/2026: sem o status (status_name) no card: no cartão é sempre "COM OFERTAS", não informa nada.
@@ -73,7 +74,7 @@ export function CardSimulationCard({ simulation, onSimulateAgain, simulating, er
       extra={parcelasExtra}
       noValues={noOffer}
       onOpenDetail={onOpenDetail}
-      onSimulateAgain={closed || expired || noOffer ? onSimulateAgain : undefined}
+      onSimulateAgain={expired || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}
     />

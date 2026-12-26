@@ -466,6 +466,12 @@
     stroke: currentColor;
   }
 
+  /* Carrossel de seções (Simulações): a pílula cinza vira gradiente azul ao passar o mouse na caixa. */
+  .carousel-box:hover .carousel-pill-idle {
+    background-image: var(--gradient-accent);
+    color: #ffffff;
+  }
+
   .tab-gradient-active[data-state="active"] {
     position: relative;
   }
