@@ -18,7 +18,7 @@ import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { isFactorTableOutdated } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Card de uma simulação de parcelamento no cartão. */
-export function CardSimulationCard({ simulation, onSimulateAgain, simulating, error }: ProductSimulationCardProps) {
+export function CardSimulationCard({ simulation, onSimulateAgain, simulating, error, onOpenDetail }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
   const outdated = isFactorTableOutdated(simulation.created_at, simulation.rules?.payment_factors_valid_from);
@@ -36,6 +36,7 @@ export function CardSimulationCard({ simulation, onSimulateAgain, simulating, er
         },
       ]}
       note={!closed && outdated ? "A tabela de parcelas mudou. Simule de novo para ver as parcelas atuais." : null}
+      onOpenDetail={onOpenDetail}
       onSimulateAgain={!closed && outdated ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}

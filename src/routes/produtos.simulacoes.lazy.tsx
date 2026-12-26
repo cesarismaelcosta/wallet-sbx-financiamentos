@@ -4,8 +4,8 @@
  *
  * Lista as simulações do cliente da sessão sbX, por produto:
  * - Topo: carrossel de produtos logo abaixo do header (box azul com ícone, nome e a quantidade num retângulo).
- *   Só aparecem os produtos que o cliente tem. No celular fica preso abaixo da logo e sobe quando ela some ao rolar
- *   (`html[data-mobile-logo=hidden]`), como a barra de filtros de produtos.ofertas.
+ *   Só aparecem as seções que o cliente tem. O carrossel fica no fluxo da página (desktop e celular) e sobe junto
+ *   ao rolar, liberando espaço para os cards.
  * - Abas do grupo do produto (desenho da tela Bancos: nome + Badge com a quantidade): Financiamento e Cartão =
  *   Publicadas · Encerradas; Crédito = Em andamento · Expirados; Seguro = idas ao parceiro.
  * - Um card por produto, em `products/<tipo>/<produto>/simulations/`.
@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: carrossel no fluxo da página (sobe ao rolar); clicar na foto/título de uma publicada abre o painel lateral das ofertas (OfferPreviewSheet).
  * - 26/12/2026: carrossel por seção (como a /produtos: Cartão, Veículos, Imóveis, Empréstimos, Seguros), ilustrações da home, borda azul clara na selecionada e pílula cinza nas outras.
  * - 26/12/2026: cards e skeleton no padrão visual das ofertas (CardOfferV); carrossel de produtos fixo no
  * desktop (sticky, abaixo do header); skeleton-espelho por produto; abas com Badge azul (ativa) / cinza; sem título na página.
@@ -39,10 +40,13 @@ import {
   groupOf,
   tabOf,
   TABS_BY_GROUP,
+  type CustomerOffer,
   type CustomerSimulation,
   type PartnerRedirect,
   type SimulationTab,
 } from "@/features/financial-hub/simulations/simulation-rules";
+import { OfferPreviewSheet } from "@/features/financial-hub/components/shared/renderes/OfferPreviewSheet";
+import type { CardOfferItem } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { VeiculosSimulationCard } from "@/features/financial-hub/components/products/financial/veiculos/simulations/VeiculosSimulationCard";
 import { ImoveisSimulationCard } from "@/features/financial-hub/components/products/financial/imoveis/simulations/ImoveisSimulationCard";
 import { CardSimulationCard } from "@/features/financial-hub/components/products/financial/card/simulations/CardSimulationCard";
@@ -75,6 +79,28 @@ const SECTIONS: { key: number; name: string; products: number[]; image: string }
 
 /** Seção que contém um produto (para abrir pela URL `?produto=<id>`). */
 const sectionOfProduct = (productId: number) => SECTIONS.find((sec) => sec.products.includes(productId)) ?? null;
+
+/** Monta o lote da simulação no formato do card de ofertas, para abrir o mesmo painel lateral (`OfferPreviewSheet`). */
+const toOfferItem = (offer: CustomerOffer): CardOfferItem => ({
+  offer: {
+    offer_id: offer.offer_id ?? undefined,
+    offer_description: offer.offer_description ?? undefined,
+    offer_value: offer.offer_value ?? undefined,
+    offer_type_id: offer.offer_type_id ?? undefined,
+    is_shopping: offer.is_shopping ?? undefined,
+    lot_number: offer.lot_number ?? undefined,
+    price_formatted: offer.price_formatted ?? undefined,
+    system_metric: offer.system_metric ?? undefined,
+    photos: offer.photos ?? undefined,
+    location: offer.location ? { city: offer.location.city ?? undefined, state: offer.location.state ?? undefined } : undefined,
+    offer_status_sold: offer.offer_status_sold ?? undefined,
+  },
+  event: offer.event
+    ? { event_end_date: offer.event.event_end_date ?? undefined, modality_id: offer.event.modality_id ?? undefined, modality_desc: offer.event.modality_desc ?? undefined }
+    : {},
+  seller: { trade_name: offer.seller?.trade_name ?? undefined },
+  is_simulated: true,
+});
 
 /** Card de cada produto com simulação (o seguro usa o card de ida ao parceiro). */
 const SIMULATION_CARDS: Record<number, (props: ProductSimulationCardProps) => ReactElement> = {
@@ -119,6 +145,7 @@ function SimulationsPage() {
   const [tab, setTab] = useState<SimulationTab | null>(null);
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
   const [errorId, setErrorId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ item: CardOfferItem; simulation: CustomerSimulation } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -207,9 +234,10 @@ function SimulationsPage() {
     [navigate, search.visit_id, search.visit_update_id],
   );
 
-  /** Card de uma simulação do produto aberto. */
+  /** Card de uma simulação da seção aberta. Publicada (lote ainda em negócio): a foto/título abrem o painel. */
   const renderSimulation = (simulation: CustomerSimulation) => {
     const Card = SIMULATION_CARDS[simulation.product_id] ?? VeiculosSimulationCard;
+    const published = !!simulation.offer && simulation.offer.offer_available !== false;
     return (
       <Card
         key={simulation.id}
@@ -217,6 +245,7 @@ function SimulationsPage() {
         simulating={simulatingId === simulation.id}
         error={errorId === simulation.id ? SIMULATE_ERROR : null}
         onSimulateAgain={() => handleSimulateAgain(simulation.id, simulation.product_id, simulation.offer?.offer_id ?? null)}
+        onOpenDetail={published && simulation.offer ? () => setDetail({ item: toOfferItem(simulation.offer!), simulation }) : undefined}
       />
     );
   };
@@ -273,7 +302,7 @@ function SimulationsPage() {
   );
 
   return (
-    <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 pb-20 md:pt-16 rounded-none transition-colors">
+    <div className="min-h-screen overflow-x-hidden bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 pt-16 pb-20 rounded-none transition-colors">
       <PanelHeader
         showNav={false}
         showAuth={true}
@@ -286,21 +315,10 @@ function SimulationsPage() {
         backTo={HOME_ROUTE}
       />
 
-      {/* Celular: carrossel preso abaixo da logo (60px); quando a logo some ao rolar, cola no alto */}
-      {sections.length > 0 && (
-        <div className="md:hidden fixed top-[60px] [html[data-mobile-logo=hidden]_&]:top-0 transition-[top] duration-300 left-0 w-full bg-white dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-700 shadow-xs z-40">
-          {productBoxes}
-        </div>
-      )}
+      <main className="max-w-7xl mx-auto px-4 pt-4 pb-8">
+        {/* Carrossel no fluxo da página (desktop e celular): sobe junto ao rolar, liberando espaço para os cards. */}
+        {sections.length > 0 && <div className="-mx-4 mb-2">{productBoxes}</div>}
 
-      {/* Desktop: carrossel fixo abaixo do header (h-16); os cards passam por baixo ao rolar */}
-      {sections.length > 0 && (
-        <div className="hidden md:block sticky top-16 z-30 bg-white/70 dark:bg-neutral-950/70 backdrop-blur-md">
-          <div className="max-w-7xl mx-auto">{productBoxes}</div>
-        </div>
-      )}
-
-      <main className="max-w-7xl mx-auto px-4 pt-[124px] md:pt-6 pb-8">
         {loadError ? (
           <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">{loadError}</p>
         ) : !data ? (
@@ -349,6 +367,21 @@ function SimulationsPage() {
           </>
         )}
       </main>
+
+      {/* Painel lateral do lote (mesmo das ofertas), aberto ao clicar na foto/título de uma publicada. */}
+      <OfferPreviewSheet
+        item={detail?.item ?? null}
+        idx={-1}
+        isCartao={detail?.simulation.product_id === 8}
+        loading={detail ? simulatingId === detail.simulation.id : false}
+        disabled={simulatingId !== null}
+        hasError={detail ? errorId === detail.simulation.id : false}
+        onSimulate={() => {
+          if (detail) handleSimulateAgain(detail.simulation.id, detail.simulation.product_id, detail.simulation.offer?.offer_id ?? null);
+        }}
+        onClose={() => setDetail(null)}
+        requiresLogin={false}
+      />
     </div>
   );
 }

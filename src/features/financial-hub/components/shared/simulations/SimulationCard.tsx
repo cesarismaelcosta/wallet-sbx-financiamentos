@@ -64,6 +64,8 @@ export interface SimulationCardProps {
   simulating?: boolean;
   /** Erro da última tentativa, mostrado dentro do card. */
   error?: string | null;
+  /** Abre o painel lateral do lote (foto e título viram clicáveis). Só nas publicadas, com lote. */
+  onOpenDetail?: () => void;
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -83,7 +85,7 @@ function PhotoBadge({ children }: { children: ReactNode }) {
 }
 
 /** Card vertical de uma simulação, no padrão visual do card de ofertas. */
-export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error }: SimulationCardProps) {
+export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error, onOpenDetail }: SimulationCardProps) {
   const created = formatDate(createdAt);
   const checked = formatDate(offer?.offer_checked_at);
   const visibleRows = rows.filter((row) => row.value !== null && row.value !== undefined && row.value !== "");
@@ -128,7 +130,10 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
       <div className="flex flex-col h-full">
         {hasOffer && (
           <>
-            <div className={`relative h-44 w-full overflow-hidden shrink-0 rounded-none ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"}`}>
+            <div
+              onClick={onOpenDetail}
+              className={`relative h-44 w-full overflow-hidden shrink-0 rounded-none ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"} ${onOpenDetail ? "cursor-pointer" : ""}`}
+            >
               <PhotoCarousel
                 photos={sortedPhotos}
                 alt={offerDesc}
@@ -178,7 +183,10 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
                   {offer?.offer_id ? `Oferta ${offer.offer_id}` : ""}
                 </div>
               )}
-              <h3 className="font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em]">
+              <h3
+                onClick={onOpenDetail}
+                className={`font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em] ${onOpenDetail ? "cursor-pointer hover:underline" : ""}`}
+              >
                 {offerDesc}
               </h3>
             </div>

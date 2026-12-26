@@ -16,7 +16,7 @@ import { BRL, formatPercent } from "@/features/financial-hub/components/shared/f
 import { isExpired, needsNewSimulation } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Card de uma simulação de financiamento imobiliário. */
-export function ImoveisSimulationCard({ simulation, onSimulateAgain, simulating, error, now = new Date() }: ProductSimulationCardProps) {
+export function ImoveisSimulationCard({ simulation, onSimulateAgain, simulating, error, onOpenDetail, now = new Date() }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
   const expired = !closed && isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
@@ -37,6 +37,7 @@ export function ImoveisSimulationCard({ simulation, onSimulateAgain, simulating,
         { label: "Última parcela", value: simulation.last_installment_value != null ? BRL(simulation.last_installment_value) : null },
         { label: "Banco", value: simulation.financial_institution?.name },
       ]}
+      onOpenDetail={onOpenDetail}
       onSimulateAgain={!closed && needsNewSimulation(simulation, now) ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}

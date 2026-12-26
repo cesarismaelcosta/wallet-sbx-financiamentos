@@ -16,7 +16,7 @@ import { BRL, formatPercent } from "@/features/financial-hub/components/shared/f
 import { isExpired, needsNewSimulation } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Card de uma simulação de financiamento de veículo. */
-export function VeiculosSimulationCard({ simulation, onSimulateAgain, simulating, error, now = new Date() }: ProductSimulationCardProps) {
+export function VeiculosSimulationCard({ simulation, onSimulateAgain, simulating, error, onOpenDetail, now = new Date() }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
   const expired = !closed && isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
@@ -35,6 +35,7 @@ export function VeiculosSimulationCard({ simulation, onSimulateAgain, simulating
         { label: "CET", value: simulation.cet_rate != null ? formatPercent(simulation.cet_rate) : null },
         { label: "Banco", value: simulation.financial_institution?.name },
       ]}
+      onOpenDetail={onOpenDetail}
       onSimulateAgain={!closed && needsNewSimulation(simulation, now) ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}
