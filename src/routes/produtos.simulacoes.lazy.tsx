@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: carrossel sempre visível (sticky, sem esconder ao rolar) — o esconde-ao-rolar sumia as seções; descrição do lote no painel (RPC e toOfferItem passam offer_detailed_description).
  * - 26/12/2026: carrossel sticky (não muda a altura da página) corrige o tremor ao rolar; lote encerrado também mostra Simular novamente.
  * - 26/12/2026: paginação no desktop (24 por página, padrão das ofertas); o painel lateral mostra o valor atual do lote (valor novo + data/hora).
  * - 26/12/2026: carrossel fixo que colapsa ao rolar (sobe devagar, cards alinham no header); imagens dos não selecionados em cinza, cor no hover; skeleton do carrossel com os 4 boxes iguais.
@@ -90,6 +91,7 @@ const toOfferItem = (offer: CustomerOffer): CardOfferItem => ({
   offer: {
     offer_id: offer.offer_id ?? undefined,
     offer_description: offer.offer_description ?? undefined,
+    offer_detailed_description: offer.offer_detailed_description ?? undefined,
     offer_value: offer.offer_value ?? undefined,
     offer_type_id: offer.offer_type_id ?? undefined,
     is_shopping: offer.is_shopping ?? undefined,
@@ -152,7 +154,6 @@ function SimulationsPage() {
   const [errorId, setErrorId] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ item: CardOfferItem; simulation: CustomerSimulation } | null>(null);
   // Carrossel que esconde ao rolar (como a barra do celular): sticky que sobe (translate) ao descer e volta ao subir.
-  const [barHidden, setBarHidden] = useState(false);
   // Paginação no desktop (mesmo padrão das ofertas: 24 por página); no celular mostra tudo.
   const [page, setPage] = useState(1);
   const [isDesktop, setIsDesktop] = useState(true);
@@ -179,25 +180,6 @@ function SimulationsPage() {
         data.partner_redirects.filter((r) => sec.products.includes(r.product_id)).length,
     })).filter((sec) => sec.total > 0);
   }, [data]);
-
-  // Carrossel que colapsa ao rolar (como a barra do celular): esconde ao descer, volta ao subir; perto do topo fica sempre visível.
-  // É sticky (não muda a altura da página): translada ao esconder — sem o loop que fazia a página tremer.
-  useEffect(() => {
-    let lastY = window.scrollY;
-    const onScroll = () => {
-      const y = window.scrollY;
-      if (y <= 80) {
-        setBarHidden(false);
-        lastY = y;
-        return;
-      }
-      if (Math.abs(y - lastY) < 8) return;
-      setBarHidden(y > lastY);
-      lastY = y;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
 
   // Seção aberta: a da URL, se o cliente tiver; senão a primeira
   const selectedSection = sections.find((sec) => sec.key === sectionKey) ?? sections[0] ?? null;
@@ -361,7 +343,7 @@ function SimulationsPage() {
       <main className="max-w-7xl mx-auto px-4 pt-4 pb-8">
         {/* Carrossel sticky que colapsa ao rolar (desktop e celular): sobe devagar ao descer, cards passam por baixo. Sticky não muda a altura da página, então não treme. */}
         {sections.length > 0 && (
-          <div className={`sticky top-16 z-30 -mx-4 mb-2 bg-white/80 backdrop-blur-md transition-transform duration-300 dark:bg-neutral-950/80 ${barHidden ? "pointer-events-none -translate-y-[calc(100%+4rem)] opacity-0" : "translate-y-0 opacity-100"}`}>
+          <div className="sticky top-16 z-30 -mx-4 mb-2 bg-white/80 backdrop-blur-md dark:bg-neutral-950/80">
             <div className="mx-auto max-w-7xl">{productBoxes}</div>
           </div>
         )}

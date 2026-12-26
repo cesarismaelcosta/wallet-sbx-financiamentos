@@ -27,6 +27,7 @@ export type SimulationTab = "published" | "closed" | "active" | "expired" | "all
 export interface CustomerOffer {
   offer_id: string | null;
   offer_description: string | null;
+  offer_detailed_description?: string | null;
   offer_value: number | null;
   offer_current_value: number | null;
   offer_available: boolean | null;
