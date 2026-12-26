@@ -3,6 +3,8 @@
  * @path supabase/functions/sbx-auth/index.ts
  *
  * Histórico:
+ * - 26/12/2026: TEMPORÁRIO (só DEV): Superbid em manutenção, login sem validação com entity_id fixo
+ *   lido de visit_entities, para testar a tela Simulações. Bloco isolado, remover antes do zip de homologação.
  * - 25/12/2026: lint sem erro: explicação nos dois `catch` que ignoram o erro (v124). Nada muda no funcionamento.
  *
  * @version 3.7.0 (refaz a ação pedida antes do login)
@@ -158,6 +160,34 @@ serve(
         }
       }
 
+      // ╔════════════════════════════════════════════════════════════════════╗
+      // ║ TEMPORÁRIO (26/12/2026, só DEV) — Superbid em manutenção              ║
+      // ║ Enquanto a Superbid (produção e stage) está fora, o login não valida  ║
+      // ║ credenciais nem chama a Superbid: usa um entity_id fixo e monta o      ║
+      // ║ cadastro a partir da última visita dele no banco (visit_entities).    ║
+      // ║ Serve só para testar a tela Simulações com dados reais.               ║
+      // ║ NUNCA vai no zip para homologação: remover este if, o `else {` e o `}` ║
+      // ║ que o fecha, e voltar `userId`/`userProfile` abaixo para `const`.      ║
+      // ╚════════════════════════════════════════════════════════════════════╝
+      const SUPERBID_EM_MANUTENCAO = true;
+      let userId: string;
+      let userProfile: BFFUserProfile;
+
+      if (SUPERBID_EM_MANUTENCAO) {
+        const ENTITY_FIXO = "1847919"; // cadastro com simulações para a tela
+        const [row] = await sql`
+          SELECT entity_details
+            FROM public.visit_entities
+           WHERE entity_id = ${ENTITY_FIXO}
+           ORDER BY created_at DESC
+           LIMIT 1`;
+        if (!row?.entity_details) {
+          throw new Error(JSON.stringify({ code: "PROVIDER_ERROR", message: "Superbid em manutenção e sem cadastro no banco para o teste.", action: "show_banner_error", status: 503 }));
+        }
+        userId = ENTITY_FIXO;
+        userProfile = row.entity_details as BFFUserProfile;
+        debugLog(`[sbx-auth] TEMPORÁRIO: Superbid em manutenção, login sem validação com entity fixo ${ENTITY_FIXO}.`);
+      } else {
       // =======================================================================
       // FASE 2: INTEGRAÇÃO UPSTREAM (Handshake OAuth2 Oficial)
       // =======================================================================
@@ -223,7 +253,7 @@ serve(
       // FASE 3: HIDRATAÇÃO DO PERFIL (/me) - Fetch Nativo Estável
       // =======================================================================
       const sbxData = JSON.parse(rawResponse);
-      const userId = String(sbxData.userId || "");
+      userId = String(sbxData.userId || "");
       const sbxAccessToken = sbxData.access_token;
 
       if (!userId || !sbxAccessToken) {
@@ -255,7 +285,7 @@ serve(
       const rawBirthDate = isJuridica ? account?.companyRepresentative?.dateOfBirth : account?.birthDate;
       const formattedBirthDate = rawBirthDate ? String(rawBirthDate).split("T")[0] : "";
 
-      const userProfile: BFFUserProfile = {
+      userProfile = {
         entity_id: userId,
         entity_type: account?.type || "F",
         name: account?.basicInfo?.fullName || "N/A",
@@ -279,6 +309,7 @@ serve(
         } : null,
         metadata: { processedAt: new Date().toISOString(), originIp: "proxy-stateless" },
       };
+      } // fim do else do TEMPORÁRIO (remover junto com o bloco acima)
 
       // =======================================================================
       // FASE 5: EMISSÃO DO JWT INTERNO STATELESS
@@ -287,8 +318,8 @@ serve(
       // O tempo de expiração é omitido e assumirá o default definido no jwt.ts.
       // backofficeAccess: login cadastrado em usuário ativo do backoffice (só mostra o link no avatar).
       const tokenData = await generateSessionToken(
-        "production", // TEMPORÁRIO (26/12/2026, só DEV): força produção no token para testar a tela Simulações com login de stage. Tirar antes do zip para homologação.
-        userId, 
+        environment,
+        userId,
         userProfile.name, 
         userProfile.login,
         undefined,
