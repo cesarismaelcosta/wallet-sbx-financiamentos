@@ -18,11 +18,7 @@
 import { SimulationCard } from "@/features/financial-hub/components/shared/simulations/SimulationCard";
 import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
-import { BRL } from "@/features/financial-hub/components/shared/formatters";
-import {
-  isExpired,
-  needsNewSimulation,
-} from "@/features/financial-hub/simulations/simulation-rules";
+import { isExpired } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Card de uma simulação de financiamento de veículo. */
 export function VeiculosSimulationCard({
@@ -55,16 +51,7 @@ export function VeiculosSimulationCard({
       closed={closed}
       expired={expired}
       offer={offer}
-      rows={
-        hasOfferFound
-          ? []
-          : [
-              {
-                label: "Valor simulado",
-                value: offer?.offer_value != null ? BRL(offer.offer_value) : null,
-              },
-            ]
-      }
+      rows={[]}
       extra={
         hasOfferFound && inst && instVal != null ? (
           <OfertaEncontrada

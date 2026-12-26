@@ -305,6 +305,33 @@ export function SimulationCard({
 
         {/* Infos informadas pelo cliente (ex.: crédito — valor do imóvel/veículo, prazo), para preencher o meio. */}
         {!hasOffer && middleInfo}
+
+        {/* Valor do lote NO MOMENTO DA SIMULAÇÃO (offer_value), no rodapé do meio (como o "Valor de venda" do screening). */}
+        {hasOffer && offer?.offer_value != null && (
+          <div className="mt-auto pt-3">
+            <div className="text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">
+              Valor simulado
+            </div>
+            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
+              {BRL(offer.offer_value)}
+              {showMetric && (
+                <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500 dark:text-neutral-400">
+                  /{offerData.system_metric}
+                </span>
+              )}
+            </div>
+            {/* Valor do lote mudou desde a simulação: link sutil que abre o painel com o valor atual. */}
+            {offerValueChanged(offer) && onOpenDetail && (
+              <button
+                type="button"
+                onClick={onOpenDetail}
+                className="mt-1 text-[11px] text-[#2246A7] hover:underline dark:text-[#64A1E7]"
+              >
+                O valor do lote mudou — ver atual
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* DIREITA — valores e ações (embaixo no celular). Valor centralizado; logo do banco no canto. */}
@@ -321,23 +348,7 @@ export function SimulationCard({
             />
           </span>
         )}
-        {/* Expirada/encerrada: no lugar dos valores da simulação, mostra o valor do lote (como no card de ofertas). */}
-        {hideRows && hasOffer && lotValue != null && (
-          <div>
-            <div className="mb-1 text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">
-              Valor do lote
-            </div>
-            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
-              {BRL(lotValue)}
-              {showMetric && (
-                <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500 dark:text-neutral-400">
-                  /{offerData.system_metric}
-                </span>
-              )}
-            </div>
-          </div>
-        )}
-
+        {/* O valor do lote agora fica no meio do card (rodapé). Aqui à direita vão só os valores da simulação. */}
         {!hideRows && visibleRows.length > 0 && (
           <div>
             {/* Valor em destaque, centralizado. */}
@@ -363,16 +374,6 @@ export function SimulationCard({
                   </div>
                 ))}
               </dl>
-            )}
-            {/* Valor do lote mudou: link sutil que abre o painel com o detalhe e o valor atual. */}
-            {offerValueChanged(offer) && onOpenDetail && (
-              <button
-                type="button"
-                onClick={onOpenDetail}
-                className="mt-2 text-[11px] text-[#2246A7] hover:underline dark:text-[#64A1E7]"
-              >
-                O valor do lote mudou — ver atual
-              </button>
             )}
           </div>
         )}

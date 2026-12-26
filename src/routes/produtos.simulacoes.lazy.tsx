@@ -105,9 +105,16 @@ const toOfferItem = (offer: CustomerOffer): CardOfferItem => ({
     photos: offer.photos ?? undefined,
     location: offer.location ? { city: offer.location.city ?? undefined, state: offer.location.state ?? undefined } : undefined,
     offer_status_sold: offer.offer_status_sold ?? undefined,
+    category: offer.category ?? undefined,
+    subcategory: offer.subcategory ?? undefined,
   },
   event: offer.event
-    ? { event_end_date: offer.event.event_end_date ?? undefined, modality_id: offer.event.modality_id ?? undefined, modality_desc: offer.event.modality_desc ?? undefined }
+    ? {
+        event_end_date: offer.event.event_end_date ?? undefined,
+        event_description: offer.event_description ?? undefined,
+        modality_id: offer.event.modality_id ?? undefined,
+        modality_desc: offer.event.modality_desc ?? undefined,
+      }
     : {},
   seller: { trade_name: offer.seller?.trade_name ?? undefined },
   is_simulated: true,
