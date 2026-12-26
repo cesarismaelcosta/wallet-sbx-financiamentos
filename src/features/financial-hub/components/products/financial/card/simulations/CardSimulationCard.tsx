@@ -97,7 +97,7 @@ export function CardSimulationCard({
       noValues={noOffer}
       whatsappContact={simulation.whatsapp}
       onOpenDetail={onOpenDetail}
-      onSimulateAgain={!closed && (expired || noOffer) ? onSimulateAgain : undefined}
+      onSimulateAgain={!closed ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}
     />

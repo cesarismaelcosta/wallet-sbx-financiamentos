@@ -70,8 +70,9 @@ export function OfertaEncontrada({
         </div>
       )}
       <div className="my-3 border-t border-neutral-200 dark:border-neutral-800" />
-      <div className="grid grid-cols-2 gap-3">
-        <div>
+      {/* Duas colunas separadas por uma linha fina (como o box do e-mail). */}
+      <div className="grid grid-cols-2 divide-x divide-neutral-200 dark:divide-neutral-800">
+        <div className="px-3">
           <div className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
             Valor financiado
           </div>
@@ -79,7 +80,7 @@ export function OfertaEncontrada({
             {financed != null ? BRL(financed) : "—"}
           </div>
         </div>
-        <div>
+        <div className="px-3">
           <div className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
             Taxa de juros
           </div>

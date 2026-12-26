@@ -296,9 +296,9 @@ function SimulationsPage() {
   // Volta para a 1ª página ao trocar de seção ou aba.
   useEffect(() => setPage(1), [selectedSection?.key, currentTab]);
 
-  /** Carrossel de seções (card quadrado: ilustração, nome e quantidade). */
+  /** Lista de seções: horizontal no celular (topo), coluna vertical no desktop (esquerda). */
   const productBoxes = (
-    <div className="flex gap-3 overflow-x-auto px-4 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="flex gap-3 overflow-x-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-col md:gap-2 md:overflow-x-visible md:py-0">
       {sections.map((sec) => {
         const active = selectedSection?.key === sec.key;
         return (
@@ -310,7 +310,7 @@ function SimulationsPage() {
               setTab(null);
             }}
             aria-pressed={active}
-            className={`carousel-box group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
+            className={`carousel-box group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors md:w-full ${
               active ? "border-2 border-[#64A1E7]" : "border border-neutral-200 hover:border-[#64A1E7]/60 dark:border-neutral-700"
             }`}
           >
@@ -348,31 +348,36 @@ function SimulationsPage() {
         backTo={HOME_ROUTE}
       />
 
-      <main className="max-w-7xl mx-auto px-4 pt-4 pb-8 overflow-x-clip">
-        {/* Carrossel no topo do conteúdo: rola junto com a página e sobe/some aos poucos (efeito do celular), sem cobrir as abas nem os cards. */}
-        {sections.length > 0 && (
-          <div className="carousel-scroll-fade -mx-4 mb-2">
-            <div className="mx-auto max-w-7xl">{productBoxes}</div>
-          </div>
-        )}
+      <main className="mx-auto max-w-[1600px] px-4 pt-4 pb-8 overflow-x-clip">
+        <div className="md:flex md:gap-6">
+          {/* Produtos: horizontal no topo (celular), coluna vertical fixa à esquerda (desktop). */}
+          {(sections.length > 0 || !data) && (
+            <aside className="mb-2 md:mb-0 md:w-56 md:shrink-0">
+              <div className="carousel-scroll-fade md:sticky md:top-20">
+                {!data ? (
+                  <div className="flex gap-3 overflow-hidden py-3 animate-pulse md:flex-col md:gap-2 md:py-0">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div
+                        key={i}
+                        className="flex w-32 shrink-0 flex-col items-center gap-2 rounded-none border border-neutral-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-900 md:w-full"
+                      >
+                        <div className="h-14 w-16 bg-neutral-100 dark:bg-neutral-800" />
+                        <div className="h-3 w-16 bg-neutral-100 dark:bg-neutral-800" />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  productBoxes
+                )}
+              </div>
+            </aside>
+          )}
 
-        {loadError ? (
+          <div className="min-w-0 md:flex-1">
+            {loadError ? (
           <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">{loadError}</p>
         ) : !data ? (
           <>
-            {/* Carrossel fantasma (acinzentado, como na home): a opção escolhida já com destaque, sem a quantidade. */}
-            <div className="-mx-4 mb-2 flex gap-3 overflow-hidden px-4 py-3 animate-pulse">
-              {[0, 1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="flex w-32 shrink-0 flex-col items-center gap-2 rounded-none border border-neutral-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-900"
-                >
-                  <div className="h-14 w-16 bg-neutral-100 dark:bg-neutral-800" />
-                  <div className="h-3 w-16 bg-neutral-100 dark:bg-neutral-800" />
-                </div>
-              ))}
-            </div>
-
             {/* Abas fantasma */}
             <div className="mb-5 flex gap-5 border-b border-neutral-200 dark:border-neutral-800 animate-pulse">
               <div className="mb-3 h-5 w-28 bg-neutral-100 dark:bg-neutral-800" />
@@ -448,6 +453,8 @@ function SimulationsPage() {
             )}
           </>
         )}
+          </div>
+        </div>
       </main>
 
       {/* Painel lateral do lote (mesmo das ofertas), aberto ao clicar na foto/título de uma publicada. */}

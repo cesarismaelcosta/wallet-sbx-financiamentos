@@ -382,26 +382,16 @@ export function SimulationCard({
                 )}
               </Button>
             )}
-            {/* WhatsApp (simples): nas válidas/expiradas, fala com um especialista. */}
+            {/* WhatsApp (simples, 1 linha, mesmo estilo do botão Simular novamente). */}
             {showWhatsapp && whatsappContact && (
               <a
                 href={whatsappUrl(whatsappContact, offerDesc)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex w-full items-center gap-3 rounded-none border border-neutral-200 bg-white p-3 text-left shadow-xs transition-colors hover:bg-neutral-100 dark:border-neutral-800 dark:bg-neutral-900 dark:hover:bg-neutral-800"
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
               >
-                <MessageCircle
-                  className="h-5 w-5 shrink-0 text-neutral-900 dark:text-neutral-100"
-                  strokeWidth={1.5}
-                />
-                <span className="text-xs">
-                  <span className="block font-semibold text-neutral-900 dark:text-neutral-100">
-                    Continuar pelo WhatsApp
-                  </span>
-                  <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
-                    Falar agora com um especialista
-                  </span>
-                </span>
+                <MessageCircle size={16} strokeWidth={1.5} />
+                Continuar pelo WhatsApp
               </a>
             )}
           </div>

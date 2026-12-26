@@ -472,18 +472,21 @@
     color: #ffffff;
   }
 
-  /* Carrossel de seções: sobe e some aos poucos ao rolar (efeito do celular, agora no desktop também).
-     Scroll-driven: sem JS, sem mudar altura da página, então não treme. */
+  /* Carrossel de seções no celular (horizontal no topo): sobe e some aos poucos ao rolar.
+     Scroll-driven: sem JS, sem mudar altura da página, então não treme. No desktop o carrossel é uma
+     coluna fixa (sticky) à esquerda, então o efeito não se aplica. */
   @keyframes carousel-rise {
     to {
       opacity: 0;
       transform: translateY(-0.75rem);
     }
   }
-  .carousel-scroll-fade {
-    animation: carousel-rise linear both;
-    animation-timeline: scroll(root block);
-    animation-range: 0 150px;
+  @media (max-width: 767px) {
+    .carousel-scroll-fade {
+      animation: carousel-rise linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0 150px;
+    }
   }
 
   .tab-gradient-active[data-state="active"] {
