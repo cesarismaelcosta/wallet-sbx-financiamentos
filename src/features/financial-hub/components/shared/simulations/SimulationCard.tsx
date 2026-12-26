@@ -345,7 +345,7 @@ export function SimulationCard({
       {/* DIREITA — valores e ações (embaixo no celular). Só aparece quando tem conteúdo (na encerrada some com a linha). */}
       {hasRightColumn && (
         <div
-          className={`relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[300px] md:border-l md:border-t-0 ${valueAlign === "left" ? "text-left" : "text-center"}`}
+          className={`relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[360px] md:border-l md:border-t-0 ${valueAlign === "left" ? "text-left" : "text-center"}`}
         >
           {bankLogoUrl && (
             <span className="absolute right-4 top-4 h-8 w-8 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
