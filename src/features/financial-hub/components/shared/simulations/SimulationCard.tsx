@@ -30,7 +30,7 @@
  * - 26/12/2026: criação.
  */
 
-import { ArrowLeft, ArrowRight, ExternalLink, Loader2, MessageCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Loader2, MapPin, MessageCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
@@ -192,7 +192,7 @@ export function SimulationCard({
   const showMetric = !isLeilao && !isTomadaDePreco && !!offerData.system_metric;
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:min-h-[200px] md:flex-row">
+    <article className="group flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-[248px] md:flex-row">
       {/* FOTO — topo no celular, esquerda no desktop */}
       {hasOffer && (
         <div
@@ -253,6 +253,25 @@ export function SimulationCard({
           >
             {offerDesc}
           </h3>
+          {/* Infos do lote (como no card do screening): local, vendedor, encerramento. */}
+          {hasOffer && (
+            <div className="space-y-0.5 pt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+              {(offer?.location?.city || offer?.location?.state) && (
+                <div className="flex items-center gap-1">
+                  <MapPin size={12} className="shrink-0" />
+                  <span className="truncate">
+                    {[offer?.location?.city, offer?.location?.state].filter(Boolean).join(" - ")}
+                  </span>
+                </div>
+              )}
+              {offer?.seller?.trade_name && (
+                <div className="truncate">
+                  Vendedor: <span className="uppercase">{offer.seller.trade_name}</span>
+                </div>
+              )}
+              {!isLeilao && formattedDate !== "—" && <div>Encerra {formattedDate}</div>}
+            </div>
+          )}
         </div>
 
         {/* Sem foto (seguro/crédito): a data e o status vão aqui (não há foto para as tags). */}
@@ -270,8 +289,18 @@ export function SimulationCard({
         )}
       </div>
 
-      {/* DIREITA — valores e ações (embaixo no celular) */}
-      <div className="flex shrink-0 flex-col gap-3 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[300px] md:border-l md:border-t-0 md:p-5">
+      {/* DIREITA — valores e ações (embaixo no celular). Valor centralizado; logo do banco no canto. */}
+      <div className="relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 text-center dark:border-neutral-800 md:w-[300px] md:border-l md:border-t-0">
+        {bankLogoUrl && (
+          <span className="absolute right-4 top-4 h-8 w-8 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
+            <img
+              src={bankLogoUrl}
+              alt={bankName || "Banco"}
+              loading="lazy"
+              className="h-full w-full object-cover"
+            />
+          </span>
+        )}
         {/* Expirada/encerrada: no lugar dos valores da simulação, mostra o valor do lote (como no card de ofertas). */}
         {hideRows && hasOffer && lotValue != null && (
           <div>
@@ -291,29 +320,15 @@ export function SimulationCard({
 
         {!hideRows && visibleRows.length > 0 && (
           <div>
-            {/* Título + valor à esquerda; logo do banco centralizado na vertical à direita. */}
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="mb-1 text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">
-                  {visibleRows[0].label}
-                </div>
-                <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
-                  {visibleRows[0].value}
-                  {showMetric && !hideValueMetric && (
-                    <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500 dark:text-neutral-400">
-                      /{offerData.system_metric}
-                    </span>
-                  )}
-                </div>
-              </div>
-              {bankLogoUrl && (
-                <span className="h-8 w-8 shrink-0 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
-                  <img
-                    src={bankLogoUrl}
-                    alt={bankName || "Banco"}
-                    loading="lazy"
-                    className="h-full w-full object-cover"
-                  />
+            {/* Valor em destaque, centralizado. */}
+            <div className="mb-1 text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">
+              {visibleRows[0].label}
+            </div>
+            <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
+              {visibleRows[0].value}
+              {showMetric && !hideValueMetric && (
+                <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500 dark:text-neutral-400">
+                  /{offerData.system_metric}
                 </span>
               )}
             </div>
