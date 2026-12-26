@@ -400,9 +400,10 @@ export function SimulationCard({
             </p>
           )}
 
-          {/* Ações logo abaixo do conteúdo (sem mt-auto, para não abrir um vão quando o meio é mais alto). */}
+          {/* Ações no rodapé da coluna (mt-auto): no cartão as parcelas crescem e preenchem acima, então não
+              fica vão; nos demais o botão alinha embaixo como antes. */}
           {(onSimulateAgain || showWhatsapp) && (
-            <div className="flex flex-col gap-2 pt-2">
+            <div className="mt-auto flex flex-col gap-2 pt-2">
               {onSimulateAgain && (
                 <Button
                   onClick={onSimulateAgain}
