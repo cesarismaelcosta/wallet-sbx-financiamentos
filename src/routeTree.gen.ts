@@ -26,6 +26,7 @@ import { Route as AccountsSigninRouteImport } from './routes/accounts.signin'
 import { Route as BackofficeSandboxRouteImport } from './routes/backoffice.sandbox'
 import { Route as BackofficeScreeningRouteImport } from './routes/backoffice_.screening'
 import { Route as ProdutosOfertasRouteImport } from './routes/produtos.ofertas'
+import { Route as ProdutosSimulacoesRouteImport } from './routes/produtos.simulacoes'
 
 const BackofficeIndexLazyRouteImport = createFileRoute('/backoffice/')()
 const BackofficeAlertsLazyRouteImport = createFileRoute('/backoffice/alerts')()
@@ -378,6 +379,13 @@ const ProdutosOfertasRoute = ProdutosOfertasRouteImport.update({
 } as any).lazy(() =>
   import('./routes/produtos.ofertas.lazy').then((d) => d.Route),
 )
+const ProdutosSimulacoesRoute = ProdutosSimulacoesRouteImport.update({
+  id: '/simulacoes',
+  path: '/simulacoes',
+  getParentRoute: () => ProdutosRoute,
+} as any).lazy(() =>
+  import('./routes/produtos.simulacoes.lazy').then((d) => d.Route),
+)
 const SegurosAutoLazyRoute = SegurosAutoLazyRouteImport.update({
   id: '/auto',
   path: '/auto',
@@ -452,6 +460,7 @@ export interface FileRoutesByFullPath {
   '/backoffice/sandbox': typeof BackofficeSandboxRoute
   '/backoffice/screening': typeof BackofficeScreeningRouteWithChildren
   '/produtos/ofertas': typeof ProdutosOfertasRoute
+  '/produtos/simulacoes': typeof ProdutosSimulacoesRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
   '/backoffice/categories': typeof BackofficeCategoriesLazyRoute
@@ -498,6 +507,7 @@ export interface FileRoutesByTo {
   '/accounts/signin': typeof AccountsSigninRoute
   '/backoffice/sandbox': typeof BackofficeSandboxRoute
   '/produtos/ofertas': typeof ProdutosOfertasRoute
+  '/produtos/simulacoes': typeof ProdutosSimulacoesRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
   '/backoffice/categories': typeof BackofficeCategoriesLazyRoute
@@ -548,6 +558,7 @@ export interface FileRoutesById {
   '/backoffice/sandbox': typeof BackofficeSandboxRoute
   '/backoffice_/screening': typeof BackofficeScreeningRouteWithChildren
   '/produtos/ofertas': typeof ProdutosOfertasRoute
+  '/produtos/simulacoes': typeof ProdutosSimulacoesRoute
   '/backoffice/alerts': typeof BackofficeAlertsLazyRoute
   '/backoffice/audit': typeof BackofficeAuditLazyRoute
   '/backoffice/categories': typeof BackofficeCategoriesLazyRoute
@@ -599,6 +610,7 @@ export interface FileRouteTypes {
     | '/backoffice/sandbox'
     | '/backoffice/screening'
     | '/produtos/ofertas'
+    | '/produtos/simulacoes'
     | '/backoffice/alerts'
     | '/backoffice/audit'
     | '/backoffice/categories'
@@ -645,6 +657,7 @@ export interface FileRouteTypes {
     | '/accounts/signin'
     | '/backoffice/sandbox'
     | '/produtos/ofertas'
+    | '/produtos/simulacoes'
     | '/backoffice/alerts'
     | '/backoffice/audit'
     | '/backoffice/categories'
@@ -694,6 +707,7 @@ export interface FileRouteTypes {
     | '/backoffice/sandbox'
     | '/backoffice_/screening'
     | '/produtos/ofertas'
+    | '/produtos/simulacoes'
     | '/backoffice/alerts'
     | '/backoffice/audit'
     | '/backoffice/categories'
@@ -1026,6 +1040,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProdutosOfertasRouteImport
       parentRoute: typeof ProdutosRoute
     }
+    '/produtos/simulacoes': {
+      id: '/produtos/simulacoes'
+      path: '/simulacoes'
+      fullPath: '/produtos/simulacoes'
+      preLoaderRoute: typeof ProdutosSimulacoesRouteImport
+      parentRoute: typeof ProdutosRoute
+    }
     '/seguros/auto': {
       id: '/seguros/auto'
       path: '/auto'
@@ -1173,11 +1194,13 @@ const ParcelamentoRouteWithChildren = ParcelamentoRoute._addFileChildren(
 
 interface ProdutosRouteChildren {
   ProdutosOfertasRoute: typeof ProdutosOfertasRoute
+  ProdutosSimulacoesRoute: typeof ProdutosSimulacoesRoute
   ProdutosIndexLazyRoute: typeof ProdutosIndexLazyRoute
 }
 
 const ProdutosRouteChildren: ProdutosRouteChildren = {
   ProdutosOfertasRoute: ProdutosOfertasRoute,
+  ProdutosSimulacoesRoute: ProdutosSimulacoesRoute,
   ProdutosIndexLazyRoute: ProdutosIndexLazyRoute,
 }
 

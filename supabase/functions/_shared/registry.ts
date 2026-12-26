@@ -171,6 +171,7 @@
  *
  * Histórico:
  * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
+ * - 26/12/2026: `sbx-simulation-query` (tela Simulações), com a mesma segurança da `sbx-offer-query`.
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
@@ -441,6 +442,17 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     // [v2.1.0]: rota convertida de POST pra GET — é uma consulta pura de
     // catálogo (sem efeito colateral), consistente com o restante das rotas
     // de leitura. Parâmetros agora vêm da query string, não mais do corpo.
+    authMode: {
+      type: 'session',
+      enforcement: 'wrapper',
+    },
+  },
+
+  'sbx-simulation-query': {
+    rateLimit: { maxRequests: 10, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 10 req/min por IP -- ver _shared/rate-limit.ts
+    methods: ['GET'],
+    requiredHeaders: ['x-original-url', 'x-session-token', 'x-auth-fallback-url'],
+    // Simulações do cliente (tela /produtos/simulacoes): mesma segurança da sbx-offer-query (26/12/2026).
     authMode: {
       type: 'session',
       enforcement: 'wrapper',

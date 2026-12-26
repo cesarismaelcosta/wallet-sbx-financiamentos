@@ -864,6 +864,9 @@
  * revoke execute on function public.normalize_screening_name(text) from public, anon, authenticated;
  *
  * Histórico:
+ * - 26/12/2026: a busca grava também a situação e o valor dos lotes em visit_offers e simulation_offers (páginas da
+ *   listagem e releitura pelo id), pela `saveOfferStatuses` (`_shared/offer-status.ts`). Só muda lote com
+ *   offer_available true ou null; falha só vai ao log e não muda a busca.
  * - 25/12/2026: SQL de save_screening_offers e get_screening_exclusion_reasons igual ao do banco (v104).
  * - 25/12/2026: screening_runs com mode depois de trigger_type e progress antes de counts; só a ordem das colunas (v103).
  * - 25/12/2026: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
@@ -879,7 +882,8 @@ import { resolveFipe, type FipeTarget } from "./fipe.ts";
 import { debugLog, logError } from "./logger.ts";
 import { queueScreeningDailyEmail } from "./screening-email.ts";
 import { OFFER_BASE_URLS, UF_STATE_MAP, buildOfferCard } from "./offer-query.ts";
-import { isOpenOffer, isPrivateEventOffer, type UpstreamOfferStatusFields } from "./upstream-offer.ts";
+import { isOpenOffer, isPrivateEventOffer, type UpstreamOfferStatusFields, type UpstreamOfferWithId } from "./upstream-offer.ts";
+import { buildOfferStatusItems, saveOfferStatuses } from "./offer-status.ts";
 import type { UpstreamGroup, UpstreamOffer } from "./hydrate-data.ts";
 
 // =========================================================================
@@ -1289,6 +1293,8 @@ async function saveOpenOffersByIds(runId: string, search: ScreeningSearch, ids: 
     }
     const open = new Set(offers.map((raw) => String(raw.id)));
     closed.push(...batch.filter((id) => !open.has(String(id))));
+    // Situação dos mesmos lotes nas visitas e simulações (só muda quem está true ou null; falha só vai ao log)
+    await saveOfferStatuses(sql, buildOfferStatusItems(batch.map(String), offers as unknown as UpstreamOfferWithId[]));
   }
   return closed;
 }
@@ -1335,6 +1341,8 @@ async function runUnit(runId: string, search: ScreeningSearch, progress: RunProg
     const keywordIds = new Set(progress.keyword_ids);
     const payloads = offers.map((raw) => buildSavePayload(raw, keywordIds.has(String(raw.id)), alertTerms));
     const created = await saveOffers(runId, search.id, payloads, counts);
+    // Lotes abertos da página: situação e valor nas visitas e simulações (só muda quem está true ou null)
+    await saveOfferStatuses(sql, buildOfferStatusItems(offers.map((raw) => String(raw.id)), offers as unknown as UpstreamOfferWithId[]));
     counts.found += payloads.length;
     counts.new_offers = (counts.new_offers || 0) + created;
     progress.list_found = (progress.list_found || 0) + payloads.length;

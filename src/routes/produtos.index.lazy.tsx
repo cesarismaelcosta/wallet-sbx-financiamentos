@@ -72,6 +72,9 @@
  * Histórico:
  * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
+ * - 26/12/2026: botão "Minhas simulações" em cada seção de produto, só com login e só com simulação vigente:
+ *   quantidade no box azul, lida da `sbx-simulation-query` em modo `light` (só o banco, sem consultar a Superbid);
+ *   leva a /produtos/simulacoes?produto=<id> com a visita da URL. Regras em `simulations/simulation-rules.ts`.
  */
 
 import React, { useState, useEffect, useContext, useRef } from "react";
@@ -93,6 +96,8 @@ import { USE_COOKIE } from "@/services/session";
 import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { appPath, SUPERBID_SIGNIN_URL } from "@/config/routes";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
+import { fetchSimulationsQuery } from "@/services/simulation";
+import { currentCountsByProduct } from "@/features/financial-hub/simulations/simulation-rules";
 import { UserDataContext } from "@/routes/produtos.lazy";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
@@ -617,6 +622,51 @@ export function ProdutosHome() {
     };
   }, [isMounted, sessionToken]);
 
+  // Simulações vigentes por produto (botão "Minhas simulações"): só com login, só o banco (modo light).
+  // Falha não muda a home: o botão só não aparece.
+  const [simulationCounts, setSimulationCounts] = useState<Record<number, number> | null>(null);
+  useEffect(() => {
+    if (!isMounted || !sessionToken) {
+      setSimulationCounts(null);
+      return;
+    }
+    const controller = new AbortController();
+    fetchSimulationsQuery("light", { signal: controller.signal })
+      .then((result) => setSimulationCounts(currentCountsByProduct(result.simulations, result.partner_redirects)))
+      .catch(() => {
+        // Sem a contagem, o botão não aparece
+      });
+    return () => controller.abort();
+  }, [isMounted, sessionToken]);
+
+  /** Botão "Minhas simulações" da seção: soma das vigentes dos produtos; abre no primeiro produto com simulação. */
+  const renderSimulationsButton = (productIds: number[]) => {
+    if (preview || !sessionToken || !simulationCounts) return null;
+    const total = productIds.reduce((sum, id) => sum + (simulationCounts[id] ?? 0), 0);
+    if (total === 0) return null;
+    const firstProduct = productIds.find((id) => (simulationCounts[id] ?? 0) > 0) ?? productIds[0];
+    /** Abre a tela de simulações no produto, com a visita da URL atual. */
+    const openSimulations = () => {
+      const current = new URLSearchParams(window.location.search);
+      const searchParams: Record<string, string> = { produto: String(firstProduct) };
+      for (const key of ["visit_id", "visit_update_id"]) {
+        const value = current.get(key);
+        if (value) searchParams[key] = value;
+      }
+      navigate({ to: "/produtos/simulacoes" as never, search: searchParams as never });
+    };
+    return (
+      <button
+        type="button"
+        onClick={openSimulations}
+        className={`${baseButtonClasses} border border-[#2246A7] text-[#2246A7] dark:text-neutral-100 dark:border-neutral-500 bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800`}
+      >
+        <span className="font-jakarta tracking-tight text-center">Minhas simulações</span>
+        <span className="min-w-6 bg-[#2246A7] px-1.5 py-0.5 text-center text-[11px] font-semibold text-white tabular-nums">{total.toLocaleString("pt-BR")}</span>
+      </button>
+    );
+  };
+
   // 1. Unificamos o esqueleto do botão para evitar diferenças de espessura (anti-aliasing)
   const baseButtonClasses =
     "flex items-center justify-center gap-2 px-5 py-2 font-normal rounded-none transition-colors text-sm w-full md:w-auto";
@@ -1033,8 +1083,9 @@ export function ProdutosHome() {
                         </p>
                       </div>
                     </div>
-                    <div className="pt-2">
+                    <div className="pt-2 flex flex-col md:flex-row gap-4">
                       {renderButton("Ver ofertas parceladas", "cartao")}
+                      {renderSimulationsButton([8])}
                     </div>
                   </div>
                   {showDesktopArt && (
@@ -1150,6 +1201,7 @@ export function ProdutosHome() {
                     <div className="flex flex-col md:flex-row gap-4 w-full max-w-2xl mt-6">
                       {renderButton("Ver carros financiados", "carros")}
                       {renderButton("Ver caminhões financiados", "caminhoes")}
+                      {renderSimulationsButton([2, 5])}
                     </div>
                   </div>
                   {showDesktopArt && (
@@ -1238,7 +1290,7 @@ export function ProdutosHome() {
                       Imóveis com valores abaixo do mercado, com 35 anos para pagar. Buscamos as melhores
                       condições nos principais bancos do país.
                     </p>
-                    <div className="pt-2">{renderButton("Ver imóveis financiados", "imoveis")}</div>
+                    <div className="pt-2 flex flex-col md:flex-row gap-4">{renderButton("Ver imóveis financiados", "imoveis")}{renderSimulationsButton([1])}</div>
                   </div>
                   {showDesktopArt && (
                     <div className={`flex w-full lg:w-5/12 relative justify-center mt-8 lg:mt-0${beforeMount ? " hidden sm:flex" : ""}`}>
@@ -1329,6 +1381,7 @@ export function ProdutosHome() {
                     <div className="flex flex-col md:flex-row gap-4 w-full max-w-2xl">
                       {renderButton("Crédito com seu carro", "equityCarro")}
                       {renderButton("Crédito com seu imóvel", "equityImovel")}
+                      {renderSimulationsButton([7, 6])}
                     </div>
                   </div>
                   {showDesktopArt && (
@@ -1519,6 +1572,7 @@ export function ProdutosHome() {
                     <div className="flex flex-col md:flex-row gap-4 w-full max-w-2xl">
                       {renderButton("Seguro residencial", "seguroResidencial")}
                       {renderButton("Seguro de veículos", "seguroAuto")}
+                      {renderSimulationsButton([9, 10])}
                     </div>
                   </div>
                   {showDesktopArt && (

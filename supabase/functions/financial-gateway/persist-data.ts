@@ -53,6 +53,9 @@
  *    os dados da oferta (`alertPartnerResult`), a cada vez que chega. Vale para qualquer parceiro.
  *
  * Histórico:
+ * - 26/12/2026: `simulation_offers` grava `offer_current_value` (= valor simulado), `offer_available` e
+ *   `offer_checked_at`; `visit_offers` grava `offer_available` e `offer_checked_at`. Linha com `offer_available` =
+ *   false não muda mais (migração 20261226120000).
  * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any`, `const`; comentário nas funções (v124). Nada muda no funcionamento.
  * - 25/12/2026: volta do comentário antigo de `buildConsentRows` (v112). Nada muda no funcionamento.
  *
@@ -82,6 +85,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
 import { alertNewPartnerResults, alertPartnerResult, findOrCreatePartnerResult, statusFromTable } from "../_shared/partner-results.ts";
 import { resolveCategoryId } from "../_shared/category-types.ts";
+import { offerAvailableOf } from "../_shared/offer-status.ts";
 
 /**
  * BUILD AUDIT PAYLOAD
@@ -437,12 +441,13 @@ export async function insertSimulationData(
             simulation_id, category_id, subcategory_id, subcategory, manager_name, manager_details, seller_id, legal_name, 
             trade_name, economic_group, seller_details, event_id, event_description, 
             event_start_date, event_end_date, event_details, offer_id, offer_description, 
-            offer_value, offer_details, raw_payload
+            offer_value, offer_current_value, offer_available, offer_checked_at, offer_details, raw_payload
           ) VALUES (
             ${simulationId}, ${categoryId}, ${offer.subcategory_id ? Number(offer.subcategory_id) : null}, ${offer.subcategory || null}, ${manager.manager_name || null}, ${manager}::jsonb, ${seller.seller_id || null}, ${seller.legal_name || null},
             ${seller.trade_name || null}, ${seller.economic_group || null}, ${seller}::jsonb, ${event.event_id || null}, ${event.event_description || null},
             ${event.event_start_date || null}, ${event.event_end_date || null}, ${event}::jsonb, ${offer.offer_id || null}, ${offer.offer_description || null},
-            ${offer.offer_value || null}, ${offer}::jsonb, ${auditPayload}::jsonb
+            ${offer.offer_value || null}, ${offer.offer_value || null}, ${offerAvailableOf(offer)}, ${offerAvailableOf(offer) === null ? null : new Date()},
+            ${offer}::jsonb, ${auditPayload}::jsonb
           )
           ON CONFLICT (simulation_id, offer_id) DO UPDATE SET
             category_id = EXCLUDED.category_id,
@@ -462,7 +467,11 @@ export async function insertSimulationData(
             event_details = EXCLUDED.event_details,
             offer_description = EXCLUDED.offer_description,
             offer_value = EXCLUDED.offer_value,
+            offer_current_value = EXCLUDED.offer_current_value,
+            offer_available = coalesce(EXCLUDED.offer_available, simulation_offers.offer_available),
+            offer_checked_at = coalesce(EXCLUDED.offer_checked_at, simulation_offers.offer_checked_at),
             offer_details = EXCLUDED.offer_details
+          WHERE simulation_offers.offer_available IS NOT FALSE
         `);
       }
 
@@ -542,18 +551,22 @@ export async function insertSimulationData(
                     visit_id, visit_update_id, manager_name, manager_details, seller_id, legal_name, 
                     economic_group, trade_name, seller_details, event_id, event_description, 
                     event_start_date, event_end_date, event_details, offer_id, offer_description, 
-                    offer_value, category_id, subcategory_id, subcategory, offer_details, created_at
+                    offer_value, offer_available, offer_checked_at, category_id, subcategory_id, subcategory, offer_details, created_at
                   ) VALUES (
                     ${payload.visit_id}, ${finalVisitUpdateId}, ${manager.manager_name ?? null}, ${manager}::jsonb, 
                     ${seller.seller_id ?? null}, ${seller.legal_name ?? null}, ${seller.economic_group ?? null}, 
                     ${seller.trade_name ?? null}, ${seller}::jsonb, ${event.event_id ?? null}, ${event.event_description ?? null}, 
                     ${event.event_start_date ?? null}, ${event.event_end_date ?? null}, ${event}::jsonb, 
-                    ${offer.offer_id ?? null}, ${offer.offer_description ?? null}, ${offer.offer_value ?? null}, 
+                    ${offer.offer_id ?? null}, ${offer.offer_description ?? null}, ${offer.offer_value ?? null},
+                    ${offerAvailableOf(offer)}, ${offerAvailableOf(offer) === null ? null : new Date()},
                     ${categoryId}, ${offer.subcategory_id ? Number(offer.subcategory_id) : null}, 
                     ${offer.subcategory ?? null}, ${offer}::jsonb, NOW()
                   )
                   ON CONFLICT (visit_id, visit_update_id, offer_id) DO UPDATE SET
-                    offer_value = EXCLUDED.offer_value, manager_details = EXCLUDED.manager_details, seller_details = EXCLUDED.seller_details
+                    offer_value = EXCLUDED.offer_value, manager_details = EXCLUDED.manager_details, seller_details = EXCLUDED.seller_details,
+                    offer_available = coalesce(EXCLUDED.offer_available, visit_offers.offer_available),
+                    offer_checked_at = coalesce(EXCLUDED.offer_checked_at, visit_offers.offer_checked_at)
+                    WHERE visit_offers.offer_available IS NOT FALSE
                 `;
               }
               payload.visit_update_id = finalVisitUpdateId;
@@ -593,18 +606,22 @@ export async function insertSimulationData(
                 visit_id, visit_update_id, manager_name, manager_details, seller_id, legal_name,
                 economic_group, trade_name, seller_details, event_id, event_description,
                 event_start_date, event_end_date, event_details, offer_id, offer_description,
-                offer_value, category_id, subcategory_id, subcategory, offer_details, created_at
+                offer_value, offer_available, offer_checked_at, category_id, subcategory_id, subcategory, offer_details, created_at
               ) VALUES (
                 ${payload.visit_id}, ${finalVisitUpdateId}, ${manager.manager_name ?? null}, ${manager}::jsonb,
                 ${seller.seller_id ?? null}, ${seller.legal_name ?? null}, ${seller.economic_group ?? null},
                 ${seller.trade_name ?? null}, ${seller}::jsonb, ${event.event_id ?? null}, ${event.event_description ?? null},
                 ${event.event_start_date ?? null}, ${event.event_end_date ?? null}, ${event}::jsonb,
                 ${offer.offer_id ?? null}, ${offer.offer_description ?? null}, ${offer.offer_value ?? null},
+                ${offerAvailableOf(offer)}, ${offerAvailableOf(offer) === null ? null : new Date()},
                 ${categoryId}, ${offer.subcategory_id ? Number(offer.subcategory_id) : null},
                 ${offer.subcategory ?? null}, ${offer}::jsonb, NOW()
               )
               ON CONFLICT (visit_id, visit_update_id, offer_id) DO UPDATE SET
-                offer_value = EXCLUDED.offer_value, manager_details = EXCLUDED.manager_details, seller_details = EXCLUDED.seller_details
+                offer_value = EXCLUDED.offer_value, manager_details = EXCLUDED.manager_details, seller_details = EXCLUDED.seller_details,
+                offer_available = coalesce(EXCLUDED.offer_available, visit_offers.offer_available),
+                offer_checked_at = coalesce(EXCLUDED.offer_checked_at, visit_offers.offer_checked_at)
+                WHERE visit_offers.offer_available IS NOT FALSE
             `;
           }
 

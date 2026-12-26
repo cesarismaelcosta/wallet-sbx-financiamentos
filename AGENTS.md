@@ -76,6 +76,7 @@ Edge Functions principais:
 | `orchestrator-configs` | Lê configurações (rules, page_configs, consents) para as telas. |
 | `financial-gateway` | Simulação e envio aos parceiros (`simulation-handler.ts` → `<parceiro>-service.ts`) e gravação (`persist-data.ts`). |
 | `financial-gateway-webhook` | Recebe avisos dos parceiros (`/financial-gateway-webhook/<parceiro>`). |
+| `sbx-simulation-query` | Simulações do cliente logado (tela `/produtos/simulacoes` e botão "Minhas simulações" da home): RPC `get_customer_simulations` e conferência dos lotes na Superbid (`_shared/offer-status.ts`). Mesma segurança da `sbx-offer-query`. |
 | `public-gateway` | Páginas sem login (home, ofertas, `/sbxpay`): botões da home, lotes, visita anônima e login com o destino assinado. `authMode: 'public'`, limite por IP. |
 | `screening-daily` | Busca do Screening pelo pg_cron (todo dia, completa), com assinatura HMAC (`CRON_SIGNING_SECRET`, chave única dos jobs do cron). |
 | `screening-run` | Busca manual do Screening (botão "Buscar na Superbid"; manager e admin). |
@@ -147,6 +148,12 @@ Edge Functions principais:
 
 ## 6. Dados e status
 
+- **Situação do lote** (`offer_available`, `offer_checked_at` em `visit_offers` e `simulation_offers`;
+  `offer_current_value` só em `simulation_offers`): true = aberto para negócio (regra `classifyOfferAvailable`,
+  `_shared/upstream-offer.ts`), false = fora de negócio ou fora da consulta, null = não conferido. **Só se atualiza
+  linha true ou null**; depois de false, nada muda. O `offer_value` de `simulation_offers` é o valor simulado e nunca
+  muda (o atual vai em `offer_current_value`); em `visit_offers` o `offer_value` é atualizado. Gravação só por
+  `save_offer_statuses` ou pelas gravações da visita e da simulação (`_shared/offer-status.ts`).
 - Uma simulação por envio/simulação; histórico em `simulation_updates`; condições em
   `simulation_consults`; garantias em `simulation_collateral_home` / `simulation_collateral_vehicle`;
   aceites em `simulation_consents`; oferta em `simulation_offers`.
@@ -568,7 +575,9 @@ Todo arquivo começa com um cabeçalho:
   `offer_data.financing.missing`); sem nenhum dos dois, Habilitado vira `disabled`. Habilitados mantêm
   `exclusion_reasons` (alertas na tela). Habilitado com erro: Corrigir (enable) ou Retirar (reject).
 - Encerrado por ausência: só na busca completa lida inteira e sem erro, lote fora da listagem vira
-  encerrado com `closed_reason` "not_listed" ("Encerrado: saiu do site"); sem consulta pelo id.
+  encerrado com `closed_reason` "not_listed" ("Encerrado: saiu do site"), depois de conferido pelo id na Superbid
+  (`saveOpenOffersByIds`, grupos de 60). A busca grava também a situação dos lotes em `visit_offers` e `simulation_offers`
+  (`saveOfferStatuses`).
 - E-mail diário: depois de toda busca agendada (falha, sem alterações ou com alterações; sem link para o
   Screening), `_shared/screening-email.ts` lê
   `get_screening_daily_digest` e grava o e-mail na `notification_outbox` (`SCREENING`) para os destinatários ativos

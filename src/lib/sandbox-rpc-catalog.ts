@@ -1104,7 +1104,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "jsonb",
     executors: ["db_edge_worker"],
     securityDefiner: true,
-    usedBy: [],
+    usedBy: ["supabase/functions/sbx-simulation-query/index.ts"],
   },
   {
     name: "has_backoffice_access",
@@ -1134,7 +1134,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "jsonb",
     executors: ["db_edge_worker"],
     securityDefiner: true,
-    usedBy: [],
+    usedBy: ["supabase/functions/_shared/offer-status.ts"],
   },
   {
     name: "can_write_bank_logo",

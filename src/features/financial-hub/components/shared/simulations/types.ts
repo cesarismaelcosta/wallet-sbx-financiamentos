@@ -1,0 +1,28 @@
+/**
+ * @fileoverview Tipos dos cards da tela Simulações (um card por produto em products/<tipo>/<produto>/simulations/)
+ * @path src/features/financial-hub/components/shared/simulations/types.ts
+ *
+ * Histórico:
+ * - 26/12/2026: criação.
+ */
+
+import type { CustomerSimulation, PartnerRedirect } from "@/features/financial-hub/simulations/simulation-rules";
+
+/** Propriedades comuns aos cards de simulação dos produtos. */
+export interface ProductSimulationCardProps {
+  simulation: CustomerSimulation;
+  onSimulateAgain: () => void;
+  simulating: boolean;
+  error: string | null;
+  /** Data de referência das regras (validade, vigência); padrão = agora. */
+  now?: Date;
+}
+
+/** Propriedades do card do seguro (ida ao site do parceiro). */
+export interface InsuranceRedirectCardProps {
+  redirect: PartnerRedirect;
+  onSimulateAgain: () => void;
+  simulating: boolean;
+  error: string | null;
+  now?: Date;
+}

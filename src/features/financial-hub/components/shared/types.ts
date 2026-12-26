@@ -13,6 +13,7 @@
  *
  * Histórico:
  * - 25/12/2026: caminho do arquivo no cabeçalho (v110). Nada muda na tela.
+ * - 26/12/2026: `simulation_validity_days` e `payment_factors_valid_from` em ProductRules (tela Simulações).
  */
 
 // Informações de controle do Wizard (Genérico para todas as jornadas)
@@ -316,6 +317,10 @@ export interface ProductRules {
   visible_bank_conditions?: Record<string, string[]>;
   /** Car equity: mostra a etapa de ofertas (simulação no parceiro). Ausente = desligada. */
   show_offers_step?: boolean;
+  /** Tela Simulações: dias de validade da simulação (passou, fica Expirado). Ausente = não expira. */
+  simulation_validity_days?: number;
+  /** Cartão: data (AAAA-MM-DD) em que a tabela de fatores atual passou a valer; simulação anterior pede nova simulação. */
+  payment_factors_valid_from?: string;
 }
 
 // =========================================================================

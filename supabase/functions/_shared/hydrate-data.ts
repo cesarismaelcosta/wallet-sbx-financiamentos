@@ -29,13 +29,15 @@
  *
  * Histórico:
  * - 25/12/2026: lint sem erro: tipos no lugar de `any` e `const`; comentário nas funções (v124). Nada muda no funcionamento.
+ * - 26/12/2026: `offer_available` no lote (`classifyOfferAvailable`, `_shared/upstream-offer.ts`), gravado com a
+ *   visita e a simulação em `visit_offers` e `simulation_offers`.
  *
  * @author Cesar Ismael Pereira da Costa
  * @version 3.5.1
  */
 
 import { debugLog } from "./logger.ts";
-import { findUpstreamOffer, isPrivateEventOffer, UpstreamOfferHttpError } from "./upstream-offer.ts";
+import { classifyOfferAvailable, findUpstreamOffer, isPrivateEventOffer, UpstreamOfferHttpError } from "./upstream-offer.ts";
 import { Vehicle, type ThinPayload } from "./types.ts";
 import type { S2SEntity } from "./s2s.ts";
 import type { sql as Database } from "./db.ts";
@@ -71,7 +73,8 @@ export type UpstreamOffer = {
   price?: number;
   priceFormatted?: string;
   systemMetric?: unknown;
-  offerStatus?: { available?: boolean; sold?: boolean } | string;
+  statusId?: number | null;
+  offerStatus?: { available?: boolean; sold?: boolean; closed?: boolean; removed?: boolean; giveYourBid?: boolean; makeYourProposal?: boolean } | string;
   saleStatus?: string;
   endDate?: string;
   isShopping?: boolean;
@@ -128,6 +131,8 @@ export interface TrustedOffer {
   subcategory: string;
   offer_status_available: boolean;
   offer_status_sold: boolean;
+  /** Lote aberto para negócio na hora da leitura (`classifyOfferAvailable`): vai para `offer_available`. */
+  offer_available: boolean;
   end_date: string;
   is_shopping: boolean;
   offer_type_id: number | null;
@@ -541,6 +546,7 @@ export async function fetchOfferUpstream(
         subcategory: offer.product?.subCategory?.description || "",
         offer_status_available: Boolean(offer.offerStatus?.available),
         offer_status_sold: Boolean(offer.offerStatus?.sold),
+        offer_available: classifyOfferAvailable(offer),
         end_date: offer.endDate || "",
         is_shopping: offer.isShopping || false,
         offer_type_id: offer.offerTypeId ?? null,

@@ -35,6 +35,8 @@
  *   ON public.visit_entities (visit_id);
  *
  * Histórico:
+ * - 26/12/2026: `visit_offers.offer_available` e `offer_checked_at` gravados com o lote lido na Superbid (visita e
+ *   GET); linha com `offer_available` = false não muda mais (migração 20261226120000).
  * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any` (v124). Nada muda no funcionamento.
  * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v112). Nada muda no funcionamento.
  *
@@ -49,6 +51,7 @@ import { resolveCategoryId } from "../_shared/category-types.ts";
 import type { OrchestratorPayload, OriginDetails } from "../_shared/types.ts";
 import type { HydratedContext } from "../_shared/hydrate-data.ts";
 import type { sql as Database } from "../_shared/db.ts";
+import { offerAvailableOf } from "../_shared/offer-status.ts";
 
 /**
  * Função: persistVisitData
@@ -192,7 +195,7 @@ export async function persistVisitData(
                 visit_id, visit_update_id, category_id, subcategory_id, subcategory, manager_name, manager_details, 
                 seller_id, legal_name, trade_name, economic_group, seller_details, 
                 event_id, event_description, event_start_date, event_end_date, event_details, 
-                offer_id, offer_description, offer_value, offer_details
+                offer_id, offer_description, offer_value, offer_available, offer_checked_at, offer_details
               ) 
               VALUES (
                 ${visitId}, ${visitUpdateId}, ${categoryId}, ${payload.offer.subcategory_id ? Number(payload.offer.subcategory_id) : null}, 
@@ -201,15 +204,19 @@ export async function persistVisitData(
                 ${payload.seller?.economic_group || null}, ${payload.seller ?? null}::jsonb, ${payload.event?.event_id || null}, 
                 ${payload.event?.event_description || null}, ${payload.event?.event_start_date || null}, ${payload.event?.event_end_date || null}, 
                 ${payload.event ?? null}::jsonb, ${payload.offer.offer_id}, ${payload.offer.offer_description}, 
-                ${payload.offer.offer_value}, ${payload.offer ?? null}::jsonb
+                ${payload.offer.offer_value}, ${offerAvailableOf(payload.offer)}, ${offerAvailableOf(payload.offer) === null ? null : new Date()},
+                ${payload.offer ?? null}::jsonb
               )
               ON CONFLICT (visit_id, visit_update_id, offer_id) DO UPDATE SET
                 offer_value = EXCLUDED.offer_value,
+                offer_available = coalesce(EXCLUDED.offer_available, visit_offers.offer_available),
+                offer_checked_at = coalesce(EXCLUDED.offer_checked_at, visit_offers.offer_checked_at),
                 offer_description = EXCLUDED.offer_description,
                 offer_details = EXCLUDED.offer_details,
                 event_details = EXCLUDED.event_details,
                 manager_details = EXCLUDED.manager_details,
                 seller_details = EXCLUDED.seller_details
+              WHERE visit_offers.offer_available IS NOT FALSE
         `);
       }
 
@@ -275,8 +282,11 @@ export async function syncHydratedOffer(
     await sql`
       UPDATE visit_offers 
       SET offer_value = ${offer.offer_value}, offer_description = ${offer.offer_description}, offer_details = ${offer}::jsonb,
+          offer_available = coalesce(${offerAvailableOf(offer)}::boolean, offer_available),
+          offer_checked_at = case when ${offerAvailableOf(offer)}::boolean is null then offer_checked_at else now() end,
           event_details = ${event ?? null}::jsonb, manager_details = ${manager ?? null}::jsonb, seller_details = ${seller ?? null}::jsonb
       WHERE visit_id = ${visitId} AND visit_update_id = ${visitUpdateId} AND offer_id = ${offer.offer_id}
+        AND offer_available IS NOT FALSE
     `;
     debugLog(`[Persist] Oferta ${offer.offer_id} sincronizada via GET no background.`);
   } catch (error) {

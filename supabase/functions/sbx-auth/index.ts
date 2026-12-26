@@ -287,7 +287,7 @@ serve(
       // O tempo de expiração é omitido e assumirá o default definido no jwt.ts.
       // backofficeAccess: login cadastrado em usuário ativo do backoffice (só mostra o link no avatar).
       const tokenData = await generateSessionToken(
-        environment, 
+        "production", // TEMPORÁRIO (26/12/2026, só DEV): força produção no token para testar a tela Simulações com login de stage. Tirar antes do zip para homologação.
         userId, 
         userProfile.name, 
         userProfile.login,

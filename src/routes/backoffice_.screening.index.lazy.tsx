@@ -42,6 +42,8 @@
  * `src/features/screening/screening-api.ts`).
  *
  * Histórico:
+ * - 26/12/2026: quantidade das abas no Badge (desenho da tela Bancos): azul em Pré-selecionados, Aprovados e
+ *   Habilitado com erro, onde a pessoa precisa agir; cinza nas outras.
  * - 25/12/2026: a escolha Lista/Colunas passa a valer só na aba aberta (sessionStorage; o lint proíbe localStorage). Comentário
  *   nas funções que não tinham e o da consulta da FIPE de volta para junto dela (v120).
  *
@@ -58,6 +60,7 @@ import { FinancingBatchDialog } from "@/features/screening/FinancingBatchDialog"
 import { clearFinancingPending, readFinancingPending } from "@/features/screening/WebdeskSession";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/design-system/sbx-design-system-9f1c03/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -106,6 +109,9 @@ export const Route = createLazyFileRoute("/backoffice_/screening/")({
 
 /** Situações da lista (abas). */
 const LIST_STATUSES: ScreeningListStatus[] = ["preselected", "approved", "rejected", "enabled", "enabled_error", "disabled", "excluded"];
+
+/** Abas em que a pessoa precisa agir: a quantidade fica no box azul (nas outras, cinza). */
+const ACTION_STATUSES: ScreeningListStatus[] = ["preselected", "approved", "enabled_error"];
 /** Lotes por página. */
 const PAGE_SIZE = 50;
 /** Sem busca escolhida: todas. */
@@ -503,12 +509,17 @@ function ScreeningOffersPage() {
               key={s}
               type="button"
               onClick={() => setStatus(s)}
-              className={`-mb-px cursor-pointer border-b-2 px-3 py-3 text-xs transition-colors ${
+              className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors ${
                 status === s ? "border-brand-accent font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
-              {/* Antes de carregar: só o nome (piscando), sem "(0)" */}
-              {data ? <>{STATUS_LABELS[s]} <span className="text-muted-foreground">({counts[s] ?? 0})</span></> : <span className="animate-pulse">{STATUS_LABELS[s]}</span>}
+              {/* Antes de carregar: só o nome (piscando), sem "0". Quantidade no Badge, como na tela Bancos */}
+              <span className={data ? "" : "animate-pulse"}>{STATUS_LABELS[s]}</span>
+              {data && (
+                <Badge variant={ACTION_STATUSES.includes(s) ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
+                  {(counts[s] ?? 0).toLocaleString("pt-BR")}
+                </Badge>
+              )}
             </button>
           ))}
         </div>

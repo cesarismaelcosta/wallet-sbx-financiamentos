@@ -32,7 +32,9 @@
  *    blocked_property_types, allowed_licensing_states, max_vehicle_age_years, fixed_bank,
  *    subcategory_limits, allow_private_events (aceita lote de evento privado; ausente = sim),
  *    visible_bank_conditions (condições exibidas por banco no financiamento imobiliário),
- *    show_offers_step (car equity: etapa de ofertas na jornada; ausente = desligada).
+ *    show_offers_step (car equity: etapa de ofertas na jornada; ausente = desligada),
+ *    simulation_validity_days (tela Simulações: dias até Expirado; ausente = não expira).
+ * 2a. Parcelamento: payment_factors_valid_from (cartão: vigência da tabela de fatores, AAAA-MM-DD).
  * Chave nova em rules/integration_details: incluir aqui e em ProductRules/IntegrationDetails.
  *
  * [EXIBIÇÃO NA HOME] (aba Geral > "Exibição na Home"):
@@ -175,6 +177,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
  *
  * Histórico:
+ * - 26/12/2026: campos Validade da simulação (dias) e Vigência dos fatores (cartão), da tela Simulações do cliente.
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: orchestrator_configs com home_offer_filter e offer_query_keyword depois de home_order e com created_by e
  *   updated_by no fim; save_backoffice_orchestrator_config grava os dois (v103).
@@ -523,6 +526,9 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">
         <label className={fieldLabel}>Etapa de ofertas <HelpTip text="Car equity: ligado, o cliente simula no parceiro e vê as ofertas antes de enviar a solicitação. Desligado (padrão): sem simulação; os dados do crédito seguem direto na solicitação." /></label>
         <Switch checked={rules.show_offers_step === true} onCheckedChange={(c) => set("show_offers_step", c)} />
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento e seguro) ou vai para a aba Expirados (crédito). Vazio = não expira.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Elegibilidade</p>
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">
@@ -1093,6 +1099,7 @@ function OrchestratorConfigEditor({
                         <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border"><label className="text-[10px] font-medium text-muted-foreground uppercase">Permite valor livre <HelpTip text="Ligado: o cliente pode pedir valor acima do lote, até o Cap máximo." /></label><Switch checked={rules.allow_custom_value === true} onCheckedChange={(c) => updateRules({ ...rules, allow_custom_value: c })} /></div>
                         <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Opções de Parcelas <HelpTip text="Prazos que o cliente pode escolher, separados por vírgula (ex.: 12, 24, 36)." /></label><Input value={Array.isArray(rules.installment_options) ? rules.installment_options.join(", ") : ""} onChange={(e) => { const parsedArray = e.target.value.split(",").map((n) => Number(n.trim())).filter((n) => !isNaN(n) && n > 0); updateRules({ ...rules, installment_options: parsedArray }); }} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         <PaymentFactorsBuilder factors={rules.payment_factors || {}} onChange={(newFactors) => updateRules({ ...rules, payment_factors: newFactors })} />
+                        <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Vigência dos fatores <HelpTip text="Cartão: dia em que a tabela de fatores atual passou a valer. Digite sempre que trocar os fatores. Na tela Simulações do cliente, simulação feita antes desse dia não mostra as parcelas e pede para simular de novo." /></label><Input type="date" value={rules.payment_factors_valid_from ?? ""} onChange={(e) => updateRules({ ...rules, payment_factors_valid_from: e.target.value || undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Parcela Padrão <HelpTip text="Prazo que já vem escolhido na simulação." /></label><Input type="number" value={rules.default_installments ?? ""} onChange={(e) => updateRules({ ...rules, default_installments: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                           <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Máx Financiado <HelpTip text="Cartão: maior valor que pode ser financiado, em R$. Vazio = sem limite." /></label><Input type="number" value={rules.max_financed_amount ?? ""} onChange={(e) => updateRules({ ...rules, max_financed_amount: e.target.value ? Number(e.target.value) : undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>

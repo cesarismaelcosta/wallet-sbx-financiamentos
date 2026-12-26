@@ -39,7 +39,8 @@
  *   Em 24/12/2026: aba Imagens (bucket logos) e item 1.7 (imagens) do roteiro Ambiente novo; Excel com a lista inteira; relatório Publicações.
  *   Em 25/12/2026: limite dos alertas de categoria nova (um por hora por categoria) e do webhook da FlowCredi (um por hora por tipo) contado para todas as instâncias; e-mail diário do Screening só pela tela Alertas, e inativar usuário inativa os alertas dele; alerta por resposta de parceiro (tela Resultados); relatório Funil; quem cadastrou e quem alterou (created_by e updated_by) em Usuários, Domínios, Alertas, Rotas e Screening (v103); filtro Período na lista e no Excel de Simulações, com o último dia inteiro (v108); filtro Situação de Simulações na lista inteira e nos cartões (v109); o mesmo em Consultas, com os cartões contando as linhas da lista (v113); de onde vêm os alertas do GitHub, no item 5.1 do roteiro (v117). Aba Testes automáticos: como rodar, roteiro por produto, contrato com a Superbid e como escrever um teste (v121).
  *   Em 26/12/2026: aba RPCs do banco: catálogo das funções por grupo (`src/lib/sandbox-rpc-catalog.ts`), conferência com o
- *   banco e o código atual lido pela `get_backoffice_rpc_catalog`.
+ *   banco e o código atual lido pela `get_backoffice_rpc_catalog`. Aba Simulações do cliente (tela /produtos/simulacoes,
+ *   validade e vigência, sbx-simulation-query e situação dos lotes); Screening grava a situação dos lotes.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -71,6 +72,7 @@ import {
   Filter,
   FlaskConical,
   Braces,
+  History,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
@@ -463,6 +465,7 @@ const TABS = [
   { value: "new-environment", label: "Ambiente novo", icon: ServerCog },
   { value: "tests", label: "Testes automáticos", icon: FlaskConical },
   { value: "rpcs", label: "RPCs do banco", icon: Braces },
+  { value: "customer-simulations", label: "Simulações do cliente", icon: History },
   { value: "images", label: "Imagens (bucket logos)", icon: ImageIcon },
   { value: "integrations", label: "Integrações externas", icon: Plug },
   { value: "crons", label: "Crons (rotinas agendadas)", icon: Clock },
@@ -763,6 +766,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
   ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção), rótulos e meses dos gráficos, nome das logos dos bancos", <Code>backoffice-acesso-e-relatorios</Code>],
+  ["Simulações do cliente", "Abas por produto, validade, vigência dos fatores do cartão, aviso de valor alterado, box azul da home; situação do lote (offer_available), consulta em grupo de 60 e falha da Superbid sem gravar", <><Code>simulacoes-cliente</Code> <Code>status-dos-lotes</Code></>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
@@ -1451,7 +1455,7 @@ $$);`} />,
                     q: "Como as telas são organizadas?",
                     a: <>Cada tela é um arquivo em <Code>src/routes/</Code> (TanStack Router). O arquivo <Code>x.lazy.tsx</Code> tem a tela, carregada só quando é aberta; o <Code>x.tsx</Code>, quando existe, tem só o título e a descrição da aba (SEO).</>,
                     bullets: [
-                      <><b>Hub do cliente:</b> home <Code>/produtos</Code> e lista de ofertas <Code>/produtos/ofertas</Code> (<Code>produtos.*.lazy.tsx</Code>), dentro do layout <Code>produtos.lazy.tsx</Code>. As duas abrem sem login (aba "Páginas sem login").</>,
+                      <><b>Hub do cliente:</b> home <Code>/produtos</Code>, lista de ofertas <Code>/produtos/ofertas</Code> e Minhas simulações <Code>/produtos/simulacoes</Code> (só com login) (<Code>produtos.*.lazy.tsx</Code>), dentro do layout <Code>produtos.lazy.tsx</Code>. As duas abrem sem login (aba "Páginas sem login").</>,
                       <><b>Conta SBX Pay:</b> <Code>/sbxpay</Code>, página pública que explica a conta.</>,
                       <><b>Jornadas:</b> <Code>emprestimos.*</Code> (Home Equity, Car Equity), <Code>financiamentos.*</Code> (Imóveis, Veículos, Simulação), <Code>parcelamento.*</Code> (Cartão) e <Code>seguros.*</Code> (Seguro Auto). Estas exigem login.</>,
                       <><b>Login do cliente:</b> <Code>/accounts/signin</Code>.</>,
@@ -1771,7 +1775,7 @@ $$);`} />,
                     q: "Quais tipos de autenticação existem?",
                     a: <>Cada <Code>authMode.type</Code> cobre um caso real:</>,
                     bullets: [
-                      <><Code>session</Code>: cliente logado, pelo token de sessão. Ex.: <Code>orchestrator</Code>, <Code>sbx-offer</Code>, <Code>sbx-offer-query</Code>.</>,
+                      <><Code>session</Code>: cliente logado, pelo token de sessão. Ex.: <Code>orchestrator</Code>, <Code>sbx-offer</Code>, <Code>sbx-offer-query</Code>, <Code>sbx-simulation-query</Code>.</>,
                       <><Code>secret</Code>: outra função com segredo fixo no próprio ambiente. Hoje nenhuma função usa.</>,
                       <><Code>hmac</Code>: chamador que não pode guardar segredo em texto (job do <Code>pg_cron</Code>). Ex.: <Code>notification-dispatcher</Code>, <Code>log-access</Code>. Também a <Code>notification-gateway</Code>, chamada só pela <Code>notification-dispatcher</Code> com assinatura <Code>notify:</Code> do <Code>SIGNING_SECRET</Code> sobre a hora e o corpo, conferida no próprio handler.</>,
                       <><Code>sbx-access-token</Code>: recebe o token da Superbid e emite a nossa sessão. Ex.: <Code>sbx-auth</Code>, <Code>financial-gateway-gate</Code>.</>,
@@ -2968,6 +2972,56 @@ $$);`} />,
               <RpcCatalogTab />
             </HelpTab>
 
+            <HelpTab value="customer-simulations">
+              <HelpCard
+                title="Simulações do cliente"
+                description="Tela /produtos/simulacoes, botão Minhas simulações da home e a situação dos lotes das visitas e simulações."
+                items={[
+                  {
+                    q: "O que é a tela?",
+                    a: <>O cliente logado na SBX vê as simulações dele por produto. Exige login (fica fora do <Code>isPublicPath</Code> de <Code>produtos.lazy.tsx</Code>) e não entra no Google (<Code>noindex</Code>).</>,
+                    bullets: [
+                      <><b>Carrossel:</b> abaixo do header, um box azul por produto que o cliente tem (ícone, nome e quantidade). No celular fica preso abaixo da logo e sobe quando ela some ao rolar.</>,
+                      <><b>Abas:</b> Financiamento (imóveis, carros, caminhões) e Cartão = Publicadas (lote aberto ou ainda não conferido) e Encerradas (lote fora de negócio). Crédito (home equity e car equity) = Em andamento e Expirados. Seguro = as idas ao site do parceiro.</>,
+                      <><b>Cards:</b> um por produto, em <Code>products/&lt;tipo&gt;/&lt;produto&gt;/simulations/</Code>, sobre o card base <Code>shared/simulations/SimulationCard.tsx</Code>. Mostram o que foi gravado na simulação.</>,
+                      <><b>Valor do lote mudou:</b> o card mostra &quot;Valor atual: R$ X em DD/MM/AAAA HH:MM. O valor pode mudar até o fim do evento.&quot;, só quando o valor atual é diferente do simulado.</>,
+                      <><b>Simular novamente:</b> CONSULT no orquestrador com o produto e o lote, como o Simular da lista de ofertas; o orquestrador decide a rota. Aparece no financiamento expirado, no cartão com fatores novos, no crédito expirado e no seguro.</>,
+                      <><b>Home:</b> cada seção de produto ganha o botão Minhas simulações, só com login e só com simulação vigente, com a quantidade no box azul.</>,
+                    ],
+                  },
+                  {
+                    q: "Validade e vigência (tela Rotas)",
+                    a: <>Duas chaves em <Code>orchestrator_configs.rules</Code>, editáveis na tela Rotas:</>,
+                    bullets: [
+                      <><Code>simulation_validity_days</Code> (Validade da simulação, dias; 30 nas rotas de financiamento, crédito e seguro): passou, fica Expirado.</>,
+                      <><Code>payment_factors_valid_from</Code> (Vigência dos fatores, cartão; sempre digitada): simulação feita antes desse dia não mostra as parcelas e pede para simular de novo.</>,
+                      <>Regras em <Code>src/features/financial-hub/simulations/simulation-rules.ts</Code>, conferidas em <Code>simulacoes-cliente.test.ts</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "De onde vêm os dados?",
+                    a: <>Da Edge Function <Code>sbx-simulation-query</Code> (GET), com a mesma segurança da <Code>sbx-offer-query</Code>: sessão sbX validada pelo wrapper, cabeçalhos obrigatórios e 10 chamadas por minuto por IP. O cliente é sempre o do token.</>,
+                    bullets: [
+                      <><Code>mode=full</Code> (a tela): antes de responder, confere na Superbid os lotes das simulações e grava a situação. Falha da Superbid: mostra o que está no banco, com o aviso de que os lotes não foram conferidos agora.</>,
+                      <><Code>mode=light</Code> (o botão da home): só o banco, sem consultar a Superbid.</>,
+                      <>Leitura pela RPC <Code>get_customer_simulations</Code> (só <Code>db_edge_worker</Code>), porque o <Code>db_edge_worker</Code> não lê <Code>status_types</Code>, <Code>product_types</Code>, <Code>partners</Code> nem <Code>orchestrator_configs</Code>. Sem CPF, e-mail nem telefone na resposta.</>,
+                    ],
+                  },
+                  {
+                    q: "Como a situação dos lotes é atualizada?",
+                    a: <>Três campos novos: <Code>offer_available</Code> e <Code>offer_checked_at</Code> em <Code>visit_offers</Code> e <Code>simulation_offers</Code>, e <Code>offer_current_value</Code> em <Code>simulation_offers</Code>. Índice parcial por <Code>offer_id</Code> onde <Code>offer_available</Code> não é false.</>,
+                    bullets: [
+                      <><b>offer_available:</b> true = a Superbid deixa negociar (<Code>available</Code>, <Code>giveYourBid</Code> ou <Code>makeYourProposal</Code>) e a data de fim não passou; false = vendido, encerrado, removido, data de fim passada ou fora da consulta; vazio = registro antigo, ainda não conferido. Regra em <Code>classifyOfferAvailable</Code> (<Code>_shared/upstream-offer.ts</Code>).</>,
+                      <><b>Só muda lote true ou vazio.</b> Depois de false, nada muda: um lote republicado pode ter outro preço e outras características.</>,
+                      <><b>Valor:</b> em <Code>visit_offers</Code> o próprio <Code>offer_value</Code>; em <Code>simulation_offers</Code> o <Code>offer_current_value</Code>, porque o <Code>offer_value</Code> de lá é o valor com que o cliente simulou e não muda.</>,
+                      <><b>Quem atualiza:</b> a visita e a simulação (o lote lido na hora pela <Code>hydrate-data</Code>), o Screening (páginas da listagem e conferência pelo id) e a tela de simulações. Todos pela RPC <Code>save_offer_statuses</Code> (só <Code>db_edge_worker</Code>), em <Code>_shared/offer-status.ts</Code>.</>,
+                      <><b>Consulta em grupo:</b> <Code>filter=id:[...]</Code> na API de ofertas, até 60 lotes por chamada (<Code>fetchOffersByIdsRaw</Code>). Lote que não volta é tratado como fora de negócio.</>,
+                    ],
+                  },
+                ]}
+              />
+            </HelpTab>
+
             <HelpTab value="screening">
               <HelpCard
                 title="Acesso e perfis"
@@ -3043,8 +3097,9 @@ $$);`} />,
                     bullets: [
                       <>Lê as páginas de cada busca ativa e grava os lotes (<Code>save_screening_offers</Code>).</>,
                       <>Marca os lotes com a palavra de financiamento, que vem de <Code>orchestrator_configs.offer_query_keyword</Code> (<Code>home_key</Code> = <Code>search_key</Code>).</>,
-                      <>Busca completa lida inteira e sem erro: lote que sumiu da listagem vira encerrado ("Encerrado: saiu do site" no histórico). Pela data de fim, encerra sem consultar a Superbid. Depois fecha a execução (<Code>finish_screening_run</Code>). Sem avançar por 5 minutos, a execução é tida como parada.</>,
+                      <>Busca completa lida inteira e sem erro: lote que sumiu da listagem é conferido pelo id na Superbid (em grupos de 60) e, se não voltar aberto, vira encerrado ("Encerrado: saiu do site" no histórico). Pela data de fim, encerra sem consultar a Superbid. Depois fecha a execução (<Code>finish_screening_run</Code>). Sem avançar por 5 minutos, a execução é tida como parada.</>,
                       <>O <Code>db_edge_worker</Code> não lê as tabelas <Code>screening_*</Code>: usa só as RPCs do motor.</>,
+                      <>Situação dos lotes nas visitas e simulações: as páginas da listagem e a conferência pelo id gravam também o <Code>offer_available</Code> e o valor dos mesmos lotes em <Code>visit_offers</Code> e <Code>simulation_offers</Code> (<Code>save_offer_statuses</Code>, por <Code>_shared/offer-status.ts</Code>). Só muda lote com <Code>offer_available</Code> true ou vazio; falha só vai ao log e não muda a busca. Detalhes na aba Simulações do cliente.</>,
                     ],
                   },
                 ]}
