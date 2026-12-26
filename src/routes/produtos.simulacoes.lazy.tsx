@@ -276,7 +276,7 @@ function SimulationsPage() {
 
       {/* Desktop: carrossel fixo abaixo do header (h-16); os cards passam por baixo ao rolar */}
       {products.length > 0 && (
-        <div className="hidden md:block sticky top-16 z-30 bg-white dark:bg-neutral-950 border-b border-neutral-200 dark:border-neutral-800">
+        <div className="hidden md:block sticky top-16 z-30 bg-white/70 dark:bg-neutral-950/70 backdrop-blur-md">
           <div className="max-w-7xl mx-auto">{productBoxes}</div>
         </div>
       )}
