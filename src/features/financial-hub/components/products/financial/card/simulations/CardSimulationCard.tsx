@@ -46,36 +46,43 @@ export function CardSimulationCard({
           .sort((a, b) => Number(a[0]) - Number(b[0]))
           .map(([n, f]) => ({ n, value: lotValue * f }))
       : [];
-  // Grade de parcelas: 3 por linha, baixas e estreitas, só com divisores verticais finos entre as colunas
-  // (como no veículo). Entre as duas fileiras há uma horizontal RECUADA (mx-): começa um pouco depois da
-  // borda e termina um pouco antes, sem encostar nas pontas nem cruzar as verticais nas extremidades.
+  // Grade de parcelas: 2 por linha, que CRESCE para preencher toda a coluna da direita (sem "buraco"),
+  // com fonte maior e bem visível. Cada parcela na mesma linha: "1x R$ 21,63" (o "Nx" menor e sem negrito,
+  // o valor grande e em negrito). Divisores recuados (vertical com folga em cima/embaixo, horizontal nas
+  // laterais), então as linhas NÃO se cruzam nos encontros.
   const parcelaRows: { n: string; value: number }[][] = [];
-  for (let i = 0; i < options.length; i += 3) parcelaRows.push(options.slice(i, i + 3));
+  for (let i = 0; i < options.length; i += 2) parcelaRows.push(options.slice(i, i + 2));
   const parcelasExtra =
     options.length > 0 ? (
-      <div>
-        <div>
+      <div className="flex flex-1 flex-col">
+        <div className="flex flex-1 flex-col">
           {parcelaRows.map((row, ri) => (
-            <div key={ri}>
+            <div key={ri} className="relative flex flex-1 items-stretch">
+              {/* Horizontal entre as fileiras: recuada nas laterais (não encosta nas pontas). */}
               {ri > 0 && (
-                <div className="mx-5 border-t border-neutral-200 dark:border-neutral-800" />
+                <div className="pointer-events-none absolute inset-x-6 top-0 border-t border-neutral-200 dark:border-neutral-800" />
               )}
-              <div className="grid grid-cols-3 divide-x divide-neutral-200 dark:divide-neutral-800">
-                {row.map((o) => (
-                  <div key={o.n} className="px-1.5 py-1 text-center">
-                    <div className="text-[10px] font-medium text-neutral-500 dark:text-neutral-400">
-                      {o.n}x
-                    </div>
-                    <div className="text-[11px] font-bold tabular-nums text-neutral-900 dark:text-neutral-100">
-                      {BRL(o.value)}
-                    </div>
-                  </div>
-                ))}
-              </div>
+              {row.map((o, ci) => (
+                <div
+                  key={o.n}
+                  className="relative flex flex-1 items-baseline justify-center gap-1.5 px-2 py-2"
+                >
+                  {/* Vertical entre as colunas: recuada em cima/embaixo (não encosta na horizontal). */}
+                  {ci > 0 && (
+                    <div className="pointer-events-none absolute inset-y-3 left-0 border-l border-neutral-200 dark:border-neutral-800" />
+                  )}
+                  <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400">
+                    {o.n}x
+                  </span>
+                  <span className="text-lg font-bold tabular-nums text-neutral-900 dark:text-neutral-100">
+                    {BRL(o.value)}
+                  </span>
+                </div>
+              ))}
             </div>
           ))}
         </div>
-        <p className="mt-1.5 text-[11px] text-neutral-400 dark:text-neutral-500">
+        <p className="mt-2 text-[11px] text-neutral-400 dark:text-neutral-500">
           * Sobre o valor do lote, sem comissões ou taxas.
         </p>
       </div>
