@@ -75,10 +75,10 @@ const PHOTO_UNAVAILABLE = (
   </div>
 );
 
-/** Selo azul sobre a foto (mesmo padrão dos selos do card de ofertas). */
-function PhotoBadge({ children }: { children: ReactNode }) {
+/** Selo sobre a foto (mesmo padrão dos selos do card de ofertas): azul por padrão, preto para "Expirado". */
+function PhotoBadge({ children, tone = "blue" }: { children: ReactNode; tone?: "blue" | "black" }) {
   return (
-    <span className="bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none">
+    <span className={`${tone === "black" ? "bg-neutral-900" : "bg-[#2246A7]"} text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none`}>
       {children}
     </span>
   );
@@ -145,9 +145,9 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
                 buttonClassName="bg-neutral-900/40 hover:bg-neutral-900/60 backdrop-blur-sm text-white p-1.5 transition-all opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
               />
               {(closed || expired) && (
-                <div className="absolute top-2 right-2 z-10 flex flex-col items-end gap-1">
+                <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1">
                   {closed && <PhotoBadge>Encerrado</PhotoBadge>}
-                  {expired && <PhotoBadge>Expirado</PhotoBadge>}
+                  {expired && <PhotoBadge tone="black">Expirado</PhotoBadge>}
                 </div>
               )}
               {/* Data da simulação como tag azul sobre a foto (hora em fonte menor) */}

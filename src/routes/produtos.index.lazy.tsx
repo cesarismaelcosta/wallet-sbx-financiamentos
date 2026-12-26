@@ -663,7 +663,7 @@ export function ProdutosHome() {
         onClick={openSimulations}
         className={`${baseButtonClasses} border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white`}
       >
-        <span className="font-jakarta tracking-tight text-center">Minhas simulações</span>
+        <span className="font-jakarta tracking-tight text-center whitespace-nowrap">Minhas simulações</span>
         <span className="min-w-6 rounded-full bg-neutral-200 px-2 py-0.5 text-center text-[11px] font-bold text-neutral-600 tabular-nums dark:bg-neutral-700 dark:text-neutral-300">{total.toLocaleString("pt-BR")}</span>
       </button>
     );
@@ -729,7 +729,7 @@ export function ProdutosHome() {
           // Mantém a mesma base, apenas muda a cor para o padrão "desabilitado"
           className={`${baseButtonClasses} border border-neutral-200 dark:border-neutral-800 text-neutral-400 dark:text-neutral-600 bg-neutral-50 dark:bg-neutral-900 cursor-not-allowed`}
         >
-          <span className="font-jakarta tracking-tight text-center">{isNoOffers ? "Aguarde novos lotes" : label}</span>
+          <span className="font-jakarta tracking-tight text-center whitespace-nowrap">{isNoOffers ? "Aguarde novos lotes" : label}</span>
           {isNoOffers ? null : disabledTag ? (
             <span className="shrink-0 border border-neutral-300 dark:border-neutral-700 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
               {disabledTag}
@@ -752,7 +752,7 @@ export function ProdutosHome() {
           <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
         )}
         
-        <span className="font-jakarta tracking-tight text-center">
+        <span className="font-jakarta tracking-tight text-center whitespace-nowrap">
           {isVerifying ? "Carregando..." : isCurrentLoading ? "Aguarde..." : label}
         </span>
 
