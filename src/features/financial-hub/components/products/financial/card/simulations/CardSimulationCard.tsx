@@ -61,7 +61,7 @@ export function CardSimulationCard({
               {row.map((o, ci) => (
                 <div
                   key={o.n}
-                  className="relative flex min-w-0 flex-1 items-baseline justify-between gap-2 overflow-hidden px-3 py-2"
+                  className="relative flex min-w-0 flex-1 justify-center overflow-hidden px-2 py-2"
                 >
                   {/* Horizontal entre as fileiras: segmento recuado DENTRO da célula (folga nas laterais e no
                       meio), então não encosta na vertical nem corre contínuo. */}
@@ -72,13 +72,15 @@ export function CardSimulationCard({
                   {ci > 0 && (
                     <div className="pointer-events-none absolute inset-y-3 left-0 border-l border-neutral-200 dark:border-neutral-800" />
                   )}
-                  {/* Esquerda alinha à direita, direita alinha à esquerda: os valores se juntam no meio. */}
-                  <span className="shrink-0 text-[11px] font-normal text-neutral-500 dark:text-neutral-400">
-                    {o.n}x
-                  </span>
-                  <span className="truncate text-right text-sm font-bold tabular-nums text-[#2246A7] dark:text-[#64A1E7] xl:text-base">
-                    {BRL(o.value)}
-                  </span>
+                  {/* Nx colado no valor (par justinho), centralizado. */}
+                  <div className="flex min-w-0 max-w-full items-baseline gap-1">
+                    <span className="shrink-0 text-xs font-normal text-neutral-500 dark:text-neutral-400">
+                      {o.n}x
+                    </span>
+                    <span className="truncate text-sm font-bold tabular-nums text-[#2246A7] dark:text-[#64A1E7] xl:text-base">
+                      {BRL(o.value)}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
