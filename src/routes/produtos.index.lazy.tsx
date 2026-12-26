@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 26/12/2026: caixas de Veículos e Conta mais largas (cabe o 3º botão); pílula do botão Minhas simulações vira azul degradê no hover.
  * - 26/12/2026: rótulos dos botões dos produtos sem a palavra "Ver" (ex.: "Carros financiados").
  * - 26/12/2026: botão "Minhas simulações" com contorno neutro (igual ao botão do card de simulação); quantidade numa pílula cinza.
  * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
@@ -661,10 +662,10 @@ export function ProdutosHome() {
       <button
         type="button"
         onClick={openSimulations}
-        className={`${baseButtonClasses} border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white`}
+        className={`${baseButtonClasses} group border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white`}
       >
         <span className="font-jakarta tracking-tight text-center whitespace-nowrap">Minhas simulações</span>
-        <span className="min-w-6 rounded-full bg-neutral-200 px-2 py-0.5 text-center text-[11px] font-bold text-neutral-600 tabular-nums dark:bg-neutral-700 dark:text-neutral-300">{total.toLocaleString("pt-BR")}</span>
+        <span className="min-w-6 rounded-full bg-neutral-200 px-2 py-0.5 text-center text-[11px] font-bold text-neutral-600 tabular-nums group-hover:fill-gradient group-hover:text-white dark:bg-neutral-700 dark:text-neutral-300">{total.toLocaleString("pt-BR")}</span>
       </button>
     );
   };
@@ -881,12 +882,12 @@ export function ProdutosHome() {
                       </div>
                     </div>
 
-                    <p className="text-sm md:text-base text-neutral-600 dark:text-neutral-400 max-w-2xl mx-auto lg:mx-0 leading-relaxed">
+                    <p className="text-sm md:text-base text-neutral-600 dark:text-neutral-400 max-w-3xl mx-auto lg:mx-0 leading-relaxed">
                       Seu dinheiro e seus dados protegidos da oferta ao pagamento, com a infraestrutura que organiza o
                       mercado de ativos reais.
                     </p>
 
-                    <div className="flex flex-col gap-4 text-left max-w-xl mx-auto lg:mx-0">
+                    <div className="flex flex-col gap-4 text-left max-w-3xl mx-auto lg:mx-0">
                       <div className="bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-none p-4 flex flex-col gap-2 transition-colors hover:bg-neutral-100/50 dark:hover:bg-neutral-800/50">
                         <div className="flex items-center gap-2">
                           <Plus className="w-3.5 h-3.5 md:w-4 md:h-4 text-[#2246A7]" strokeWidth={2} />
@@ -1176,7 +1177,7 @@ export function ProdutosHome() {
                       Escolha o veículo e deixe o financiamento com a gente. Comparamos as condições dos principais
                       bancos do país e apresentamos a melhor opção para você.
                     </p>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6 w-full max-w-2xl">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6 w-full max-w-3xl">
                       <div className="bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-none p-4 flex flex-col gap-2 transition-colors hover:bg-neutral-100/50 dark:hover:bg-neutral-800/50">
                         <div className="flex items-center gap-2">
                           <Plus className="w-3.5 h-3.5 md:w-4 md:h-4 text-[#2246A7]" strokeWidth={2} />
@@ -1200,7 +1201,7 @@ export function ProdutosHome() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex flex-col md:flex-row gap-4 w-full max-w-2xl mt-6">
+                    <div className="flex flex-col md:flex-row gap-4 w-full max-w-3xl mt-6">
                       {renderButton("Carros financiados", "carros")}
                       {renderButton("Caminhões financiados", "caminhoes")}
                       {renderSimulationsButton([2, 5])}

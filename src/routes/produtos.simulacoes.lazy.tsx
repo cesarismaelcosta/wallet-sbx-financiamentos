@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: paginação no desktop (24 por página, padrão das ofertas); o painel lateral mostra o valor atual do lote (valor novo + data/hora).
  * - 26/12/2026: carrossel fixo que colapsa ao rolar (sobe devagar, cards alinham no header); imagens dos não selecionados em cinza, cor no hover; skeleton do carrossel com os 4 boxes iguais.
  * - 26/12/2026: carrossel no fluxo da página (sobe ao rolar); clicar na foto/título de uma publicada abre o painel lateral das ofertas (OfferPreviewSheet).
  * - 26/12/2026: carrossel por seção (como a /produtos: Cartão, Veículos, Imóveis, Empréstimos, Seguros), ilustrações da home, borda azul clara na selecionada e pílula cinza nas outras.
@@ -39,6 +40,7 @@ import { clearSession } from "@/services/session";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import {
   groupOf,
+  offerValueChanged,
   tabOf,
   TABS_BY_GROUP,
   type CustomerOffer,
@@ -46,6 +48,7 @@ import {
   type PartnerRedirect,
   type SimulationTab,
 } from "@/features/financial-hub/simulations/simulation-rules";
+import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
 import { OfferPreviewSheet } from "@/features/financial-hub/components/shared/renderes/OfferPreviewSheet";
 import type { CardOfferItem } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { VeiculosSimulationCard } from "@/features/financial-hub/components/products/financial/veiculos/simulations/VeiculosSimulationCard";
@@ -151,6 +154,10 @@ function SimulationsPage() {
   const carouselRef = useRef<HTMLDivElement>(null);
   const [carouselH, setCarouselH] = useState(0);
   const [barHidden, setBarHidden] = useState(false);
+  // Paginação no desktop (mesmo padrão das ofertas: 24 por página); no celular mostra tudo.
+  const [page, setPage] = useState(1);
+  const [isDesktop, setIsDesktop] = useState(true);
+  const PAGE_SIZE = 24;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -293,6 +300,19 @@ function SimulationsPage() {
   );
 
   const visibleSimulations = sectionSimulations.filter((s) => tabOf(s) === currentTab);
+  const totalPages = Math.max(Math.ceil(visibleSimulations.length / PAGE_SIZE), 1);
+  const pagedSimulations = isDesktop ? visibleSimulations.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : visibleSimulations;
+
+  // Desktop: paginação por página (como as ofertas); celular: mostra tudo.
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  // Volta para a 1ª página ao trocar de seção ou aba.
+  useEffect(() => setPage(1), [selectedSection?.key, currentTab]);
 
   /** Carrossel de seções (card quadrado: ilustração, nome e quantidade). */
   const productBoxes = (
@@ -421,8 +441,31 @@ function SimulationsPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {group === "insurance" ? sectionRedirects.map(renderRedirect) : visibleSimulations.map(renderSimulation)}
+              {group === "insurance" ? sectionRedirects.map(renderRedirect) : pagedSimulations.map(renderSimulation)}
             </div>
+
+            {/* Paginação no desktop (mesmo padrão das ofertas); no celular mostra tudo. */}
+            {group !== "insurance" && totalPages > 1 && (
+              <div className="hidden md:flex items-center justify-center gap-3 py-8 mt-2">
+                <button
+                  type="button"
+                  disabled={page === 1}
+                  onClick={() => setPage((p) => Math.max(p - 1, 1))}
+                  className="group flex items-center gap-1 rounded-none border border-neutral-200 bg-white px-3 py-1.5 text-xs text-neutral-900 transition-colors hover:border-[#2246A7] hover:bg-[#2246A7] hover:text-white disabled:border-neutral-100 disabled:bg-white disabled:text-neutral-300 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:disabled:border-neutral-800 dark:disabled:bg-neutral-900 dark:disabled:text-neutral-700"
+                >
+                  <span className="inline-block transition-transform duration-300 group-hover:-translate-x-1">←</span> Anterior
+                </button>
+                <span className="px-2 text-xs tabular-nums text-neutral-500 dark:text-neutral-400">Página {page} de {totalPages}</span>
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
+                  className="group flex items-center gap-1 rounded-none border border-neutral-200 bg-white px-3 py-1.5 text-xs text-neutral-900 transition-colors hover:border-[#2246A7] hover:bg-[#2246A7] hover:text-white disabled:border-neutral-100 disabled:bg-white disabled:text-neutral-300 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:disabled:border-neutral-800 dark:disabled:bg-neutral-900 dark:disabled:text-neutral-700"
+                >
+                  Próxima <span className="inline-block transition-transform duration-300 group-hover:translate-x-1">→</span>
+                </button>
+              </div>
+            )}
 
             {(group === "insurance" ? sectionRedirects.length : visibleSimulations.length) === 0 && (
               <p className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">Nenhuma simulação nesta aba.</p>
@@ -444,6 +487,11 @@ function SimulationsPage() {
         }}
         onClose={() => setDetail(null)}
         requiresLogin={false}
+        currentValueNote={
+          detail && offerValueChanged(detail.simulation.offer) && detail.simulation.offer?.offer_current_value != null
+            ? `Valor atual: ${BRL(detail.simulation.offer.offer_current_value)} em ${formatDate(detail.simulation.offer.offer_checked_at).d} ${formatDate(detail.simulation.offer.offer_checked_at).h}. O valor pode mudar até o fim do evento.`
+            : undefined
+        }
       />
     </div>
   );

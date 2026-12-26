@@ -50,7 +50,7 @@ const blockTitleClass =
  * @param item Oferta aberta (null = fechado).
  * @param idx Posição do card na lista (para o `onSimulate` e o carregando do botão).
  */
-export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasError, onSimulate, onClose, valueRange, requiresLogin }: {
+export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasError, onSimulate, onClose, valueRange, requiresLogin, currentValueNote }: {
   item: CardOfferItem | null;
   idx: number;
   isCartao: boolean;
@@ -61,6 +61,8 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
   onClose: () => void;
   valueRange?: { min?: number; max?: number };
   requiresLogin?: boolean;
+  /** Aviso opcional do valor atual do lote (tela Simulações); não é usado pela lista de ofertas. */
+  currentValueNote?: ReactNode;
 }) {
   const offerData: CardOfferData = item?.offer || {};
   const eventData: CardEventData = item?.event || {};
@@ -166,6 +168,7 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
                 {price}
                 {showMetric && <span className="ml-1 text-[11px] font-medium uppercase text-neutral-500">/{offerData.system_metric}</span>}
               </div>
+              {currentValueNote && <div className="mt-1 text-[11px] leading-relaxed text-neutral-600 dark:text-neutral-400">{currentValueNote}</div>}
             </div>
           </div>
 
