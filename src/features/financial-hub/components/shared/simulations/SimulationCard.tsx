@@ -195,7 +195,7 @@ export function SimulationCard({
   const showMetric = !isLeilao && !isTomadaDePreco && !!offerData.system_metric;
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:h-[224px] md:flex-row">
+    <article className="group flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:min-h-[200px] md:flex-row">
       {/* FOTO — topo no celular, esquerda no desktop */}
       {hasOffer && (
         <div

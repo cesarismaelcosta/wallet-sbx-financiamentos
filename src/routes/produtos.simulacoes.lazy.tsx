@@ -348,12 +348,12 @@ function SimulationsPage() {
         backTo={HOME_ROUTE}
       />
 
-      <main className="mx-auto max-w-[1600px] px-4 pt-4 pb-8 overflow-x-clip">
+      <main className="mx-auto max-w-[1600px] px-4 pt-4 pb-8">
         <div className="md:flex md:gap-6">
           {/* Produtos: horizontal no topo (celular), coluna vertical fixa à esquerda (desktop). */}
           {(sections.length > 0 || !data) && (
-            <aside className="mb-2 md:mb-0 md:w-56 md:shrink-0">
-              <div className="carousel-scroll-fade md:sticky md:top-20">
+            <aside className="mb-2 md:mb-0 md:mt-14 md:w-56 md:shrink-0">
+              <div className="carousel-scroll-fade md:sticky md:top-24">
                 {!data ? (
                   <div className="flex gap-3 overflow-hidden py-3 animate-pulse md:flex-col md:gap-2 md:py-0">
                     {[0, 1, 2, 3].map((i) => (
