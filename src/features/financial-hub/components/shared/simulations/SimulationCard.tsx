@@ -18,6 +18,7 @@
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 26/12/2026: valor simulado no rodapé do meio; painel lateral abre só pelo nome (como em ofertas), não pela foto.
  * - 26/12/2026: card horizontal no desktop / vertical no celular (base ScreeningOfferRow); botão WhatsApp simples
  *   ("Continuar pelo WhatsApp / Falar agora com um especialista") nas válidas/expiradas quando há número.
  * - 26/12/2026: slot `extra` no painel de valor (grade de parcelas do cartão); logo do banco centralizado na vertical com o bloco título+valor; mais respiro antes do botão.
@@ -202,8 +203,7 @@ export function SimulationCard({
       {/* FOTO — topo no celular, esquerda no desktop */}
       {hasOffer && (
         <div
-          onClick={onOpenDetail}
-          className={`relative h-44 w-full shrink-0 overflow-hidden md:h-auto md:w-72 ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"} ${onOpenDetail ? "cursor-pointer" : ""}`}
+          className={`relative h-44 w-full shrink-0 overflow-hidden md:h-auto md:w-72 ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"}`}
         >
           <PhotoCarousel
             photos={sortedPhotos}
