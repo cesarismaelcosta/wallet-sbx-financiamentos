@@ -38,7 +38,7 @@ export function VeiculosSimulationCard({ simulation, onSimulateAgain, simulating
       ]}
       noValues={noOffer}
       onOpenDetail={onOpenDetail}
-      onSimulateAgain={!closed && (needsNewSimulation(simulation, now) || noOffer) ? onSimulateAgain : undefined}
+      onSimulateAgain={closed || needsNewSimulation(simulation, now) || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}
     />

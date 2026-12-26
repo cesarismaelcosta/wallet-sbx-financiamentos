@@ -39,7 +39,7 @@ export function CardSimulationCard({ simulation, onSimulateAgain, simulating, er
       ]}
       noValues={noOffer}
       onOpenDetail={onOpenDetail}
-      onSimulateAgain={!closed && (expired || noOffer) ? onSimulateAgain : undefined}
+      onSimulateAgain={closed || expired || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}
     />

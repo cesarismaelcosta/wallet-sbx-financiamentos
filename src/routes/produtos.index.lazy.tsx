@@ -665,7 +665,7 @@ export function ProdutosHome() {
         className={`${baseButtonClasses} group border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white`}
       >
         <span className="font-jakarta tracking-tight text-center whitespace-nowrap">Minhas simulações</span>
-        <span className="min-w-6 rounded-full bg-neutral-200 px-2 py-0.5 text-center text-[11px] font-bold text-neutral-600 tabular-nums group-hover:fill-gradient group-hover:text-white dark:bg-neutral-700 dark:text-neutral-300">{total.toLocaleString("pt-BR")}</span>
+        <span className="min-w-6 rounded-full bg-neutral-200 px-2 py-0.5 text-center text-[11px] font-bold text-neutral-600 tabular-nums transition-colors group-hover:text-white group-hover:[background-image:var(--gradient-accent)] dark:bg-neutral-700 dark:text-neutral-300">{total.toLocaleString("pt-BR")}</span>
       </button>
     );
   };
@@ -1201,7 +1201,7 @@ export function ProdutosHome() {
                         </p>
                       </div>
                     </div>
-                    <div className="flex flex-col md:flex-row gap-4 w-full max-w-3xl mt-6">
+                    <div className="flex flex-col md:flex-row md:flex-wrap gap-4 w-full max-w-3xl mt-6">
                       {renderButton("Carros financiados", "carros")}
                       {renderButton("Caminhões financiados", "caminhoes")}
                       {renderSimulationsButton([2, 5])}
@@ -1381,7 +1381,7 @@ export function ProdutosHome() {
                       Use seu carro ou imóvel como garantia e consiga um empréstimo com taxas menores e prazo de até
                       240x. É um jeito de aproveitar novas oportunidades sem se descapitalizar.
                     </p>
-                    <div className="flex flex-col md:flex-row gap-4 w-full max-w-2xl">
+                    <div className="flex flex-col md:flex-row md:flex-wrap gap-4 w-full max-w-2xl">
                       {renderButton("Crédito com seu carro", "equityCarro")}
                       {renderButton("Crédito com seu imóvel", "equityImovel")}
                       {renderSimulationsButton([7, 6])}
@@ -1572,7 +1572,7 @@ export function ProdutosHome() {
                         Comprou ou já tem um carro ou imóvel? Faça uma cotação em poucos minutos, sem burocracia e sem custo.
                       </p>
                     </div>
-                    <div className="flex flex-col md:flex-row gap-4 w-full max-w-2xl">
+                    <div className="flex flex-col md:flex-row md:flex-wrap gap-4 w-full max-w-2xl">
                       {renderButton("Seguro residencial", "seguroResidencial")}
                       {renderButton("Seguro de veículos", "seguroAuto")}
                       {renderSimulationsButton([9, 10])}

@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: carrossel sticky (não muda a altura da página) corrige o tremor ao rolar; lote encerrado também mostra Simular novamente.
  * - 26/12/2026: paginação no desktop (24 por página, padrão das ofertas); o painel lateral mostra o valor atual do lote (valor novo + data/hora).
  * - 26/12/2026: carrossel fixo que colapsa ao rolar (sobe devagar, cards alinham no header); imagens dos não selecionados em cinza, cor no hover; skeleton do carrossel com os 4 boxes iguais.
  * - 26/12/2026: carrossel no fluxo da página (sobe ao rolar); clicar na foto/título de uma publicada abre o painel lateral das ofertas (OfferPreviewSheet).
@@ -150,9 +151,7 @@ function SimulationsPage() {
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
   const [errorId, setErrorId] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ item: CardOfferItem; simulation: CustomerSimulation } | null>(null);
-  // Carrossel que esconde ao rolar (como a barra do celular): sobe devagar e os cards alinham no header.
-  const carouselRef = useRef<HTMLDivElement>(null);
-  const [carouselH, setCarouselH] = useState(0);
+  // Carrossel que esconde ao rolar (como a barra do celular): sticky que sobe (translate) ao descer e volta ao subir.
   const [barHidden, setBarHidden] = useState(false);
   // Paginação no desktop (mesmo padrão das ofertas: 24 por página); no celular mostra tudo.
   const [page, setPage] = useState(1);
@@ -182,30 +181,23 @@ function SimulationsPage() {
   }, [data]);
 
   // Carrossel que colapsa ao rolar (como a barra do celular): esconde ao descer, volta ao subir; perto do topo fica sempre visível.
+  // É sticky (não muda a altura da página): translada ao esconder — sem o loop que fazia a página tremer.
   useEffect(() => {
-    const measure = () => {
-      if (carouselRef.current) setCarouselH(carouselRef.current.offsetHeight);
-    };
-    measure();
     let lastY = window.scrollY;
     const onScroll = () => {
       const y = window.scrollY;
-      if (y <= 64) {
+      if (y <= 80) {
         setBarHidden(false);
         lastY = y;
         return;
       }
-      if (Math.abs(y - lastY) < 6) return;
+      if (Math.abs(y - lastY) < 8) return;
       setBarHidden(y > lastY);
       lastY = y;
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", measure);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", measure);
-    };
-  }, [sections.length, nightMode]);
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   // Seção aberta: a da URL, se o cliente tiver; senão a primeira
   const selectedSection = sections.find((sec) => sec.key === sectionKey) ?? sections[0] ?? null;
@@ -366,19 +358,13 @@ function SimulationsPage() {
         backTo={HOME_ROUTE}
       />
 
-      {/* Carrossel fixo que colapsa ao rolar (desktop e celular): sobe devagar ao descer e os cards alinham no header. */}
-      {sections.length > 0 && (
-        <div
-          ref={carouselRef}
-          className={`fixed left-0 top-16 z-30 w-full bg-white/80 backdrop-blur-md transition-transform duration-300 dark:bg-neutral-950/80 ${barHidden ? "-translate-y-[calc(100%+4rem)]" : "translate-y-0"}`}
-        >
-          <div className="mx-auto max-w-7xl">{productBoxes}</div>
-        </div>
-      )}
-
       <main className="max-w-7xl mx-auto px-4 pt-4 pb-8">
-        {/* Espaço reservado para o carrossel fixo; encolhe quando ele some, para os cards subirem até o header. */}
-        {sections.length > 0 && <div aria-hidden="true" style={{ height: barHidden ? 0 : carouselH }} className="transition-[height] duration-300" />}
+        {/* Carrossel sticky que colapsa ao rolar (desktop e celular): sobe devagar ao descer, cards passam por baixo. Sticky não muda a altura da página, então não treme. */}
+        {sections.length > 0 && (
+          <div className={`sticky top-16 z-30 -mx-4 mb-2 bg-white/80 backdrop-blur-md transition-transform duration-300 dark:bg-neutral-950/80 ${barHidden ? "pointer-events-none -translate-y-[calc(100%+4rem)] opacity-0" : "translate-y-0 opacity-100"}`}>
+            <div className="mx-auto max-w-7xl">{productBoxes}</div>
+          </div>
+        )}
 
         {loadError ? (
           <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">{loadError}</p>
