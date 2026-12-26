@@ -70,7 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
- * - 26/12/2026: botão "Minhas simulações" com contorno; a quantidade numa pílula com degradê (fill-gradient, rounded-full).
+ * - 26/12/2026: botão "Minhas simulações" com contorno neutro (igual ao botão do card de simulação); quantidade numa pílula cinza.
  * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  * - 26/12/2026: botão "Minhas simulações" em cada seção de produto, só com login e só com simulação vigente:
@@ -660,10 +660,10 @@ export function ProdutosHome() {
       <button
         type="button"
         onClick={openSimulations}
-        className={`${baseButtonClasses} border border-[#2246A7] text-[#2246A7] dark:text-neutral-100 dark:border-neutral-500 bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800`}
+        className={`${baseButtonClasses} border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white`}
       >
         <span className="font-jakarta tracking-tight text-center">Minhas simulações</span>
-        <span className="min-w-6 fill-gradient px-2 py-0.5 rounded-full text-center text-[11px] font-bold text-white tabular-nums">{total.toLocaleString("pt-BR")}</span>
+        <span className="min-w-6 rounded-full bg-neutral-200 px-2 py-0.5 text-center text-[11px] font-bold text-neutral-600 tabular-nums dark:bg-neutral-700 dark:text-neutral-300">{total.toLocaleString("pt-BR")}</span>
       </button>
     );
   };

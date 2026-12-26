@@ -17,7 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
- * - 26/12/2026: carrossel de produtos com as ilustrações da home (card quadrado, nome embaixo, selecionado com borda); contador em pílula.
+ * - 26/12/2026: carrossel por seção (como a /produtos: Cartão, Veículos, Imóveis, Empréstimos, Seguros), ilustrações da home, borda azul clara na selecionada e pílula cinza nas outras.
  * - 26/12/2026: cards e skeleton no padrão visual das ofertas (CardOfferV); carrossel de produtos fixo no
  * desktop (sticky, abaixo do header); skeleton-espelho por produto; abas com Badge azul (ativa) / cinza; sem título na página.
  * - 26/12/2026: criação.
@@ -25,7 +25,6 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
-import { CreditCard } from "lucide-react";
 import { Badge } from "@/design-system/sbx-design-system-9f1c03/components/ui/badge";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
@@ -38,7 +37,6 @@ import { clearSession } from "@/services/session";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import {
   groupOf,
-  productsWithTotals,
   tabOf,
   TABS_BY_GROUP,
   type CustomerSimulation,
@@ -63,19 +61,20 @@ export const Route = createLazyFileRoute("/produtos/simulacoes")({
   component: SimulationsPage,
 });
 
-/** Ilustração do box de cada produto (as mesmas da home, em public/assets/home). */
-const PRODUCT_IMAGE: Record<number, string> = {
-  1: "financiamentoimoveis",
-  2: "financiamentoveiculos",
-  3: "financiamentoveiculos",
-  4: "financiamentoveiculos",
-  5: "financiamentoveiculos",
-  6: "carhomeequity",
-  7: "carhomeequity",
-  8: "cartao",
-  9: "seguros",
-  10: "seguros",
-};
+/**
+ * Seções do carrossel = as mesmas da página /produtos (ordem e agrupamento), com a ilustração da home.
+ * Vários produtos numa seção (Veículos = carros/caminhões/máquinas; Empréstimos = home e car equity) para simplificar.
+ */
+const SECTIONS: { key: number; name: string; products: number[]; image: string }[] = [
+  { key: 8, name: "Cartão", products: [8], image: "cartao" },
+  { key: 2, name: "Veículos", products: [2, 3, 4, 5], image: "financiamentoveiculos" },
+  { key: 1, name: "Imóveis", products: [1], image: "financiamentoimoveis" },
+  { key: 6, name: "Empréstimos", products: [6, 7], image: "carhomeequity" },
+  { key: 9, name: "Seguros", products: [9, 10], image: "seguros" },
+];
+
+/** Seção que contém um produto (para abrir pela URL `?produto=<id>`). */
+const sectionOfProduct = (productId: number) => SECTIONS.find((sec) => sec.products.includes(productId)) ?? null;
 
 /** Card de cada produto com simulação (o seguro usa o card de ida ao parceiro). */
 const SIMULATION_CARDS: Record<number, (props: ProductSimulationCardProps) => ReactElement> = {
@@ -116,7 +115,7 @@ function SimulationsPage() {
 
   const [data, setData] = useState<SimulationsQueryResult | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [productId, setProductId] = useState<number | null>(search.produto ? Number(search.produto) : null);
+  const [sectionKey, setSectionKey] = useState<number | null>(search.produto ? (sectionOfProduct(Number(search.produto))?.key ?? null) : null);
   const [tab, setTab] = useState<SimulationTab | null>(null);
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
   const [errorId, setErrorId] = useState<string | null>(null);
@@ -132,30 +131,39 @@ function SimulationsPage() {
     return () => controller.abort();
   }, []);
 
-  const products = useMemo(() => (data ? productsWithTotals(data.simulations, data.partner_redirects) : []), [data]);
+  // Seções que o cliente tem (na ordem da /produtos), com a quantidade de cada uma.
+  const sections = useMemo(() => {
+    if (!data) return [];
+    return SECTIONS.map((sec) => ({
+      ...sec,
+      total:
+        data.simulations.filter((s) => sec.products.includes(s.product_id)).length +
+        data.partner_redirects.filter((r) => sec.products.includes(r.product_id)).length,
+    })).filter((sec) => sec.total > 0);
+  }, [data]);
 
-  // Produto aberto: o da URL, se o cliente tiver; senão o primeiro
-  const selectedProduct = products.find((p) => p.productId === productId) ?? products[0] ?? null;
-  const group = selectedProduct ? groupOf(selectedProduct.productId) : null;
+  // Seção aberta: a da URL, se o cliente tiver; senão a primeira
+  const selectedSection = sections.find((sec) => sec.key === sectionKey) ?? sections[0] ?? null;
+  const group = selectedSection ? groupOf(selectedSection.products[0]) : null;
   const tabs = group ? TABS_BY_GROUP[group] : [];
   const currentTab = tabs.find((t) => t.key === tab)?.key ?? tabs[0]?.key ?? null;
 
-  const productSimulations = useMemo(
-    () => (data && selectedProduct ? data.simulations.filter((s) => s.product_id === selectedProduct.productId) : []),
-    [data, selectedProduct],
+  const sectionSimulations = useMemo(
+    () => (data && selectedSection ? data.simulations.filter((s) => selectedSection.products.includes(s.product_id)) : []),
+    [data, selectedSection],
   );
-  const productRedirects = useMemo(
-    () => (data && selectedProduct ? data.partner_redirects.filter((r) => r.product_id === selectedProduct.productId) : []),
-    [data, selectedProduct],
+  const sectionRedirects = useMemo(
+    () => (data && selectedSection ? data.partner_redirects.filter((r) => selectedSection.products.includes(r.product_id)) : []),
+    [data, selectedSection],
   );
 
-  /** Quantidade de cada aba do produto aberto. */
+  /** Quantidade de cada aba da seção aberta. */
   const tabCounts = useMemo(() => {
     const counts: Partial<Record<SimulationTab, number>> = {};
-    for (const s of productSimulations) counts[tabOf(s)] = (counts[tabOf(s)] ?? 0) + 1;
-    if (productRedirects.length > 0) counts.all = (counts.all ?? 0) + productRedirects.length;
+    for (const s of sectionSimulations) counts[tabOf(s)] = (counts[tabOf(s)] ?? 0) + 1;
+    if (sectionRedirects.length > 0) counts.all = (counts.all ?? 0) + sectionRedirects.length;
     return counts;
-  }, [productSimulations, productRedirects]);
+  }, [sectionSimulations, sectionRedirects]);
 
   /** "Simular novamente": CONSULT com o produto e o lote (o orquestrador decide a rota). */
   const handleSimulateAgain = useCallback(
@@ -224,44 +232,39 @@ function SimulationsPage() {
     />
   );
 
-  const visibleSimulations = productSimulations.filter((s) => tabOf(s) === currentTab);
+  const visibleSimulations = sectionSimulations.filter((s) => tabOf(s) === currentTab);
 
-  /** Carrossel de produtos (box azul: ícone, nome e quantidade). */
+  /** Carrossel de seções (card quadrado: ilustração, nome e quantidade). */
   const productBoxes = (
     <div className="flex gap-3 overflow-x-auto px-4 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {products.map((p) => {
-        const base = PRODUCT_IMAGE[p.productId];
-        const active = selectedProduct?.productId === p.productId;
+      {sections.map((sec) => {
+        const active = selectedSection?.key === sec.key;
         return (
           <button
-            key={p.productId}
+            key={sec.key}
             type="button"
             onClick={() => {
-              setProductId(p.productId);
+              setSectionKey(sec.key);
               setTab(null);
             }}
             aria-pressed={active}
             className={`relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
-              active ? "border-2 border-[#2246A7]" : "border border-neutral-200 hover:border-[#2246A7]/60 dark:border-neutral-700"
+              active ? "border-2 border-[#64A1E7]" : "border border-neutral-200 hover:border-[#64A1E7]/60 dark:border-neutral-700"
             }`}
           >
-            <span className="absolute right-1.5 top-1.5 z-10 min-w-5 rounded-full fill-gradient px-1.5 py-0.5 text-center text-[10px] font-bold text-white tabular-nums">
-              {p.total.toLocaleString("pt-BR")}
+            <span className={`absolute right-1.5 top-1.5 z-10 min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums ${active ? "fill-gradient text-white" : "bg-neutral-200 text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300"}`}>
+              {sec.total.toLocaleString("pt-BR")}
             </span>
-            <div className="flex h-20 w-full items-center justify-center p-2">
-              {base ? (
-                <img
-                  src={nightMode ? `/assets/home/${base}-dark-240.webp` : `/assets/home/${base}-240.webp`}
-                  alt=""
-                  loading="lazy"
-                  className="h-full w-auto object-contain"
-                />
-              ) : (
-                <CreditCard className="h-8 w-8 text-neutral-400" />
-              )}
+            <div className="flex h-20 w-full items-center justify-center p-3">
+              <img
+                src={nightMode ? `/assets/home/${sec.image}-dark-240.webp` : `/assets/home/${sec.image}-240.webp`}
+                alt=""
+                loading="lazy"
+                className="max-h-full w-auto object-contain"
+              />
             </div>
             <span className={`w-full px-2 pb-2 text-center text-xs font-semibold leading-tight ${active ? "text-[#2246A7] dark:text-neutral-100" : "text-neutral-700 dark:text-neutral-300"}`}>
-              {p.name}
+              {sec.name}
             </span>
           </button>
         );
@@ -284,14 +287,14 @@ function SimulationsPage() {
       />
 
       {/* Celular: carrossel preso abaixo da logo (60px); quando a logo some ao rolar, cola no alto */}
-      {products.length > 0 && (
+      {sections.length > 0 && (
         <div className="md:hidden fixed top-[60px] [html[data-mobile-logo=hidden]_&]:top-0 transition-[top] duration-300 left-0 w-full bg-white dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-700 shadow-xs z-40">
           {productBoxes}
         </div>
       )}
 
       {/* Desktop: carrossel fixo abaixo do header (h-16); os cards passam por baixo ao rolar */}
-      {products.length > 0 && (
+      {sections.length > 0 && (
         <div className="hidden md:block sticky top-16 z-30 bg-white/70 dark:bg-neutral-950/70 backdrop-blur-md">
           <div className="max-w-7xl mx-auto">{productBoxes}</div>
         </div>
@@ -303,11 +306,11 @@ function SimulationsPage() {
         ) : !data ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {(() => {
-              const SkeletonCard = (productId && SIMULATION_CARD_SKELETONS[productId]) || ImoveisSimulationCardSkeleton;
+              const SkeletonCard = (search.produto && SIMULATION_CARD_SKELETONS[Number(search.produto)]) || ImoveisSimulationCardSkeleton;
               return [0, 1, 2, 3].map((i) => <SkeletonCard key={i} />);
             })()}
           </div>
-        ) : products.length === 0 ? (
+        ) : sections.length === 0 ? (
           <div className="bg-neutral-50 dark:bg-neutral-900 p-12 text-center border border-neutral-200 dark:border-neutral-700 my-12">
             <p className="text-neutral-500 dark:text-neutral-400 text-sm">Você ainda não tem simulações.</p>
           </div>
@@ -337,10 +340,10 @@ function SimulationsPage() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {group === "insurance" ? productRedirects.map(renderRedirect) : visibleSimulations.map(renderSimulation)}
+              {group === "insurance" ? sectionRedirects.map(renderRedirect) : visibleSimulations.map(renderSimulation)}
             </div>
 
-            {(group === "insurance" ? productRedirects.length : visibleSimulations.length) === 0 && (
+            {(group === "insurance" ? sectionRedirects.length : visibleSimulations.length) === 0 && (
               <p className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">Nenhuma simulação nesta aba.</p>
             )}
           </>

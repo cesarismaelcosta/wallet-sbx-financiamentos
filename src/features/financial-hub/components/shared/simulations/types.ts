@@ -14,6 +14,8 @@ export interface ProductSimulationCardProps {
   onSimulateAgain: () => void;
   simulating: boolean;
   error: string | null;
+  /** Abre o painel lateral com o detalhe do lote (só nas publicadas, com lote). Sem ela, foto e título não abrem nada. */
+  onOpenDetail?: () => void;
   /** Data de referência das regras (validade, vigência); padrão = agora. */
   now?: Date;
 }
