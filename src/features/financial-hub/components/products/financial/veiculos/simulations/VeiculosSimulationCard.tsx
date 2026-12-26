@@ -20,6 +20,7 @@ export function VeiculosSimulationCard({ simulation, onSimulateAgain, simulating
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
   const expired = !closed && isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
+  const noOffer = simulation.status_id === 10; // "Sem ofertas": sem valores, só o botão
   return (
     <SimulationCard
       title={offer?.offer_description || simulation.product_name || "financiamento de veículo"}
@@ -35,8 +36,9 @@ export function VeiculosSimulationCard({ simulation, onSimulateAgain, simulating
         { label: "CET", value: simulation.cet_rate != null ? formatPercent(simulation.cet_rate) : null },
         { label: "Banco", value: simulation.financial_institution?.name },
       ]}
+      noValues={noOffer}
       onOpenDetail={onOpenDetail}
-      onSimulateAgain={!closed && needsNewSimulation(simulation, now) ? onSimulateAgain : undefined}
+      onSimulateAgain={!closed && (needsNewSimulation(simulation, now) || noOffer) ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}
     />

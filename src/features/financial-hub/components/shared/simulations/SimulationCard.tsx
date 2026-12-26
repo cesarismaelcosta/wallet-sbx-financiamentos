@@ -14,6 +14,7 @@
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 26/12/2026: expirada/encerrada mostra só o botão (sem valores nem status); "Sem ofertas" esconde só os valores; aviso de valor vira link sutil que abre o painel; selos EXPIRADA/ENCERRADA no feminino (Expirada em preto).
  * - 26/12/2026: sem vendedor/local (menos importante aqui); VALOR alinhado entre cards; botão no rodapé.
  * - 26/12/2026: "Simulado em" vira tag azul sobre a foto (hora em fonte menor); sem foto, fica no corpo.
  * - 26/12/2026: refeito no padrão visual do card de ofertas (foto/carrossel, selos, modalidade, vendedor,
@@ -33,7 +34,7 @@ import {
   type CardOfferData,
   type CardEventData,
 } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
-import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
+import { formatDate } from "@/features/financial-hub/components/shared/formatters";
 import { offerValueChanged, type CustomerOffer } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Uma linha do card: rótulo e valor. Linha sem valor não aparece. A primeira vira o valor em destaque. */
@@ -66,6 +67,8 @@ export interface SimulationCardProps {
   error?: string | null;
   /** Abre o painel lateral do lote (foto e título viram clicáveis). Só nas publicadas, com lote. */
   onOpenDetail?: () => void;
+  /** Esconde os valores da simulação (sem alterar o status): ex.: "Sem ofertas". Mostra só status + botão. */
+  noValues?: boolean;
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -85,11 +88,13 @@ function PhotoBadge({ children, tone = "blue" }: { children: ReactNode; tone?: "
 }
 
 /** Card vertical de uma simulação, no padrão visual do card de ofertas. */
-export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error, onOpenDetail }: SimulationCardProps) {
+export function SimulationCard({ title, createdAt, statusName, closed, expired, rows, offer, note, onSimulateAgain, simulating, error, onOpenDetail, noValues }: SimulationCardProps) {
   const created = formatDate(createdAt);
-  const checked = formatDate(offer?.offer_checked_at);
   const visibleRows = rows.filter((row) => row.value !== null && row.value !== undefined && row.value !== "");
   const hasOffer = Boolean(offer);
+  // Expirada/encerrada: esconde valores E status (só o botão). "Sem ofertas" (noValues): esconde só os valores, mantém o status.
+  const hideStatus = Boolean(closed || expired);
+  const hideRows = Boolean(closed || expired || noValues);
 
   // Dados do lote no formato do card de ofertas (mesmos helpers de modalidade, preço e link).
   const offerData: CardOfferData = {
@@ -146,8 +151,8 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
               />
               {(closed || expired) && (
                 <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1">
-                  {closed && <PhotoBadge>Encerrado</PhotoBadge>}
-                  {expired && <PhotoBadge tone="black">Expirado</PhotoBadge>}
+                  {closed && <PhotoBadge>Encerrada</PhotoBadge>}
+                  {expired && <PhotoBadge tone="black">Expirada</PhotoBadge>}
                 </div>
               )}
               {/* Data da simulação como tag azul sobre a foto (hora em fonte menor) */}
@@ -191,18 +196,18 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
               </h3>
             </div>
 
-            {/* Sem foto (ex.: seguro/crédito), a data vai aqui; com foto, ela fica no tag sobre a foto. */}
-            {(!hasOffer || statusName) && (
+            {/* Status: só publicada e não expirada (expirada/encerrada mostra só o botão). Sem foto (seguro/crédito): a data vai aqui. */}
+            {(!hasOffer || (statusName && !hideStatus)) && (
               <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-neutral-500 dark:text-neutral-400 tabular-nums pt-1">
                 {!hasOffer && <span>Simulado em {created.d} <span className="text-[10px]">{created.h}</span></span>}
-                {statusName && <span className="uppercase text-neutral-400 dark:text-neutral-500">{statusName}</span>}
+                {statusName && !hideStatus && <span className="uppercase text-neutral-400 dark:text-neutral-500">{statusName}</span>}
               </div>
             )}
           </div>
 
-          {/* Valor logo após os metadados (altura fixa): alinha o "VALOR SIMULADO" entre os cards. */}
+          {/* Valor logo após os metadados (altura fixa): alinha o "VALOR SIMULADO" entre os cards. Expirada/encerrada: só o botão. */}
           <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800 space-y-3">
-            {visibleRows.length > 0 && (
+            {!hideRows && visibleRows.length > 0 && (
               <div>
                 <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">{visibleRows[0].label}</div>
                 <div className="text-lg md:text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
@@ -219,16 +224,16 @@ export function SimulationCard({ title, createdAt, statusName, closed, expired, 
                     ))}
                   </dl>
                 )}
+                {/* Valor do lote mudou: link sutil que abre o painel com o detalhe e o valor atual. */}
+                {offerValueChanged(offer) && onOpenDetail && (
+                  <button type="button" onClick={onOpenDetail} className="mt-2 text-[11px] text-[#2246A7] hover:underline dark:text-[#64A1E7]">
+                    O valor do lote mudou — ver atual
+                  </button>
+                )}
               </div>
             )}
 
-            {offerValueChanged(offer) && offer?.offer_current_value != null && (
-              <p className="border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900 p-2 text-[11px] leading-relaxed text-neutral-700 dark:text-neutral-300">
-                Valor atual: {BRL(offer.offer_current_value)} em {checked.d} {checked.h}. O valor pode mudar até o fim do evento.
-              </p>
-            )}
-
-            {note && <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{note}</p>}
+            {note && !hideRows && <p className="text-[11px] text-neutral-600 dark:text-neutral-400">{note}</p>}
 
             {error && (
               <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-2 text-[11px] text-red-700 dark:text-red-300">{error}</p>

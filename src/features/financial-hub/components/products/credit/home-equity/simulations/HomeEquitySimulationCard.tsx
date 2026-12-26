@@ -17,6 +17,7 @@ import { isExpired } from "@/features/financial-hub/simulations/simulation-rules
 /** Card de uma simulação de crédito com garantia de imóvel. */
 export function HomeEquitySimulationCard({ simulation, onSimulateAgain, simulating, error, now = new Date() }: ProductSimulationCardProps) {
   const expired = isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
+  const noOffer = simulation.status_id === 10; // "Sem ofertas": sem valores, só o botão
   return (
     <SimulationCard
       title={simulation.product_name || "crédito com garantia de imóvel"}
@@ -30,7 +31,8 @@ export function HomeEquitySimulationCard({ simulation, onSimulateAgain, simulati
         { label: "Parcela", value: simulation.installment_value != null ? BRL(simulation.installment_value) : null },
         { label: "Banco", value: simulation.financial_institution?.name },
       ]}
-      onSimulateAgain={expired ? onSimulateAgain : undefined}
+      noValues={noOffer}
+      onSimulateAgain={expired || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}
     />

@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 26/12/2026: carrossel fixo que colapsa ao rolar (sobe devagar, cards alinham no header); imagens dos não selecionados em cinza, cor no hover; skeleton do carrossel com os 4 boxes iguais.
  * - 26/12/2026: carrossel no fluxo da página (sobe ao rolar); clicar na foto/título de uma publicada abre o painel lateral das ofertas (OfferPreviewSheet).
  * - 26/12/2026: carrossel por seção (como a /produtos: Cartão, Veículos, Imóveis, Empréstimos, Seguros), ilustrações da home, borda azul clara na selecionada e pílula cinza nas outras.
  * - 26/12/2026: cards e skeleton no padrão visual das ofertas (CardOfferV); carrossel de produtos fixo no
@@ -24,7 +25,7 @@
  * - 26/12/2026: criação.
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
 import { Badge } from "@/design-system/sbx-design-system-9f1c03/components/ui/badge";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
@@ -146,6 +147,10 @@ function SimulationsPage() {
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
   const [errorId, setErrorId] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ item: CardOfferItem; simulation: CustomerSimulation } | null>(null);
+  // Carrossel que esconde ao rolar (como a barra do celular): sobe devagar e os cards alinham no header.
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const [carouselH, setCarouselH] = useState(0);
+  const [barHidden, setBarHidden] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -168,6 +173,32 @@ function SimulationsPage() {
         data.partner_redirects.filter((r) => sec.products.includes(r.product_id)).length,
     })).filter((sec) => sec.total > 0);
   }, [data]);
+
+  // Carrossel que colapsa ao rolar (como a barra do celular): esconde ao descer, volta ao subir; perto do topo fica sempre visível.
+  useEffect(() => {
+    const measure = () => {
+      if (carouselRef.current) setCarouselH(carouselRef.current.offsetHeight);
+    };
+    measure();
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      if (y <= 64) {
+        setBarHidden(false);
+        lastY = y;
+        return;
+      }
+      if (Math.abs(y - lastY) < 6) return;
+      setBarHidden(y > lastY);
+      lastY = y;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", measure);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", measure);
+    };
+  }, [sections.length, nightMode]);
 
   // Seção aberta: a da URL, se o cliente tiver; senão a primeira
   const selectedSection = sections.find((sec) => sec.key === sectionKey) ?? sections[0] ?? null;
@@ -277,7 +308,7 @@ function SimulationsPage() {
               setTab(null);
             }}
             aria-pressed={active}
-            className={`relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
+            className={`group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
               active ? "border-2 border-[#64A1E7]" : "border border-neutral-200 hover:border-[#64A1E7]/60 dark:border-neutral-700"
             }`}
           >
@@ -289,7 +320,7 @@ function SimulationsPage() {
                 src={nightMode ? `/assets/home/${sec.image}-dark-240.webp` : `/assets/home/${sec.image}-240.webp`}
                 alt=""
                 loading="lazy"
-                className="max-h-full w-auto object-contain"
+                className={`max-h-full w-auto object-contain transition-all duration-300 ${active ? "" : "grayscale group-hover/box:grayscale-0"}`}
               />
             </div>
             <span className={`w-full px-2 pb-2 text-center text-xs font-semibold leading-tight ${active ? "text-[#2246A7] dark:text-neutral-100" : "text-neutral-700 dark:text-neutral-300"}`}>
@@ -315,9 +346,19 @@ function SimulationsPage() {
         backTo={HOME_ROUTE}
       />
 
+      {/* Carrossel fixo que colapsa ao rolar (desktop e celular): sobe devagar ao descer e os cards alinham no header. */}
+      {sections.length > 0 && (
+        <div
+          ref={carouselRef}
+          className={`fixed left-0 top-16 z-30 w-full bg-white/80 backdrop-blur-md transition-transform duration-300 dark:bg-neutral-950/80 ${barHidden ? "-translate-y-[calc(100%+4rem)]" : "translate-y-0"}`}
+        >
+          <div className="mx-auto max-w-7xl">{productBoxes}</div>
+        </div>
+      )}
+
       <main className="max-w-7xl mx-auto px-4 pt-4 pb-8">
-        {/* Carrossel no fluxo da página (desktop e celular): sobe junto ao rolar, liberando espaço para os cards. */}
-        {sections.length > 0 && <div className="-mx-4 mb-2">{productBoxes}</div>}
+        {/* Espaço reservado para o carrossel fixo; encolhe quando ele some, para os cards subirem até o header. */}
+        {sections.length > 0 && <div aria-hidden="true" style={{ height: barHidden ? 0 : carouselH }} className="transition-[height] duration-300" />}
 
         {loadError ? (
           <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">{loadError}</p>
@@ -328,7 +369,7 @@ function SimulationsPage() {
               {[0, 1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className={`flex w-32 shrink-0 flex-col items-center gap-2 rounded-none bg-white p-3 dark:bg-neutral-900 ${i === 0 ? "border-2 border-[#64A1E7]" : "border border-neutral-200 dark:border-neutral-700"}`}
+                  className="flex w-32 shrink-0 flex-col items-center gap-2 rounded-none border border-neutral-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-900"
                 >
                   <div className="h-14 w-16 bg-neutral-100 dark:bg-neutral-800" />
                   <div className="h-3 w-16 bg-neutral-100 dark:bg-neutral-800" />
