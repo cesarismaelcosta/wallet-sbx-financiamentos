@@ -7,6 +7,7 @@
  * (`rules.payment_factors_valid_from`) não mostra as parcelas e pede "Simular novamente".
  *
  * Histórico:
+ * - 26/12/2026: sem o status (status_name) no card: no cartão é sempre "COM OFERTAS", não informa nada.
  * - 26/12/2026: card base no padrão das ofertas; sem a prop photo (o lote já vem no mesmo formato do card de ofertas).
  * - 26/12/2026: criação.
  */
@@ -25,7 +26,6 @@ export function CardSimulationCard({ simulation, onSimulateAgain, simulating, er
     <SimulationCard
       title={offer?.offer_description || simulation.product_name || "Parcelamento no cartão"}
       createdAt={simulation.created_at}
-      statusName={simulation.status_name}
       closed={closed}
       offer={offer}
       rows={[
