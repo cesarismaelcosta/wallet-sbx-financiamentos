@@ -14,6 +14,7 @@
  * Sem condição: mesmo estado de recusa de Veículos (Step2Confirm).
  *
  * Histórico:
+ * - 27/12/2026: opções da gaveta "Detalhar" na mesma ordem das caixas (`sortForPanel`).
  * - 27/12/2026: Home e Car Equity com o carrossel de condições (`ConditionOffer`), no lugar de um bloco por condição; a
  *   condição marcada é gravada ao continuar.
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros.
@@ -30,10 +31,10 @@ import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/Th
 import { DetailSheet } from "./DetailSheet";
 import { BankCarousel } from "@/features/financial-hub/components/shared/simulations/BankCarousel";
 import { ConditionOffer } from "@/features/financial-hub/components/shared/simulations/ConditionOffer";
-import { optionsFromConditions } from "@/features/financial-hub/components/shared/simulations/condition-options";
+import { optionsFromConditions, sortForPanel } from "@/features/financial-hub/components/shared/simulations/condition-options";
 import { saveChosenCondition } from "@/features/financial-hub/core/services/gateway";
 import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
-import { commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isBalcao, selectionOf, rateIndexSuffix, costOf, FlowWizardData, FlowParcela } from "./flowcredi.types";
+import { commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, selectionOf, rateIndexSuffix, costOf, FlowWizardData, FlowParcela } from "./flowcredi.types";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 
 /** Passo de ofertas das jornadas FlowCredi. */
@@ -74,12 +75,15 @@ export function FlowOffersStep() {
       knownSchedules[`${r.details.idProduto}|${r.details.seguradora?.id ?? ""}`] = r.installment_schedule;
     }
   }
-  // Condições visíveis do banco (consultáveis na gaveta): Padrão (Balcão) primeiro, depois da menor taxa para a maior.
+  // Condições visíveis do banco (consultáveis na gaveta). Imóveis: Padrão (Balcão) primeiro, depois da menor taxa para a
+  // maior. Home e Car Equity: a mesma ordem das caixas do passo.
   const optionsOf = (c: FlowCondition) =>
-    results
-      .filter((r) => r.status_id === STATUS.COM_CONDICOES && r.details?.banco === c.banco && r.details.visivel !== false)
-      .map((r) => r.details as FlowCondition)
-      .sort((a, b) => Number(isBalcao(b)) - Number(isBalcao(a)) || a.taxaJurosAnual - b.taxaJurosAnual || a.primeiraParcela - b.primeiraParcela);
+    sortForPanel(
+      results
+        .filter((r) => r.status_id === STATUS.COM_CONDICOES && r.details?.banco === c.banco && r.details.visivel !== false)
+        .map((r) => r.details as FlowCondition),
+      product,
+    );
 
   /** Próximo passo. Home e Car Equity: grava a condição marcada, sem fazer o cliente esperar. */
   const handleContinue = () => {

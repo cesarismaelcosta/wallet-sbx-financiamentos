@@ -14,6 +14,7 @@
  * - 27/12/2026: as abas passaram para a RPC; testes de `totalOf`, `firstTabWithItems` e `currentCountsByProduct`.
  * - 27/12/2026: a tarifa do cartão passou para `cartao-e-limites.test.ts` (quem calcula é a financial-gateway).
  * - 27/12/2026: parcela padrão e tarifa do cartão; banco que aprovou em imóveis.
+ * - 27/12/2026: ordem das opções do painel "Ver detalhes" igual à das caixas do card.
  * - 27/12/2026: rótulo de todos os status e painel "Ver detalhes" (`savedDetailOf`); telas do cliente sem acesso ao banco.
  * - 26/12/2026: criado com a tela /produtos/simulacoes.
  */
@@ -21,7 +22,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { savedDetailOf } from "@/features/financial-hub/components/shared/simulations/saved-detail";
-import type { FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { optionsFromConditions } from "@/features/financial-hub/components/shared/simulations/condition-options";
+import type { FlowCondition, FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import {
   currentCountsByProduct,
   defaultInstallment,
@@ -169,18 +171,39 @@ describe("simulações do cliente: Ver detalhes", () => {
   ];
 
   it("imóveis: abre na condição exibida do banco escolhido, com as outras do mesmo banco", () => {
-    const { main, options, schedules } = savedDetailOf(list, "Caixa");
+    const { main, options, schedules } = savedDetailOf(list, "Caixa", "mortgage");
     expect(main?.details?.idProduto).toBe("Balcao");
     expect(options.map((o) => o.idProduto)).toEqual(["Balcao", "Prime"]);
     expect(Object.keys(schedules)).toEqual(["Balcao|"]);
   });
 
   it("crédito: mostra todas as condições; sem nada gravado, não abre", () => {
-    expect(savedDetailOf(list, null).options).toHaveLength(3);
-    expect(savedDetailOf([], null).main).toBeNull();
+    expect(savedDetailOf(list, null, "mortgage").options).toHaveLength(3);
+    expect(savedDetailOf([], null, "mortgage").main).toBeNull();
     // Home e Car Equity: abre na opção marcada no card; sem ela entre as gravadas, na exibida
-    expect(savedDetailOf(list, null, "Prime").main?.details?.idProduto).toBe("Prime");
-    expect(savedDetailOf(list, null, "Outro").main?.details?.banco).toBe("Caixa");
+    expect(savedDetailOf(list, null, "home_equity", "Prime").main?.details?.idProduto).toBe("Prime");
+    expect(savedDetailOf(list, null, "home_equity", "Outro").main?.details?.banco).toBe("Caixa");
+  });
+
+  it("home e car equity: as opções do painel na mesma ordem das caixas do card", () => {
+    /** Condição de equity com tabela, regime e taxa ao mês. */
+    const equity = (idProduto: string, tabela: "SAC" | "PRICE", interestRegime: string, taxaJurosMensal: number) =>
+      ({ status_id: 9, is_selected: true, details: { banco: "", idProduto, produto: idProduto, tabela, interestRegime, taxaJurosMensal, taxaJurosAnual: taxaJurosMensal * 12, primeiraParcela: 1, prazo: 180 } }) as FlowConsult;
+    const gravadas = [
+      equity("pos-price", "PRICE", "POS", 1.29),
+      equity("pre-price", "PRICE", "PRE", 1.59),
+      equity("pre-sac", "SAC", "PRE", 1.49),
+      equity("pos-sac", "SAC", "POS", 1.39),
+    ];
+    for (const [product, order] of [
+      ["home_equity", ["pos-sac", "pre-sac", "pos-price", "pre-price"]],
+      ["auto_equity", ["pos-price", "pos-sac", "pre-sac", "pre-price"]],
+    ] as const) {
+      const panel = savedDetailOf(gravadas, null, product).options.map((o) => o.idProduto);
+      const boxes = optionsFromConditions(gravadas.map((c) => c.details as FlowCondition), product, 180).map((o) => o.id);
+      expect(panel).toEqual(order);
+      expect(panel).toEqual(boxes);
+    }
   });
 });
 

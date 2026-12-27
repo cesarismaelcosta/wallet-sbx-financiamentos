@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 27/12/2026: os botões mantêm o tamanho enquanto mostram "Aguarde..." (`BusyContent`).
  * - 27/12/2026: o botão "Minhas simulações" recebe só as quantidades (`fetchSimulationCounts`); comentário nos tipos e nas
  *   funções que não tinham.
  * - 27/12/2026: a contagem do botão "Minhas simulações" usa o mesmo resumo do menu do avatar, numa chamada só.
@@ -96,6 +97,7 @@ import {
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
+import { BusyContent } from "@/features/financial-hub/components/shared/BusyContent";
 import { PanelHeader, HeaderLink } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { USE_COOKIE } from "@/services/session";
@@ -763,20 +765,25 @@ export function ProdutosHome() {
         // Mantém a mesma base, aplica as cores "ativas" e lida com o lock de loading
         className={`group ${baseButtonClasses} border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 dark:hover:bg-white hover:text-white dark:hover:text-neutral-900 hover:border-neutral-900 dark:hover:border-white shadow-xs ${isLocked ? "opacity-50 cursor-not-allowed shadow-none" : ""}`}
       >
-        {isCurrentLoading && (
-          <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
-        )}
-        
-        <span className="font-jakarta tracking-tight text-center whitespace-nowrap">
-          {isVerifying ? "Carregando..." : isCurrentLoading ? "Aguarde..." : label}
-        </span>
+        <BusyContent
+          busy={
+            isVerifying || isCurrentLoading ? (
+              <>
+                {isCurrentLoading && <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />}
+                <span className="font-jakarta tracking-tight text-center whitespace-nowrap">{isVerifying ? "Carregando..." : "Aguarde..."}</span>
+              </>
+            ) : null
+          }
+        >
+          <span className="font-jakarta tracking-tight text-center whitespace-nowrap">{label}</span>
 
-        {/* Sem login, os botões que levam direto ao formulário pedem login: cadeado no lugar da seta */}
-        {!isCurrentLoading && !isVerifying && (!sessionToken && config.isDirect ? (
-          <Lock className="w-4 h-4" strokeWidth={1.25} aria-label="Exige login" />
-        ) : (
-          <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" strokeWidth={1.25} />
-        ))}
+          {/* Sem login, os botões que levam direto ao formulário pedem login: cadeado no lugar da seta */}
+          {!sessionToken && config.isDirect ? (
+            <Lock className="w-4 h-4" strokeWidth={1.25} aria-label="Exige login" />
+          ) : (
+            <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" strokeWidth={1.25} />
+          )}
+        </BusyContent>
       </button>
     );
   };
@@ -950,19 +957,24 @@ export function ProdutosHome() {
                         // AQUI ESTÁ A CORREÇÃO: Usando baseButtonClasses e as cores do botão ativo
                         className={`${baseButtonClasses} border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 dark:hover:bg-white hover:text-white dark:hover:text-neutral-900 hover:border-neutral-900 dark:hover:border-white shadow-xs ${(loginLoading || loading) ? "opacity-50 cursor-not-allowed shadow-none" : ""}`}
                       >
-                        <span className="font-jakarta tracking-tight">
-                          {loginLoading ? "Aguarde..." : sessionToken ? "Consultar a conta" : "Consultar ou abrir conta"}
-                        </span>
-                        {loginLoading ? (
-                          <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
-                        ) : (
-                          // Ícone depois do texto, como a seta e o cadeado. Logado: pessoa ("Consultar a conta"); sem login: pessoa com "+" ("Consultar ou abrir conta")
-                          sessionToken ? (
+                        <BusyContent
+                          busy={
+                            loginLoading ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
+                                <span className="font-jakarta tracking-tight">Aguarde...</span>
+                              </>
+                            ) : null
+                          }
+                        >
+                          <span className="font-jakarta tracking-tight">{sessionToken ? "Consultar a conta" : "Consultar ou abrir conta"}</span>
+                          {/* Ícone depois do texto, como a seta e o cadeado. Logado: pessoa ("Consultar a conta"); sem login: pessoa com "+" ("Consultar ou abrir conta") */}
+                          {sessionToken ? (
                             <User className="w-4 h-4" strokeWidth={1.25} />
                           ) : (
                             <UserPlus className="w-4 h-4" strokeWidth={1.25} />
-                          )
-                        )}
+                          )}
+                        </BusyContent>
                       </button>
                       {/* Página pública explicando a conta SBX Pay (src/routes/sbxpay.lazy.tsx), aberta com VISIT */}
                       <button
@@ -971,13 +983,21 @@ export function ProdutosHome() {
                         onClick={handleSbxPayClick}
                         className={`group ${baseButtonClasses} border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 dark:hover:bg-white hover:text-white dark:hover:text-neutral-900 hover:border-neutral-900 dark:hover:border-white shadow-xs ${(loginLoading || loading) ? "opacity-50 cursor-not-allowed shadow-none" : ""}`}
                       >
-                        {activeKey === "sbxpay" ? (
-                          <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
-                        ) : null}
-                        <span className="font-jakarta tracking-tight">
-                          {errorKey === "sbxpay" ? "Tentar novamente" : "Como funciona a conta"}
-                        </span>
-                        <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" strokeWidth={1.25} />
+                        <BusyContent
+                          busy={
+                            activeKey === "sbxpay" ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
+                                <span className="font-jakarta tracking-tight">Aguarde...</span>
+                              </>
+                            ) : null
+                          }
+                        >
+                          <span className="font-jakarta tracking-tight">
+                            {errorKey === "sbxpay" ? "Tentar novamente" : "Como funciona a conta"}
+                          </span>
+                          <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" strokeWidth={1.25} />
+                        </BusyContent>
                       </button>
                         </>
                       )}

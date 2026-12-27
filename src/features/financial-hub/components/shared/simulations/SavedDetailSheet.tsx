@@ -9,6 +9,7 @@
  * aberto na opção marcada no card.
  *
  * Histórico:
+ * - 27/12/2026: opções do painel na mesma ordem das caixas do card.
  * - 27/12/2026: Home e Car Equity abrem na opção marcada no card.
  * - 27/12/2026: "Ver detalhes" carregando com a linha azul girando em volta (mesmo efeito do DetailSheet).
  * - 27/12/2026: criação. Antes o "Ver detalhes" refazia a simulação no parceiro.
@@ -34,7 +35,7 @@ export function SavedDetailSheet({
   conditionId?: string | null;
   detail: SavedDetailState;
 }) {
-  const { main, options, schedules } = savedDetailOf(detail.consults, bank, conditionId);
+  const { main, options, schedules } = savedDetailOf(detail.consults, bank, product, conditionId);
   if (!detail.open || !main?.details) return null;
   // Valor do bem com que a simulação foi feita (imóvel ou veículo)
   const propertyValue = Number(main.requested_value ?? simulation.requested_value ?? simulation.offer?.offer_value ?? 0);

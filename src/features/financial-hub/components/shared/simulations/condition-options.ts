@@ -6,11 +6,14 @@
  * opções do `ConditionOffer`, com os mesmos nomes e a mesma ordem nos dois lugares. Não calcula nada: parcelas e taxa são
  * as que a FlowCredi devolveu. Conferido em `src/test/card-emprestimo.test.tsx`.
  *
+ * `sortForPanel`: a mesma ordem no painel lateral ("Ver detalhes"), nos dois lugares.
+ *
  * Histórico:
+ * - 27/12/2026: painel lateral com a mesma ordem das caixas (`sortForPanel`).
  * - 27/12/2026: criação.
  */
 
-import { isPosFixado, pct, rateIndexSuffix, type FlowCondition, type FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { isBalcao, isPosFixado, pct, rateIndexSuffix, type FlowCondition, type FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import type { CustomerBank } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Uma opção pronta para a tela. */
@@ -38,6 +41,9 @@ type ConditionFields = Pick<FlowCondition, "idProduto" | "produto" | "interestRe
   ultimaParcela: number | null;
 };
 
+/** O que a ordem da tela usa. */
+type SortFields = Pick<ConditionFields, "idProduto" | "produto" | "interestRegime" | "rateIndexer" | "tabela" | "taxaJurosMensal">;
+
 /** SAC ou Price, como o cliente lê. */
 const tableName = (tabela: string | null): string => (tabela === "SAC" ? "SAC" : tabela === "PRICE" ? "Price" : "");
 
@@ -57,9 +63,21 @@ function toOption(c: ConditionFields, product: FlowProduct): ConditionOption {
 }
 
 /** Ordem da tela. Home: SAC pós, SAC pré, Price pós e Price pré. Car: da menor taxa para a maior. */
-function compare(a: ConditionFields, b: ConditionFields, product: FlowProduct): number {
+function compare(a: SortFields, b: SortFields, product: FlowProduct): number {
   if (product === "auto_equity") return Number(a.taxaJurosMensal ?? 0) - Number(b.taxaJurosMensal ?? 0);
   return Number(a.tabela !== "SAC") - Number(b.tabela !== "SAC") || Number(isPosFixado(b)) - Number(isPosFixado(a));
+}
+
+/**
+ * Condições na ordem do painel lateral. Home e Car Equity: a mesma das caixas. Imóveis: Padrão (Balcão) primeiro,
+ * depois da menor taxa para a maior.
+ */
+export function sortForPanel(conditions: FlowCondition[], product: FlowProduct): FlowCondition[] {
+  return [...conditions].sort((a, b) =>
+    product === "mortgage"
+      ? Number(isBalcao(b)) - Number(isBalcao(a)) || a.taxaJurosAnual - b.taxaJurosAnual || a.primeiraParcela - b.primeiraParcela
+      : compare(a, b, product),
+  );
 }
 
 /** Condições da simulação que acabou de voltar (passo de ofertas). `term`: prazo pedido, para condição sem o dela. */

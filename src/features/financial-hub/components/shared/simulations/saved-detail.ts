@@ -7,18 +7,15 @@
  * O painel e o link estão em `SavedDetailSheet.tsx`. Conferido em `src/test/simulacoes-cliente.test.ts`.
  *
  * Histórico:
+ * - 27/12/2026: as opções do painel seguem a ordem das caixas do card (`sortForPanel`).
  * - 27/12/2026: abre na opção marcada no card de Home e Car Equity.
  * - 27/12/2026: criação.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  isBalcao,
-  type FlowCondition,
-  type FlowConsult,
-  type FlowParcela,
-} from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import type { FlowCondition, FlowConsult, FlowParcela, FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import { fetchSimulationDetail } from "@/services/simulation";
+import { sortForPanel } from "./condition-options";
 
 /** Estado do "Ver detalhes" de um card. */
 export interface SavedDetailState {
@@ -72,9 +69,9 @@ export function useSavedDetail(simulationId: string): SavedDetailState {
 
 /**
  * Condição que abre o painel, as outras do mesmo banco e as parcelas gravadas de cada uma. `conditionId`: a opção marcada
- * no card de Home e Car Equity (`idProduto`), que abre primeiro.
+ * no card de Home e Car Equity (`idProduto`), que abre primeiro. `product` define a ordem das opções.
  */
-export function savedDetailOf(consults: FlowConsult[], bank: string | null, conditionId: string | null = null) {
+export function savedDetailOf(consults: FlowConsult[], bank: string | null, product: FlowProduct, conditionId: string | null = null) {
   const list = consults.filter((c) => c.details && (!bank || c.details.banco === bank));
   const main = (conditionId ? list.find((c) => c.details?.idProduto === conditionId) : null) ?? list.find((c) => c.is_selected) ?? list[0] ?? null;
   const schedules: Record<string, FlowParcela[]> = {};
@@ -86,9 +83,7 @@ export function savedDetailOf(consults: FlowConsult[], bank: string | null, cond
   return {
     main,
     schedules,
-    // Mesma ordem do passo de ofertas: Padrão (Balcão) primeiro, depois da menor taxa para a maior
-    options: list
-      .map((c) => c.details as FlowCondition)
-      .sort((a, b) => Number(isBalcao(b)) - Number(isBalcao(a)) || a.taxaJurosAnual - b.taxaJurosAnual || a.primeiraParcela - b.primeiraParcela),
+    // Mesma ordem do passo de ofertas. Imóveis: Padrão (Balcão) primeiro, depois da menor taxa para a maior
+    options: sortForPanel(list.map((c) => c.details as FlowCondition), product),
   };
 }
