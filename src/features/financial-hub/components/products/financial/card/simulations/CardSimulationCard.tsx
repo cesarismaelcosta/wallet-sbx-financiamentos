@@ -8,6 +8,8 @@
  * os valores e pede "Simular novamente".
  *
  * Histórico:
+ * - 27/12/2026: as parcelas são as gravadas na simulação (`installment_options`); antes eram recalculadas com os
+ *   fatores do dia.
  * - 26/12/2026: parcelas mais baixas e estreitas, só com divisores verticais finos (como no veículo); as duas fileiras não se cruzam.
  * - 26/12/2026: Encerrada só mostra (sem botão); Expirada pede Simular novamente.
  * - 26/12/2026: parcelas em grade de caixinhas (estilo do step, cinza claro, 2 por linha) via prop `extra`; valores = valor do lote × fator da tabela vigente (rules.payment_factors).
@@ -37,15 +39,11 @@ export function CardSimulationCard({
     !closed &&
     isFactorTableOutdated(simulation.created_at, simulation.rules?.payment_factors_valid_from);
   const noOffer = simulation.status_id === 10; // "Sem ofertas": sem valores, só o botão
-  // Todas as parcelas: valor do lote × cada fator da tabela vigente (1x, 3x, 6x, 12x, 15x, 18x).
-  const factors = simulation.rules?.payment_factors;
-  const lotValue = offer?.offer_value;
-  const options =
-    factors && lotValue != null
-      ? Object.entries(factors)
-          .sort((a, b) => Number(a[0]) - Number(b[0]))
-          .map(([n, f]) => ({ n, value: lotValue * f }))
-      : [];
+  // Todas as parcelas gravadas na simulação (1x, 3x, 6x, 12x, 15x, 18x), com o valor daquele dia.
+  const options = (simulation.installment_options ?? []).map((o) => ({
+    n: String(o.installments),
+    value: Number(o.installment_value),
+  }));
   // Grade de parcelas: 2 por linha, que CRESCE para preencher toda a coluna da direita (sem "buraco"),
   // com fonte maior e bem visível. Cada parcela na mesma linha: "1x R$ 21,63" (o "Nx" menor e sem negrito,
   // o valor grande e em negrito). Divisores recuados (vertical com folga em cima/embaixo, horizontal nas
@@ -91,7 +89,7 @@ export function CardSimulationCard({
         </p>
       </div>
     ) : null;
-  // Sem os fatores da tabela, cai no que foi gravado (parcela única).
+  // Sem as opções gravadas, mostra a parcela principal da simulação.
   const fallbackRow =
     options.length === 0 && simulation.installments && simulation.installment_value != null
       ? [

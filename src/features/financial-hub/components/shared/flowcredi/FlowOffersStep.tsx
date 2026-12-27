@@ -8,6 +8,9 @@
  * (tabela de parcelas, só consulta). "Continuar" leva ao próximo step: o lead da
  * FlowCredi não leva banco, então o cliente não escolhe oferta.
  * Sem condição: mesmo estado de recusa de Veículos (Step2Confirm).
+ *
+ * Histórico:
+ * - 27/12/2026: taxa de imóveis com o índice do pós-fixado (+ IPCA, + TR…), quando a FlowCredi informa.
  */
 
 import { useState } from "react";
@@ -18,7 +21,7 @@ import { useWizard } from "@/features/financial-hub/components/shared/WizardProv
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { DetailSheet } from "./DetailSheet";
 import { BankLogo } from "./BankLogo";
-import { pct, termLabel, commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosIPCA, isBalcao, conditionLabel, rateLabel, FlowWizardData, FlowParcela } from "./flowcredi.types";
+import { pct, termLabel, commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosFixado, isBalcao, conditionLabel, rateLabel, FlowWizardData, FlowParcela } from "./flowcredi.types";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 
 export function FlowOffersStep() {
@@ -44,7 +47,7 @@ export function FlowOffersStep() {
     .map((r) => r.details as FlowCondition)
     .sort((a, b) =>
       isEquity
-        ? (a.tabela === "PRICE" ? 0 : 1) - (b.tabela === "PRICE" ? 0 : 1) || Number(isPosIPCA(a)) - Number(isPosIPCA(b))
+        ? (a.tabela === "PRICE" ? 0 : 1) - (b.tabela === "PRICE" ? 0 : 1) || Number(isPosFixado(a)) - Number(isPosFixado(b))
         : a.primeiraParcela - b.primeiraParcela,
     );
   const entradaFlow = commonDownPayment(conditions);
@@ -152,7 +155,7 @@ export function FlowOffersStep() {
                     </>
                   ) : (
                     <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                      {c.tabela} · {pct(c.taxaJurosAnual)} a.a.
+                      {c.tabela} · {rateLabel(c, "mortgage")}
                     </p>
                   )}
                   <p className="text-xs font-semibold text-[#2246A7] dark:text-blue-400">Ver detalhes →</p>

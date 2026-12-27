@@ -9,12 +9,14 @@
  * home equity não tem oferta. Logos via CID (anexos do bucket `logos`).
  *
  * Histórico:
+ * - 27/12/2026: índice do pós-fixado (IPCA, TR…) vem da FlowCredi, também em imóveis; antes era "+ IPCA" pelo nome.
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
 
 import { Consultation, SimulationPayload, EmailTemplateResult } from "../_shared/types.ts";
 import { OFFER_BUTTON_CSS, renderOfferButton } from "./email-offer-button.ts";
 import type { FlowConsultation, FlowConditionDetails } from "./flowcredi-service.ts";
+import { isPosFixado, rateIndexSuffix } from "./flowcredi-rate.ts";
 
 const BRL = (v: number) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const PCT = (v: number) => `${Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
@@ -73,8 +75,8 @@ export function generateUserEmailNotificationHtml(
   const attachments: EmailTemplateResult["attachments"] = [{ content_id: "logo-wallet", storage_path: "logos/wallet-sbx-header-email.png" }];
 
   // Cards: mesma ordem do site (menor 1ª parcela primeiro)
-  // Pós-fixado (taxa + IPCA): produtos CGI da FlowCredi
-  const isPos = (d: FlowConditionDetails) => /p[oó]s|ipca/i.test(`${d.produto ?? ""} ${d.idProduto ?? ""}`);
+  // Pós-fixado (taxa + índice): regime da FlowCredi; sem ele, pelo nome do produto (flowcredi-rate.ts)
+  const isPos = (d: FlowConditionDetails) => isPosFixado(d);
   // Imóveis: menor 1ª parcela primeiro. Home equity: Price em cima, SAC embaixo; pré à esquerda, pós à direita.
   const items = consults
     .map((c: FlowConsultation) => ({ c, d: c.details }))
@@ -108,7 +110,7 @@ export function generateUserEmailNotificationHtml(
               <td valign="middle">
                 ${nome}
                 <div style="font-size:12px; font-weight:500; color:#404040;">${
-                  isMortgage ? `${esc(d.tabela)} · ${PCT(d.taxaJurosAnual)} a.a.*` : `${PCT(d.taxaJurosMensal)} a.m.${isPos(d) ? " + IPCA" : ""}*`
+                  isMortgage ? `${esc(d.tabela)} · ${PCT(d.taxaJurosAnual)} a.a.${esc(rateIndexSuffix(d))}*` : `${PCT(d.taxaJurosMensal)} a.m.${esc(rateIndexSuffix(d))}*`
                 }</div>
               </td>
             </tr></table>

@@ -42,7 +42,8 @@
  *   banco e o código atual lido pela `get_backoffice_rpc_catalog`. Aba Simulações do cliente (tela /produtos/simulacoes,
  *   validade e vigência, sbx-simulation-query e situação dos lotes); Screening grava a situação dos lotes.
  *   Em 27/12/2026: item "Quem pode chamar" na aba RPCs do banco (quem executa RPC, anon sem acesso a tabela,
- *   permissões explícitas no arquivo do `create function` — AGENTS.md seção 7).
+ *   permissões explícitas no arquivo do `create function` — AGENTS.md seção 7). Regime e índice da taxa da FlowCredi;
+ *   "Ver detalhes", resposta dos bancos e modos da sbx-simulation-query; teste consulta-simulacoes.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -757,7 +758,7 @@ end $$;`;
 const TEST_PRODUCT_ROWS: ReactNode[][] = [
   ["Cartão de Crédito", "Parcelas por prazo, maior prazo marcado, taxa ao mês, valor igual ao do lote, sem entrada, limite da rota, e-mail do resultado", <Code>cartao-e-limites</Code>],
   ["Fin. Carros e Fin. Caminhões (Fandi)", "Pedido enviado à Fandi (cliente, veículo, lote), valor dentro da faixa, endereço de retorno aceito pelo webhook; no retorno: assinatura, prazo de 5 min, dono da simulação, aviso repetido, Aprovada/Recusada e banco fora do cadastro", <Code>fandi-webhook</Code>],
-  ["Fin. Imobiliário (FlowCredi)", "Até 80% do imóvel e 36 a 420 meses (padrão), limites por subcategoria, faixa de valor do imóvel, cidade e UF do lote, banco fixo só da rota, escolha da Taxa Balcão", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-balcao</Code></>],
+  ["Fin. Imobiliário (FlowCredi)", "Até 80% do imóvel e 36 a 420 meses (padrão), limites por subcategoria, faixa de valor do imóvel, cidade e UF do lote, banco fixo só da rota, escolha da Taxa Balcão, regime e índice da taxa (IPCA, TR…)", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-balcao</Code> <Code>consulta-simulacoes</Code></>],
   ["Home Equity (FlowCredi)", "Tipo do imóvel, tipos bloqueados, % por tipo menos saldo devedor, estado, cidade, CEP e valor obrigatórios, prazo de 12 a 240 meses", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-home-equity-term</Code></>],
   ["Car Equity (FlowCredi)", "Placa, ano, UF aceitas, % do veículo menos saldo, banco do financiamento, parcelas da lista, motivo, aceites obrigatórios, renda mínima, prazo pela idade", <Code>flowcredi-car-equity</Code>],
   ["Seguro Auto", "Clique grava no orquestrador antes de abrir a seguradora; falha não abre; sessão vencida leva ao login dentro do site; WhatsApp em aba nova", <Code>seguro-saida-parceiro</Code>],
@@ -772,7 +773,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
   ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção), rótulos e meses dos gráficos, nome das logos dos bancos", <Code>backoffice-acesso-e-relatorios</Code>],
-  ["Simulações do cliente", "Abas por produto, validade, vigência dos fatores do cartão, aviso de valor alterado, box azul da home; situação do lote (offer_available), consulta em grupo de 60 e falha da Superbid sem gravar", <><Code>simulacoes-cliente</Code> <Code>status-dos-lotes</Code></>],
+  ["Simulações do cliente", "Abas por produto, validade, vigência dos fatores do cartão, aviso de valor alterado, box azul da home; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, resumo sem valores, telas do cliente sem acesso direto ao banco; situação do lote (offer_available), consulta em grupo de 60 e falha da Superbid sem gravar", <><Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code></>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
@@ -2322,6 +2323,7 @@ $$);`} />,
                     q: "Como funciona a simulação?",
                     a: <>Pelo simulador da FlowCredi (<Code>POST /simulador</Code>), em <Code>financial-gateway/flowcredi-service.ts</Code>:</>,
                     bullets: [
+                      <><b>Regime e índice da taxa:</b> a simulação não informa se a taxa é pré ou pós-fixada. O gateway pede, junto, o catálogo <Code>{"GET /tipos-credito/{tipo}/bancos"}</Code> e grava em cada condição <Code>interestRegime</Code> (PRE ou POS) e <Code>rateIndexer</Code> (IPCA, TR…), dentro de <Code>simulation_consults.simulation_details.details</Code>. O catálogo fica guardado por 1 hora; fora do ar, a simulação segue sem os dois campos. A tela, o e-mail e Minhas simulações mostram "+ IPCA", "+ TR" etc. só no pós-fixado; sem a informação (simulação antiga), vale o nome do produto. Regras em <Code>financial-gateway/flowcredi-rate.ts</Code> e <Code>flowcredi.types.ts</Code>.</>,
                       <>Todas as condições (banco × produto × seguradora) são gravadas; a tela mostra uma por banco (imóveis) ou todas (Home Equity e Car Equity).</>,
                       <>Car Equity: a etapa de ofertas é configurável no backoffice (Rotas › Regras & Integração › Jornada › "Etapa de ofertas", chave <Code>show_offers_step</Code>) e vem <b>desligada</b> (sem a chave = desligada). Desligada: Seu veículo · Seu crédito (botão "Continuar") · Sua renda · Seus dados · Solicitação enviada, sem simulação; o servidor recusa simulação nesse caso. Ligada: simula como os outros produtos (<Code>tipoCredito</Code> CGA, com o valor do veículo no lugar do valor do imóvel, como no exemplo da doc), com Seu crédito (botão "Simular crédito") · Ofertas · Sua renda · Seus dados · Solicitação enviada; a renda é opcional na simulação e exigida no envio; o e-mail da simulação sai com o texto de veículo. Atenção ao ligar: o simulador CGA devolve também Crédito Pessoal e Cheque Especial, e as condições vêm sem as parcelas.</>,
                       <>Limite de Imóveis: até 80% do valor do imóvel no geral e no residencial, em até 420 meses (site da FlowCredi). Comercial, terreno e demais: 70%, a confirmar com a FlowCredi. Valores em <Code>rules.max_financing_percentage</Code> e <Code>rules.subcategory_limits</Code> (Rotas › Regras & Integração); sem a chave, vale 80%.</>,
@@ -2988,8 +2990,12 @@ $$);`} />,
                     a: <>O cliente logado na SBX vê as simulações dele por produto. Exige login (fica fora do <Code>isPublicPath</Code> de <Code>produtos.lazy.tsx</Code>) e não entra no Google (<Code>noindex</Code>).</>,
                     bullets: [
                       <><b>Carrossel:</b> um box azul por produto que o cliente tem (ícone, nome e quantidade). No desktop fica fixo (sticky) abaixo do header e os cards passam por baixo ao rolar; no celular fica preso abaixo da logo e sobe quando ela some ao rolar. A tela não tem título (como a de ofertas).</>,
-                      <><b>Abas:</b> Financiamento (imóveis, carros, caminhões) e Cartão = Publicadas (lote aberto ou ainda não conferido) e Encerradas (lote fora de negócio). Crédito (home equity e car equity) = Em andamento e Expirados. Seguro = as idas ao site do parceiro. A quantidade fica num Badge azul na aba aberta e cinza nas outras.</>,
+                      <><b>Abas:</b> Financiamento (imóveis, carros, caminhões) e Cartão = Publicadas (lote aberto ou ainda não conferido), Expiradas (pedem nova simulação) e Encerradas (lote fora de negócio). Crédito (home equity e car equity) = Em andamento e Expirados. Seguro = as idas ao site do parceiro. A quantidade fica num Badge azul na aba aberta e cinza nas outras.</>,
                       <><b>Cards:</b> um por produto, em <Code>products/&lt;tipo&gt;/&lt;produto&gt;/simulations/</Code>, sobre o card base <Code>shared/simulations/SimulationCard.tsx</Code>, no mesmo padrão visual do card de ofertas (<Code>CardOfferV</Code>): foto com carrossel e placeholder "Foto Indisponível", selos azuis sobre a foto, modalidade, vendedor, local, lote e painel de valor. Cada produto tem também seu skeleton-espelho (<Code>*SimulationCardSkeleton</Code>), como o <Code>CardOfferVSkeleton</Code>. Mostram o que foi gravado na simulação.</>,
+                      <><b>Bancos (imóveis):</b> um logo por banco da última simulação, na condição exibida ao cliente; clicar troca parcela, valor e taxa do card.</>,
+                      <><b>Ver detalhes (FlowCredi):</b> abre o painel do passo de ofertas com as condições e as parcelas gravadas. Não simula de novo e não chama o parceiro. Condição sem a tabela de parcelas gravada mostra só o resumo.</>,
+                      <><b>Resposta dos bancos (FlowCredi):</b> depois do envio da proposta, um banco por linha com o nosso status, do último aviso recebido. O motivo da recusa não aparece.</>,
+                      <><b>Cartão:</b> as parcelas são as gravadas na simulação, com o valor daquele dia.</>,
                       <><b>Valor do lote mudou:</b> o card mostra &quot;Valor atual: R$ X em DD/MM/AAAA HH:MM. O valor pode mudar até o fim do evento.&quot;, só quando o valor atual é diferente do simulado.</>,
                       <><b>Simular novamente:</b> CONSULT no orquestrador com o produto e o lote, como o Simular da lista de ofertas; o orquestrador decide a rota. Aparece no financiamento expirado, no cartão com fatores novos, no crédito expirado e no seguro.</>,
                       <><b>Home:</b> cada seção de produto ganha o botão Minhas simulações (contorno, com a quantidade de vigentes numa pílula com degradê), só com login e só com simulação vigente. No menu do avatar também há o item Minhas simulações (sempre, com login).</>,
@@ -3009,7 +3015,9 @@ $$);`} />,
                     a: <>Da Edge Function <Code>sbx-simulation-query</Code> (GET), com a mesma segurança da <Code>sbx-offer-query</Code>: sessão sbX validada pelo wrapper, cabeçalhos obrigatórios e 10 chamadas por minuto por IP. O cliente é sempre o do token.</>,
                     bullets: [
                       <><Code>mode=full</Code> (a tela): antes de responder, confere na Superbid os lotes das simulações e grava a situação. Falha da Superbid: mostra o que está no banco, com o aviso de que os lotes não foram conferidos agora.</>,
-                      <><Code>mode=light</Code> (o botão da home): só o banco, sem consultar a Superbid.</>,
+                      <><Code>mode=light</Code> (o botão da home e o menu do avatar, numa chamada só, guardada por 1 minuto): só o banco, sem consultar a Superbid, e só o resumo para contar, sem valores nem contatos.</>,
+                      <><Code>mode=detail</Code> com <Code>simulation_id</Code> (Ver detalhes): condições e parcelas de <Code>simulation_consults</Code>, só do dono da simulação. De outro cliente ou inexistente: 404 <Code>not_found</Code>.</>,
+                      <>A rota da simulação é escolhida como na <Code>orchestrator</Code> (evento, vendedor, produto, subcategoria, categoria) e pelo tipo de pessoa do cliente.</>,
                       <>Leitura pela RPC <Code>get_customer_simulations</Code> (só <Code>db_edge_worker</Code>), porque o <Code>db_edge_worker</Code> não lê <Code>status_types</Code>, <Code>product_types</Code>, <Code>partners</Code> nem <Code>orchestrator_configs</Code>. Sem CPF, e-mail nem telefone na resposta.</>,
                     ],
                   },

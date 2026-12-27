@@ -7,18 +7,27 @@
  * destaque + Valor financiado + Taxa de juros, com o logo do banco. Abaixo, o `BankCarousel` com os bancos da
  * consulta (`simulation.banks`, da `simulation_consults`): clicar troca os valores para os do banco escolhido.
  * SAC: quando a última parcela difere da primeira, o destaque é a 1ª e mostra a última logo abaixo.
+ * "Ver detalhes" mostra as condições e parcelas gravadas do banco escolhido (`SavedDetailSheet`). Depois do envio da
+ * proposta, aparece a resposta de cada banco (`BankResponses`).
  *
  * Histórico:
+ * - 27/12/2026: "Ver detalhes" lê o que foi gravado (antes refazia a simulação); índice da taxa (IPCA, TR…) só quando
+ *   a FlowCredi informa (antes "+ IPCA" fixo); resposta de cada banco.
  * - 26/12/2026: carrossel de bancos (troca os valores do card pelo banco selecionado); valor simulado foi pro meio.
  * - 26/12/2026: bloco "Oferta encontrada" centralizado; logo do banco só aqui; última parcela no SAC.
  * - 26/12/2026: criação.
  */
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { SimulationCard } from "@/features/financial-hub/components/shared/simulations/SimulationCard";
 import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
 import { BankCarousel } from "@/features/financial-hub/components/shared/simulations/BankCarousel";
-import { DetailSheet } from "@/features/financial-hub/components/shared/flowcredi/DetailSheet";
+import { BankResponses } from "@/features/financial-hub/components/shared/simulations/BankResponses";
+import {
+  SavedDetailLink,
+  SavedDetailSheet,
+} from "@/features/financial-hub/components/shared/simulations/SavedDetailSheet";
+import { useSavedDetail } from "@/features/financial-hub/components/shared/simulations/saved-detail";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 import {
   isExpired,
@@ -26,16 +35,8 @@ import {
 } from "@/features/financial-hub/simulations/simulation-rules";
 import {
   pct,
-  isBalcao,
-  type FlowCondition,
-  type FlowConsult,
-  type FlowInputs,
-  type FlowParcela,
-  type FlowWizardData,
+  rateIndexSuffix,
 } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
-import { STATUS } from "@/features/financial-hub/components/shared/types";
-import { callSimulation } from "@/features/financial-hub/core/services/gateway";
-import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 
 /** Card de uma simulação de financiamento imobiliário. */
 export function ImoveisSimulationCard({
@@ -74,119 +75,43 @@ export function ImoveisSimulationCard({
   const hasOfferFound = !!inst && instVal != null;
   // SAC: a parcela cai ao longo do contrato; o destaque é a 1ª e mostra a última quando difere.
   const isSac = lastVal != null && instVal != null && Math.round(lastVal) !== Math.round(instVal);
-  // Taxa como no step: tabela no rótulo ("Taxa de juros (SAC)") e o valor "9,99% a.a." com "+ IPCA" menor/fino.
-  // TEMPORÁRIO: o financiamento imobiliário é sempre pós-fixado (IPCA), mas o dado gravado não marca isso e a
-  // regra `isPosIPCA` não pega (produto "Taxa"/"Balcao"); o "+ IPCA" está chumbado, a lógica certa fica para depois.
+  // Taxa como no step: tabela no rótulo ("Taxa de juros (SAC)") e o valor "9,99% a.a." com o índice menor/fino.
+  // O índice é o que a FlowCredi informou; sem a informação (simulação antiga), a taxa aparece sem índice.
   const rateLabel = bank?.tabela ? `Taxa de juros (${bank.tabela})` : undefined;
+  const rateIndex = bank
+    ? rateIndexSuffix({
+        interestRegime: bank.regime,
+        rateIndexer: bank.indexador,
+        produto: bank.produto,
+        idProduto: bank.id_produto,
+      })
+    : "";
   const rateText =
     bank && bank.taxa_anual != null ? (
       <>
         {pct(bank.taxa_anual)} a.a.
-        <span className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
-          {" "}
-          + IPCA
-        </span>
+        {rateIndex && (
+          <span className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
+            {rateIndex}
+          </span>
+        )}
       </>
     ) : null;
 
-  // "Ver detalhes": abre o mesmo painel lateral do step (DetailSheet). Como aqui não há o estado do wizard,
-  // busco as condições do banco pelo gateway (como o step faz), usando os ids da visita que estão na URL.
-  const { execute } = useSafeCall();
-  const [detailOpen, setDetailOpen] = useState(false);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [consults, setConsults] = useState<FlowConsult[]>([]);
-  const selectedBankName = bank?.bank ?? null;
-  const propertyValue = Number(offer?.offer_value ?? 0);
-
-  const openDetail = () => {
-    setDetailOpen(true);
-    if (consults.length > 0 || detailLoading) return;
-    setDetailLoading(true);
-    const urlParams = new URLSearchParams(
-      typeof window !== "undefined" ? window.location.search : "",
-    );
-    const payload = {
-      action: "SIMULATE",
-      visit_id: urlParams.get("visit_id") ?? undefined,
-      visit_update_id: urlParams.get("visit_update_id") ?? undefined,
-      offer_id: offer?.offer_id,
-      simulation_id: simulation.id,
-      product_id: simulation.product_id,
-      partner_id: simulation.partner_id ?? undefined,
-      simulation_details: {
-        requested_value: simulation.financed_amount ?? simulation.requested_value ?? undefined,
-        installments: simulation.installments ?? undefined,
-      },
-    };
-    execute(() => callSimulation(payload, "EXECUTE_SIMULATION"))
-      .then((res) => {
-        const list = ((res as { consults?: FlowConsult[] } | null)?.consults ?? []).filter(
-          (c) => c.details,
-        );
-        setConsults(list);
-      })
-      .catch(() => setConsults([]))
-      .finally(() => setDetailLoading(false));
-  };
-
-  // Condições do banco selecionado para o painel: a exibida (is_selected) abre; as visíveis entram na faixa.
-  const bankConsults = useMemo(
-    () => consults.filter((c) => c.details?.banco === selectedBankName),
-    [consults, selectedBankName],
-  );
-  const detailCondition =
-    bankConsults.find((c) => c.is_selected)?.details ?? bankConsults[0]?.details ?? null;
-  const detailOptions = bankConsults
-    .filter((c) => c.status_id === STATUS.COM_CONDICOES && c.details?.visivel !== false)
-    .map((c) => c.details as FlowCondition)
-    .sort(
-      (a, b) => Number(isBalcao(b)) - Number(isBalcao(a)) || a.taxaJurosAnual - b.taxaJurosAnual,
-    );
-  const knownSchedules = useMemo(() => {
-    const out: Record<string, FlowParcela[]> = {};
-    for (const c of consults) {
-      if (c.details && c.installment_schedule?.length) {
-        out[`${c.details.idProduto}|${c.details.seguradora?.id ?? ""}`] = c.installment_schedule;
-      }
-    }
-    return out;
-  }, [consults]);
-  const detailSchedule = detailCondition
-    ? (bankConsults.find((c) => c.details === detailCondition)?.installment_schedule ?? [])
-    : [];
-  const detailInputs: FlowInputs = {
-    requested_value: simulation.financed_amount ?? simulation.requested_value ?? 0,
-    installments: simulation.installments ?? 0,
-    monthly_income: 0,
-    property_value: propertyValue,
-  };
-  const detailData = {
-    flowProduct: "mortgage",
-    simulation_id: simulation.id,
-    product_id: simulation.product_id,
-    partner_id: simulation.partner_id ?? undefined,
-    offer: offer ? { offer_id: offer.offer_id } : undefined,
-  } as unknown as FlowWizardData;
+  const detail = useSavedDetail(simulation.id);
 
   return (
     <>
-      {detailOpen && (
-        <DetailSheet
-          open={detailOpen}
-          onOpenChange={(o) => setDetailOpen(o)}
-          condition={detailCondition}
-          schedule={detailSchedule}
-          options={detailOptions}
-          knownSchedules={knownSchedules}
-          inputs={detailInputs}
-          data={detailData}
-          propertyValue={propertyValue}
-        />
-      )}
+      <SavedDetailSheet
+        simulation={simulation}
+        product="mortgage"
+        bank={bank?.bank ?? null}
+        detail={detail}
+      />
       <SimulationCard
         title={offer?.offer_description || simulation.product_name || "financiamento imobiliário"}
         createdAt={simulation.created_at}
-        statusName={financingStatusLabel(simulation.status_id)}
+        statusName={financingStatusLabel(simulation.status_id, simulation.status_name)}
         closed={closed}
         expired={expired}
         offer={offer}
@@ -205,9 +130,9 @@ export function ImoveisSimulationCard({
                 rate={rate}
                 rateLabel={rateLabel}
                 rateText={rateText}
-                onDetail={openDetail}
-                detailLoading={detailLoading}
               />
+              {simulation.has_detail && <SavedDetailLink detail={detail} />}
+              <BankResponses responses={simulation.bank_responses} />
             </div>
           ) : null
         }

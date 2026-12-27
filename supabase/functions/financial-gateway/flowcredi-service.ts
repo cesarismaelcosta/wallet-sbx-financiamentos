@@ -16,6 +16,9 @@
  *   - banco + idProduto + idSeguradora: uma simulação só
  *   - `parcelas` só volta com retornarParcelas=true E uma simulação no retorno
  * Response: array (404 = nenhuma simulação). Sempre a API real (simular não cria lead).
+ * Regime de juros e índice (pré, pós, IPCA, TR…) não vêm na simulação: vêm do catálogo
+ * GET /tipos-credito/{tipoCredito}/bancos (`loadRateCatalog`, regras em flowcredi-rate.ts) e são gravados em
+ * `details.interestRegime` e `details.rateIndexer`. Catálogo fora do ar não derruba a simulação (ficam null).
  *
  * --- PROCESSOS (Process API) ---
  * POST {process-api}/processos · Bearer FLOWCREDI_API_KEY (token do Portal Parceiro).
@@ -44,6 +47,7 @@
  * (ausente = production). O token da secret FLOWCREDI_API_KEY precisa ser do mesmo ambiente.
  *
  * --- HISTÓRICO ---
+ * - 27/12/2026: regime de juros e índice de cada condição, do catálogo da FlowCredi.
  * - 25/12/2026: `loadInstitutions` chama `resolveInstitutions` sem o cliente (o módulo cria o seu); `flowAlert` usa
  *   o cliente de serviço criado uma vez no módulo.
  * - 25/12/2026: descrição no padrão e volta do comentário de `toConsult` (v112). Nada muda no funcionamento.
@@ -56,6 +60,7 @@ import { normalizeInstitution, resolveInstitutions, type ResolvedInstitution } f
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import type { AlertKey } from "../_shared/alert-catalog.ts";
+import { parseRateCatalog, rateKey, type FlowRateInfo } from "./flowcredi-rate.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 // =========================================================================
@@ -235,6 +240,9 @@ export interface FlowConditionDetails {
   valorEntrada: number;
   valorFinanciado: number;
   prazo: number;
+  /** Regime (PRE ou POS) e índice (IPCA, TR…) do catálogo da FlowCredi; null = não informado. */
+  interestRegime: string | null;
+  rateIndexer: string | null;
   uf: string;
   regiao: string;
   /** Exibida ao cliente (rules.visible_bank_conditions). false → só gravada. */
@@ -504,6 +512,34 @@ export async function flowSimulate(req: FlowSimRequest): Promise<FlowSimItem[]> 
   return items;
 }
 
+/** Catálogo guardado na instância por ambiente e tipo de crédito, para não pedir a cada simulação. */
+const rateCatalogCache = new Map<string, { at: number; catalog: Map<string, FlowRateInfo> }>();
+const RATE_CATALOG_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * Regime e índice por banco e produto (GET /tipos-credito/{tipoCredito}/bancos). Nunca lança: na falha vai só
+ * para o log e a simulação segue sem os dois campos.
+ */
+async function loadRateCatalog(req: Pick<FlowSimRequest, "env" | "tipoCredito">): Promise<Map<string, FlowRateInfo>> {
+  const env = req.env ?? "production";
+  const cacheKey = `${env}|${req.tipoCredito}`;
+  const cached = rateCatalogCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < RATE_CATALOG_TTL_MS) return cached.catalog;
+  try {
+    const res = await flowFetch(`${flowUrls(env).simulator}/tipos-credito/${encodeURIComponent(req.tipoCredito)}/bancos`, {
+      method: "GET",
+      headers: { Accept: "application/json", Authorization: `Bearer ${flowToken()}` },
+    }, 5000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const catalog = parseRateCatalog(await res.json());
+    if (catalog.size > 0) rateCatalogCache.set(cacheKey, { at: Date.now(), catalog });
+    return catalog;
+  } catch (err) {
+    logError("flowcredi.rate-catalog", err, { tipoCredito: req.tipoCredito, env });
+    return new Map();
+  }
+}
+
 // =========================================================================
 // BANCOS, CONSULTAS E PARCELAS
 // =========================================================================
@@ -546,8 +582,9 @@ function applySchedule(consult: FlowConsultation, schedule: FlowParcela[]) {
  * Converte uma simulação da FlowCredi em uma linha de consulta (simulation_consults).
  * As condições do banco vão em `details`, inclusive se a renda informada atende à mínima (`rendaSuficiente`).
  * `isSelected`: condição que aparece no card do banco. `visivel`: se a rota deixa mostrar essa condição ao cliente.
+ * `rate`: regime e índice do produto, do catálogo da FlowCredi.
  */
-function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSelected: boolean, message: string | null, inst?: ResolvedInstitution, renda?: number, visivel = true): Consultation {
+function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSelected: boolean, message: string | null, inst?: ResolvedInstitution, renda?: number, visivel = true, rate?: FlowRateInfo): Consultation {
   const consult: FlowConsultation = {
     status_id: statusId,
     is_selected: isSelected,
@@ -589,6 +626,8 @@ function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSel
       valorEntrada: it.valorEntrada,
       valorFinanciado: it.valorFinanciado,
       prazo: it.prazo,
+      interestRegime: rate?.interestRegime ?? null,
+      rateIndexer: rate?.rateIndexer ?? null,
       uf: it.uf,
       regiao: it.regiao,
       visivel,
@@ -691,7 +730,9 @@ export async function simulateConditions(
   req: FlowSimRequest,
   opts: { showAll?: boolean; visibleConditions?: Record<string, string[]> } = {},
 ): Promise<{ consults: Consultation[]; count: number }> {
-  const items = (await flowSimulate(req)).sort((a, b) => a.primeiraParcela - b.primeiraParcela);
+  // Catálogo pedido junto com a simulação (não soma tempo); loadRateCatalog nunca lança
+  const [found, rates] = await Promise.all([flowSimulate(req), loadRateCatalog(req)]);
+  const items = found.sort((a, b) => a.primeiraParcela - b.primeiraParcela);
   if (items.length === 0) {
     return {
       count: 0,
@@ -715,7 +756,7 @@ export async function simulateConditions(
   const pickSet = new Set(picks);
   const consults = items.map((it) => {
     // is_selected = condição exibida ao cliente (a Taxa Balcão de cada banco; sem Balcão → menor taxa)
-    const consult: FlowConsultation = toConsult(it, req.valorImovel, STATUS_OK, pickSet.has(it), null, institutions.get(normBank(it.banco)), req.renda, isVisible(it));
+    const consult: FlowConsultation = toConsult(it, req.valorImovel, STATUS_OK, pickSet.has(it), null, institutions.get(normBank(it.banco)), req.renda, isVisible(it), rates.get(rateKey(it.banco, it.idProduto)));
     const schedule = pickSet.has(it) ? schedules.get(it) : undefined;
     if (schedule) applySchedule(consult, schedule);
     return consult;

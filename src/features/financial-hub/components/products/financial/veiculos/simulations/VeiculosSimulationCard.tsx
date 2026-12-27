@@ -8,6 +8,7 @@
  * Veículos NÃO mostra o banco (decisão do produto); o logo só aparece no financiamento imobiliário.
  *
  * Histórico:
+ * - 27/12/2026: status que faltavam (pendente, contrato, paga, cancelada, falha, sem ofertas) com o nome do cadastro.
  * - 26/12/2026: bloco "Oferta encontrada" centralizado (vertical e horizontal); sem logo do banco; sem /UN duplicado.
  * - 26/12/2026: formato "Oferta encontrada" (Nx/mês + Valor financiado + Taxa de juros); WhatsApp nas válidas/expiradas; encerrada nunca mostra botão (gating !closed).
  * - 26/12/2026: Encerrada só mostra (sem botão); Expirada pede Simular novamente.
@@ -50,7 +51,7 @@ export function VeiculosSimulationCard({
     <SimulationCard
       title={offer?.offer_description || simulation.product_name || "financiamento de veículo"}
       createdAt={simulation.created_at}
-      statusName={financingStatusLabel(simulation.status_id)}
+      statusName={financingStatusLabel(simulation.status_id, simulation.status_name)}
       closed={closed}
       expired={expired}
       offer={offer}

@@ -329,7 +329,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_session",
     group: "Backoffice",
-    objective: "sessão do usuário logado (perfil, parceiros e produtos liberados). Exige login Google e cadastro ativo.",
+    objective: "sessão do usuário logado (perfil, parceiros e produtos liberados). Exige login do backoffice e cadastro ativo.",
     args: "",
     returns: "jsonb",
     executors: ["authenticated"],
@@ -579,7 +579,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "current_screening_actor",
     group: "Screening",
-    objective: "e-mail, nome e perfil de quem chama (sessão Google + ativo em screening_users + ativo em backoffice_users). Vazio = sem acesso.",
+    objective: "e-mail, nome e perfil de quem chama (sessão do backoffice + ativo em screening_users + ativo em backoffice_users). Vazio = sem acesso.",
     args: "",
     returns: "TABLE(email text, name text, role text)",
     executors: ["authenticated"],
@@ -749,7 +749,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_session",
     group: "Screening",
-    objective: "sessão do módulo /backoffice/screening. Exige login Google, ativo em screening_users e ativo em backoffice_users.",
+    objective: "sessão do módulo /backoffice/screening. Exige login do backoffice, ativo em screening_users e ativo em backoffice_users.",
     args: "",
     returns: "jsonb",
     executors: ["authenticated"],
@@ -1099,7 +1099,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_customer_simulations",
     group: "Jornada",
-    objective: "Simulações do cliente (/produtos/simulacoes) — simulações do usuário da sessão (entity_id) com produto, parceiro, status, banco, valores, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor) e regras da rota (simulation_validity_days, payment_factors_valid_from), e as idas ao site do parceiro. Só db_edge_worker (sbx-simulation-query).",
+    objective: "Simulações do cliente (/produtos/simulacoes) — simulações do usuário da sessão (entity_id) com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, regime e índice), a resposta de cada banco à proposta, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor) e regras da rota (simulation_validity_days, payment_factors_valid_from), e as idas ao site do parceiro. Só db_edge_worker (sbx-simulation-query).",
     args: "p_entity_id text",
     returns: "jsonb",
     executors: ["db_edge_worker"],
@@ -1169,7 +1169,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "current_backoffice_actor",
     group: "Segurança",
-    objective: "perfil, parceiros e produtos de quem chama (sessão Google e cadastro ativo em backoffice_users). Vazio = sem acesso. Base das RPCs do backoffice.",
+    objective: "perfil, parceiros e produtos de quem chama (sessão do backoffice e cadastro ativo em backoffice_users). Vazio = sem acesso. Base das RPCs do backoffice.",
     args: "",
     returns: "TABLE(role text, allowed_partners jsonb, allowed_products jsonb)",
     executors: ["authenticated"],
@@ -1199,7 +1199,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "is_current_user_backoffice",
     group: "Segurança",
-    objective: "o e-mail do token (sessão Google) tem cadastro ativo em backoffice_users. Base das políticas e RPCs do backoffice.",
+    objective: "o e-mail do token (sessão do backoffice) tem cadastro ativo em backoffice_users. Base das políticas e RPCs do backoffice.",
     args: "",
     returns: "boolean",
     executors: ["authenticated"],
@@ -1209,7 +1209,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "is_current_user_backoffice_admin",
     group: "Segurança",
-    objective: "o usuário do token (sessão Google) é admin ativo em backoffice_users. Usada nas telas e RPCs só de admin.",
+    objective: "o usuário do token (sessão do backoffice) é admin ativo em backoffice_users. Usada nas telas e RPCs só de admin.",
     args: "",
     returns: "boolean",
     executors: ["authenticated"],

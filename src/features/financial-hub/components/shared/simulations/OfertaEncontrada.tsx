@@ -9,6 +9,7 @@
  * horizontal. Não aparece em expirada/encerrada (o card base esconde o `extra` nesses casos).
  *
  * Histórico:
+ * - 27/12/2026: "Ver detalhes" saiu daqui e virou o `SavedDetailLink`, usado também nos cards de crédito.
  * - 26/12/2026: SAC mostra a faixa "336x 1ª a última" (Nx e "a" na fonte do valor; rótulos 1ª/última parcela discretos acima de cada valor).
  * - 26/12/2026: valor da parcela em destaque em azul (como as parcelas do cartão).
  * - 26/12/2026: criação (padrão do box do e-mail/passo de ofertas, centralizado).
@@ -17,6 +18,7 @@
 import type { ReactNode } from "react";
 import { BRL, formatPercent } from "@/features/financial-hub/components/shared/formatters";
 
+/** Parcela em destaque, valor financiado e taxa da simulação. */
 export function OfertaEncontrada({
   installments,
   installmentValue,
@@ -25,8 +27,6 @@ export function OfertaEncontrada({
   rate,
   rateLabel,
   rateText,
-  onDetail,
-  detailLoading,
   lastInstallment,
   bankLogoUrl,
   bankName,
@@ -41,10 +41,6 @@ export function OfertaEncontrada({
   rateLabel?: string;
   /** Valor da taxa já formatado (ex.: "9,99% a.a. + IPCA"), como no step. Quando presente, substitui a taxa ao mês. */
   rateText?: ReactNode;
-  /** "Ver detalhes" (abre o painel de condições, como no step). Sem ele, o link não aparece. */
-  onDetail?: () => void;
-  /** Mostra "Carregando..." no link enquanto busca as condições. */
-  detailLoading?: boolean;
   /** Última parcela (SAC): some quando igual à primeira. */
   lastInstallment?: number | null;
   bankLogoUrl?: string | null;
@@ -122,17 +118,6 @@ export function OfertaEncontrada({
           </div>
         </div>
       </div>
-      {/* Ver detalhes: abre o painel de condições (DetailSheet), como no step — logo abaixo da linha da taxa. */}
-      {onDetail && (
-        <button
-          type="button"
-          onClick={onDetail}
-          disabled={detailLoading}
-          className="mt-2 text-xs font-semibold text-[#2246A7] hover:underline disabled:cursor-wait disabled:opacity-70 dark:text-blue-400"
-        >
-          {detailLoading ? "Carregando…" : "Ver detalhes →"}
-        </button>
-      )}
     </div>
   );
 }

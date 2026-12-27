@@ -17,6 +17,8 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 27/12/2026: "Ver detalhes" lê o que foi gravado, sem refazer a simulação; taxa com o índice informado pela
+ *   FlowCredi; status que faltavam; resposta de cada banco à proposta.
  * - 26/12/2026: aba padrão = primeira COM conteúdo (não cai em aba vazia); grid 1 coluna (card horizontal) / 2 no xl; main sem scroll horizontal (overflow-x-clip).
  * - 26/12/2026: carrossel sobe/some aos poucos ao rolar (scroll-driven CSS, sem linha cinza, sem tremor), no desktop e no celular.
  * - 26/12/2026: carrossel rola junto com a página (sem sticky, não cobre as abas/cards); pílula cinza vira gradiente azul no hover da caixa (classe carousel-box/carousel-pill-idle).
@@ -172,7 +174,7 @@ function SimulationsPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchSimulationsQuery("full", { signal: controller.signal })
+    fetchSimulationsQuery({ signal: controller.signal })
       .then((result) => setData(result))
       .catch((caught: CaughtError) => {
         if (controller.signal.aborted) return;

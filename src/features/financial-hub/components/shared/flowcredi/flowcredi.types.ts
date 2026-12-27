@@ -8,6 +8,10 @@
  *  - EXECUTE_SIMULATION + `selected`: tabela de amortização de um card (somente leitura)
  *  - SUBMIT_LEAD: envio da proposta (tela 2, com aceites)
  * Valor do imóvel, dados pessoais e limites são resolvidos no servidor.
+ *
+ * Histórico:
+ * - 27/12/2026: regime de juros e índice (IPCA, TR…) vêm da FlowCredi, também em imóveis; antes o "+ IPCA" saía do
+ *   nome do produto. Simulação antiga, sem os campos, continua pelo nome.
  */
 
 import type { BFFUserProfile, HubData } from "@/features/financial-hub/components/shared/types";
@@ -47,6 +51,9 @@ export interface FlowCondition {
   valorEntrada?: number;
   valorFinanciado?: number;
   prazo?: number;
+  /** Regime (PRE ou POS) e índice (IPCA, TR…) do catálogo da FlowCredi. Simulação antiga: sem os campos. */
+  interestRegime?: string | null;
+  rateIndexer?: string | null;
   uf: string;
   regiao: string;
   /** false → condição gravada mas não exibida (rules.visible_bank_conditions). Antigas: sem o campo. */
@@ -103,9 +110,34 @@ export interface FlowInputs {
   customer_address?: string;
 }
 
-/** Pós-fixado (taxa + IPCA): produtos CGI da FlowCredi ("CGI Pós indexado IPCA - ..."). */
-export const isPosIPCA = (c: Pick<FlowCondition, "produto" | "idProduto">) =>
-  /p[oó]s|ipca/i.test(`${c.produto ?? ""} ${c.idProduto ?? ""}`);
+/** Campos da condição usados para saber o regime e o índice. */
+export interface FlowRateFields {
+  interestRegime?: string | null;
+  rateIndexer?: string | null;
+  produto?: string | null;
+  idProduto?: string | null;
+}
+
+/**
+ * Pós-fixado: pelo regime que a FlowCredi informou; sem ele (simulação antiga), pelo nome do produto
+ * ("CGI Pós indexado IPCA - ..."). Mesma regra do e-mail (`financial-gateway/flowcredi-rate.ts`).
+ */
+export const isPosFixado = (c: FlowRateFields): boolean => {
+  if (c.interestRegime) return /^P[OÓ]S/i.test(c.interestRegime);
+  if (c.rateIndexer) return true;
+  return /p[oó]s|ipca/i.test(`${c.produto ?? ""} ${c.idProduto ?? ""}`);
+};
+
+/** Nome do índice para o cliente, quando é diferente do código da FlowCredi. */
+const INDEX_LABELS: Record<string, string> = { POUPANCA: "poupança", IGPM: "IGP-M" };
+
+/** Final da taxa no pós-fixado: " + IPCA", " + TR"… Pré-fixado ou índice não informado → vazio. */
+export const rateIndexSuffix = (c: FlowRateFields): string => {
+  if (!isPosFixado(c)) return "";
+  const informed = c.rateIndexer?.trim().toUpperCase();
+  const index = informed && informed !== "OUTRO" ? informed : /ipca/i.test(`${c.produto ?? ""} ${c.idProduto ?? ""}`) ? "IPCA" : "";
+  return index ? ` + ${INDEX_LABELS[index] ?? index}` : "";
+};
 
 /** Taxa Balcão (idProduto "Balcao"): taxa base do banco, exibida como "Padrão". */
 export const isBalcao = (c: Pick<FlowCondition, "produto" | "idProduto">) => /balc[aã]o/i.test(`${c.idProduto ?? ""} ${c.produto ?? ""}`);
@@ -116,14 +148,14 @@ export const isBalcao = (c: Pick<FlowCondition, "produto" | "idProduto">) => /ba
  */
 export const conditionLabel = (c: FlowCondition, product: FlowProduct) =>
   product !== "mortgage" // home e car equity: produtos da própria FlowCredi
-    ? `${isPosIPCA(c) ? "Pós-fixado" : "Pré-fixado"} · ${c.tabela === "SAC" ? "SAC" : "Price"}`
+    ? `${isPosFixado(c) ? "Pós-fixado" : "Pré-fixado"} · ${c.tabela === "SAC" ? "SAC" : "Price"}`
     : isBalcao(c) ? "Padrão" : c.produto;
 
-/** Taxa para o cliente. Imóveis: ao ano. Home equity: ao mês (+ IPCA no pós-fixado). */
+/** Taxa para o cliente. Imóveis: ao ano. Home e car equity: ao mês. No pós-fixado, com o índice (+ IPCA, + TR…). */
 export const rateLabel = (c: FlowCondition, product: FlowProduct) =>
   product !== "mortgage"
-    ? `${pct(c.taxaJurosMensal)} a.m.${isPosIPCA(c) ? " + IPCA" : ""}`
-    : `${pct(c.taxaJurosAnual)} a.a.`;
+    ? `${pct(c.taxaJurosMensal)} a.m.${rateIndexSuffix(c)}`
+    : `${pct(c.taxaJurosAnual)} a.a.${rateIndexSuffix(c)}`;
 
 /** Produto FlowCredi da jornada (gravado em `data.flowProduct` pelo step de simulação). */
 export type FlowProduct = "mortgage" | "home_equity" | "auto_equity";

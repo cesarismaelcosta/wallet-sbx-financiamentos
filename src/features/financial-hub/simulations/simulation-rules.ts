@@ -5,7 +5,8 @@
  * Funções puras (sem tela e sem rede), usadas pela rota, pelos cards e pela home, e conferidas em
  * `src/test/simulacoes-cliente.test.ts`:
  * - grupo de cada produto pelo `product_id` (AGENTS.md §5: roteamento por product_id);
- * - abas: Financiamento e Cartão = Publicadas (lote `offer_available` true ou null) · Encerradas (false);
+ * - abas: Financiamento e Cartão = Publicadas (lote `offer_available` true ou null) · Expiradas (pede nova
+ *   simulação) · Encerradas (false);
  *   Crédito = Em andamento · Expirados; Seguro = uma lista só;
  * - Expirado: passou `rules.simulation_validity_days` dias desde a simulação;
  * - Cartão: simulação feita antes de `rules.payment_factors_valid_from` não mostra parcelas e pede "Simular novamente";
@@ -13,13 +14,13 @@
  * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
  *
  * Histórico:
+ * - 27/12/2026: status sem texto próprio usa o nome de `status_types`; taxa com regime e índice, resposta de cada
+ *   banco e parcelas do cartão gravadas; resumo (`SimulationSummary`) para a home e o menu.
  * - 26/12/2026: CustomerSimulation.whatsapp (contato do parceiro, integration_details) para o botão WhatsApp do card.
  * - 26/12/2026: expiradas viram aba própria (Expiradas) em cartão e financiamento; tabOf prioriza Encerrada > Expirada > Publicada.
  * - 26/12/2026: CustomerOffer ganhou os campos do card de ofertas (fotos, local, lote, modalidade/evento, vendedor).
  * - 26/12/2026: criação.
  */
-
-import type { FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 
 /** Grupos da tela, cada um com as suas abas. */
 export type SimulationGroup = "financing" | "card" | "credit" | "insurance";
@@ -61,8 +62,15 @@ export interface CustomerOffer {
 export interface SimulationRules {
   simulation_validity_days?: number | null;
   payment_factors_valid_from?: string | null;
-  /** Cartão: fator por nº de parcelas (parcela = valor do lote × fator). Ex.: { "1": 1.03, "18": 0.07 }. */
-  payment_factors?: Record<string, number> | null;
+}
+
+/** Resumo de uma simulação ou ida ao parceiro (modo light): só o que serve para contar as vigentes. */
+export interface SimulationSummary {
+  id: string;
+  created_at: string;
+  product_id: number;
+  offer?: { offer_available: boolean | null } | null;
+  rules: SimulationRules | null;
 }
 
 /** Uma simulação do cliente. */
@@ -83,18 +91,37 @@ export interface CustomerSimulation {
   installments: number | null;
   installment_value: number | null;
   last_installment_value: number | null;
+  /** Taxa ao mês (%) da simulação. */
   cet_rate: number | null;
+  /** FlowCredi: taxa ao ano (%), regime (PRE/POS), índice (IPCA, TR…), tabela e produto da condição principal. */
+  taxa_anual?: number | null;
+  regime?: string | null;
+  indexador?: string | null;
+  tabela?: string | null;
+  produto?: string | null;
+  id_produto?: string | null;
   amortization_type: string | null;
   /** Contato de WhatsApp do parceiro (integration_details do produto): número ou URL pronta. */
   whatsapp: string | null;
   /** Selo "Parceria com:" do config (page_configs.offer_panel.partner). Cartão não tem (vem nulo). */
   partnership?: { label: string | null; name: string | null } | null;
-  /** Bancos da consulta (carrossel do financiamento): um por banco distinto (o mais recente). */
+  /** Bancos da consulta (carrossel do financiamento): a condição exibida de cada banco na última simulação. */
   banks?: CustomerBank[] | null;
-  /** Condições da consulta FlowCredi (uma por banco+produto, deduplicadas): alimenta os blocos e o painel. */
-  consults?: FlowConsult[] | null;
+  /** Há condições gravadas para o "Ver detalhes". */
+  has_detail?: boolean;
+  /** Resposta de cada banco à proposta enviada (FlowCredi). */
+  bank_responses?: BankResponse[] | null;
+  /** Cartão: parcelas gravadas na simulação (1x, 3x, 6x…). */
+  installment_options?: { installments: number; installment_value: number }[] | null;
   offer: CustomerOffer | null;
   rules: SimulationRules | null;
+}
+
+/** Resposta de um banco à proposta enviada, já com o nosso status (`status_types`). */
+export interface BankResponse {
+  bank: string;
+  status_id: number | null;
+  status_name: string | null;
 }
 
 /** Um banco retornado na consulta (simulation_consults), para o carrossel do financiamento. */
@@ -109,6 +136,9 @@ export interface CustomerBank {
   financed_amount: number | null;
   taxa_mensal: number | null;
   taxa_anual: number | null;
+  /** Regime (PRE/POS) e índice (IPCA, TR…) informados pela FlowCredi; nulos nas simulações antigas. */
+  regime?: string | null;
+  indexador?: string | null;
   /** Tabela de amortização da condição exibida (SAC/PRICE). */
   tabela: string | null;
   /** idProduto/produto da condição (para saber se é pós-fixado/IPCA, como no step). */
@@ -134,8 +164,9 @@ export interface PartnerRedirect {
  * - "Enviada para análise · Aguardando" (3 EM_ANALISE / 11 ENVIADO: enviada, nada aprovado nem negado);
  * - "Aprovada" (1 APROVADA / 12 PRE_APROVADO: alguma aprovada);
  * - "Sem oferta aprovada" (2 RECUSADA / 13 NEGADO: alguma negada e nenhuma aprovada).
+ * Os demais status (pendente, contrato, paga, cancelada, falha, sem ofertas…) mostram o nome de `status_types`.
  */
-export function financingStatusLabel(statusId: number | null): string | null {
+export function financingStatusLabel(statusId: number | null, statusName: string | null = null): string | null {
   switch (statusId) {
     case 9:
       return "Consulta condições · Não enviada";
@@ -149,7 +180,7 @@ export function financingStatusLabel(statusId: number | null): string | null {
     case 13:
       return "Sem oferta aprovada";
     default:
-      return null;
+      return statusName;
   }
 }
 
@@ -216,7 +247,7 @@ export function isFactorTableOutdated(
 }
 
 /** Aba da simulação dentro do grupo do produto. */
-export function tabOf(simulation: CustomerSimulation, now: Date = new Date()): SimulationTab {
+export function tabOf(simulation: SimulationSummary, now: Date = new Date()): SimulationTab {
   const group = groupOf(simulation.product_id);
   if (group === "credit") {
     return isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now)
@@ -232,7 +263,7 @@ export function tabOf(simulation: CustomerSimulation, now: Date = new Date()): S
 
 /** A simulação pede "Simular novamente": expirou (financiamento) ou os fatores mudaram (cartão). */
 export function needsNewSimulation(
-  simulation: CustomerSimulation,
+  simulation: SimulationSummary,
   now: Date = new Date(),
 ): boolean {
   const group = groupOf(simulation.product_id);
@@ -254,7 +285,7 @@ export function offerValueChanged(offer: CustomerOffer | null | undefined): bool
 
 /** A simulação conta como vigente no box azul da home. */
 export function isCurrentSimulation(
-  simulation: CustomerSimulation,
+  simulation: SimulationSummary,
   now: Date = new Date(),
 ): boolean {
   const tab = tabOf(simulation, now);
@@ -265,14 +296,14 @@ export function isCurrentSimulation(
 }
 
 /** A ida ao parceiro (seguro) ainda está dentro da validade. */
-export function isCurrentRedirect(redirect: PartnerRedirect, now: Date = new Date()): boolean {
+export function isCurrentRedirect(redirect: SimulationSummary, now: Date = new Date()): boolean {
   return !isExpired(redirect.created_at, redirect.rules?.simulation_validity_days, now);
 }
 
 /** Quantidade de simulações vigentes por produto (botão "Minhas simulações" da home). */
 export function currentCountsByProduct(
-  simulations: CustomerSimulation[],
-  redirects: PartnerRedirect[],
+  simulations: SimulationSummary[],
+  redirects: SimulationSummary[],
   now: Date = new Date(),
 ): Record<number, number> {
   const counts: Record<number, number> = {};

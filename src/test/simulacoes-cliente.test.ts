@@ -8,11 +8,17 @@
  * de produtos do carrossel. Datas fixas; não abre tela nem chama a rede.
  *
  * Histórico:
+ * - 27/12/2026: rótulo de todos os status e painel "Ver detalhes" (`savedDetailOf`); telas do cliente sem acesso ao banco.
  * - 26/12/2026: criado com a tela /produtos/simulacoes.
  */
+import { readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { savedDetailOf } from "@/features/financial-hub/components/shared/simulations/saved-detail";
+import type { FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import {
   currentCountsByProduct,
+  financingStatusLabel,
   groupOf,
   isExpired,
   isFactorTableOutdated,
@@ -151,4 +157,56 @@ describe("simulações do cliente: box azul da home e carrossel", () => {
     const products = productsWithTotals([simulation(8, "2026-12-20T00:00:00Z"), simulation(1, "2026-12-20T00:00:00Z"), simulation(8, "2026-12-21T00:00:00Z")], [redirect("2026-12-24T00:00:00Z")]);
     expect(products.map((p) => [p.productId, p.total])).toEqual([[1, 1], [8, 2], [9, 1]]);
   });
+});
+
+describe("simulações do cliente: status no card", () => {
+  it("todos os status do cadastro têm rótulo", () => {
+    expect(financingStatusLabel(9, "Com ofertas")).toBe("Consulta condições · Não enviada");
+    expect(financingStatusLabel(12, "Pré-aprovado")).toBe("Aprovada");
+    expect(financingStatusLabel(13, "Negado")).toBe("Sem oferta aprovada");
+    for (const [id, name] of [[0, "Pendente envio"], [4, "Com pendência"], [5, "Contrato assinado"], [6, "Paga"], [7, "Cancelada"], [8, "Falha"], [10, "Sem ofertas"], [14, "Em formalização"]] as const) {
+      expect(financingStatusLabel(id, name)).toBe(name);
+    }
+    expect(financingStatusLabel(null, null)).toBeNull();
+  });
+});
+
+describe("simulações do cliente: Ver detalhes", () => {
+  /** Condição gravada de teste. */
+  const consult = (banco: string, idProduto: string, taxa: number, extra: Partial<FlowConsult> = {}) =>
+    ({ status_id: 9, is_selected: false, details: { banco, idProduto, produto: idProduto, taxaJurosAnual: taxa, primeiraParcela: 1 }, ...extra }) as FlowConsult;
+  const list = [
+    consult("Caixa", "Prime", 9),
+    consult("Caixa", "Balcao", 12, { is_selected: true, installment_schedule: [{ parcela: 1 }] as FlowConsult["installment_schedule"] }),
+    consult("Itaú", "Balcao", 11, { is_selected: true }),
+  ];
+
+  it("imóveis: abre na condição exibida do banco escolhido, com as outras do mesmo banco", () => {
+    const { main, options, schedules } = savedDetailOf(list, "Caixa");
+    expect(main?.details?.idProduto).toBe("Balcao");
+    expect(options.map((o) => o.idProduto)).toEqual(["Balcao", "Prime"]);
+    expect(Object.keys(schedules)).toEqual(["Balcao|"]);
+  });
+
+  it("crédito: mostra todas as condições; sem nada gravado, não abre", () => {
+    expect(savedDetailOf(list, null).options).toHaveLength(3);
+    expect(savedDetailOf([], null).main).toBeNull();
+  });
+});
+
+describe("telas do cliente: sem acesso direto ao banco", () => {
+  it("nenhum arquivo da área do cliente chama RPC, tabela ou storage (só Edge Functions)", () => {
+    /** Arquivos de código de uma pasta, com as subpastas. */
+    const files = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(resolve(dir, e.name)) : /\.tsx?$/.test(e.name) ? [resolve(dir, e.name)] : []));
+    const src = resolve(__dirname, "..");
+    const customer = [
+      ...files(resolve(src, "features/financial-hub")).filter((f) => !f.endsWith("PanelFlowcredi.tsx")), // só o backoffice usa
+      ...files(resolve(src, "services")),
+      ...files(resolve(src, "routes")).filter((f) => /[\\/](produtos|emprestimos|financiamentos|parcelamento|seguros|sbxpay|accounts)[^\\/]*$/.test(f)),
+    ];
+    expect(customer.length).toBeGreaterThan(50);
+    const direct = customer.filter((f) => /supabase\s*\.\s*(rpc|from|storage)\b/.test(readFileSync(f, "utf8")));
+    expect(direct).toEqual([]);
+  }, 30_000); // lê mais de 50 arquivos do disco
 });

@@ -13,40 +13,76 @@
  * - Falha da Superbid ou do banco só vai para o log: nunca derruba quem chamou (AGENTS.md §7, dado de exibição).
  *
  * -------------------------------------------------------------------------
- * [BANCO] save_offer_statuses — migração 20261226120100
+ * [BANCO] save_offer_statuses
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION public.save_offer_statuses(p_items jsonb) RETURNS jsonb
- *   LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'
- * AS $$
- * declare v_visit integer := 0; v_simulation integer := 0;
+ * create or replace function public.save_offer_statuses(p_items jsonb)
+ * returns jsonb
+ * language plpgsql
+ * security definer
+ * set search_path to 'public', 'pg_temp'
+ * as $$
+ * declare
+ *   v_visit integer := 0;
+ *   v_simulation integer := 0;
  * begin
- *   if p_items is null or jsonb_typeof(p_items) <> 'array' then return jsonb_build_object('ok', false, 'error', 'invalid_items'); end if;
- *   if jsonb_array_length(p_items) > 500 then return jsonb_build_object('ok', false, 'error', 'too_many_items'); end if;
+ *   if p_items is null or jsonb_typeof(p_items) <> 'array' then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_items');
+ *   end if;
+ *   if jsonb_array_length(p_items) > 500 then
+ *     return jsonb_build_object('ok', false, 'error', 'too_many_items');
+ *   end if;
+ *
  *   with items as (
- *     select distinct on (x->>'offer_id') x->>'offer_id' as offer_id, (x->>'offer_available')::boolean as available,
+ *     select distinct on (x->>'offer_id')
+ *            x->>'offer_id' as offer_id,
+ *            (x->>'offer_available')::boolean as available,
  *            case when jsonb_typeof(x->'offer_value') = 'number' then (x->>'offer_value')::numeric end as value
  *       from jsonb_array_elements(p_items) x
- *      where nullif(x->>'offer_id', '') is not null and jsonb_typeof(x->'offer_available') = 'boolean')
- *   update public.visit_offers vo set offer_available = i.available, offer_checked_at = now(),
+ *      where nullif(x->>'offer_id', '') is not null
+ *        and jsonb_typeof(x->'offer_available') = 'boolean'
+ *   )
+ *   update public.visit_offers vo
+ *      set offer_available = i.available,
+ *          offer_checked_at = now(),
  *          offer_value = case when i.available and i.value is not null then i.value else vo.offer_value end
- *     from items i where vo.offer_id = i.offer_id and vo.offer_available is not false;
+ *     from items i
+ *    where vo.offer_id = i.offer_id
+ *      and vo.offer_available is not false;
  *   get diagnostics v_visit = row_count;
- *   with items as (...mesmo bloco...)
- *   update public.simulation_offers so set offer_available = i.available, offer_checked_at = now(),
- *          offer_current_value = case when i.available and i.value is not null then i.value else so.offer_current_value end
- *     from items i where so.offer_id = i.offer_id and so.offer_available is not false;
- *   get diagnostics v_simulation = row_count;
- *   return jsonb_build_object('ok', true, 'visit_offers', v_visit, 'simulation_offers', v_simulation);
- * exception when others then return jsonb_build_object('ok', false, 'error', 'database_error');
- * end; $$;
- * REVOKE EXECUTE ON FUNCTION public.save_offer_statuses(jsonb) FROM public, anon, authenticated, service_role;
- * GRANT EXECUTE ON FUNCTION public.save_offer_statuses(jsonb) TO db_edge_worker;
  *
- * Colunas (migração 20261226120000): visit_offers.offer_available, offer_checked_at;
+ *   with items as (
+ *     select distinct on (x->>'offer_id')
+ *            x->>'offer_id' as offer_id,
+ *            (x->>'offer_available')::boolean as available,
+ *            case when jsonb_typeof(x->'offer_value') = 'number' then (x->>'offer_value')::numeric end as value
+ *       from jsonb_array_elements(p_items) x
+ *      where nullif(x->>'offer_id', '') is not null
+ *        and jsonb_typeof(x->'offer_available') = 'boolean'
+ *   )
+ *   update public.simulation_offers so
+ *      set offer_available = i.available,
+ *          offer_checked_at = now(),
+ *          offer_current_value = case when i.available and i.value is not null then i.value else so.offer_current_value end
+ *     from items i
+ *    where so.offer_id = i.offer_id
+ *      and so.offer_available is not false;
+ *   get diagnostics v_simulation = row_count;
+ *
+ *   return jsonb_build_object('ok', true, 'visit_offers', v_visit, 'simulation_offers', v_simulation);
+ * exception when others then
+ *   return jsonb_build_object('ok', false, 'error', 'database_error');
+ * end;
+ * $$;
+ *
+ * revoke execute on function public.save_offer_statuses(jsonb) from public, anon, authenticated, service_role, db_edge_worker;
+ * grant execute on function public.save_offer_statuses(jsonb) to db_edge_worker;
+ *
+ * Colunas: visit_offers.offer_available, offer_checked_at;
  * simulation_offers.offer_current_value, offer_available, offer_checked_at. Índice parcial
  * `(offer_id) where offer_available is not false` nas duas.
  *
  * Histórico:
+ * - 27/12/2026: corpo completo da função no cabeçalho.
  * - 26/12/2026: criação (tela Simulações e status dos lotes).
  */
 

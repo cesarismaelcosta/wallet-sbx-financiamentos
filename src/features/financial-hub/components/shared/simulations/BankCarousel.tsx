@@ -4,15 +4,18 @@
  *
  * Mostra os bancos que a consulta retornou (vindos da `simulation_consults`, campo `banks` da RPC). O banco
  * selecionado fica em destaque; ao clicar em outro, o card troca os valores (parcela, taxa, financiado) para
- * os desse banco. Nas aprovadas, a lista já vem só com os bancos aprovados.
+ * os desse banco. São os bancos da última simulação, na condição exibida de cada um; a resposta de cada banco à
+ * proposta fica no `BankResponses`.
  *
  * Histórico:
+ * - 27/12/2026: comentários corrigidos. Nada muda na tela.
  * - 26/12/2026: bancos no topo, sem rótulo; o selecionado maior e colorido, os demais menores e mais claros (cinza).
  * - 26/12/2026: criação.
  */
 
 import type { CustomerBank } from "@/features/financial-hub/simulations/simulation-rules";
 
+/** Logos dos bancos da simulação; clicar troca o banco do card. Com um banco só, não aparece. */
 export function BankCarousel({
   banks,
   selected,

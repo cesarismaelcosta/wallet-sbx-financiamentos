@@ -7,6 +7,11 @@
  * O cliente pode consultar as outras condições do banco: o resumo muda na hora (vem da
  * simulação) e as parcelas são buscadas no gateway (ação DETAIL, não grava) e ficam só na tela.
  * Layout inspirado no "Resumo do financiamento" do simulador Santander/FlowCredi.
+ * `savedOnly` (tela Minhas simulações): mostra só o que foi gravado; outra condição sem as parcelas gravadas
+ * mostra o resumo, sem chamar o gateway.
+ *
+ * Histórico:
+ * - 27/12/2026: `savedOnly` e taxa de imóveis com o índice do pós-fixado (+ IPCA, + TR…).
  */
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -46,6 +51,7 @@ interface DetailSheetProps {
   inputs: FlowInputs | null;
   data: FlowWizardData | null | undefined; // estado do wizard (ids da visita/simulação para buscar parcelas de outra condição)
   propertyValue: number;
+  savedOnly?: boolean; // só o que foi gravado: nunca busca parcelas no gateway (Minhas simulações)
 }
 
 const Tile = ({ label, value, sub, main }: { label: string; value: string; sub?: string; main?: boolean }) => (
@@ -168,6 +174,7 @@ export function DetailSheet({
   inputs,
   data,
   propertyValue,
+  savedOnly = false,
 }: DetailSheetProps) {
   const { execute } = useSafeCall();
   const product = flowProductOf(data);
@@ -205,7 +212,7 @@ export function DetailSheet({
     if (loading || (c && keyOf(o) === keyOf(c))) return;
     setCurrent(o);
     setError(null);
-    if (schedules[keyOf(o)] || !inputs) return;
+    if (schedules[keyOf(o)] || !inputs || savedOnly) return;
     setLoading(true);
     const urlParams = new URLSearchParams(window.location.search);
     const payload = {
@@ -326,7 +333,7 @@ export function DetailSheet({
                         {conditionLabel(o, isEquity ? "home_equity" : "mortgage")}
                       </span>
                       <span className="relative block text-[11px] text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
-                        {isEquity ? rateLabel(o, "home_equity") : `${pct(o.taxaJurosAnual)} a.a.`} · {BRL(o.primeiraParcela)}
+                        {rateLabel(o, isEquity ? "home_equity" : "mortgage")} · {BRL(o.primeiraParcela)}
                       </span>
                     </button>
                   );
@@ -355,7 +362,7 @@ export function DetailSheet({
                 {isEquity ? (
                   <Tile label="Juros" value={rateLabel(c, "home_equity")} sub={`${pct(c.taxaJurosAnual)} ao ano`} />
                 ) : (
-                  <Tile label="Juros" value={`${pct(c.taxaJurosAnual)} a.a.`} sub={`${pct(c.taxaJurosMensal)} ao mês`} />
+                  <Tile label="Juros" value={rateLabel(c, "mortgage")} sub={`${pct(c.taxaJurosMensal)} ao mês`} />
                 )}
               </div>
               <div
@@ -401,7 +408,7 @@ export function DetailSheet({
 
           {c && !loading && parcelas.length === 0 && (
             <p className="mt-5 text-sm text-neutral-600 dark:text-neutral-400 border border-neutral-200 dark:border-neutral-800 p-4">
-              {error || "Tabela de parcelas indisponível para esta condição no momento."}
+              {error || (savedOnly ? "A tabela de parcelas desta condição não foi gravada nesta simulação." : "Tabela de parcelas indisponível para esta condição no momento.")}
             </p>
           )}
 

@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 27/12/2026: a contagem do botão "Minhas simulações" usa o mesmo resumo do menu do avatar, numa chamada só.
  * - 26/12/2026: caixas de Veículos e Conta mais largas (cabe o 3º botão); pílula do botão Minhas simulações vira azul degradê no hover.
  * - 26/12/2026: rótulos dos botões dos produtos sem a palavra "Ver" (ex.: "Carros financiados").
  * - 26/12/2026: botão "Minhas simulações" com contorno neutro (igual ao botão do card de simulação); quantidade numa pílula cinza.
@@ -99,7 +100,7 @@ import { USE_COOKIE } from "@/services/session";
 import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { appPath, SUPERBID_SIGNIN_URL } from "@/config/routes";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
-import { fetchSimulationsQuery } from "@/services/simulation";
+import { fetchSimulationsSummary } from "@/services/simulation";
 import { currentCountsByProduct } from "@/features/financial-hub/simulations/simulation-rules";
 import { UserDataContext } from "@/routes/produtos.lazy";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -627,20 +628,23 @@ export function ProdutosHome() {
 
   // Simulações vigentes por produto (botão "Minhas simulações"): só com login, só o banco (modo light).
   // Falha não muda a home: o botão só não aparece.
+  const simulationsLogin = userData?.login || userProfile?.login;
   const [simulationCounts, setSimulationCounts] = useState<Record<number, number> | null>(null);
   useEffect(() => {
-    if (!isMounted || !sessionToken) {
+    if (!isMounted || !sessionToken || !simulationsLogin) {
       setSimulationCounts(null);
       return;
     }
-    const controller = new AbortController();
-    fetchSimulationsQuery("light", { signal: controller.signal })
-      .then((result) => setSimulationCounts(currentCountsByProduct(result.simulations, result.partner_redirects)))
+    let alive = true;
+    fetchSimulationsSummary(simulationsLogin)
+      .then((result) => alive && setSimulationCounts(currentCountsByProduct(result.simulations, result.partner_redirects)))
       .catch(() => {
         // Sem a contagem, o botão não aparece
       });
-    return () => controller.abort();
-  }, [isMounted, sessionToken]);
+    return () => {
+      alive = false;
+    };
+  }, [isMounted, sessionToken, simulationsLogin]);
 
   /** Botão "Minhas simulações" da seção: soma das vigentes dos produtos; abre no primeiro produto com simulação. */
   const renderSimulationsButton = (productIds: number[]) => {

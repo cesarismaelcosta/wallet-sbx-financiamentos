@@ -55,7 +55,7 @@
  * Histórico:
  * - 26/12/2026: `simulation_offers` grava `offer_current_value` (= valor simulado), `offer_available` e
  *   `offer_checked_at`; `visit_offers` grava `offer_available` e `offer_checked_at`. Linha com `offer_available` =
- *   false não muda mais (migração 20261226120000).
+ *   false não muda mais.
  * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any`, `const`; comentário nas funções (v124). Nada muda no funcionamento.
  * - 25/12/2026: volta do comentário antigo de `buildConsentRows` (v112). Nada muda no funcionamento.
  *
