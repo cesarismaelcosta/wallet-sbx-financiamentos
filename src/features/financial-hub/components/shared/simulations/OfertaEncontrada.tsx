@@ -9,6 +9,7 @@
  * horizontal. Não aparece em expirada/encerrada (o card base esconde o `extra` nesses casos).
  *
  * Histórico:
+ * - 26/12/2026: SAC mostra a faixa "336x 1ª a última" (Nx e "a" na fonte do valor; rótulos 1ª/última parcela discretos acima de cada valor).
  * - 26/12/2026: valor da parcela em destaque em azul (como as parcelas do cartão).
  * - 26/12/2026: criação (padrão do box do e-mail/passo de ofertas, centralizado).
  */
@@ -36,6 +37,9 @@ export function OfertaEncontrada({
   bankLogoUrl?: string | null;
   bankName?: string | null;
 }) {
+  // SAC: a parcela cai ao longo do contrato (última difere da primeira) → mostra a faixa "Nx 1ª a última".
+  const isSac =
+    lastInstallment != null && Math.round(lastInstallment) !== Math.round(installmentValue);
   return (
     <div className="relative text-center">
       {bankLogoUrl && (
@@ -51,22 +55,41 @@ export function OfertaEncontrada({
       <div className="text-[10px] font-normal uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
         Oferta encontrada
       </div>
-      <div className="mt-1 flex items-baseline justify-center gap-1.5">
-        <span className="text-sm font-medium text-neutral-500 dark:text-neutral-400">
-          {installments}x
-        </span>
-        <span className="text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
-          {BRL(installmentValue)}
-        </span>
-        <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400">
-          /{installmentSuffix}*
-        </span>
-      </div>
-      {lastInstallment != null && (
-        <div className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-          Última parcela{" "}
-          <span className="font-medium text-neutral-900 dark:text-neutral-100">
-            {BRL(lastInstallment)}
+      {isSac ? (
+        // SAC: "336x  R$ 1ª  a  R$ última", mesma fonte do valor para o Nx e o "a"; rótulos discretos,
+        // fonte fina/pequena e cinza claro, centralizados acima de cada valor.
+        <div className="mt-1 flex items-end justify-center gap-2">
+          <span className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+            {installments}x
+          </span>
+          <div className="flex flex-col items-center">
+            <span className="text-[9px] font-light leading-none text-neutral-400 dark:text-neutral-500">
+              1ª parcela
+            </span>
+            <span className="mt-0.5 text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
+              {BRL(installmentValue)}
+            </span>
+          </div>
+          <span className="text-xl font-bold text-neutral-400 dark:text-neutral-500">a</span>
+          <div className="flex flex-col items-center">
+            <span className="text-[9px] font-light leading-none text-neutral-400 dark:text-neutral-500">
+              última parcela
+            </span>
+            <span className="mt-0.5 text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
+              {BRL(lastInstallment as number)}
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-1 flex items-baseline justify-center gap-1.5">
+          <span className="text-sm font-medium text-neutral-500 dark:text-neutral-400">
+            {installments}x
+          </span>
+          <span className="text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
+            {BRL(installmentValue)}
+          </span>
+          <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400">
+            /{installmentSuffix}*
           </span>
         </div>
       )}
