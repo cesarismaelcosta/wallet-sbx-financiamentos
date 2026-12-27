@@ -53,26 +53,26 @@ export function OfertaEncontrada({
         </span>
       )}
       {isSac ? (
-        // SAC: "336x  R$ 1ª  a  R$ última", mesma fonte do valor para o Nx e o "a"; rótulos discretos,
-        // fonte fina/pequena e cinza claro, centralizados acima de cada valor.
-        <div className="mt-1 flex items-end justify-center gap-2">
-          <span className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">
+        // SAC: "336x  R$ 1ª  a  R$ última". O Nx e o "a" ficam menores e finos (cinza); os valores em destaque
+        // (azul). Rótulos "1ª parcela" / "última parcela" discretos, finos e pequenos, acima de cada valor.
+        <div className="my-2 flex items-end justify-center gap-2.5">
+          <span className="text-sm font-medium text-neutral-500 dark:text-neutral-400">
             {installments}x
           </span>
           <div className="flex flex-col items-center">
             <span className="text-[9px] font-light leading-none text-neutral-400 dark:text-neutral-500">
               1ª parcela
             </span>
-            <span className="mt-0.5 text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
+            <span className="mt-1 text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
               {BRL(installmentValue)}
             </span>
           </div>
-          <span className="text-xl font-bold text-neutral-400 dark:text-neutral-500">a</span>
+          <span className="text-sm font-normal text-neutral-400 dark:text-neutral-500">a</span>
           <div className="flex flex-col items-center">
             <span className="text-[9px] font-light leading-none text-neutral-400 dark:text-neutral-500">
               última parcela
             </span>
-            <span className="mt-0.5 text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
+            <span className="mt-1 text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
               {BRL(lastInstallment as number)}
             </span>
           </div>
