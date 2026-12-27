@@ -12,6 +12,11 @@
  * Foco: tipo → CEP → valor (CEP encontrado) ou estado → cidade → valor (escolha manual) [22/12/2026].
  * "Não sei o CEP" abre o painel lateral de busca pelo endereço (CepSearchSheet) [22/12/2026].
  * Ficam em `data.flowInputs` (enviados inteiros nas chamadas ao gateway).
+ * A linha "Crédito de até…" tem o espaço reservado desde o início: a caixa não cresce quando ela aparece.
+ * Conferido em `src/test/home-equity-imovel.test.tsx`.
+ *
+ * Histórico:
+ * - 27/12/2026: espaço reservado para a linha "Crédito de até…"; comentário nas funções que não tinham.
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -32,6 +37,7 @@ import { PROPERTY_TYPES, UF_LIST, inputClass, labelClass, selectItemClass, digit
 /** Situação da busca do estado e da cidade pelo CEP. */
 type Lookup = "idle" | "loading" | "found" | "not_found" | "error";
 
+/** Aviso embaixo do CEP em cada situação da busca. */
 const LOOKUP_TEXT: Record<Lookup, string> = {
   idle: "",
   loading: "Buscando estado e cidade...",
@@ -40,6 +46,7 @@ const LOOKUP_TEXT: Record<Lookup, string> = {
   error: "Não foi possível buscar o CEP. Escolha o estado e a cidade.",
 };
 
+/** Etapa "Seu imóvel": dados do imóvel em garantia e o crédito máximo. */
 export function Step1Property() {
   const { state, update } = useWizard<FlowWizardData>();
   const data = state?.data ?? {};
@@ -98,6 +105,7 @@ export function Step1Property() {
     if (lookup === "not_found" || lookup === "error") stateRef.current?.focus();
   }, [lookup]);
 
+  /** CEP digitado: guarda só os dígitos, limpa estado e cidade e busca quando tem os 8. */
   const handleZip = (raw: string) => {
     const next = raw.replace(/\D/g, "").slice(0, 8);
     if (next === zipRef.current) return;
@@ -116,6 +124,7 @@ export function Step1Property() {
     handleZip(cep);
   };
 
+  /** Estado escolhido na mão: limpa a cidade e leva o foco para ela. */
   const handleUf = (v: string) => {
     if (!v || v === uf) return;
     setCity("");
@@ -128,6 +137,7 @@ export function Step1Property() {
   const valid =
     !searching && !!type && !!uf && city.trim().length >= 2 && zip.length === 8 && value > 0 && paid !== null && (paid || balance >= 0) && maxCredit > 0;
 
+  /** Guarda os dados do imóvel e vai para a próxima etapa. */
   const handleContinue = () => {
     if (!valid) return;
     update({
@@ -318,18 +328,19 @@ export function Step1Property() {
           )}
         </div>
 
-        {value > 0 && paid !== null && (
-          <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-            {maxCredit > 0 ? (
+        {/* Sempre na tela, para guardar o espaço do texto. Com saldo devedor o texto é maior: duas linhas no celular */}
+        <p className={`text-[11px] text-neutral-500 dark:text-neutral-400 ${paid === false ? "min-h-[2lh] sm:min-h-[1lh]" : "min-h-[1lh]"}`}>
+          {value > 0 &&
+            paid !== null &&
+            (maxCredit > 0 ? (
               <>
                 Crédito de até <strong className="text-neutral-900 dark:text-neutral-100">{BRL(maxCredit)}</strong> · {maxPct}%
                 do imóvel{paid ? "" : " menos o saldo devedor"}
               </>
             ) : (
               "O saldo devedor não permite crédito com este imóvel em garantia."
-            )}
-          </p>
-        )}
+            ))}
+        </p>
       </div>
 
       <Button

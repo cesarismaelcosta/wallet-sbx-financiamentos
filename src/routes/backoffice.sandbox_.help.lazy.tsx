@@ -778,6 +778,7 @@ const TEST_PRODUCT_ROWS: ReactNode[][] = [
   ["Fin. Imobiliário (FlowCredi)", "Até 80% do imóvel e 36 a 420 meses (padrão), limites por subcategoria, faixa de valor do imóvel, cidade e UF do lote, banco fixo só da rota, escolha da Taxa Balcão, regime e índice da taxa (IPCA, TR…)", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-balcao</Code> <Code>consulta-simulacoes</Code></>],
   ["Home Equity (FlowCredi)", "Tipo do imóvel, tipos bloqueados, % por tipo menos saldo devedor, estado, cidade, CEP e valor obrigatórios, prazo de 12 a 240 meses", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-home-equity-term</Code></>],
   ["Car Equity (FlowCredi)", "Placa, ano, UF aceitas, % do veículo menos saldo, banco do financiamento, parcelas da lista, motivo, aceites obrigatórios, renda mínima, prazo pela idade", <Code>flowcredi-car-equity</Code>],
+  ["Home Equity, etapa Seu imóvel", "Linha \"Crédito de até…\" com o espaço reservado antes de o cliente responder se o imóvel está quitado", <Code>home-equity-imovel</Code>],
   ["Seguro Auto", "Clique grava no orquestrador antes de abrir a seguradora; falha não abre; sessão vencida leva ao login dentro do site; WhatsApp em aba nova", <Code>seguro-saida-parceiro</Code>],
   ["Consulta de ofertas (todos os produtos)", "Endereço montado para a Superbid por produto (carros, caminhões, imóveis, cartão), keyword da rota, evento privado, até 60 por página, lote já simulado, produtos sem catálogo e erro da Superbid", <><Code>consulta-ofertas</Code> <Code>public-gateway-stage1</Code></>],
 ];
@@ -1021,7 +1022,7 @@ function SandboxHelpPage() {
                     q: "Para que serve e onde é usado?",
                     a: <>Preenche o endereço do imóvel no Home Equity. A chamada é feita em <Code>src/services/viacep.ts</Code>:</>,
                     bullets: [
-                      <><b>1ª etapa, "Seu imóvel"</b> (<Code>home-equity/steps/Step1Property.tsx</Code>): <Code>fetchLocationByCep</Code> preenche estado e cidade pelo CEP.</>,
+                      <><b>1ª etapa, "Seu imóvel"</b> (<Code>home-equity/steps/Step1Property.tsx</Code>): <Code>fetchLocationByCep</Code> preenche estado e cidade pelo CEP. A linha "Crédito de até…" tem o espaço reservado: a caixa não muda de altura quando ela aparece.</>,
                       <><b>Painel "Não sei o CEP"</b> (<Code>home-equity/CepSearchSheet.tsx</Code>): <Code>searchCepByAddress</Code> acha o CEP por estado, cidade e rua.</>,
                     ],
                   },
