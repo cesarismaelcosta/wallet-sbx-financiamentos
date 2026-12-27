@@ -787,7 +787,7 @@ const TEST_PRODUCT_ROWS: ReactNode[][] = [
 const TEST_AREA_ROWS: ReactNode[][] = [
   ["Segurança", "Assinaturas entre funções e dos crons, IP do cliente assinado, domínios aceitos, navegação sempre dentro do site (appPath), barras fixas das telas do cliente paradas quando uma lista abre, uma entrada por função no config.toml, payload do navegador só com chaves permitidas", <><Code>seguranca-assinaturas</Code> <Code>navegacao-e-formatos</Code> <Code>parceiros-dados</Code> <Code>gate-origin</Code></>],
   ["Jornada", "Dono do lote, simulação x visita x cliente, rota mais específica vale (evento > vendedor > produto > subcategoria > categoria), evento privado", <Code>jornada-regras</Code>],
-  ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"", <Code>botao-aguarde</Code>],
+  ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"; o botão Simulações trava junto com os de produto", <Code>botao-aguarde</Code>],
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita; login certo no \"Voltar\" do navegador e mantido em falha de rede", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code> <Code>voltar-do-navegador</Code></>],
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],

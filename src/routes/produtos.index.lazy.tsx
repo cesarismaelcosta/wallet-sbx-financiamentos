@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 27/12/2026: o botão Simulações trava com os outros enquanto um deles carrega.
  * - 27/12/2026: os botões mantêm o tamanho enquanto mostram "Aguarde..." (`BusyContent`).
  * - 27/12/2026: o botão "Minhas simulações" recebe só as quantidades (`fetchSimulationCounts`); comentário nos tipos e nas
  *   funções que não tinham.
@@ -658,6 +659,9 @@ export function ProdutosHome() {
     };
   }, [isMounted, sessionToken, simulationsLogin]);
 
+  // Um clique em andamento ou a sessão em verificação: trava os botões de produto e o Simulações
+  const isLocked = loading || isVerifying;
+
   /** Botão "Minhas simulações" da seção: soma das vigentes dos produtos; abre no primeiro produto com simulação. */
   const renderSimulationsButton = (productIds: number[]) => {
     if (preview || !sessionToken || !simulationCounts) return null;
@@ -677,8 +681,10 @@ export function ProdutosHome() {
     return (
       <button
         type="button"
+        // Trava como os botões de produto: sem isso, a resposta do outro clique podia tirar a pessoa da tela de simulações
+        disabled={isLocked}
         onClick={openSimulations}
-        className={`${baseButtonClasses} group border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white`}
+        className={`${baseButtonClasses} group border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white ${isLocked ? "opacity-50 cursor-not-allowed" : ""}`}
       >
         <span className="font-jakarta tracking-tight text-center whitespace-nowrap">Simulações</span>
         <span className="min-w-6 rounded-full bg-neutral-200 px-2 py-0.5 text-center text-[11px] font-bold text-neutral-600 tabular-nums transition-colors group-hover:text-white group-hover:[background-image:var(--gradient-accent)] dark:bg-neutral-700 dark:text-neutral-300">{total.toLocaleString("pt-BR")}</span>
@@ -697,7 +703,6 @@ export function ProdutosHome() {
   ) => {
     if (preview) return <PreviewButton key={configKey} className={baseButtonClasses} />;
     const config = flowsConfig[configKey];
-    const isLocked = loading || isVerifying;
     const isCurrentLoading = loading && activeKey === configKey;
     const isCurrentError = errorKey === configKey;
 

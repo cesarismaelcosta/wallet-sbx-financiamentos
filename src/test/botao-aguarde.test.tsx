@@ -6,6 +6,7 @@
  * o aviso entra na mesma célula, e que os botões da home usam o componente.
  *
  * Histórico:
+ * - 27/12/2026: o botão Simulações trava como os de produto.
  * - 27/12/2026: criação.
  */
 import { readFileSync } from "node:fs";
@@ -38,5 +39,12 @@ describe("botão com Aguarde...", () => {
     const home = readFileSync(resolve(__dirname, "../routes/produtos.index.lazy.tsx"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(home.match(/Aguarde\.\.\./g)).toHaveLength(3); // produtos, conta e "Como funciona a conta"
     expect(home.match(/<BusyContent/g)).toHaveLength(3);
+  });
+
+  it("home: o botão Simulações trava junto com os de produto", () => {
+    const home = readFileSync(resolve(__dirname, "../routes/produtos.index.lazy.tsx"), "utf8");
+    expect(home).toMatch(/const isLocked = loading \|\| isVerifying;/);
+    expect(home).toMatch(/disabled=\{isLocked\}\s+onClick=\{openSimulations\}/);
+    expect(home).toMatch(/disabled=\{isLocked\}\s+onClick=\{\(\) => handleProductClick\(configKey\)\}/);
   });
 });
