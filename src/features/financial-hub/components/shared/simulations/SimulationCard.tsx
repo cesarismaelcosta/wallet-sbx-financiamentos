@@ -88,6 +88,8 @@ export interface SimulationCardProps {
   extra?: ReactNode;
   /** Contato de WhatsApp do parceiro (integration_details). Com ele, nas válidas/expiradas aparece o botão. */
   whatsappContact?: string | null;
+  /** Parceiro da consulta (financiamento): mostra "Em parceria com <nome>" no rodapé da coluna. Cartão não usa. */
+  partnerName?: string | null;
   /** Esconde o sufixo de métrica (/UN, /PC) no valor em destaque. Usado no financiamento, cujo destaque é a parcela/mês. */
   hideValueMetric?: boolean;
   /** Alinhamento da coluna de valores à direita: "center" (padrão) ou "left" (ex.: cartão). */
@@ -144,6 +146,7 @@ export function SimulationCard({
   bankName,
   extra,
   whatsappContact,
+  partnerName,
   hideValueMetric,
   valueAlign = "center",
   middleInfo,
@@ -167,6 +170,7 @@ export function SimulationCard({
     (!hideRows && Boolean(extra)) ||
     (!hideRows && Boolean(note)) ||
     Boolean(error) ||
+    Boolean(partnerName) ||
     Boolean(onSimulateAgain) ||
     showWhatsapp;
 
@@ -400,10 +404,16 @@ export function SimulationCard({
             </p>
           )}
 
-          {/* Ações no rodapé da coluna (mt-auto): no cartão as parcelas crescem e preenchem acima, então não
-              fica vão; nos demais o botão alinha embaixo como antes. */}
-          {(onSimulateAgain || showWhatsapp) && (
+          {/* Rodapé da coluna (mt-auto): "Em parceria com" (financiamento) e as ações. No cartão as parcelas
+              crescem e preenchem acima; nos demais fica embaixo (na expirada ocupa o espaço que sobra). */}
+          {(partnerName || onSimulateAgain || showWhatsapp) && (
             <div className="mt-auto flex flex-col gap-2 pt-2">
+              {partnerName && (
+                <p className="text-[10px] font-medium uppercase leading-snug tracking-wider text-neutral-500 dark:text-neutral-400">
+                  Em parceria com{" "}
+                  <span className="text-neutral-700 dark:text-neutral-300">{partnerName}</span>
+                </p>
+              )}
               {onSimulateAgain && (
                 <Button
                   onClick={onSimulateAgain}

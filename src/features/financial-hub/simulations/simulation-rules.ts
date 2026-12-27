@@ -19,6 +19,8 @@
  * - 26/12/2026: criação.
  */
 
+import type { FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+
 /** Grupos da tela, cada um com as suas abas. */
 export type SimulationGroup = "financing" | "card" | "credit" | "insurance";
 
@@ -87,6 +89,8 @@ export interface CustomerSimulation {
   whatsapp: string | null;
   /** Bancos da consulta (carrossel do financiamento): um por banco distinto (o mais recente). */
   banks?: CustomerBank[] | null;
+  /** Condições da consulta FlowCredi (uma por banco+produto, deduplicadas): alimenta os blocos e o painel. */
+  consults?: FlowConsult[] | null;
   offer: CustomerOffer | null;
   rules: SimulationRules | null;
 }
