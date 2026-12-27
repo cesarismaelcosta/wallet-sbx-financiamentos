@@ -281,7 +281,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_report_funnel",
     group: "Backoffice",
-    objective: "Relatório Funil (/backoffice/reports) — visitas, consultas e os passos de cada grupo de produto no mês, e por dia, semana ou mês. Só contagens.",
+    objective: "Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês. Só contagens.",
     args: "p_month date, p_period text, p_origin text",
     returns: "jsonb",
     executors: ["authenticated"],

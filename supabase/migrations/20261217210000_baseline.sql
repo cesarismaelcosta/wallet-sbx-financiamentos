@@ -1634,7 +1634,7 @@ CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_funnel"(p_month date 
 AS $function$
 declare
   c_tz constant text := 'America/Sao_Paulo';
-  c_none constant jsonb := '{"consults":0,"simulated":0,"simulations":0,"approved":0,"sent":0,"pending":0,"redirected":0}';
+  c_none constant jsonb := '{"consults":0,"simulated":0,"simulations":0,"conditions":0,"not_sent":0,"sent":0,"approved":0,"pending_response":0,"with_issues":0,"denied":0,"error":0,"cancelled":0,"redirected":0}';
   v_actor record;
   v_partners jsonb;
   v_products jsonb;
@@ -1737,16 +1737,43 @@ begin
       ) c
   ),
   -- O histórico (simulation_updates) guarda cada nova simulação e cada etapa
-  results as (
-    select l.consult_id,
-           -- veículos: cada envio à instituição é uma simulação; os demais: etapa Simulação (2)
-           count(*) filter (where l.grp = 'vehicles' or h.stage_id = 2) as simulations,
-           bool_or(h.status_id = 12) as approved,                                -- Pré-aprovado
-           bool_or(h.status_id = 11 or h.stage_id in (3, 4, 5)) as sent,          -- Lead enviado, ou já em Proposta, Formalização ou Paga
-           bool_or(h.status_id = 0) as pending                                   -- Pendente envio
+  history as (
+    select l.consult_id, l.grp, h.id, h.created_at, h.stage_id, h.status_id,
+           -- saiu para o parceiro: qualquer status depois de Pendente envio, ou já em Proposta, Formalização ou Paga.
+           -- Cancelada (7) e Falha (8) valem em qualquer etapa: só contam do Lead (6) em diante
+           coalesce(h.status_id in (1, 2, 3, 4, 5, 6, 11, 12, 13, 14) or h.stage_id in (3, 4, 5)
+                    or (h.status_id in (7, 8) and h.stage_id = 6), false) as is_sent
       from linked l
       join public.simulation_updates h on h.simulation_id = l.simulation_id
-     group by l.consult_id
+  ),
+  results as (
+    select x.consult_id,
+           -- veículos: cada envio à instituição é uma simulação; os demais: etapa Simulação (2)
+           count(*) filter (where x.grp = 'vehicles' or x.stage_id = 2) as simulations,
+           bool_or(x.status_id = 9) as conditions,                               -- Com ofertas
+           bool_or(x.status_id in (0, 9)) as offered,                            -- Com ofertas ou Pendente envio
+           bool_or(x.is_sent) as sent,
+           -- veículos: todo retorno que a consulta já teve (pode ter mais de um)
+           bool_or(x.status_id in (1, 12)) as any_approved,                      -- Aprovada, Pré-aprovado
+           bool_or(x.status_id in (2, 13)) as any_denied,                        -- Recusada, Negado
+           bool_or(x.status_id = 8) as any_error,                                -- Falha
+           -- imobiliário e equity: só o último status depois do envio, um por consulta: a soma dos retornos é o total enviado
+           coalesce((array_agg(x.status_id order by x.created_at desc, x.id) filter (where x.is_sent))[1], 11) as last_status
+      from history x
+     group by x.consult_id
+  ),
+  -- Retorno de cada consulta, pela regra do grupo
+  answers as (
+    select c.id as consult_id, r.simulations, r.conditions, r.sent,
+           r.offered and not r.sent as not_sent,
+           case c.grp when 'vehicles' then r.any_approved else r.sent and r.last_status in (1, 5, 6, 12, 14) end as approved,  -- com Contrato assinado, Paga e Em formalização
+           case c.grp when 'vehicles' then r.any_denied else r.sent and r.last_status in (2, 13) end as denied,
+           case c.grp when 'vehicles' then r.any_error else r.sent and r.last_status = 8 end as error,
+           r.sent and r.last_status = 4 as with_issues,                          -- Com pendência
+           r.sent and r.last_status = 7 as cancelled,
+           r.sent and r.last_status not in (1, 2, 4, 5, 6, 7, 8, 12, 13, 14) as pending_response  -- Enviado, Em análise
+      from consults c
+      join results r on r.consult_id = c.id
   ),
   -- Contagem de cada produto em cada barra e no mês escolhido (bar_start nulo)
   counts as (
@@ -1755,16 +1782,22 @@ begin
              'consults', count(*),
              'simulated', count(*) filter (where r.simulations > 0),
              'simulations', coalesce(sum(r.simulations), 0),
-             'approved', count(*) filter (where r.approved),
+             'conditions', count(*) filter (where r.conditions),
+             'not_sent', count(*) filter (where r.not_sent),
              'sent', count(*) filter (where r.sent),
-             'pending', count(*) filter (where r.pending and not coalesce(r.sent, false)),
+             'approved', count(*) filter (where r.approved),
+             'pending_response', count(*) filter (where r.pending_response),
+             'with_issues', count(*) filter (where r.with_issues),
+             'denied', count(*) filter (where r.denied),
+             'error', count(*) filter (where r.error),
+             'cancelled', count(*) filter (where r.cancelled),
              'redirected', count(*) filter (where c.action = 'REDIRECT')) as n
       from consults c
       join bars b on c.day between b.bar_start and b.bar_end
       cross join lateral (
         select b.bar_start union all select null where c.day >= v_month and c.day < v_month + interval '1 month'
       ) k(bar_start)
-      left join results r on r.consult_id = c.id
+      left join answers r on r.consult_id = c.id
      group by c.product_id, c.grp, k.bar_start
   )
   select jsonb_build_object(
@@ -1810,7 +1843,7 @@ $function$;
 ALTER FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) IS 'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas e os passos de cada grupo de produto no mês, e por dia, semana ou mês. Só contagens.';
+COMMENT ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) IS 'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês. Só contagens.';
 
 
 

@@ -6,14 +6,19 @@
  *  1. Visitas: Visitaram → Consultaram. Visitaram é sempre o total, porque na visita ainda não há produto. Botões: Todos ou
  *     um grupo; mudam Consultaram e as consultas por visita.
  *  2. Um funil por grupo de produto, contado em consultas (uma visita pode consultar mais de um produto):
- *     - Carros e Caminhões (e Máquinas): Consultas → Simularam → Pré-aprovadas
- *     - Imobiliário e Equity: Consultas → Simularam → Enviaram proposta
+ *     - Carros e Caminhões (e Máquinas): Consultas → Simularam → retorno do parceiro: Pré-aprovadas, Negadas e Erros.
+ *       Conta todo retorno que a consulta já teve; por ter mais de um, a soma pode passar de Simularam.
+ *     - Imobiliário e Equity: Consultas → Consulta de condições → Enviaram → das enviadas: Pendente de resposta,
+ *       Aprovadas (com Contrato assinado, Em formalização e Paga), Com pendências, Negadas e Erros. Vale só o último
+ *       status depois do envio, um por consulta: a soma dos retornos (com as canceladas) é o total de Enviaram.
+ *       Apoio: Consultou e não enviou (viu as condições ou parou em Pendente envio) e Canceladas, quando houver.
  *     - Seguros: Consultas → Foram ao parceiro
  *     Cada quadro tem botões com os produtos que tiveram consulta (dois ou mais); em Seguros, Auto e Residencial
  *     aparecem sempre. Todos marcados ao abrir,
  *     e sempre fica pelo menos um. Valem só para o quadro.
  *  3. Consultas por dia, semana ou mês. Botões: Todos (barra dividida pelos grupos) ou um grupo (dividida pelos produtos dele).
- *  4. Uma tabela por grupo: uma linha por dia, semana ou mês com consulta, os passos do grupo, a linha Total e
+ *  4. Uma tabela por grupo: uma linha por dia, semana ou mês com consulta, os passos do grupo e, sob um título comum, os
+ *     retornos do parceiro; a linha Total e
  *     os mesmos botões de produto, que valem só para a tabela.
  *  5. Consultas Cartão: consultas de Cartão de Crédito por dia, semana ou mês, numa cor só.
  * A consulta conta uma vez, mesmo com várias simulações; conta na data da visita. Todo percentual dos grupos é sobre
@@ -35,7 +40,7 @@
  * as $$
  * declare
  *   c_tz constant text := 'America/Sao_Paulo';
- *   c_none constant jsonb := '{"consults":0,"simulated":0,"simulations":0,"approved":0,"sent":0,"pending":0,"redirected":0}';
+ *   c_none constant jsonb := '{"consults":0,"simulated":0,"simulations":0,"conditions":0,"not_sent":0,"sent":0,"approved":0,"pending_response":0,"with_issues":0,"denied":0,"error":0,"cancelled":0,"redirected":0}';
  *   v_actor record;
  *   v_partners jsonb;
  *   v_products jsonb;
@@ -138,16 +143,43 @@
  *       ) c
  *   ),
  *   -- O histórico (simulation_updates) guarda cada nova simulação e cada etapa
- *   results as (
- *     select l.consult_id,
- *            -- veículos: cada envio à instituição é uma simulação; os demais: etapa Simulação (2)
- *            count(*) filter (where l.grp = 'vehicles' or h.stage_id = 2) as simulations,
- *            bool_or(h.status_id = 12) as approved,                                -- Pré-aprovado
- *            bool_or(h.status_id = 11 or h.stage_id in (3, 4, 5)) as sent,          -- Lead enviado, ou já em Proposta, Formalização ou Paga
- *            bool_or(h.status_id = 0) as pending                                   -- Pendente envio
+ *   history as (
+ *     select l.consult_id, l.grp, h.id, h.created_at, h.stage_id, h.status_id,
+ *            -- saiu para o parceiro: qualquer status depois de Pendente envio, ou já em Proposta, Formalização ou Paga.
+ *            -- Cancelada (7) e Falha (8) valem em qualquer etapa: só contam do Lead (6) em diante
+ *            coalesce(h.status_id in (1, 2, 3, 4, 5, 6, 11, 12, 13, 14) or h.stage_id in (3, 4, 5)
+ *                     or (h.status_id in (7, 8) and h.stage_id = 6), false) as is_sent
  *       from linked l
  *       join public.simulation_updates h on h.simulation_id = l.simulation_id
- *      group by l.consult_id
+ *   ),
+ *   results as (
+ *     select x.consult_id,
+ *            -- veículos: cada envio à instituição é uma simulação; os demais: etapa Simulação (2)
+ *            count(*) filter (where x.grp = 'vehicles' or x.stage_id = 2) as simulations,
+ *            bool_or(x.status_id = 9) as conditions,                               -- Com ofertas
+ *            bool_or(x.status_id in (0, 9)) as offered,                            -- Com ofertas ou Pendente envio
+ *            bool_or(x.is_sent) as sent,
+ *            -- veículos: todo retorno que a consulta já teve (pode ter mais de um)
+ *            bool_or(x.status_id in (1, 12)) as any_approved,                      -- Aprovada, Pré-aprovado
+ *            bool_or(x.status_id in (2, 13)) as any_denied,                        -- Recusada, Negado
+ *            bool_or(x.status_id = 8) as any_error,                                -- Falha
+ *            -- imobiliário e equity: só o último status depois do envio, um por consulta: a soma dos retornos é o total enviado
+ *            coalesce((array_agg(x.status_id order by x.created_at desc, x.id) filter (where x.is_sent))[1], 11) as last_status
+ *       from history x
+ *      group by x.consult_id
+ *   ),
+ *   -- Retorno de cada consulta, pela regra do grupo
+ *   answers as (
+ *     select c.id as consult_id, r.simulations, r.conditions, r.sent,
+ *            r.offered and not r.sent as not_sent,
+ *            case c.grp when 'vehicles' then r.any_approved else r.sent and r.last_status in (1, 5, 6, 12, 14) end as approved,  -- com Contrato assinado, Paga e Em formalização
+ *            case c.grp when 'vehicles' then r.any_denied else r.sent and r.last_status in (2, 13) end as denied,
+ *            case c.grp when 'vehicles' then r.any_error else r.sent and r.last_status = 8 end as error,
+ *            r.sent and r.last_status = 4 as with_issues,                          -- Com pendência
+ *            r.sent and r.last_status = 7 as cancelled,
+ *            r.sent and r.last_status not in (1, 2, 4, 5, 6, 7, 8, 12, 13, 14) as pending_response  -- Enviado, Em análise
+ *       from consults c
+ *       join results r on r.consult_id = c.id
  *   ),
  *   -- Contagem de cada produto em cada barra e no mês escolhido (bar_start nulo)
  *   counts as (
@@ -156,16 +188,22 @@
  *              'consults', count(*),
  *              'simulated', count(*) filter (where r.simulations > 0),
  *              'simulations', coalesce(sum(r.simulations), 0),
- *              'approved', count(*) filter (where r.approved),
+ *              'conditions', count(*) filter (where r.conditions),
+ *              'not_sent', count(*) filter (where r.not_sent),
  *              'sent', count(*) filter (where r.sent),
- *              'pending', count(*) filter (where r.pending and not coalesce(r.sent, false)),
+ *              'approved', count(*) filter (where r.approved),
+ *              'pending_response', count(*) filter (where r.pending_response),
+ *              'with_issues', count(*) filter (where r.with_issues),
+ *              'denied', count(*) filter (where r.denied),
+ *              'error', count(*) filter (where r.error),
+ *              'cancelled', count(*) filter (where r.cancelled),
  *              'redirected', count(*) filter (where c.action = 'REDIRECT')) as n
  *       from consults c
  *       join bars b on c.day between b.bar_start and b.bar_end
  *       cross join lateral (
  *         select b.bar_start union all select null where c.day >= v_month and c.day < v_month + interval '1 month'
  *       ) k(bar_start)
- *       left join results r on r.consult_id = c.id
+ *       left join answers r on r.consult_id = c.id
  *      group by c.product_id, c.grp, k.bar_start
  *   )
  *   select jsonb_build_object(
@@ -208,12 +246,14 @@
  * $$;
  *
  * comment on function public.get_backoffice_report_funnel(date, text, text) is
- *   'Relatório Funil (/backoffice/reports): visitas, consultas e os passos de cada grupo de produto no mês, e por dia, semana ou mês. Só contagens.';
+ *   'Relatório Funil (/backoffice/reports): visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês. Só contagens.';
  *
  * revoke all on function public.get_backoffice_report_funnel(date, text, text) from public, anon;
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
  * Histórico:
+ * - 27/12/2026: retorno do parceiro nos quadros, nas tabelas e no Excel (v138): negadas e erros em Carros e Caminhões;
+ *   consulta de condições, enviadas e as cinco respostas em Imobiliário e Equity.
  * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
  * - 25/12/2026: criação (v97): visitas, um funil por grupo de produto, consultas por período e uma tabela por grupo;
  *   em Consultaram, o número passa a dizer "visitas · % do total" (v98); gráfico Consultas Cartão (v99).
@@ -229,13 +269,19 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { supabase } from "@/integrations/supabase/client";
 import { ChartPanel, Choice, MonthSelect, PERIODS, ReportFrame, dayMonth, monthLabel, number, type Period } from "./report-ui";
 
+/** Grupo de produtos do relatório. */
 type GroupKey = "vehicles" | "realestate" | "insurance";
-type StepKey = "simulated" | "approved" | "sent" | "redirected";
-type Counts = Record<StepKey | "consults" | "simulations" | "pending", number>;
+/** Passo do funil depois da consulta ou retorno do parceiro. Os nomes são os da RPC. */
+type StepKey = "simulated" | "conditions" | "not_sent" | "sent" | "approved" | "pending_response" | "with_issues" | "denied" | "error" | "redirected";
+/** Contagens de um produto: as consultas, os passos e os números de apoio. */
+type Counts = Record<StepKey | "consults" | "simulations" | "cancelled", number>;
+/** Produto com o total do mês de referência. */
 type Product = Counts & { id: number; name: string; group: GroupKey };
 /** De onde a visita veio. */
 type Origin = "all" | "superbid" | "direct";
+/** Números de "Consultaram": consultas, visitas, usuários e páginas. */
 type Consults = { total: number; visits: number; users: number; pages: number };
+/** Resposta da RPC get_backoffice_report_funnel. */
 type ReportData = {
   month: string; first_month: string; current_month: string;
   visits: { total: number; users: number; no_login: number; pages: number };
@@ -245,23 +291,46 @@ type ReportData = {
   bars: { start: string; end: string; by: Partial<Record<GroupKey, number>>; card: number; products: (Counts & { id: number })[] }[];
 };
 
-/** `showAll`: mostra todos os produtos do grupo; sem ele, só os que tiveram consulta. */
-type Group = { key: GroupKey; label: string; color: string; showAll?: boolean; steps: { key: StepKey; label: string }[] };
-/** Grupos e os passos depois da consulta. Os produtos de cada grupo estão na RPC. */
+/** Passo ou coluna: a contagem e o nome mostrado. */
+type StepItem<K> = { key: K; label: string };
+/**
+ * `showAll`: mostra todos os produtos do grupo; sem ele, só os que tiveram consulta.
+ * `steps`: passos do quadro. `columns`: colunas da tabela e do Excel. `returns`: retornos do parceiro, abaixo do último
+ * passo no quadro e sob o mesmo título na tabela. `extra`: colunas que só o Excel tem.
+ */
+type Group = {
+  key: GroupKey; label: string; color: string; showAll?: boolean;
+  steps: StepItem<StepKey>[]; columns: StepItem<keyof Counts>[];
+  returns?: { title: string; steps: StepItem<StepKey>[] }; extra?: StepItem<keyof Counts>[];
+};
+/** Grupos, com os passos depois da consulta. Os produtos de cada grupo estão na RPC. */
 const GROUPS: Group[] = [
-  { key: "vehicles", label: "Carros e Caminhões", color: "hsl(var(--chart-1))", steps: [{ key: "simulated", label: "Simularam" }, { key: "approved", label: "Pré-aprovadas" }] },
-  { key: "realestate", label: "Imobiliário e Equity", color: "hsl(var(--chart-3))", steps: [{ key: "simulated", label: "Simularam" }, { key: "sent", label: "Enviaram proposta" }] },
-  { key: "insurance", label: "Seguros", color: "hsl(var(--chart-4))", showAll: true, steps: [{ key: "redirected", label: "Foram ao parceiro" }] },
+  {
+    key: "vehicles", label: "Carros e Caminhões", color: "hsl(var(--chart-1))",
+    steps: [{ key: "simulated", label: "Simularam" }],
+    columns: [{ key: "simulated", label: "Simularam" }, { key: "simulations", label: "Simulações" }],
+    returns: { title: "Retorno do parceiro", steps: [{ key: "approved", label: "Pré-aprovadas" }, { key: "denied", label: "Negadas" }, { key: "error", label: "Erros" }] },
+  },
+  {
+    key: "realestate", label: "Imobiliário e Equity", color: "hsl(var(--chart-3))",
+    steps: [{ key: "conditions", label: "Consulta de condições" }, { key: "sent", label: "Enviaram" }],
+    columns: [{ key: "conditions", label: "Consulta de condições" }, { key: "not_sent", label: "Não enviou" }, { key: "sent", label: "Enviaram" }],
+    returns: {
+      title: "Das enviadas",
+      steps: [
+        { key: "pending_response", label: "Pendente de resposta" }, { key: "approved", label: "Aprovadas" }, { key: "with_issues", label: "Com pendências" },
+        { key: "denied", label: "Negadas" }, { key: "error", label: "Erros" },
+      ],
+    },
+    extra: [{ key: "simulations", label: "Simulações" }, { key: "cancelled", label: "Canceladas" }],
+  },
+  { key: "insurance", label: "Seguros", color: "hsl(var(--chart-4))", showAll: true, steps: [{ key: "redirected", label: "Foram ao parceiro" }], columns: [{ key: "redirected", label: "Foram ao parceiro" }] },
 ];
+/** Opções do filtro Origem. */
 const ORIGINS: { key: Origin; label: string }[] = [{ key: "all", label: "Todas" }, { key: "superbid", label: "Superbid" }, { key: "direct", label: "Nossa página" }];
-/** Colunas das tabelas e do Excel; cada grupo mostra as dos seus passos. */
-const COLUMNS: { key: StepKey | "simulations"; label: string; step: StepKey }[] = [
-  { key: "simulated", label: "Simularam", step: "simulated" }, { key: "simulations", label: "Simulações", step: "simulated" },
-  { key: "approved", label: "Pré-aprovadas", step: "approved" }, { key: "sent", label: "Enviaram proposta", step: "sent" },
-  { key: "redirected", label: "Foram ao parceiro", step: "redirected" },
-];
 /** Ícone de cada produto (product_types.id) nos botões dos quadros. */
 const PRODUCT_ICONS: Record<number, LucideIcon> = { 1: Building2, 2: Car, 3: Tractor, 4: Tractor, 5: Truck, 6: House, 7: Car, 9: Car, 10: House };
+/** Car Equity (product_types.id): pode ir direto para a proposta. */
 const CAR_EQUITY = 7;
 /** Como os botões de Categoria de Publicações, em tamanho menor. Quadro estreito: só o texto, sem o ícone. */
 const SMALL_TOGGLE = "h-9 min-w-0 gap-1 rounded-none border-l border-border px-2 text-[11px] font-normal first:border-l-0 @max-[230px]:px-1 @max-[230px]:text-[10px] xl:h-6 data-[state=on]:bg-[image:var(--gradient-accent)] data-[state=on]:text-white data-[state=on]:hover:text-white";
@@ -269,12 +338,15 @@ const SMALL_TOGGLE = "h-9 min-w-0 gap-1 rounded-none border-l border-border px-2
 const PRODUCT_COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-2))", "hsl(var(--chart-5))"];
 /** Escolha única em Visitas e no gráfico. */
 const GROUP_OPTIONS: { key: GroupKey | "all"; label: string }[] = [{ key: "all", label: "Todos" }, ...GROUPS.map(({ key, label }) => ({ key, label }))];
+/** Cor única do gráfico Consultas Cartão. */
 const CARD_SERIES = [{ key: "card", label: "Cartão de Crédito", color: "hsl(var(--chart-1))" }];
+/** Números de "Consultaram" quando não houve consulta. */
 const NO_CONSULTS: Consults = { total: 0, visits: 0, users: 0, pages: 0 };
+/** Cor das barras do quadro Visitas. */
 const VISIT_COLOR = "hsl(var(--chart-2))";
 
-/** Colunas que o grupo mostra na tabela e no Excel: só as dos passos dele (ex.: Seguros só tem "Foram ao parceiro"). */
-const groupColumns = (group: Group) => COLUMNS.filter((c) => group.steps.some((s) => s.key === c.step));
+/** Colunas do grupo na tabela e no Excel: os passos e, depois, os retornos do parceiro. */
+const groupColumns = (group: Group): StepItem<keyof Counts>[] => [...group.columns, ...(group.returns?.steps ?? [])];
 /** Texto da data na tabela: dia/mês; na semana, o primeiro e o último dia; no mês, mês/ano. */
 const dateLabel = (bar: { start: string; end: string }, period: Period) =>
   period === "month" ? monthLabel(bar.start) : period === "week" ? `${dayMonth(bar.start)} a ${dayMonth(bar.end)}` : dayMonth(bar.start);
@@ -303,17 +375,17 @@ async function fetchReport(month: string | null, period: Period, origin: Origin)
   return data as ReportData;
 }
 
-/** Passo do funil: nome, número, percentual, barra e as informações de apoio. `aligned`: em colunas iguais, para comparar um passo com o outro. */
-function Step({ label, value, base, color, note, info = [], aligned }: {
-  label: string; value: number; base: number; color: string; note?: string; info?: [string, string][]; aligned?: boolean;
+/** Passo do funil: nome, número, percentual, barra e as informações de apoio. `aligned`: em colunas iguais, para comparar um passo com o outro. `small`: retorno do parceiro, menor que os passos. */
+function Step({ label, value, base, color, note, info = [], aligned, small }: {
+  label: string; value: number; base: number; color: string; note?: string; info?: [string, string][]; aligned?: boolean; small?: boolean;
 }) {
   return (
-    <div className="mt-4">
+    <div className={small ? "mt-2" : "mt-4"}>
       <div className="flex items-baseline justify-between gap-3 text-sm text-foreground">
         <span>{label}</span>
-        <span className="tabular-nums"><b className="text-lg font-semibold">{number(value)}</b>{note && <span className="ml-1.5 text-xs text-muted-foreground">{note}</span>}</span>
+        <span className="tabular-nums"><b className={`${small ? "text-base" : "text-lg"} font-semibold`}>{number(value)}</b>{note && <span className="ml-1.5 text-xs text-muted-foreground">{note}</span>}</span>
       </div>
-      <div className="mt-1 h-5 rounded-r-[4px] bg-muted"><div className="h-full rounded-r-[4px]" style={{ width: base > 0 ? `${(value / base) * 100}%` : 0, background: color }} /></div>
+      <div className={`mt-1 rounded-r-[4px] bg-muted ${small ? "h-3" : "h-5"}`}><div className="h-full rounded-r-[4px]" style={{ width: base > 0 ? `${(value / base) * 100}%` : 0, background: color }} /></div>
       {info.length > 0 && (
         <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
           {info.map(([name, text]) => <span key={name} className={aligned ? "sm:w-[9.5rem]" : undefined}>{name}: <b className="font-semibold text-foreground">{text}</b></span>)}
@@ -327,11 +399,14 @@ function Step({ label, value, base, color, note, info = [], aligned }: {
 function useProducts(all: Product[]) {
   const [hidden, setHidden] = useState<number[]>([]);
   const visible = all.filter((p) => !hidden.includes(p.id));
+  /** Guarda os desmarcados a partir dos que ficaram marcados; não mexe em produto de outro período. */
   const select = (ids: number[]) => setHidden([...hidden.filter((id) => !all.some((p) => p.id === id)), ...all.map((p) => p.id).filter((id) => !ids.includes(id))]);
   return { products: visible.length > 0 ? visible : all, select };
 }
 
+/** Opção dos botões pequenos: valor, texto e ícone. */
 type SmallOption<T> = { key: T; label: string; icon?: LucideIcon };
+/** Moldura dos botões pequenos. */
 const SMALL_GROUP = "flex w-fit max-w-full gap-0 border border-border bg-card";
 /**
  * Monta os botões pequenos de SmallChoice e SmallToggle. Em quadro estreito (até 290px), some o ícone e fica o texto,
@@ -386,7 +461,7 @@ function ProductToggle({ label, products, selected, onChange }: {
 }
 
 /**
- * Quadro com o funil de um grupo no mês de referência: Consultas e, abaixo, os passos do grupo.
+ * Quadro com o funil de um grupo no mês de referência: Consultas, os passos do grupo e, recuados, os retornos do parceiro.
  * Soma só os produtos marcados no próprio quadro. A barra e o percentual de todo passo são sobre as consultas, e não
  * sobre o passo anterior. Produto sem consulta no mês fica fora, menos nos grupos com `showAll` (Seguros).
  * O filtro Período não muda este quadro: ele é sempre do mês.
@@ -397,10 +472,11 @@ function GroupPanel({ group, products: list, month }: { group: Group; products: 
   const consults = sum(products, "consults");
   const simulated = sum(products, "simulated");
   const simulations = sum(products, "simulations");
-  const pending = sum(products, "pending");
+  const cancelled = sum(products, "cancelled");
   const info: Partial<Record<StepKey, [string, string][]>> = {
     simulated: [["Simulações", number(simulations)], ["Simulações por consulta", ratio(simulations, simulated)]],
-    sent: pending > 0 ? [["Pendentes de envio", number(pending)]] : [],
+    conditions: [["Simulações", number(simulations)], ["Consultou e não enviou", number(sum(products, "not_sent"))]],
+    sent: cancelled > 0 ? [["Canceladas", number(cancelled)]] : [],
   };
   return (
     <section className="min-w-0 border border-border bg-card p-5">
@@ -413,6 +489,16 @@ function GroupPanel({ group, products: list, month }: { group: Group; products: 
             const value = sum(products, s.key);
             return <Step key={s.key} label={s.label} value={value} base={consults} color={group.color} note={percent(value, consults)} info={info[s.key]} />;
           })}
+          {group.returns && (
+            <div className="ml-2.5 mt-3 border-l-2 border-border pl-3">
+              <p className="text-xs text-muted-foreground">{group.returns.title}</p>
+              {group.returns.steps.map((s) => {
+                const value = sum(products, s.key);
+                return <Step key={s.key} small label={s.label} value={value} base={consults} color={group.color} note={percent(value, consults)} />;
+              })}
+            </div>
+          )}
+          {group.key === "vehicles" && <p className="mt-2 text-xs text-muted-foreground">A mesma consulta pode ter mais de um retorno.</p>}
           {products.some((p) => p.id === CAR_EQUITY) && <p className="mt-2 text-xs text-muted-foreground">Car Equity pode ir da consulta direto para a proposta, sem simular.</p>}
         </>
       )}
@@ -420,23 +506,30 @@ function GroupPanel({ group, products: list, month }: { group: Group; products: 
   );
 }
 
-/** Tabela do grupo: uma linha por data com consulta e o Total, somando os produtos marcados. */
+/**
+ * Tabela do grupo: uma linha por data com consulta e o Total, somando os produtos marcados. Os retornos do parceiro ficam
+ * juntos à direita, em fundo cinza e sob um título comum.
+ */
 function GroupTable({ group, products: all, bars, period, range }: {
   group: Group; products: Product[]; bars: ReportData["bars"]; period: Period; range: string;
 }) {
   const { products, select } = useProducts(all);
   const columns = groupColumns(group);
+  const firstReturn = group.returns ? group.columns.length : columns.length;
+  /** Fundo e divisória das colunas de retorno; as outras ficam sem estilo próprio. */
+  const returnStyle = (index: number) => (index < firstReturn ? "" : `bg-muted pr-2 ${index === firstReturn ? "border-l-2 border-l-border" : ""}`);
   const rows = bars
     .map((b) => ({ key: b.start, label: dateLabel(b, period), items: b.products.filter((p) => products.some((s) => s.id === p.id)) }))
     .filter((row) => row.items.length > 0);
   const periodLabel = PERIODS.find((p) => p.key === period)?.label ?? "";
+  /** Células de uma linha (data ou Total): consultas e cada coluna, com o percentual sobre as consultas da linha. */
   const cells = (items: Counts[]) => {
     const consults = sum(items, "consults");
     return (
       <>
         <td className="py-1.5">{number(consults)}</td>
-        {columns.map((c) => (
-          <td key={c.key} className="py-1.5 pl-4">
+        {columns.map((c, i) => (
+          <td key={c.key} className={`py-1.5 pl-4 ${returnStyle(i)}`}>
             {number(sum(items, c.key))}
             {c.key !== "simulations" && <span className="ml-1.5 inline-block min-w-11 font-normal text-muted-foreground">{percent(sum(items, c.key), consults)}</span>}
           </td>
@@ -453,10 +546,16 @@ function GroupTable({ group, products: all, bars, period, range }: {
         <div className="mt-3 overflow-x-auto">
           <table className="w-full whitespace-nowrap text-xs tabular-nums">
             <thead>
+              {group.returns && (
+                <tr className="text-muted-foreground">
+                  <td colSpan={firstReturn + 2} />
+                  <th colSpan={group.returns.steps.length} scope="colgroup" className="border-l-2 border-l-border bg-muted py-1.5 text-center font-medium">{group.returns.title}</th>
+                </tr>
+              )}
               <tr className="border-b border-border text-right text-muted-foreground">
                 <th className="py-2 pr-4 text-left font-medium">{periodLabel}</th>
                 <th className="py-2 font-medium">Consultas</th>
-                {columns.map((c) => <th key={c.key} className="py-2 pl-4 font-medium">{c.label}</th>)}
+                {columns.map((c, i) => <th key={c.key} className={`py-2 pl-4 font-medium ${returnStyle(i)}`}>{c.label}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -510,6 +609,7 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
   const data = report?.data;
   const consults = (visitGroup === "all" ? data?.consults : data?.consults_by[visitGroup]) ?? NO_CONSULTS;
   const withConsult = new Set(data?.bars.flatMap((b) => b.products.map((p) => p.id)));
+  /** Produtos do grupo com consulta no período; em Seguros, todos. */
   const productsOf = (key: GroupKey) => {
     const showAll = GROUPS.find((g) => g.key === key)?.showAll;
     return data?.products.filter((p) => p.group === key && (showAll || withConsult.has(p.id))) ?? [];
@@ -530,12 +630,14 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
   const range = report?.period === "month" ? `até 24 meses, terminando em ${refMonth}` : report?.period === "week" ? `até 30 semanas, terminando em ${refMonth}` : refMonth;
   const originLabel = report?.origin === "all" ? "" : ` · ${ORIGINS.find((o) => o.key === report?.origin)?.label ?? ""}`;
 
+  /** Monta e baixa o Excel com os dados já carregados: não busca de novo no banco. */
   async function handleExport() {
     if (!report || !data) return;
     setExporting(true);
     try {
       const XLSX = await import("xlsx");
       const book = XLSX.utils.book_new();
+      /** Acrescenta uma aba ao arquivo. */
       const add = (name: string, rows: (string | number)[][]) => XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name);
       const originName = ORIGINS.find((o) => o.key === report.origin)?.label ?? "";
       add("Visitas", [
@@ -545,15 +647,14 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
       ]);
       // Uma aba por grupo: uma linha por data e produto com consulta
       for (const g of GROUPS) {
-        const columns = groupColumns(g);
-        const pending = g.steps.some((s) => s.key === "sent");
+        const columns = [...groupColumns(g), ...(g.extra ?? [])];
         add(g.label, [
-          ["Início", "Fim", "Produto", "Consultas", ...columns.map((c) => c.label), ...(pending ? ["Pendentes de envio"] : [])],
+          ["Início", "Fim", "Produto", "Consultas", ...columns.map((c) => c.label)],
           ...data.bars.flatMap((b) => productsOf(g.key).flatMap((product) => {
             const n = b.products.find((p) => p.id === product.id);
             if (!n) return [];
             const dates = [b.start, b.end].map((d) => d.split("-").reverse().join("/"));
-            return [[...dates, product.name, n.consults, ...columns.map((c) => n[c.key]), ...(pending ? [n.pending] : [])]];
+            return [[...dates, product.name, n.consults, ...columns.map((c) => n[c.key])]];
           })),
         ]);
       }
