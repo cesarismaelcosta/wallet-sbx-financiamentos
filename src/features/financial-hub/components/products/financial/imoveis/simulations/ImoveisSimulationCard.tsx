@@ -23,10 +23,7 @@ import {
   isExpired,
   financingStatusLabel,
 } from "@/features/financial-hub/simulations/simulation-rules";
-import {
-  pct,
-  isPosIPCA,
-} from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { pct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 
 /** Card de uma simulação de financiamento imobiliário. */
 export function ImoveisSimulationCard({
@@ -65,14 +62,12 @@ export function ImoveisSimulationCard({
   const hasOfferFound = !!inst && instVal != null;
   // SAC: a parcela cai ao longo do contrato; o destaque é a 1ª e mostra a última quando difere.
   const isSac = lastVal != null && instVal != null && Math.round(lastVal) !== Math.round(instVal);
-  // Taxa como no step: "SAC · 9,99% a.a." (ao ano), + IPCA só quando a condição é pós-fixada.
+  // Taxa como no step: "SAC · 9,99% a.a. + IPCA" (ao ano). TEMPORÁRIO: o financiamento imobiliário é sempre
+  // pós-fixado (IPCA), mas o dado gravado não marca isso e a regra `isPosIPCA` não pega (produto "Taxa"/"Balcao").
+  // Por isso o "+ IPCA" está chumbado aqui; a lógica correta (de onde vem o pós-fixado) fica para depois.
   const rateText =
     bank && bank.taxa_anual != null
-      ? `${bank.tabela ? `${bank.tabela} · ` : ""}${pct(bank.taxa_anual)} a.a.${
-          isPosIPCA({ produto: bank.produto ?? "", idProduto: bank.id_produto ?? "" })
-            ? " + IPCA"
-            : ""
-        }`
+      ? `${bank.tabela ? `${bank.tabela} · ` : ""}${pct(bank.taxa_anual)} a.a. + IPCA`
       : null;
 
   return (
