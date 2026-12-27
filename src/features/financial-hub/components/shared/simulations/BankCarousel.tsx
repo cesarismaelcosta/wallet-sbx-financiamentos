@@ -37,18 +37,19 @@ export function BankCarousel({
             title={b.bank || "Banco"}
             aria-pressed={active}
             onClick={() => onSelect(i)}
-            className={`flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border transition-colors ${
-              active
-                ? "border-2 border-[#2246A7] shadow-sm dark:border-[#64A1E7]"
-                : "border border-neutral-200 opacity-60 grayscale hover:opacity-100 hover:grayscale-0 dark:border-neutral-700"
-            }`}
+            className="flex h-11 w-11 shrink-0 items-center justify-center"
           >
             {b.logo ? (
+              // Sem borda nem caixa: só o logo. Selecionado maior e colorido; os demais menores e mais claros.
               <img
                 src={b.logo}
                 alt={b.bank || "Banco"}
                 loading="lazy"
-                className={`object-cover transition-all ${active ? "h-full w-full" : "h-7 w-7 rounded-[4px]"}`}
+                className={`rounded-[8px] object-contain ${
+                  active
+                    ? "h-11 w-11"
+                    : "h-8 w-8 opacity-50 grayscale hover:opacity-100 hover:grayscale-0"
+                }`}
               />
             ) : (
               <span className="text-[9px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
