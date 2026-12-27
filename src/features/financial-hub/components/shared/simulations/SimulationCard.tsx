@@ -13,12 +13,15 @@
  *
  * Layout: no desktop o card é horizontal (foto à esquerda, dados no meio, valores/ações à direita, no
  * padrão do `ScreeningOfferRow`); no celular inverte e fica vertical (foto no topo, dados, valores).
+ * O horizontal começa em `lg` (1024 px): abaixo disso, com o menu lateral, a foto e a coluna de valores não deixam espaço
+ * para o meio. Entre `lg` e `xl` a foto é mais estreita, para o valor do lote caber inteiro.
  * O skeleton espelho é `SimulationCardSkeleton` (mesmas medidas, horizontal/vertical).
  *
  * Aviso de valor alterado (texto aprovado em 26/12/2026): "Valor atual: R$ X em DD/MM/AAAA HH:MM. O valor pode
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 27/12/2026: vertical também no tablet; antes o horizontal cortava o valor simulado e o botão.
  * - 27/12/2026: os botões viraram o `SimulationActions`; saíram o logo do banco e o meio do crédito, que ganhou o
  *   `CreditSimulationCard`.
  * - 26/12/2026: valor simulado no rodapé do meio; painel lateral abre só pelo nome (como em ofertas), não pela foto.
@@ -192,11 +195,11 @@ export function SimulationCard({
   const showMetric = !isLeilao && !isTomadaDePreco && !!offerData.system_metric;
 
   return (
-    <article className="group flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 md:min-h-[200px] md:flex-row">
-      {/* FOTO — topo no celular, esquerda no desktop */}
+    <article className="group flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900 lg:min-h-[200px] lg:flex-row">
+      {/* FOTO — topo no celular e no tablet, esquerda no desktop */}
       {hasOffer && (
         <div
-          className={`relative h-44 w-full shrink-0 overflow-hidden md:h-auto md:w-72 ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"}`}
+          className={`relative h-44 w-full shrink-0 overflow-hidden lg:h-auto lg:w-56 xl:w-72 ${sortedPhotos.length ? "bg-neutral-900" : "bg-neutral-100 dark:bg-neutral-800"}`}
         >
           <PhotoCarousel
             photos={sortedPhotos}
@@ -315,10 +318,10 @@ export function SimulationCard({
         )}
       </div>
 
-      {/* DIREITA — valores e ações (embaixo no celular). Só aparece quando tem conteúdo (na encerrada some com a linha). */}
+      {/* DIREITA — valores e ações (embaixo no celular e no tablet). Só aparece quando tem conteúdo (na encerrada some com a linha). */}
       {hasRightColumn && (
         <div
-          className={`relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[360px] md:border-l md:border-t-0 ${valueAlign === "left" ? "text-left" : "text-center"}`}
+          className={`relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 lg:w-[360px] lg:border-l lg:border-t-0 ${valueAlign === "left" ? "text-left" : "text-center"}`}
         >
           {/* O valor do lote agora fica no meio do card (rodapé). Aqui à direita vão só os valores da simulação. */}
           {!hideRows && visibleRows.length > 0 && (

@@ -150,10 +150,11 @@ Edge Functions principais:
 
 - **Situação do lote** (`offer_available`, `offer_checked_at` em `visit_offers` e `simulation_offers`;
   `offer_current_value` só em `simulation_offers`): true = aberto para negócio (regra `classifyOfferAvailable`,
-  `_shared/upstream-offer.ts`), false = fora de negócio ou fora da consulta, null = não conferido. **Só se atualiza
-  linha true ou null**; depois de false, nada muda. O `offer_value` de `simulation_offers` é o valor simulado e nunca
-  muda (o atual vai em `offer_current_value`); em `visit_offers` o `offer_value` é atualizado. Gravação só por
-  `save_offer_statuses` ou pelas gravações da visita e da simulação (`_shared/offer-status.ts`).
+  `_shared/upstream-offer.ts`), false = fora de negócio, null = não conferido. **Só se atualiza linha true ou null**;
+  depois de false, nada muda. Lote que a Superbid não devolve: na tela do cliente fica como está (pode ser de outro
+  ambiente); no Screening, que só consulta produção, vira false. O `offer_value` de `simulation_offers` é o valor
+  simulado e nunca muda (o atual vai em `offer_current_value`); em `visit_offers` o `offer_value` é atualizado. Gravação
+  só por `save_offer_statuses` ou pelas gravações da visita e da simulação (`_shared/offer-status.ts`).
 - Uma simulação por envio/simulação; histórico em `simulation_updates`; condições em
   `simulation_consults`; garantias em `simulation_collateral_home` / `simulation_collateral_vehicle`;
   aceites em `simulation_consents`; oferta em `simulation_offers`.
@@ -429,10 +430,11 @@ Regras:
   Os três jobs usam uma chave só: `cron_signing_secret` no Vault e o mesmo valor no secret
   `CRON_SIGNING_SECRET`; a assinatura é de `cron:v1|<nome-da-função>|<horário>` (`_shared/hmac.ts`).
 
-- **`supabase/config.toml`**: nunca enviar o arquivo inteiro em zip; só a mudança pedida. As
-  seções `[functions.financial-gateway-gate]`, `[functions.financial-gateway-webhook]` e
-  `[functions.manage-backoffice-users]` e `[functions.screening-daily]` têm `verify_jwt = false` (botão da Superbid, retornos da
-  FlowCredi, backoffice, cron do Screening); tirar isso quebra esses fluxos.
+- **`supabase/config.toml`**: nunca enviar o arquivo inteiro em zip; só a mudança pedida. **Toda**
+  Edge Function tem a sua seção `[functions.<nome>]` com `verify_jwt = false`, porque quem valida a chamada é a própria
+  função (sessão, assinatura ou limite); tirar isso quebra o site, o botão da Superbid (`financial-gateway-gate`), os
+  retornos da FlowCredi (`financial-gateway-webhook`), o backoffice (`manage-backoffice-users`) e o cron do Screening
+  (`screening-daily`). Função nova entra com a sua seção; o teste `seguranca-assinaturas` confere.
 
 ### Alertas e e-mails
 
@@ -592,7 +594,7 @@ Todo arquivo começa com um cabeçalho:
   `offer_data.financing.missing`); sem nenhum dos dois, Habilitado vira `disabled`. Habilitados mantêm
   `exclusion_reasons` (alertas na tela). Habilitado com erro: Corrigir (enable) ou Retirar (reject).
 - Encerrado por ausência: só na busca completa lida inteira e sem erro, lote fora da listagem vira
-  encerrado com `closed_reason` "not_listed" ("Encerrado: saiu do site"), depois de conferido pelo id na Superbid
+  encerrado com `closed_reason` "not_listed" ("Encerrado: saiu do site"), só depois de conferido pelo id na Superbid
   (`saveOpenOffersByIds`, grupos de 60). A busca grava também a situação dos lotes em `visit_offers` e `simulation_offers`
   (`saveOfferStatuses`).
 - E-mail diário: depois de toda busca agendada (falha, sem alterações ou com alterações; sem link para o
