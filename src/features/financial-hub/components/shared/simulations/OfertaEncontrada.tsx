@@ -22,6 +22,7 @@ export function OfertaEncontrada({
   installmentSuffix = "mês",
   financed,
   rate,
+  rateText,
   lastInstallment,
   bankLogoUrl,
   bankName,
@@ -32,6 +33,8 @@ export function OfertaEncontrada({
   installmentSuffix?: string;
   financed: number | null;
   rate: number | null;
+  /** Taxa já formatada (ex.: "SAC · 9,99% a.a."), como no step. Quando presente, substitui a taxa ao mês. */
+  rateText?: string | null;
   /** Última parcela (SAC): some quando igual à primeira. */
   lastInstallment?: number | null;
   bankLogoUrl?: string | null;
@@ -105,7 +108,7 @@ export function OfertaEncontrada({
             Taxa de juros
           </div>
           <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
-            {rate != null ? `${formatPercent(rate)} a.m.` : "—"}
+            {rateText ?? (rate != null ? `${formatPercent(rate)} a.m.` : "—")}
           </div>
         </div>
       </div>

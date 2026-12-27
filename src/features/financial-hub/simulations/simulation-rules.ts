@@ -109,6 +109,11 @@ export interface CustomerBank {
   financed_amount: number | null;
   taxa_mensal: number | null;
   taxa_anual: number | null;
+  /** Tabela de amortização da condição exibida (SAC/PRICE). */
+  tabela: string | null;
+  /** idProduto/produto da condição (para saber se é pós-fixado/IPCA, como no step). */
+  id_produto: string | null;
+  produto: string | null;
 }
 
 /** Uma ida ao site do parceiro (seguro). */
