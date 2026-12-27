@@ -41,6 +41,8 @@
  *   Em 26/12/2026: aba RPCs do banco: catálogo das funções por grupo (`src/lib/sandbox-rpc-catalog.ts`), conferência com o
  *   banco e o código atual lido pela `get_backoffice_rpc_catalog`. Aba Simulações do cliente (tela /produtos/simulacoes,
  *   validade e vigência, sbx-simulation-query e situação dos lotes); Screening grava a situação dos lotes.
+ *   Em 27/12/2026: item "Quem pode chamar" na aba RPCs do banco (quem executa RPC, anon sem acesso a tabela,
+ *   permissões explícitas no arquivo do `create function` — AGENTS.md seção 7).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -440,6 +442,10 @@ function RpcCatalogTab() {
         title="Catálogo das RPCs"
         description={<>Para que serve cada função do banco ({RPC_CATALOG.length} funções). O texto vem de <Code>src/lib/sandbox-rpc-catalog.ts</Code> e é o mesmo do <Code>comment on function</Code>; o código é lido na hora no banco.</>}
         items={[
+          {
+            q: "Quem pode chamar",
+            a: <>O navegador do cliente (chave <Code>anon</Code>) <b>não</b> executa RPC nem lê tabela de dados: só chama Edge Functions. As RPCs da <b>Jornada</b> só o <Code>db_edge_worker</Code> executa (as Edge Functions, no servidor). As do <b>Backoffice</b> só <Code>authenticated</Code> com cadastro ativo, e a própria função confere o usuário e o escopo de parceiros e produtos. Toda função é <Code>security definer</Code> com <Code>search_path</Code> fixo e leva as permissões <b>explícitas no mesmo arquivo do <Code>create function</Code></b> (<Code>revoke execute … from public, anon, authenticated, service_role</Code> e <Code>grant execute … to</Code> quem usa): <b>nunca confiar no default do ambiente</b>, o SQL deixa a função segura por si só em qualquer banco (AGENTS.md, seção 7).</>,
+          },
           {
             q: "Como manter",
             a: <>Função nova ou alterada atualiza, na mesma entrega: a entrada em <Code>src/lib/sandbox-rpc-catalog.ts</Code>, o <Code>comment on function</Code> com o mesmo texto e o bloco [BANCO] no cabeçalho de quem usa (AGENTS.md, seção 7).</>,

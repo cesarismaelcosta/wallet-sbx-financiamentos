@@ -203,7 +203,20 @@ Edge Functions principais:
   auditoria falsa), recriar tudo com os mesmos nomes, rodar em uma transação (`begin`/`commit`).
 - Restrições de valores (ex.: `CHECK` de ações de auditoria) acompanham os valores novos.
 - Depois de rodar, conferir: contagem e dados, colunas, políticas, triggers, índices e permissões.
-- Funções `security definer` sempre com `search_path` fixo.
+- **TODA função nova ou alterada, SEM EXCEÇÃO, leva no MESMO arquivo do `create function` as três coisas,
+  juntas:**
+  1. `security definer` com `search_path` fixo;
+  2. `revoke execute on function public.<nome>(<args>) from public, anon, authenticated, service_role;`
+  3. `grant execute on function public.<nome>(<args>) to <papel que usa>;` — `db_edge_worker` para RPC da
+     jornada (chamada pelas Edge Functions, nunca pelo navegador), `authenticated` para RPC do backoffice
+     (e a própria função checa usuário e escopo com `is_current_user_backoffice*` / `check_user_role`).
+
+  **Nunca confiar no default do ambiente.** O DEV revoga `public`/`service_role` de função nova por padrão;
+  outros bancos (homologação, produção, ambiente novo) NÃO. Um `create function` **sem** as linhas de
+  `revoke`/`grant` está ERRADO e não entra em pacote — mesmo que no DEV a função fique restrita por sorte,
+  porque em outro banco ela nasce aberta a `public`. A regra vale **inclusive** para função que só lê
+  tabelas de jornada (ex.: `get_customer_simulations`, `save_offer_statuses`): o fato de o `db_edge_worker`
+  já ler aquelas tabelas não dá permissão de `execute` na função — isso é separado e tem que estar escrito.
 - O SQL vai para `Claude outputs/` com nome datado (`AAAAMMDDHHMMSS_<tema>.sql`); o dono do projeto
   roda em cada ambiente.
 
