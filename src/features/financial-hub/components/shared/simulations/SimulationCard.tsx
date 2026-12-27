@@ -31,14 +31,13 @@
  * - 26/12/2026: criação.
  */
 
-import { ArrowLeft, ArrowRight, ExternalLink, Loader2, MapPin, MessageCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2, MapPin, MessageCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
 import {
   ModalityTag,
   getOfferCategory,
-  getSuperbidUrl,
   formatEventDate,
   type CardOfferData,
   type CardEventData,
@@ -240,17 +239,8 @@ export function SimulationCard({
       {/* MEIO — modalidade, lote/oferta, título */}
       <div className="flex min-w-0 flex-1 flex-col px-4 py-4 md:px-5">
         {hasOffer && (
-          <div className="flex shrink-0 items-center justify-between gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <ModalityTag category={offerCategory} formattedDate={formattedDate} />
-            <a
-              href={getSuperbidUrl(offerData)}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Ver oferta no Superbid"
-              className="ml-auto p-1 text-neutral-500 transition-colors hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-            >
-              <ExternalLink size={18} strokeWidth={1.5} />
-            </a>
           </div>
         )}
 
