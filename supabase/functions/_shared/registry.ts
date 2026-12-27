@@ -171,6 +171,7 @@
  *
  * Histórico:
  * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
+ * - 27/12/2026: `sbx-simulation-query` aceita 60 chamadas por minuto por IP (eram 10): a tela passou a pedir por página.
  * - 26/12/2026: `sbx-simulation-query` (tela Simulações), com a mesma segurança da `sbx-offer-query`.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -449,7 +450,8 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
   },
 
   'sbx-simulation-query': {
-    rateLimit: { maxRequests: 10, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 10 req/min por IP -- ver _shared/rate-limit.ts
+    // 🛡️ [RATE LIMIT] 60 req/min por IP -- ver _shared/rate-limit.ts. Cada página, aba e produto da tela é uma chamada
+    rateLimit: { maxRequests: 60, windowSeconds: 60 },
     methods: ['GET'],
     requiredHeaders: ['x-original-url', 'x-session-token', 'x-auth-fallback-url'],
     // Simulações do cliente (tela /produtos/simulacoes): mesma segurança da sbx-offer-query (26/12/2026).

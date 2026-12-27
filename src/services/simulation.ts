@@ -4,13 +4,17 @@
  *
  * Chamada GET com a sessão sbX (cookie em produção, `authHeaders()` em DEV) e os cabeçalhos obrigatórios do
  * `registry.ts` (`x-original-url`, `x-auth-fallback-url`), no mesmo padrão de `fetchOffersQuery` (`services/offer.ts`).
- * - `mode: "full"` (tela /produtos/simulacoes): o servidor confere os lotes na Superbid antes de responder.
- * - `mode: "light"` (`fetchSimulationsSummary`: botão da home e menu do avatar): só o banco e só o resumo para
- *   contar. A home e o menu pedem ao mesmo tempo: uma chamada só, guardada por 1 minuto.
+ * - `mode: "full"` (`fetchSimulationsPage`: tela /produtos/simulacoes): uma página da seção e da aba pedidas, com a
+ *   quantidade de cada produto e aba. Ao abrir a tela, o servidor confere os lotes na Superbid antes de responder;
+ *   ao trocar de página, aba ou seção, não.
+ * - `mode: "light"` (`fetchSimulationCounts`: botão da home e menu do avatar): só o banco e só as quantidades. A home e
+ *   o menu pedem ao mesmo tempo: uma chamada só, guardada por 1 minuto.
  * - `mode: "detail"` (`fetchSimulationDetail`: "Ver detalhes"): condições e parcelas gravadas de uma simulação.
  * Sessão expirada ou ausente: dispara o evento `session_expired`, como os outros serviços.
  *
  * Histórico:
+ * - 27/12/2026: páginas: `fetchSimulationsPage` no lugar de `fetchSimulationsQuery` e `fetchSimulationCounts` no lugar de
+ *   `fetchSimulationsSummary`.
  * - 27/12/2026: `fetchSimulationsSummary` (uma chamada para a home e o menu) e `fetchSimulationDetail`.
  * - 26/12/2026: criação.
  */
@@ -20,20 +24,35 @@ import { publicKeyHeaders } from "@/lib/supabase-public-key";
 import { ROOT_ROUTE } from "@/config/routes";
 import type { BFFErrorResponse } from "@/features/financial-hub/components/shared/types";
 import type { FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
-import type { CustomerSimulation, PartnerRedirect, SimulationSummary } from "@/features/financial-hub/simulations/simulation-rules";
+import type { CustomerSimulation, PartnerRedirect, SimulationCount, SimulationTab } from "@/features/financial-hub/simulations/simulation-rules";
 
-/** Resposta da `sbx-simulation-query` no modo full. */
-export interface SimulationsQueryResult {
-  /** Os lotes foram conferidos na Superbid nesta chamada (false = mostra o que está no banco). */
-  offers_refreshed: boolean;
-  simulations: CustomerSimulation[];
-  partner_redirects: PartnerRedirect[];
+/** Página pedida pela tela. */
+export interface SimulationsPageQuery {
+  /** Produtos de cada seção, em ordem de preferência: vale a primeira em que o cliente tem algo. */
+  sections: number[][];
+  /** Aba; nula = a primeira com simulação. */
+  tab: SimulationTab | null;
+  page: number;
+  /** Conferir os lotes na Superbid antes de responder (só ao abrir a tela). */
+  refresh: boolean;
 }
 
-/** Resposta no modo light. */
-export interface SimulationsSummaryResult {
-  simulations: SimulationSummary[];
-  partner_redirects: SimulationSummary[];
+/** Resposta da `sbx-simulation-query` no modo full: uma página. */
+export interface SimulationsPage {
+  /** Os lotes foram conferidos na Superbid (false = falhou e mostra o que está no banco; null = não foi pedido). */
+  offers_refreshed: boolean | null;
+  counts: SimulationCount[];
+  /** Produtos da seção escolhida. */
+  products: number[];
+  tab: SimulationTab | null;
+  page: number;
+  page_size: number;
+  /** Total da seção na aba. */
+  total: number;
+  /** Selo "Parceria com:" da seção. */
+  partnership: { label: string | null; name: string | null } | null;
+  simulations: CustomerSimulation[];
+  partner_redirects: PartnerRedirect[];
 }
 
 /** Chama a `sbx-simulation-query` e devolve os dados. Erro no formato dos outros serviços (`BFFErrorResponse`). */
@@ -81,34 +100,48 @@ async function callSimulationQuery<T extends object>(query: Record<string, strin
   return data as Partial<T>;
 }
 
-/** Busca as simulações do cliente logado (tela Minhas simulações). */
-export async function fetchSimulationsQuery({ signal }: { signal?: AbortSignal } = {}): Promise<SimulationsQueryResult> {
-  const data = await callSimulationQuery<SimulationsQueryResult>({ mode: "full" }, signal);
+/** Busca uma página das simulações do cliente logado (tela Minhas simulações). */
+export async function fetchSimulationsPage({ sections, tab, page, refresh }: SimulationsPageQuery, { signal }: { signal?: AbortSignal } = {}): Promise<SimulationsPage> {
+  const data = await callSimulationQuery<SimulationsPage>(
+    {
+      mode: "full",
+      sections: sections.map((products) => products.join(",")).join(";"),
+      page: String(page),
+      ...(tab ? { tab } : {}),
+      ...(refresh ? {} : { refresh: "0" }),
+    },
+    signal,
+  );
   return {
-    offers_refreshed: Boolean(data.offers_refreshed),
+    offers_refreshed: data.offers_refreshed ?? null,
+    counts: data.counts ?? [],
+    products: data.products ?? sections[0],
+    tab: data.tab ?? null,
+    page: data.page ?? 1,
+    page_size: data.page_size ?? 24,
+    total: data.total ?? 0,
+    partnership: data.partnership ?? null,
     simulations: data.simulations ?? [],
     partner_redirects: data.partner_redirects ?? [],
   };
 }
 
-/** Resumo já pedido, com o login de quem pediu (outro login nunca recebe o resumo guardado). */
-let summary: { login: string; at: number; result: Promise<SimulationsSummaryResult> } | null = null;
-const SUMMARY_TTL_MS = 60 * 1000;
+/** Quantidades já pedidas, com o login de quem pediu (outro login nunca recebe as quantidades guardadas). */
+let saved: { login: string; at: number; result: Promise<SimulationCount[]> } | null = null;
+/** Por quanto tempo as quantidades guardadas valem. */
+const COUNTS_TTL_MS = 60 * 1000;
 
 /**
- * Resumo das simulações do cliente logado (`login`), para a home e o menu do avatar. Os dois usam a mesma chamada,
- * que vale por 1 minuto (a função aceita 10 por minuto por IP). Falha não fica guardada.
+ * Quantidades das simulações do cliente logado (`login`), por produto e aba, para a home e o menu do avatar. Os dois
+ * usam a mesma chamada, que vale por 1 minuto. Falha não fica guardada.
  */
-export function fetchSimulationsSummary(login: string): Promise<SimulationsSummaryResult> {
-  if (summary && summary.login === login && Date.now() - summary.at < SUMMARY_TTL_MS) return summary.result;
-  const result = callSimulationQuery<SimulationsSummaryResult>({ mode: "light" }).then((data) => ({
-    simulations: data.simulations ?? [],
-    partner_redirects: data.partner_redirects ?? [],
-  }));
+export function fetchSimulationCounts(login: string): Promise<SimulationCount[]> {
+  if (saved && saved.login === login && Date.now() - saved.at < COUNTS_TTL_MS) return saved.result;
+  const result = callSimulationQuery<{ counts: SimulationCount[] }>({ mode: "light" }).then((data) => data.counts ?? []);
   const entry = { login, at: Date.now(), result };
-  summary = entry;
+  saved = entry;
   result.catch(() => {
-    if (summary === entry) summary = null;
+    if (saved === entry) saved = null;
   });
   return result;
 }

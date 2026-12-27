@@ -12,11 +12,15 @@
  * - "Simular novamente": CONSULT no orquestrador com o produto (e o lote, quando houver), como o "Simular" de
  *   produtos.ofertas; o orquestrador decide a rota (AGENTS.md §7).
  *
- * Exige login: fica fora do `isPublicPath` de produtos.lazy.tsx. Dados pela `sbx-simulation-query` em modo `full`
- * (confere os lotes na Superbid antes de responder). Regras em `simulations/simulation-rules.ts`.
+ * Exige login: fica fora do `isPublicPath` de produtos.lazy.tsx. Dados pela `sbx-simulation-query` em modo `full`, uma
+ * página (24) por vez: a da seção e da aba abertas. As quantidades das seções e das abas vêm contadas do banco. Ao abrir
+ * a tela, a função confere os lotes na Superbid antes de responder; ao trocar de página, aba ou seção, não.
+ * Computador: Anterior e Próxima. Celular: carrega mais ao rolar, como a lista de ofertas. Regras em
+ * `simulations/simulation-rules.ts`.
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 27/12/2026: uma página por vez, com as quantidades contadas no banco; no celular, mais 24 ao rolar.
  * - 27/12/2026: no celular, o selo de parceria sai de cima das abas e vai para a linha de cima.
  * - 27/12/2026: "Ver detalhes" lê o que foi gravado, sem refazer a simulação; taxa com o índice informado pela
  *   FlowCredi; status que faltavam; resposta de cada banco à proposta.
@@ -43,15 +47,17 @@ import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHea
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { callOrchestrator } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
-import { fetchSimulationsQuery, type SimulationsQueryResult } from "@/services/simulation";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { fetchSimulationsPage, type SimulationsPage } from "@/services/simulation";
 import { appPath, buildSigninRedirect, HOME_ROUTE } from "@/config/routes";
 import { clearSession } from "@/services/session";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import {
+  firstTabWithItems,
   groupOf,
   offerValueChanged,
-  tabOf,
   TABS_BY_GROUP,
+  totalOf,
   type CustomerOffer,
   type CustomerSimulation,
   type PartnerRedirect,
@@ -152,6 +158,25 @@ const SIMULATION_CARD_SKELETONS: Record<number, () => ReactElement> = {
 /** Erro de uma tentativa de "Simular novamente", mostrado dentro do card. */
 const SIMULATE_ERROR = "Não foi possível abrir a simulação. Tente de novo.";
 
+/** O que a tela pede: seção (nula ao abrir: a função escolhe), aba (nula: a primeira com simulação) e página. */
+interface PageRequest {
+  sectionKey: number | null;
+  tab: SimulationTab | null;
+  page: number;
+}
+
+/** Itens na tela. No celular, junta as páginas já carregadas. */
+interface LoadedItems {
+  simulations: CustomerSimulation[];
+  redirects: PartnerRedirect[];
+}
+
+/** Junta a página nova no fim, sem repetir quem já está na tela (uma simulação nova empurra as outras de página). */
+const appendNew = <T extends { id: string }>(current: T[], next: T[]): T[] => {
+  const ids = new Set(current.map((item) => item.id));
+  return [...current, ...next.filter((item) => !ids.has(item.id))];
+};
+
 /** Tela Minhas simulações. */
 function SimulationsPage() {
   const { sessionToken, userProfile, logout } = useFinancialAuth();
@@ -160,72 +185,87 @@ function SimulationsPage() {
   const { setTheme, resolvedTheme } = useTheme();
   const nightMode = resolvedTheme === "dark";
 
-  const [data, setData] = useState<SimulationsQueryResult | null>(null);
+  const isMobile = useIsMobile();
+  const isMobileRef = useRef(isMobile);
+  isMobileRef.current = isMobile;
+
+  // Produto da URL (`?produto=<id>`): só vale ao abrir a tela
+  const [urlProduct] = useState(() => Number(search.produto));
+  // Última página recebida: quantidades, total e selo. Os cards ficam em `items`
+  const [data, setData] = useState<SimulationsPage | null>(null);
+  const [items, setItems] = useState<LoadedItems>({ simulations: [], redirects: [] });
+  const [request, setRequest] = useState<PageRequest>({ sectionKey: null, tab: null, page: 1 });
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [sectionKey, setSectionKey] = useState<number | null>(search.produto ? (sectionOfProduct(Number(search.produto))?.key ?? null) : null);
-  const [tab, setTab] = useState<SimulationTab | null>(null);
+  // Os lotes não puderam ser conferidos na Superbid ao abrir a tela
+  const [offersOutdated, setOffersOutdated] = useState(false);
+  // Já recebeu a primeira resposta: daí em diante não confere os lotes de novo
+  const openedRef = useRef(false);
   const [simulatingId, setSimulatingId] = useState<string | null>(null);
   const [errorId, setErrorId] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ item: CardOfferItem; simulation: CustomerSimulation } | null>(null);
-  // Carrossel que esconde ao rolar (como a barra do celular): sticky que sobe (translate) ao descer e volta ao subir.
-  // Paginação no desktop (mesmo padrão das ofertas: 24 por página); no celular mostra tudo.
-  const [page, setPage] = useState(1);
-  const [isDesktop, setIsDesktop] = useState(true);
-  const PAGE_SIZE = 24;
 
+  // Busca a página pedida. Ao abrir, manda todas as seções (a da URL primeiro) e a função escolhe a primeira que o
+  // cliente tem; depois, só a seção aberta.
   useEffect(() => {
     const controller = new AbortController();
-    fetchSimulationsQuery({ signal: controller.signal })
-      .then((result) => setData(result))
+    const opening = !openedRef.current;
+    const wanted = opening ? sectionOfProduct(urlProduct) : SECTIONS.find((sec) => sec.key === request.sectionKey);
+    const others = opening ? SECTIONS.filter((sec) => sec !== wanted) : [];
+    setLoading(true);
+    setLoadError(null);
+    fetchSimulationsPage(
+      { sections: [...(wanted ? [wanted] : []), ...others].map((sec) => sec.products), tab: request.tab, page: request.page, refresh: opening },
+      { signal: controller.signal },
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        openedRef.current = true;
+        if (opening) setOffersOutdated(result.offers_refreshed === false);
+        const append = request.page > 1 && isMobileRef.current;
+        setItems((current) => ({
+          simulations: append ? appendNew(current.simulations, result.simulations) : result.simulations,
+          redirects: append ? appendNew(current.redirects, result.partner_redirects) : result.partner_redirects,
+        }));
+        setData(result);
+        setLoading(false);
+      })
       .catch((caught: CaughtError) => {
         if (controller.signal.aborted) return;
         setLoadError(caught?.code ? `${caught.code}${caught.message ? `: ${caught.message}` : ""}` : "Falha ao carregar as simulações.");
+        setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [request, urlProduct]);
 
   // Seções que o cliente tem (na ordem da /produtos), com a quantidade de cada uma.
   const sections = useMemo(() => {
     if (!data) return [];
-    return SECTIONS.map((sec) => ({
-      ...sec,
-      total:
-        data.simulations.filter((s) => sec.products.includes(s.product_id)).length +
-        data.partner_redirects.filter((r) => sec.products.includes(r.product_id)).length,
-    })).filter((sec) => sec.total > 0);
+    return SECTIONS.map((sec) => ({ ...sec, total: totalOf(data.counts, sec.products) })).filter((sec) => sec.total > 0);
   }, [data]);
 
-  // Seção aberta: a da URL, se o cliente tiver; senão a primeira
-  const selectedSection = sections.find((sec) => sec.key === sectionKey) ?? sections[0] ?? null;
-  const group = selectedSection ? groupOf(selectedSection.products[0]) : null;
-  const tabs = group ? TABS_BY_GROUP[group] : [];
-
-  const sectionSimulations = useMemo(
-    () => (data && selectedSection ? data.simulations.filter((s) => selectedSection.products.includes(s.product_id)) : []),
-    [data, selectedSection],
-  );
-  const sectionRedirects = useMemo(
-    () => (data && selectedSection ? data.partner_redirects.filter((r) => selectedSection.products.includes(r.product_id)) : []),
-    [data, selectedSection],
-  );
-  // Selo "Parceria com:" do produto (uma vez, na linha das abas): vem do config, igual em todas as simulações do produto.
-  const partnership = useMemo(
-    () => sectionSimulations.find((s) => s.partnership?.name)?.partnership ?? null,
-    [sectionSimulations],
-  );
-
-  /** Quantidade de cada aba da seção aberta. */
-  const tabCounts = useMemo(() => {
-    const counts: Partial<Record<SimulationTab, number>> = {};
-    for (const s of sectionSimulations) counts[tabOf(s)] = (counts[tabOf(s)] ?? 0) + 1;
-    if (sectionRedirects.length > 0) counts.all = (counts.all ?? 0) + sectionRedirects.length;
-    return counts;
-  }, [sectionSimulations, sectionRedirects]);
-
-  // Aba atual: a escolhida pelo cliente; senão a primeira COM conteúdo (não cai numa aba vazia, ex.: "Em andamento" 0
+  // Seção aberta: a escolhida pelo cliente; ao abrir, a que a função devolveu
+  const openSection = data ? sectionOfProduct(data.products[0]) : null;
+  const selectedSection = sections.find((sec) => sec.key === (request.sectionKey ?? openSection?.key)) ?? sections[0] ?? null;
+  const tabs = selectedSection ? TABS_BY_GROUP[groupOf(selectedSection.products[0])] : [];
+  // Selo "Parceria com:" da seção (uma vez, na linha das abas): vem do config
+  const partnership = data && openSection?.key === selectedSection?.key ? data.partnership : null;
+  // Aba aberta: a escolhida pelo cliente; senão a primeira COM conteúdo (não cai numa aba vazia, ex.: "Em andamento" 0
   // com 15 em Expirados); se tudo zero, a primeira.
-  const firstNonEmptyTab = tabs.find((t) => (tabCounts[t.key] ?? 0) > 0)?.key;
-  const currentTab = (tab && tabs.some((t) => t.key === tab) ? tab : firstNonEmptyTab ?? tabs[0]?.key) ?? null;
+  const currentTab = request.tab ?? (data && selectedSection ? firstTabWithItems(data.counts, selectedSection.products) : null);
+  const totalPages = data ? Math.max(Math.ceil(data.total / data.page_size), 1) : 1;
+  // Celular: a página nova entra embaixo, sem apagar os cards que já estão na tela
+  const appending = isMobile && request.page > 1;
+  const showSkeleton = !data || (loading && !appending);
+
+  /** Abre uma aba da seção atual, na primeira página. */
+  const openTab = (key: SimulationTab) => setRequest({ sectionKey: selectedSection?.key ?? null, tab: key, page: 1 });
+
+  /** Computador: abre outra página e volta ao topo da lista. */
+  const openPage = (page: number) => {
+    setRequest({ sectionKey: selectedSection?.key ?? null, tab: currentTab, page });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   /** "Simular novamente": CONSULT com o produto e o lote (o orquestrador decide a rota). */
   const handleSimulateAgain = useCallback(
@@ -296,20 +336,31 @@ function SimulationsPage() {
     />
   );
 
-  const visibleSimulations = sectionSimulations.filter((s) => tabOf(s) === currentTab);
-  const totalPages = Math.max(Math.ceil(visibleSimulations.length / PAGE_SIZE), 1);
-  const pagedSimulations = isDesktop ? visibleSimulations.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE) : visibleSimulations;
-
-  // Desktop: paginação por página (como as ofertas); celular: mostra tudo.
+  // Celular: pede mais 24 quando a rolagem chega perto do fim (mesma medida da lista de ofertas)
+  const sectionOpenKey = selectedSection?.key ?? null;
+  const loadedPage = data?.page ?? 1;
   useEffect(() => {
-    const mq = window.matchMedia("(min-width: 768px)");
-    const update = () => setIsDesktop(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
-  // Volta para a 1ª página ao trocar de seção ou aba.
-  useEffect(() => setPage(1), [selectedSection?.key, currentTab]);
+    if (!isMobile) return;
+    /** Perto do fim da página e com mais para mostrar: pede a próxima. */
+    const handleScroll = () => {
+      if (loading || loadError || loadedPage >= totalPages) return;
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 400) {
+        setRequest({ sectionKey: sectionOpenKey, tab: currentTab, page: loadedPage + 1 });
+      }
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, [isMobile, loading, loadError, loadedPage, totalPages, sectionOpenKey, currentTab]);
+
+  /** Aviso de falha ao carregar uma página, com nova tentativa. */
+  const pageError = loadError && (
+    <div className="mt-4 border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">
+      {loadError}{" "}
+      <button type="button" onClick={() => setRequest((current) => ({ ...current }))} className="cursor-pointer font-semibold underline">
+        Tentar novamente
+      </button>
+    </div>
+  );
 
   /** Lista de seções: horizontal no celular (topo), coluna vertical no desktop (esquerda). */
   const productBoxes = (
@@ -320,10 +371,7 @@ function SimulationsPage() {
           <button
             key={sec.key}
             type="button"
-            onClick={() => {
-              setSectionKey(sec.key);
-              setTab(null);
-            }}
+            onClick={() => setRequest({ sectionKey: sec.key, tab: null, page: 1 })}
             aria-pressed={active}
             className={`carousel-box group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
               active ? "border-2 border-[#64A1E7]" : "border border-neutral-200 hover:border-[#64A1E7]/60 dark:border-neutral-700"
@@ -392,13 +440,13 @@ function SimulationsPage() {
 
           {/* Abas: só sobre os cards (coluna direita, linha de cima). */}
           <div className="md:col-start-2 md:row-start-1">
-            {!loadError && !data && (
+            {!data && !loadError && (
               <div className="mb-4 flex gap-5 border-b border-neutral-200 dark:border-neutral-800 animate-pulse">
                 <div className="mb-3 h-5 w-28 bg-neutral-100 dark:bg-neutral-800" />
                 <div className="mb-3 h-5 w-24 bg-neutral-100 dark:bg-neutral-800" />
               </div>
             )}
-            {!loadError && data && sections.length > 0 && (
+            {data && sections.length > 0 && (
               // Celular: o selo de parceria fica na linha de cima, para não cobrir as abas; desktop: na mesma linha, à direita
               <div className="mb-4 flex flex-col-reverse items-start gap-2 border-b border-neutral-200 dark:border-neutral-800 md:flex-row md:items-center md:justify-between md:gap-4">
                 <div className="flex max-w-full gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -406,14 +454,14 @@ function SimulationsPage() {
                     <button
                       key={t.key}
                       type="button"
-                      onClick={() => setTab(t.key)}
+                      onClick={() => openTab(t.key)}
                       className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors ${
                         currentTab === t.key ? "border-[#2246A7] font-semibold text-neutral-900 dark:text-neutral-100" : "border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
                       }`}
                     >
                       <span>{t.label}</span>
                       <Badge variant={currentTab === t.key ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
-                        {(tabCounts[t.key] ?? 0).toLocaleString("pt-BR")}
+                        {totalOf(data.counts, selectedSection.products, t.key).toLocaleString("pt-BR")}
                       </Badge>
                     </button>
                   ))}
@@ -434,56 +482,68 @@ function SimulationsPage() {
           </div>
 
           <div className="min-w-0 md:col-start-2 md:row-start-2">
-            {loadError ? (
+            {loadError && !data ? (
           <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">{loadError}</p>
-        ) : !data ? (
+        ) : data && sections.length === 0 ? (
+          <div className="bg-neutral-50 dark:bg-neutral-900 p-12 text-center border border-neutral-200 dark:border-neutral-700 my-12">
+            <p className="text-neutral-500 dark:text-neutral-400 text-sm">Você ainda não tem simulações.</p>
+          </div>
+        ) : loadError && !appending ? (
+          pageError
+        ) : showSkeleton ? (
           <>
-            {/* Cards fantasma */}
+            {/* Cards fantasma, do produto da seção aberta (ao abrir, o da URL) */}
             <div className="grid grid-cols-1 gap-4">
               {(() => {
-                const SkeletonCard = (search.produto && SIMULATION_CARD_SKELETONS[Number(search.produto)]) || ImoveisSimulationCardSkeleton;
+                const SkeletonCard = SIMULATION_CARD_SKELETONS[selectedSection?.products[0] ?? urlProduct] ?? ImoveisSimulationCardSkeleton;
                 return [0, 1, 2, 3].map((i) => <SkeletonCard key={i} />);
               })()}
             </div>
           </>
-        ) : sections.length === 0 ? (
-          <div className="bg-neutral-50 dark:bg-neutral-900 p-12 text-center border border-neutral-200 dark:border-neutral-700 my-12">
-            <p className="text-neutral-500 dark:text-neutral-400 text-sm">Você ainda não tem simulações.</p>
-          </div>
         ) : (
           <>
-            {!data.offers_refreshed && (
+            {offersOutdated && (
               <p className="mb-3 text-[11px] text-neutral-500 dark:text-neutral-400">Não foi possível conferir os lotes agora; os dados são da última consulta.</p>
             )}
 
             <div className="grid grid-cols-1 gap-4">
-              {group === "insurance" ? sectionRedirects.map(renderRedirect) : pagedSimulations.map(renderSimulation)}
+              {items.simulations.map(renderSimulation)}
+              {items.redirects.map(renderRedirect)}
             </div>
 
-            {/* Paginação no desktop (mesmo padrão das ofertas); no celular mostra tudo. */}
-            {group !== "insurance" && totalPages > 1 && (
-              <div className="hidden md:flex items-center justify-center gap-3 py-8 mt-2">
-                <button
-                  type="button"
-                  disabled={page === 1}
-                  onClick={() => setPage((p) => Math.max(p - 1, 1))}
-                  className="group flex items-center gap-1 rounded-none border border-neutral-200 bg-white px-3 py-1.5 text-xs text-neutral-900 transition-colors hover:border-[#2246A7] hover:bg-[#2246A7] hover:text-white disabled:border-neutral-100 disabled:bg-white disabled:text-neutral-300 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:disabled:border-neutral-800 dark:disabled:bg-neutral-900 dark:disabled:text-neutral-700"
-                >
-                  <span className="inline-block transition-transform duration-300 group-hover:-translate-x-1">←</span> Anterior
-                </button>
-                <span className="px-2 text-xs tabular-nums text-neutral-500 dark:text-neutral-400">Página {page} de {totalPages}</span>
-                <button
-                  type="button"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => Math.min(p + 1, totalPages))}
-                  className="group flex items-center gap-1 rounded-none border border-neutral-200 bg-white px-3 py-1.5 text-xs text-neutral-900 transition-colors hover:border-[#2246A7] hover:bg-[#2246A7] hover:text-white disabled:border-neutral-100 disabled:bg-white disabled:text-neutral-300 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:disabled:border-neutral-800 dark:disabled:bg-neutral-900 dark:disabled:text-neutral-700"
-                >
-                  Próxima <span className="inline-block transition-transform duration-300 group-hover:translate-x-1">→</span>
-                </button>
-              </div>
+            {/* Paginação no desktop e fim da lista no celular (mesmo padrão das ofertas). */}
+            {totalPages > 1 && (
+              <>
+                <div className="hidden md:flex items-center justify-center gap-3 py-8 mt-2">
+                  <button
+                    type="button"
+                    disabled={loadedPage === 1}
+                    onClick={() => openPage(Math.max(loadedPage - 1, 1))}
+                    className="group flex items-center gap-1 rounded-none border border-neutral-200 bg-white px-3 py-1.5 text-xs text-neutral-900 transition-colors hover:border-[#2246A7] hover:bg-[#2246A7] hover:text-white disabled:border-neutral-100 disabled:bg-white disabled:text-neutral-300 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:disabled:border-neutral-800 dark:disabled:bg-neutral-900 dark:disabled:text-neutral-700"
+                  >
+                    <span className="inline-block transition-transform duration-300 group-hover:-translate-x-1">←</span> Anterior
+                  </button>
+                  <span className="px-2 text-xs tabular-nums text-neutral-500 dark:text-neutral-400">Página {loadedPage} de {totalPages}</span>
+                  <button
+                    type="button"
+                    disabled={loadedPage >= totalPages}
+                    onClick={() => openPage(Math.min(loadedPage + 1, totalPages))}
+                    className="group flex items-center gap-1 rounded-none border border-neutral-200 bg-white px-3 py-1.5 text-xs text-neutral-900 transition-colors hover:border-[#2246A7] hover:bg-[#2246A7] hover:text-white disabled:border-neutral-100 disabled:bg-white disabled:text-neutral-300 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:disabled:border-neutral-800 dark:disabled:bg-neutral-900 dark:disabled:text-neutral-700"
+                  >
+                    Próxima <span className="inline-block transition-transform duration-300 group-hover:translate-x-1">→</span>
+                  </button>
+                </div>
+                <div className="md:hidden py-8 text-center">
+                  {loading && <span className="text-xs text-neutral-500 dark:text-neutral-400">Carregando mais simulações...</span>}
+                  {!loading && !loadError && loadedPage >= totalPages && (
+                    <span className="text-xs text-neutral-400 dark:text-neutral-500">Você viu todas as simulações.</span>
+                  )}
+                </div>
+              </>
             )}
+            {pageError}
 
-            {(group === "insurance" ? sectionRedirects.length : visibleSimulations.length) === 0 && (
+            {data.total === 0 && (
               <p className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">Nenhuma simulação nesta aba.</p>
             )}
           </>

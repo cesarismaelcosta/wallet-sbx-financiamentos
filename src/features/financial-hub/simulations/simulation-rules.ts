@@ -4,16 +4,21 @@
  *
  * Funções puras (sem tela e sem rede), usadas pela rota, pelos cards e pela home, e conferidas em
  * `src/test/simulacoes-cliente.test.ts`:
- * - grupo de cada produto pelo `product_id` (AGENTS.md §5: roteamento por product_id);
- * - abas: Financiamento e Cartão = Publicadas (lote `offer_available` true ou null) · Expiradas (pede nova
- *   simulação) · Encerradas (false);
- *   Crédito = Em andamento · Expirados; Seguro = uma lista só;
+ * - grupo de cada produto pelo `product_id` (AGENTS.md §5: roteamento por product_id) e as abas de cada grupo;
  * - Expirado: passou `rules.simulation_validity_days` dias desde a simulação;
  * - Cartão: simulação feita antes de `rules.payment_fees_valid_from` não mostra parcelas e pede "Simular novamente";
  * - aviso de valor: só quando `offer_current_value` difere do valor simulado;
- * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
+ * - contas sobre as quantidades que o banco devolve (`SimulationCount`): total da seção, de cada aba e vigentes.
+ *
+ * Em que aba cada simulação fica e quais são as vigentes quem decide é o banco (RPC `get_customer_simulations`):
+ * - Financiamento e Cartão = Publicadas (lote `offer_available` true ou null) · Expiradas (pede nova simulação) ·
+ *   Encerradas (false, mesmo que já tenha expirado); Crédito = Em andamento · Expirados; Seguro = uma lista só;
+ * - vigentes: Publicadas dentro da validade, Em andamento, e idas ao parceiro dentro da validade.
+ * `isExpired` e `isFeeTableOutdated` são as mesmas contas da RPC, para o aviso do card: mudou lá, muda aqui.
  *
  * Histórico:
+ * - 27/12/2026: a aba de cada simulação e as vigentes passaram para a RPC; saíram `tabOf`, `needsNewSimulation`,
+ *   `isCurrentSimulation`, `isCurrentRedirect` e `productsWithTotals`; entraram `SimulationCount`, `totalOf` e `firstTabWithItems`.
  * - 27/12/2026: vigência das tarifas do cartão (`payment_fees_valid_from`, `isFeeTableOutdated`) no lugar da dos fatores.
  * - 27/12/2026: saiu `cardFeePercent`: a tarifa do cartão vem gravada, a tela não calcula mais.
  * - 27/12/2026: `installment_options[].fee_percent` (tarifa gravada pela financial-gateway).
@@ -72,13 +77,12 @@ export interface SimulationRules {
   default_installments?: number | null;
 }
 
-/** Resumo de uma simulação ou ida ao parceiro (modo light): só o que serve para contar as vigentes. */
-export interface SimulationSummary {
-  id: string;
-  created_at: string;
-  product_id: number;
-  offer?: { offer_available: boolean | null } | null;
-  rules: SimulationRules | null;
+/** Quantidade de um produto em uma aba, contada no banco. `current`: as vigentes. */
+export interface SimulationCount {
+  product_id: number | null;
+  tab: SimulationTab;
+  total: number;
+  current: number;
 }
 
 /** Uma simulação do cliente. */
@@ -284,92 +288,30 @@ export function isFeeTableOutdated(
   return created < start;
 }
 
-/** Aba da simulação dentro do grupo do produto. */
-export function tabOf(simulation: SimulationSummary, now: Date = new Date()): SimulationTab {
-  const group = groupOf(simulation.product_id);
-  if (group === "credit") {
-    return isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now)
-      ? "expired"
-      : "active";
-  }
-  if (group === "insurance") return "all";
-  // Encerrada (lote fora de negócio) tem prioridade; depois expirada (pede nova simulação); senão publicada.
-  if (simulation.offer?.offer_available === false) return "closed";
-  if (needsNewSimulation(simulation, now)) return "expired";
-  return "published";
-}
-
-/** A simulação pede "Simular novamente": expirou (financiamento) ou as tarifas mudaram (cartão). */
-export function needsNewSimulation(
-  simulation: SimulationSummary,
-  now: Date = new Date(),
-): boolean {
-  const group = groupOf(simulation.product_id);
-  if (group === "card")
-    return isFeeTableOutdated(
-      simulation.created_at,
-      simulation.rules?.payment_fees_valid_from,
-    );
-  if (group === "financing")
-    return isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
-  return false;
-}
-
 /** O valor do lote mudou desde a simulação (aviso do card). */
 export function offerValueChanged(offer: CustomerOffer | null | undefined): boolean {
   if (!offer || offer.offer_current_value == null || offer.offer_value == null) return false;
   return Number(offer.offer_current_value) !== Number(offer.offer_value);
 }
 
-/** A simulação conta como vigente no box azul da home. */
-export function isCurrentSimulation(
-  simulation: SimulationSummary,
-  now: Date = new Date(),
-): boolean {
-  const tab = tabOf(simulation, now);
-  if (tab === "active") return true;
-  if (tab === "published")
-    return !isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
-  return false;
+/** Quantidade dos produtos informados, em uma aba ou em todas. */
+export function totalOf(counts: SimulationCount[], products: number[], tab?: SimulationTab): number {
+  return counts
+    .filter((c) => c.product_id !== null && products.includes(c.product_id) && (!tab || c.tab === tab))
+    .reduce((sum, c) => sum + c.total, 0);
 }
 
-/** A ida ao parceiro (seguro) ainda está dentro da validade. */
-export function isCurrentRedirect(redirect: SimulationSummary, now: Date = new Date()): boolean {
-  return !isExpired(redirect.created_at, redirect.rules?.simulation_validity_days, now);
+/** Aba em que a seção abre: a primeira com simulação; com tudo vazio, a primeira do grupo. */
+export function firstTabWithItems(counts: SimulationCount[], products: number[]): SimulationTab {
+  const tabs = TABS_BY_GROUP[groupOf(products[0])];
+  return (tabs.find((t) => totalOf(counts, products, t.key) > 0) ?? tabs[0]).key;
 }
 
 /** Quantidade de simulações vigentes por produto (botão "Minhas simulações" da home). */
-export function currentCountsByProduct(
-  simulations: SimulationSummary[],
-  redirects: SimulationSummary[],
-  now: Date = new Date(),
-): Record<number, number> {
-  const counts: Record<number, number> = {};
-  for (const simulation of simulations) {
-    if (isCurrentSimulation(simulation, now))
-      counts[simulation.product_id] = (counts[simulation.product_id] ?? 0) + 1;
+export function currentCountsByProduct(counts: SimulationCount[]): Record<number, number> {
+  const current: Record<number, number> = {};
+  for (const c of counts) {
+    if (c.product_id !== null && c.current > 0) current[c.product_id] = (current[c.product_id] ?? 0) + c.current;
   }
-  for (const redirect of redirects) {
-    if (isCurrentRedirect(redirect, now))
-      counts[redirect.product_id] = (counts[redirect.product_id] ?? 0) + 1;
-  }
-  return counts;
-}
-
-/** Produtos que o cliente tem (simulação ou ida ao parceiro), com o total de cada um, na ordem do primeiro uso. */
-export function productsWithTotals(
-  simulations: CustomerSimulation[],
-  redirects: PartnerRedirect[],
-): { productId: number; name: string; total: number }[] {
-  const map = new Map<number, { productId: number; name: string; total: number }>();
-  for (const item of [...simulations, ...redirects]) {
-    const entry = map.get(item.product_id) ?? {
-      productId: item.product_id,
-      name: item.product_name ?? `Produto ${item.product_id}`,
-      total: 0,
-    };
-    entry.total += 1;
-    map.set(item.product_id, entry);
-  }
-  return [...map.values()].sort((a, b) => a.productId - b.productId);
+  return current;
 }

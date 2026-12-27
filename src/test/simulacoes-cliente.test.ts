@@ -3,11 +3,12 @@
  * @fileoverview Testes das regras da tela Simulações do cliente e do botão "Minhas simulações" da home
  * @path src/test/simulacoes-cliente.test.ts
  *
- * Cobre `src/features/financial-hub/simulations/simulation-rules.ts`: grupo e abas de cada produto, validade
- * (Expirado), vigência das tarifas do cartão, aviso de valor alterado, contagem de vigentes por produto e a lista
- * de produtos do carrossel. Datas fixas; não abre tela nem chama a rede.
+ * Cobre `src/features/financial-hub/simulations/simulation-rules.ts`: grupo de cada produto, validade (Expirado),
+ * vigência das tarifas do cartão, aviso de valor alterado e as contas sobre as quantidades que o banco devolve (seção,
+ * aba e vigentes da home). A aba de cada simulação é decidida na RPC. Datas fixas; não abre tela nem chama a rede.
  *
  * Histórico:
+ * - 27/12/2026: as abas passaram para a RPC; testes de `totalOf`, `firstTabWithItems` e `currentCountsByProduct`.
  * - 27/12/2026: a tarifa do cartão passou para `cartao-e-limites.test.ts` (quem calcula é a financial-gateway).
  * - 27/12/2026: parcela padrão e tarifa do cartão; banco que aprovou em imóveis.
  * - 27/12/2026: rótulo de todos os status e painel "Ver detalhes" (`savedDetailOf`); telas do cliente sem acesso ao banco.
@@ -22,18 +23,16 @@ import {
   approvedBankIndex,
   currentCountsByProduct,
   defaultInstallment,
+  firstTabWithItems,
   financingStatusLabel,
   groupOf,
   isExpired,
   isFeeTableOutdated,
-  needsNewSimulation,
   offerValueChanged,
-  productsWithTotals,
-  tabOf,
+  totalOf,
   type CustomerBank,
   type CustomerOffer,
-  type CustomerSimulation,
-  type PartnerRedirect,
+  type SimulationCount,
 } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** "Agora" fixo dos testes. */
@@ -55,38 +54,15 @@ function offer(overrides: Partial<CustomerOffer> = {}): CustomerOffer {
   };
 }
 
-/** Simulação de teste: produto, data e regras da rota. */
-function simulation(productId: number, createdAt: string, overrides: Partial<CustomerSimulation> = {}): CustomerSimulation {
-  return {
-    id: `${productId}-${createdAt}`,
-    created_at: createdAt,
-    product_id: productId,
-    product_name: `Produto ${productId}`,
-    partner_id: 1,
-    partner_name: "Parceiro",
-    status_id: 12,
-    status_name: "Pré-aprovado",
-    financial_institution: null,
-    requested_value: null,
-    financed_amount: null,
-    down_payment_amount: null,
-    down_payment_percentage: null,
-    installments: 12,
-    installment_value: 1000,
-    last_installment_value: null,
-    cet_rate: null,
-    amortization_type: null,
-    whatsapp: null,
-    offer: productId === 6 || productId === 7 ? null : offer(),
-    rules: { simulation_validity_days: 30, payment_fees_valid_from: productId === 8 ? "2026-11-01" : null },
-    ...overrides,
-  };
-}
-
-/** Ida ao parceiro (seguro) de teste. */
-function redirect(createdAt: string): PartnerRedirect {
-  return { id: createdAt, created_at: createdAt, product_id: 9, product_name: "Seguro Auto", partner_id: 2, partner_name: "MeResolve", page_url: "/seguros/auto", rules: { simulation_validity_days: 30 } };
-}
+/** Quantidades de teste, como a RPC devolve: Veículos em dois produtos, crédito só expirado, seguro e um sem produto. */
+const COUNTS: SimulationCount[] = [
+  { product_id: 2, tab: "published", total: 3, current: 2 },
+  { product_id: 2, tab: "closed", total: 5, current: 0 },
+  { product_id: 5, tab: "published", total: 1, current: 1 },
+  { product_id: 6, tab: "expired", total: 4, current: 0 },
+  { product_id: 9, tab: "all", total: 2, current: 1 },
+  { product_id: null, tab: "published", total: 7, current: 7 },
+];
 
 describe("simulações do cliente: grupos e abas", () => {
   it("separa financiamento, cartão, crédito e seguro pelo produto", () => {
@@ -96,19 +72,18 @@ describe("simulações do cliente: grupos e abas", () => {
     expect([9, 10].map(groupOf)).toEqual(["insurance", "insurance"]);
   });
 
-  it("lote aberto ou ainda não conferido vai para Publicadas; fora de negócio, para Encerradas", () => {
-    expect(tabOf(simulation(2, "2026-12-20T00:00:00Z"), NOW)).toBe("published");
-    expect(tabOf(simulation(2, "2026-12-20T00:00:00Z", { offer: offer({ offer_available: null }) }), NOW)).toBe("published");
-    expect(tabOf(simulation(2, "2026-12-20T00:00:00Z", { offer: offer({ offer_available: false }) }), NOW)).toBe("closed");
+  it("soma a seção inteira ou uma aba, com todos os produtos dela", () => {
+    expect(totalOf(COUNTS, [2, 3, 4, 5])).toBe(9);
+    expect(totalOf(COUNTS, [2, 3, 4, 5], "published")).toBe(4);
+    expect(totalOf(COUNTS, [2, 3, 4, 5], "expired")).toBe(0);
+    expect(totalOf(COUNTS, [1])).toBe(0);
   });
 
-  it("lote vendido antes da validade vai direto para Encerradas", () => {
-    expect(tabOf(simulation(1, "2026-12-25T00:00:00Z", { offer: offer({ offer_available: false }) }), NOW)).toBe("closed");
-  });
-
-  it("crédito fica Em andamento até a validade e Expirado depois", () => {
-    expect(tabOf(simulation(6, "2026-12-01T00:00:00Z"), NOW)).toBe("active");
-    expect(tabOf(simulation(7, "2026-11-20T00:00:00Z"), NOW)).toBe("expired");
+  it("a seção abre na primeira aba com simulação; vazia, na primeira do grupo", () => {
+    expect(firstTabWithItems(COUNTS, [2, 3, 4, 5])).toBe("published");
+    expect(firstTabWithItems(COUNTS, [6, 7])).toBe("expired");
+    expect(firstTabWithItems(COUNTS, [9, 10])).toBe("all");
+    expect(firstTabWithItems([], [6, 7])).toBe("active");
   });
 });
 
@@ -125,12 +100,6 @@ describe("simulações do cliente: validade e vigência", () => {
   it("cartão simulado antes da vigência das tarifas pede nova simulação; depois, não", () => {
     expect(isFeeTableOutdated("2026-10-31T23:00:00Z", "2026-11-01")).toBe(true);
     expect(isFeeTableOutdated("2026-11-02T10:00:00Z", "2026-11-01")).toBe(false);
-    expect(needsNewSimulation(simulation(8, "2026-10-15T00:00:00Z"), NOW)).toBe(true);
-  });
-
-  it("financiamento publicado e expirado pede nova simulação", () => {
-    expect(needsNewSimulation(simulation(2, "2026-11-01T00:00:00Z"), NOW)).toBe(true);
-    expect(needsNewSimulation(simulation(2, "2026-12-20T00:00:00Z"), NOW)).toBe(false);
   });
 });
 
@@ -142,25 +111,10 @@ describe("simulações do cliente: aviso de valor alterado", () => {
   });
 });
 
-describe("simulações do cliente: box azul da home e carrossel", () => {
-  it("conta só as vigentes: publicadas sem expirar, crédito em andamento e idas ao parceiro na validade", () => {
-    const counts = currentCountsByProduct(
-      [
-        simulation(2, "2026-12-20T00:00:00Z"),
-        simulation(2, "2026-11-01T00:00:00Z"), // expirada
-        simulation(2, "2026-12-21T00:00:00Z", { offer: offer({ offer_available: false }) }), // encerrada
-        simulation(6, "2026-12-10T00:00:00Z"),
-        simulation(6, "2026-10-10T00:00:00Z"), // expirada
-      ],
-      [redirect("2026-12-24T00:00:00Z"), redirect("2026-10-01T00:00:00Z")],
-      NOW,
-    );
-    expect(counts).toEqual({ 2: 1, 6: 1, 9: 1 });
-  });
-
-  it("o carrossel mostra só os produtos que o cliente tem, com o total de cada um", () => {
-    const products = productsWithTotals([simulation(8, "2026-12-20T00:00:00Z"), simulation(1, "2026-12-20T00:00:00Z"), simulation(8, "2026-12-21T00:00:00Z")], [redirect("2026-12-24T00:00:00Z")]);
-    expect(products.map((p) => [p.productId, p.total])).toEqual([[1, 1], [8, 2], [9, 1]]);
+describe("simulações do cliente: botão da home", () => {
+  it("soma só as vigentes de cada produto; sem vigente ou sem produto, fica fora", () => {
+    expect(currentCountsByProduct(COUNTS)).toEqual({ 2: 2, 5: 1, 9: 1 });
+    expect(currentCountsByProduct([])).toEqual({});
   });
 });
 

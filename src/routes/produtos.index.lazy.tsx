@@ -70,6 +70,8 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 27/12/2026: o botão "Minhas simulações" recebe só as quantidades (`fetchSimulationCounts`); comentário nos tipos e nas
+ *   funções que não tinham.
  * - 27/12/2026: a contagem do botão "Minhas simulações" usa o mesmo resumo do menu do avatar, numa chamada só.
  * - 26/12/2026: caixas de Veículos e Conta mais largas (cabe o 3º botão); pílula do botão Minhas simulações vira azul degradê no hover.
  * - 26/12/2026: rótulos dos botões dos produtos sem a palavra "Ver" (ex.: "Carros financiados").
@@ -100,7 +102,7 @@ import { USE_COOKIE } from "@/services/session";
 import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { appPath, SUPERBID_SIGNIN_URL } from "@/config/routes";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
-import { fetchSimulationsSummary } from "@/services/simulation";
+import { fetchSimulationCounts } from "@/services/simulation";
 import { currentCountsByProduct } from "@/features/financial-hub/simulations/simulation-rules";
 import { UserDataContext } from "@/routes/produtos.lazy";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -116,6 +118,7 @@ export const Route = createLazyFileRoute("/produtos/")({
 // ============================================================================
 // 🗺️ [CONFIGURAÇÕES DE FLUXOS E JORNADAS]
 // ============================================================================
+/** Botão que abre a vitrine do produto (`route`) com a lista de ofertas de `flowKey`. */
 type ShowcaseConfig = {
   isDirect: false;
   route: string;
@@ -123,6 +126,7 @@ type ShowcaseConfig = {
   productId?: never;
 };
 
+/** Botão que vai direto para a jornada do produto (`productId`), sem lista de ofertas. */
 type DirectConfig = {
   isDirect: true;
   productId: string;
@@ -130,6 +134,7 @@ type DirectConfig = {
   flowKey?: never;
 };
 
+/** Destino de um botão da home. */
 type FlowConfig = ShowcaseConfig | DirectConfig;
 
 // 🖼️ [PERFORMANCE 29/09]: as imagens de produto eram os originais de ~2144x1984
@@ -173,6 +178,7 @@ const flowsConfig: Record<string, FlowConfig> = {
   seguroAuto: { isDirect: true, productId: "9" },
 };
 
+/** Link do cabeçalho para uma seção da home; `ativo` diz se ele aparece. */
 type AppJourney = HeaderLink & { ativo: boolean };
 
 // Cache em memória (por aba) da resposta de orchestrator-configs?mode=home.
@@ -285,6 +291,7 @@ export function ProdutosHome() {
   // Clicar no sol/lua aqui muda a página inteira, não só as imagens.
   const { theme, setTheme, resolvedTheme } = useTheme();
   const nightMode = resolvedTheme === "dark";
+  /** Troca o tema do site: recebe o valor novo ou uma função que o calcula a partir do atual. */
   const setNightMode = (updater: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof updater === "function" ? updater(nightMode) : updater;
     setTheme(next ? "dark" : "light");
@@ -329,6 +336,7 @@ export function ProdutosHome() {
   useEffect(() => {
     if (!preview) return;
     if (new URLSearchParams(window.location.search).get(SECTION_PARAM)) return;
+    /** Segura a rolagem no fim da seção Cartão enquanto a prévia está na tela. */
     const onScroll = () => {
       const cartao = document.getElementById("cartao");
       if (!cartao) return;
@@ -353,6 +361,7 @@ export function ProdutosHome() {
     setLoginLoading(false);
     setActiveKey(null);
 
+    /** Página que voltou da memória do navegador (botão Voltar): libera os botões que tinham ficado carregando. */
     const handlePageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         setLoading(false);
@@ -367,6 +376,7 @@ export function ProdutosHome() {
 
   // Telemetria de scroll para comportamentos visuais de header se necessário
   useEffect(() => {
+    /** Marca se a página já saiu do topo. */
     const handleScroll = () => setIsScrolled(window.scrollY > 20);
     window.addEventListener("scroll", handleScroll);
     return () => window.removeEventListener("scroll", handleScroll);
@@ -636,8 +646,8 @@ export function ProdutosHome() {
       return;
     }
     let alive = true;
-    fetchSimulationsSummary(simulationsLogin)
-      .then((result) => alive && setSimulationCounts(currentCountsByProduct(result.simulations, result.partner_redirects)))
+    fetchSimulationCounts(simulationsLogin)
+      .then((counts) => alive && setSimulationCounts(currentCountsByProduct(counts)))
       .catch(() => {
         // Sem a contagem, o botão não aparece
       });

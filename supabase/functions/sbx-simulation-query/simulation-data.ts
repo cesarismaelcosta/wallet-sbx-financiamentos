@@ -1,11 +1,12 @@
 /**
- * @fileoverview Formato das respostas da `sbx-simulation-query`: resumo (modo light) e detalhe (modo detail)
+ * @fileoverview Leitura dos parâmetros da `sbx-simulation-query` (seções, aba, página e id) e formato do detalhe
  * @path supabase/functions/sbx-simulation-query/simulation-data.ts
  *
  * Funções puras, sem banco e sem rede, usadas por `sbx-simulation-query/index.ts` e conferidas em
  * `src/test/consulta-simulacoes.test.ts`.
  *
  * Histórico:
+ * - 27/12/2026: parâmetros da página (`sections`, `tab`, `page`); saiu o `toSummary`: o resumo agora é só a contagem do banco.
  * - 27/12/2026: resumo com a vigência das tarifas do cartão (`payment_fees_valid_from`), no lugar da dos fatores.
  * - 27/12/2026: criação.
  */
@@ -18,29 +19,47 @@ export function parseSimulationId(value: string | null): string | null {
   return value && UUID.test(value) ? value.toLowerCase() : null;
 }
 
-/** Item (simulação ou ida ao parceiro) como a RPC devolve. */
+/** Quantidade de um produto em uma aba, como a RPC devolve. `current`: as vigentes. */
+export interface ProductTabCount {
+  product_id: number | null;
+  tab: string;
+  total: number;
+  current: number;
+}
+
+/** Abas da tela, com os mesmos nomes da RPC `get_customer_simulations`. */
+const TABS = ["published", "active", "expired", "closed", "all"];
+
+/** `tab` da query string: uma aba conhecida; qualquer outra coisa → null (abre na primeira com simulação). */
+export function parseTab(value: string | null): string | null {
+  return value && TABS.includes(value) ? value : null;
+}
+
+/** `page` da query string: inteiro de 1 a 9999; qualquer outra coisa → 1. */
+export function parsePage(value: string | null): number {
+  return value && /^[1-9]\d{0,3}$/.test(value) ? Number(value) : 1;
+}
+
+/**
+ * `sections` da query string (`8;2,3,4,5;1`) → produtos de cada seção, na ordem. Vazio, longo demais ou fora do
+ * formato → null.
+ */
+export function parseSections(value: string | null): number[][] | null {
+  if (!value || value.length > 100 || !/^\d{1,4}([,;]\d{1,4})*$/.test(value)) return null;
+  return value.split(";").map((section) => section.split(",").map(Number));
+}
+
+/** Primeira seção em que o cliente tem simulação ou ida ao parceiro; sem nenhuma, a primeira da lista. */
+export function chooseSection(sections: number[][], counts: ProductTabCount[]): number[] {
+  const owned = new Set(counts.filter((c) => c.total > 0).map((c) => c.product_id));
+  return sections.find((products) => products.some((id) => owned.has(id))) ?? sections[0];
+}
+
+/** Objeto com campos quaisquer, como veio do banco. */
 type Row = Record<string, unknown>;
 
 /** Objeto simples; outra coisa → vazio. */
 const asRow = (value: unknown): Row => (value && typeof value === "object" && !Array.isArray(value) ? (value as Row) : {});
-
-/**
- * Resumo para a home e o menu: só o necessário para contar as vigentes (produto, data, se o lote está aberto e as
- * datas de validade da rota). Valores, bancos, fotos e contatos não saem.
- */
-export function toSummary(item: Row): Row {
-  const rules = asRow(item.rules);
-  return {
-    id: item.id,
-    created_at: item.created_at,
-    product_id: item.product_id,
-    ...(item.offer ? { offer: { offer_available: asRow(item.offer).offer_available ?? null } } : {}),
-    rules: {
-      simulation_validity_days: rules.simulation_validity_days ?? null,
-      payment_fees_valid_from: rules.payment_fees_valid_from ?? null,
-    },
-  };
-}
 
 /** Linha de `simulation_consults` lida para o detalhe. */
 export interface ConsultRow {

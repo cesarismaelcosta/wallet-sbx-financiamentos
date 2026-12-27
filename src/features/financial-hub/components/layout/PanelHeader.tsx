@@ -58,6 +58,7 @@
  * 
  * Histórico:
  * - 27/12/2026: cabeçalho não se desloca mais quando uma lista ou um painel abre (mecânica 11).
+ * - 27/12/2026: o item "Minhas simulações" recebe só as quantidades (`fetchSimulationCounts`).
  * - 27/12/2026: o item "Minhas simulações" usa o mesmo resumo da home (`fetchSimulationsSummary`), numa chamada só.
  * - 26/12/2026: item "Minhas simulações" desabilitado quando o cliente não tem nenhuma simulação (fetchSimulationsQuery light).
  * - 26/12/2026: item "Minhas simulações" no menu do avatar (leva a /produtos/simulacoes com a visita da URL).
@@ -81,7 +82,7 @@ import { HOME_ROUTE, SIGNIN_ROUTE, SUPERBID_SIGNUP_URL } from "@/config/routes";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
-import { fetchSimulationsSummary } from "@/services/simulation";
+import { fetchSimulationCounts } from "@/services/simulation";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
 // =========================================================================
@@ -113,6 +114,7 @@ export interface HeaderLink {
   label: string;
 }
 
+/** Propriedades do cabeçalho. */
 interface PanelHeaderProps {
   showNav?: boolean;
   showAuth?: boolean;
@@ -167,6 +169,7 @@ export function PanelHeader({
   const [isMobileLogoHidden, setIsMobileLogoHidden] = useState(false);
   useEffect(() => {
     let lastY = window.scrollY;
+    /** Decide se a logo some ou volta, pela direção da rolagem. */
     const onScroll = () => {
       const y = window.scrollY;
       if (y <= 64) {
@@ -204,8 +207,8 @@ export function PanelHeader({
   useEffect(() => {
     if (!hubLogin) return; // só para quem está logado
     let alive = true;
-    fetchSimulationsSummary(hubLogin)
-      .then((r) => alive && setHasSimulations(r.simulations.length + r.partner_redirects.length > 0))
+    fetchSimulationCounts(hubLogin)
+      .then((counts) => alive && setHasSimulations(counts.length > 0))
       .catch(() => {
         // Sem o resumo, o item continua habilitado
       });

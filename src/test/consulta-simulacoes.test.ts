@@ -3,13 +3,15 @@
  * @fileoverview Testes da consulta de simulações do cliente: resumo, "Ver detalhes" e regime/índice da FlowCredi
  * @path src/test/consulta-simulacoes.test.ts
  *
- * - `sbx-simulation-query`: resumo sem valores nem contatos; detalhe só com o que foi gravado e pode aparecer; a
+ * - `sbx-simulation-query`: resumo só com as quantidades; uma página por vez, da primeira seção com simulação, com os lotes
+ *   conferidos só ao abrir; parâmetros fora do formato não chegam ao banco; detalhe só com o que foi gravado e pode aparecer; a
  *   simulação de outro cliente e o id inválido respondem 404; nada é gravado nem chama o parceiro no detalhe.
  * - `flowcredi-rate`: catálogo da FlowCredi, pré e pós-fixado, índice, e a mesma regra na tela.
  * - `simulateConditions`: grava regime e índice em cada condição; catálogo fora do ar não derruba a simulação.
  * Banco e serviços externos simulados.
  *
  * Histórico:
+ * - 27/12/2026: páginas (seções, aba, página e `refresh`) e resumo só com as quantidades.
  * - 27/12/2026: CET da FlowCredi (gravação, tela e e-mail) e resposta inteira do parceiro.
  * - 27/12/2026: criação.
  */
@@ -108,35 +110,66 @@ describe("sbx-simulation-query: Ver detalhes", () => {
   });
 });
 
-describe("sbx-simulation-query: resumo e lista", () => {
-  const simulation = {
-    id: ID, created_at: "2026-12-20T00:00:00Z", product_id: 1, financed_amount: 400000, whatsapp: "contato",
-    banks: [{ bank: "Caixa" }], offer: { offer_id: "55", offer_available: true, photos: [{ link: "foto" }] },
-    rules: { simulation_validity_days: 30, outra: 1 },
-  };
+describe("sbx-simulation-query: quantidades e páginas", () => {
+  const counts = [{ product_id: 1, tab: "published", total: 30, current: 30 }, { product_id: 5, tab: "closed", total: 2, current: 0 }];
+  /** Resposta da RPC, com as quantidades, dois lotes a conferir e uma página. */
+  const answer = (extra: Record<string, unknown> = {}) => [{
+    r: { ok: true, counts, pending_offers: ["55", "66"], tab: "published", page: 1, page_size: 24, total: 30, partnership: null, simulations: [{ id: ID }], partner_redirects: [], ...extra },
+  }];
+  /** Parâmetros de cada leitura da RPC: cliente, produtos, aba, página e tamanho. */
+  const reads = () => h.queries.map((q) => q.values);
 
-  it("o resumo leva só o que serve para contar e não consulta a Superbid", async () => {
-    h.answers.push([{ r: { ok: true, simulations: [simulation], partner_redirects: [] } }]);
+  it("o resumo leva só as quantidades, sem simulação nem lote, e não consulta a Superbid", async () => {
+    h.answers.push(answer());
     const res = await call("mode=light");
-    expect(res.data.simulations).toEqual([{
-      id: ID, created_at: "2026-12-20T00:00:00Z", product_id: 1, offer: { offer_available: true },
-      rules: { simulation_validity_days: 30, payment_fees_valid_from: null },
-    }]);
+    expect(res.data).toEqual({ success: true, mode: "light", counts });
+    expect(reads()).toEqual([["cliente-1", null, null, 1, 24]]);
     expect(h.refresh).not.toHaveBeenCalled();
   });
 
-  it("a lista confere só os lotes que ainda podem mudar e lê de novo; na falha, mostra o que está no banco", async () => {
-    const closed = { ...simulation, offer: { offer_id: "66", offer_available: false } };
-    const answer = [{ r: { ok: true, simulations: [simulation, closed], partner_redirects: [] } }];
-    h.answers.push(answer, answer);
+  it("ao abrir: confere os lotes e devolve a primeira seção em que o cliente tem algo", async () => {
+    h.answers.push(answer(), answer());
     h.refresh.mockResolvedValueOnce([]);
-    expect((await call("mode=full")).data.offers_refreshed).toBe(true);
-    expect(h.refresh.mock.calls[0].slice(1)).toEqual(["https://teste", ["55"]]);
-    h.answers.push(answer);
+    const res = await call("mode=full&sections=8;2,3,4,5;1&page=1");
+    expect(h.refresh.mock.calls[0].slice(1)).toEqual(["https://teste", ["55", "66"]]);
+    expect(reads()).toEqual([["cliente-1", null, null, 1, 24], ["cliente-1", "{2,3,4,5}", null, 1, 24]]);
+    expect(res.data).toMatchObject({ offers_refreshed: true, products: [2, 3, 4, 5], page: 1, page_size: 24, total: 30, simulations: [{ id: ID }] });
+    expect(res.data).not.toHaveProperty("pending_offers");
+  });
+
+  it("ao trocar de página ou aba: uma leitura só, sem conferir os lotes", async () => {
+    h.answers.push(answer({ page: 2 }));
+    const res = await call("mode=full&sections=1&tab=published&page=2&refresh=0");
+    expect(reads()).toEqual([["cliente-1", "{1}", "published", 2, 24]]);
+    expect(h.refresh).not.toHaveBeenCalled();
+    expect(res.data).toMatchObject({ offers_refreshed: null, page: 2 });
+  });
+
+  it("Superbid fora do ar: avisa e mostra o que está no banco; sem lote a conferir, nem chama", async () => {
+    h.answers.push(answer(), answer());
     h.refresh.mockResolvedValueOnce(null);
-    const failed = await call("mode=full");
-    expect(failed.data.offers_refreshed).toBe(false);
-    expect(failed.data.simulations).toHaveLength(2);
+    const failed = await call("mode=full&sections=1");
+    expect(failed.data).toMatchObject({ offers_refreshed: false, simulations: [{ id: ID }] });
+    h.answers.push(answer({ pending_offers: [] }), answer());
+    expect((await call("mode=full&sections=1")).data.offers_refreshed).toBe(true);
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("seções fora do formato: 400 sem ler o banco; aba e página inválidas viram a primeira", async () => {
+    for (const bad of ["", "1;", "a", "1,2;x", "1)%20or%201=1", "12345", "1;".repeat(80) + "1"]) {
+      expect(await call(`mode=full&sections=${bad}`)).toEqual({ status: 400, data: { success: false, code: "invalid_sections" } });
+    }
+    expect(h.queries).toHaveLength(0);
+    for (const page of ["0", "-1", "1.5", "x", "99999"]) {
+      h.answers.push(answer());
+      await call(`mode=full&sections=1&refresh=0&tab=outra&page=${page}`);
+    }
+    expect(reads().every((v) => v[2] === null && v[3] === 1)).toBe(true);
+  });
+
+  it("falha do banco: 500 com o código, sem dado", async () => {
+    h.answers.push([{ r: { ok: false, error: "database_error" } }]);
+    expect(await call("mode=light")).toEqual({ status: 500, data: { success: false, code: "database_error" } });
   });
 });
 

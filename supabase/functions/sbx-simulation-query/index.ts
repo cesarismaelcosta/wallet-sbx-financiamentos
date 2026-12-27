@@ -4,15 +4,20 @@
  *
  * Devolve as simulações do cliente da sessão sbX e as idas ao site do parceiro (seguro), com as regras da rota
  * (validade e vigência das tarifas do cartão). Mesma segurança da `sbx-offer-query`: GET, sessão validada pelo
- * wrapper (`withSecurity`, `authMode: session`, cabeçalhos obrigatórios e 10 chamadas por minuto por IP no
+ * wrapper (`withSecurity`, `authMode: session`, cabeçalhos obrigatórios e 60 chamadas por minuto por IP no
  * `registry.ts`). O cliente é sempre o `user_id` do token, nunca um parâmetro do navegador.
  *
  * Modos (query string `mode`):
- * - `full` (padrão, tela Simulações): antes de responder, consulta na Superbid, de uma vez, os lotes das
- *   simulações com `offer_available` true ou null e grava a situação (`_shared/offer-status.ts`). Falha da
- *   Superbid: responde com o que está no banco e `offers_refreshed` = false.
- * - `light` (botão "Minhas simulações" da home e menu do avatar): só o banco, sem consultar a Superbid, e só o
- *   resumo para contar (`toSummary`): sem valores, bancos, fotos nem contatos.
+ * - `full` (padrão, tela Simulações): uma página (24) das simulações de uma seção e a quantidade de cada produto e
+ *   aba. Parâmetros:
+ *   - `sections`: seções da tela, em ordem de preferência; `;` separa as seções e `,` os produtos (`8;2,3,4,5;1`).
+ *     Vale a primeira em que o cliente tem algo. Sem ele, ou fora do formato: 400 `invalid_sections`.
+ *   - `tab` (opcional): sem ela, a primeira aba com simulação. `page` (opcional): 1.
+ *   - `refresh=0`: não confere os lotes (troca de página, aba ou seção). Sem ele, consulta na Superbid, de uma vez,
+ *     todos os lotes do cliente com `offer_available` true ou null e grava a situação (`_shared/offer-status.ts`),
+ *     antes de ler a página. Falha da Superbid: responde com o que está no banco e `offers_refreshed` = false.
+ * - `light` (botão "Minhas simulações" da home e menu do avatar): só o banco, sem consultar a Superbid, e só as
+ *   quantidades (`counts`): nenhuma simulação sai.
  * - `detail` + `simulation_id` ("Ver detalhes" das simulações da FlowCredi): condições e parcelas gravadas em
  *   `simulation_consults`, da última vez que o cliente simulou. Só lê: não simula de novo nem chama o parceiro.
  *   Simulação de outro cliente e simulação que não existe têm a mesma resposta (404 `not_found`).
@@ -24,233 +29,327 @@
  * -------------------------------------------------------------------------
  * [BANCO] get_customer_simulations
  * -------------------------------------------------------------------------
- * CREATE OR REPLACE FUNCTION public.get_customer_simulations(p_entity_id text)
+ * CREATE OR REPLACE FUNCTION public.get_customer_simulations(p_entity_id text, p_products integer[], p_tab text, p_page integer, p_page_size integer)
  *  RETURNS jsonb
  *  LANGUAGE plpgsql
  *  STABLE SECURITY DEFINER
  *  SET search_path TO 'public', 'pg_temp'
  * AS $function$
  * declare
- *   v_simulations jsonb;
- *   v_redirects jsonb;
+ *   -- Abas, na ordem da tela: sem p_tab, abre na primeira que tem alguma simulação
+ *   c_tabs constant text[] := array['published', 'active', 'expired', 'closed', 'all'];
+ *   v_size integer := least(greatest(coalesce(p_page_size, 24), 1), 100);
+ *   v_result jsonb;
  * begin
  *   if nullif(p_entity_id, '') is null then
  *     return jsonb_build_object('ok', false, 'error', 'invalid_entity');
  *   end if;
  *
- *   select coalesce(jsonb_agg(row_data order by created_at desc), '[]'::jsonb)
- *     into v_simulations
- *     from (
- *       select s.created_at,
- *              jsonb_build_object(
- *                'id', s.id,
- *                'created_at', s.created_at,
- *                'product_id', s.product_id,
- *                'product_name', pt.name,
- *                'partner_id', s.partner_id,
- *                'partner_name', p.name,
- *                'status_id', s.status_id,
- *                'status_name', st.name,
- *                'stage_id', s.stage_id,
- *                'financial_institution', case when fi.id is not null
- *                  then jsonb_build_object('id', fi.id, 'name', fi.name, 'logo_url', fi.logo_url) end,
- *                'requested_value', s.requested_value,
- *                'financed_amount', s.financed_amount,
- *                'down_payment_amount', s.down_payment_amount,
- *                'down_payment_percentage', s.down_payment_percentage,
- *                'installments', s.installments,
- *                'installment_value', s.installment_value,
- *                'last_installment_value', s.last_installment_value,
- *                'cet_rate', coalesce(s.cet_rate, main.taxa_mensal),
- *                'taxa_anual', main.taxa_anual,
- *                'regime', main.regime,
- *                'indexador', main.indexador,
- *                'tabela', main.tabela,
- *                'produto', main.produto,
- *                'id_produto', main.id_produto,
- *                'amortization_type', s.amortization_type,
- *                'whatsapp', coalesce(cfg.integration_details->>'urlWhatsApp', cfg.integration_details->>'whatsapp_number'),
- *                'partnership', case
- *                  when nullif(cfg.page_configs->'offer_panel'->'partner'->>'name', '') is not null
- *                  then jsonb_build_object(
- *                    'label', cfg.page_configs->'offer_panel'->'partner'->>'label',
- *                    'name', cfg.page_configs->'offer_panel'->'partner'->>'name'
- *                  ) end,
- *                'has_detail', coalesce(jsonb_array_length(cond.banks), 0) > 0,
- *                'banks', coalesce(cond.banks, '[]'::jsonb),
- *                'bank_responses', coalesce(resp.items, '[]'::jsonb),
- *                'installment_options', coalesce(card.options, '[]'::jsonb),
- *                'offer', case when so.id is not null then jsonb_build_object(
- *                  'offer_id', so.offer_id,
- *                  'offer_description', so.offer_description,
- *                  'offer_detailed_description', so.offer_details->>'offer_detailed_description',
- *                  'category', so.offer_details->>'category',
- *                  'subcategory', so.offer_details->>'subcategory',
- *                  'offer_value', so.offer_value,
- *                  'offer_current_value', so.offer_current_value,
- *                  'offer_available', so.offer_available,
- *                  'offer_checked_at', so.offer_checked_at,
- *                  'event_description', so.event_description,
- *                  'event_end_date', so.event_end_date,
- *                  'offer_type_id', so.offer_details->'offer_type_id',
- *                  'is_shopping', so.offer_details->'is_shopping',
- *                  'lot_number', so.offer_details->'lot_number',
- *                  'price_formatted', so.offer_details->>'price_formatted',
- *                  'system_metric', so.offer_details->>'system_metric',
- *                  'offer_status_sold', so.offer_details->'offer_status_sold',
- *                  'location', so.offer_details->'location',
- *                  'photos', coalesce(so.offer_details->'photos', '[]'::jsonb),
- *                  'event', jsonb_build_object(
- *                    'event_end_date', so.event_end_date,
- *                    'modality_id', so.event_details->'modality_id',
- *                    'modality_desc', so.event_details->>'modality_desc'
- *                  ),
- *                  'seller', jsonb_build_object('trade_name', coalesce(so.trade_name, so.legal_name))
+ *   with simulation_items as (
+ *     select s.id, s.created_at, s.product_id, so.id as offer_row_id, so.offer_id, so.offer_available, cfg.id as config_id, cfg.rules
+ *       from public.simulations s
+ *       left join public.simulation_offers so on so.simulation_id = s.id
+ *       -- Rota: mesma ordem da orchestrator (EVENT > SELLER > PRODUCT > SUBCATEGORY > CATEGORY), só do parceiro
+ *       -- da simulação e do tipo de pessoa do cliente (PF ou PJ; PF+PJ serve para os dois)
+ *       left join lateral (
+ *         select oc.id, oc.rules
+ *           from public.orchestrator_configs oc
+ *          where oc.is_active
+ *            and oc.partner_id = s.partner_id
+ *            and oc.entity_type in ('PF+PJ', case when s.entity_type in ('J', 'PJ') then 'PJ' else 'PF' end)
+ *            and ((oc.config_type = 'EVENT' and oc.lookup_id::text = so.event_id)
+ *              or (oc.config_type = 'SELLER' and oc.lookup_id::text = so.seller_id)
+ *              or (oc.config_type = 'PRODUCT' and oc.lookup_id = s.product_id)
+ *              or (oc.config_type = 'SUBCATEGORY' and oc.lookup_id = so.subcategory_id)
+ *              or (oc.config_type = 'CATEGORY' and oc.lookup_id = so.category_id))
+ *          order by array_position(array['EVENT', 'SELLER', 'PRODUCT', 'SUBCATEGORY', 'CATEGORY'], oc.config_type), oc.id
+ *          limit 1
+ *       ) cfg on true
+ *      where s.entity_id = p_entity_id
+ *   ),
+ *   -- Idas ao site do parceiro (seguro)
+ *   redirect_items as (
+ *     select vu.id, vu.created_at, vu.product_id, oc.id as config_id, oc.rules
+ *       from public.visit_updates vu
+ *       join public.visit_entities ve on ve.visit_id = vu.visit_id
+ *       join public.orchestrator_configs oc
+ *         on oc.is_active and oc.config_type = 'PRODUCT' and oc.lookup_id = vu.product_id
+ *        and oc.partner_id = vu.partner_id
+ *        and split_part(regexp_replace(vu.origin_url, '^https?://[^/]+', ''), '?', 1) = oc.page_url
+ *      where ve.entity_id = p_entity_id
+ *        and vu.action_description = 'REDIRECT_PARTNER_PAGE'
+ *   ),
+ *   -- expired: passou a validade da rota (sem validade, não expira); outdated: cartão simulado antes da vigência das tarifas
+ *   dated as (
+ *     select x.*,
+ *            case when x.rules->>'simulation_validity_days' ~ '^[0-9]{1,6}$' and (x.rules->>'simulation_validity_days')::integer > 0
+ *                 then x.created_at < now() - (x.rules->>'simulation_validity_days')::integer * interval '24 hours'
+ *                 else false end as expired,
+ *            case when x.rules->>'payment_fees_valid_from' ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+ *                 then x.created_at < (x.rules->>'payment_fees_valid_from')::date::timestamp at time zone 'America/Sao_Paulo'
+ *                 else false end as outdated
+ *       from (
+ *         select false as is_redirect, i.id, i.created_at, i.product_id, i.offer_row_id, i.offer_id, i.offer_available, i.config_id, i.rules from simulation_items i
+ *         union all
+ *         select true, i.id, i.created_at, i.product_id, null, null, null, i.config_id, i.rules from redirect_items i
+ *       ) x
+ *   ),
+ *   -- Aba de cada uma, pelo produto: seguro (9, 10); crédito (6, 7); cartão (8) e financiamento (os demais).
+ *   -- Encerrada (lote fora de negócio) vem antes de expirada
+ *   items as materialized (
+ *     select d.*,
+ *            case when d.is_redirect or d.product_id in (9, 10) then 'all'
+ *                 when d.product_id in (6, 7) then case when d.expired then 'expired' else 'active' end
+ *                 when d.offer_available is false then 'closed'
+ *                 when case when d.product_id = 8 then d.outdated else d.expired end then 'expired'
+ *                 else 'published' end as tab
+ *       from dated d
+ *   ),
+ *   -- Quantidade de cada produto e aba. current: as vigentes, a conta do botão da home
+ *   counts as (
+ *     select coalesce(jsonb_agg(jsonb_build_object('product_id', c.product_id, 'tab', c.tab, 'total', c.total, 'current', c.current_total)
+ *                               order by c.product_id, array_position(c_tabs, c.tab)), '[]'::jsonb) as list
+ *       from (
+ *         select i.product_id, i.tab, count(*) as total,
+ *                count(*) filter (where i.tab = 'active' or (not i.expired and (i.tab = 'published' or i.is_redirect))) as current_total
+ *           from items i
+ *          group by i.product_id, i.tab
+ *       ) c
+ *   ),
+ *   chosen as (
+ *     select case when p_tab = any (c_tabs) then p_tab
+ *                 else (select i.tab from items i where i.product_id = any (p_products) order by array_position(c_tabs, i.tab) limit 1) end as tab
+ *   ),
+ *   filtered as (
+ *     select i.* from items i, chosen c where i.product_id = any (p_products) and i.tab = c.tab
+ *   ),
+ *   -- Página pedida; depois da última, fica na última
+ *   pager as (
+ *     select t.total, least(greatest(coalesce(p_page, 1), 1), greatest(ceil(t.total / v_size::numeric)::integer, 1)) as page
+ *       from (select count(*) as total from filtered) t
+ *   ),
+ *   paged as materialized (
+ *     select f.* from filtered f
+ *      order by f.created_at desc, f.id desc, f.offer_row_id
+ *      limit v_size offset (select (g.page - 1) * v_size from pager g)
+ *   ),
+ *   -- Dados do card, só das simulações da página
+ *   simulation_rows as (
+ *     select s.created_at, s.id, i.offer_row_id,
+ *            jsonb_build_object(
+ *              'id', s.id,
+ *              'created_at', s.created_at,
+ *              'product_id', s.product_id,
+ *              'product_name', pt.name,
+ *              'partner_id', s.partner_id,
+ *              'partner_name', p.name,
+ *              'status_id', s.status_id,
+ *              'status_name', st.name,
+ *              'stage_id', s.stage_id,
+ *              'financial_institution', case when fi.id is not null
+ *                then jsonb_build_object('id', fi.id, 'name', fi.name, 'logo_url', fi.logo_url) end,
+ *              'requested_value', s.requested_value,
+ *              'financed_amount', s.financed_amount,
+ *              'down_payment_amount', s.down_payment_amount,
+ *              'down_payment_percentage', s.down_payment_percentage,
+ *              'installments', s.installments,
+ *              'installment_value', s.installment_value,
+ *              'last_installment_value', s.last_installment_value,
+ *              'cet_rate', coalesce(s.cet_rate, main.taxa_mensal),
+ *              'taxa_anual', main.taxa_anual,
+ *              'regime', main.regime,
+ *              'indexador', main.indexador,
+ *              'tabela', main.tabela,
+ *              'produto', main.produto,
+ *              'id_produto', main.id_produto,
+ *              'amortization_type', s.amortization_type,
+ *              'whatsapp', coalesce(cfg.integration_details->>'urlWhatsApp', cfg.integration_details->>'whatsapp_number'),
+ *              'partnership', case
+ *                when nullif(cfg.page_configs->'offer_panel'->'partner'->>'name', '') is not null
+ *                then jsonb_build_object(
+ *                  'label', cfg.page_configs->'offer_panel'->'partner'->>'label',
+ *                  'name', cfg.page_configs->'offer_panel'->'partner'->>'name'
  *                ) end,
- *                'rules', jsonb_build_object(
- *                  'simulation_validity_days', cfg.rules->'simulation_validity_days',
- *                  'payment_fees_valid_from', cfg.rules->'payment_fees_valid_from',
- *                  'default_installments', cfg.rules->'default_installments'
- *                )
- *              ) as row_data
- *         from public.simulations s
- *         left join public.simulation_offers so on so.simulation_id = s.id
- *         left join public.product_types pt on pt.id = s.product_id
- *         left join public.partners p on p.id = s.partner_id
- *         left join public.status_types st on st.id = s.status_id
- *         left join public.financial_institutions fi on fi.id = s.financial_institution_id
- *         -- Rota: mesma ordem da orchestrator (EVENT > SELLER > PRODUCT > SUBCATEGORY > CATEGORY), só do parceiro
- *         -- da simulação e do tipo de pessoa do cliente (PF ou PJ; PF+PJ serve para os dois)
- *         left join lateral (
- *           select oc.rules, oc.integration_details, oc.page_configs
- *             from public.orchestrator_configs oc
- *            where oc.is_active
- *              and oc.partner_id = s.partner_id
- *              and oc.entity_type in ('PF+PJ', case when s.entity_type in ('J', 'PJ') then 'PJ' else 'PF' end)
- *              and ((oc.config_type = 'EVENT' and oc.lookup_id::text = so.event_id)
- *                or (oc.config_type = 'SELLER' and oc.lookup_id::text = so.seller_id)
- *                or (oc.config_type = 'PRODUCT' and oc.lookup_id = s.product_id)
- *                or (oc.config_type = 'SUBCATEGORY' and oc.lookup_id = so.subcategory_id)
- *                or (oc.config_type = 'CATEGORY' and oc.lookup_id = so.category_id))
- *            order by array_position(array['EVENT', 'SELLER', 'PRODUCT', 'SUBCATEGORY', 'CATEGORY'], oc.config_type), oc.id
- *            limit 1
- *         ) cfg on true
- *         -- Condições da última simulação gravada (FlowCredi): uma por banco, a exibida ao cliente (is_selected).
- *         -- Condição com visivel = false nunca aparece.
- *         left join lateral (
- *           select jsonb_agg(c.b order by (c.b->>'is_selected')::boolean desc, (c.b->>'installment_value')::numeric) as banks
- *             from (
- *               select distinct on (sc.simulation_details->>'financial_institution_name')
- *                      jsonb_build_object(
- *                        'consult_id', sc.id,
- *                        'bank', sc.simulation_details->>'financial_institution_name',
- *                        'logo', sc.simulation_details->'details'->>'logoUrl',
- *                        'is_selected', coalesce(sc.is_selected, false),
- *                        'installments', sc.installments,
- *                        'installment_value', sc.installment_value,
- *                        'last_installment_value', sc.last_installment_value,
- *                        'financed_amount', sc.financed_amount,
- *                        'taxa_mensal', nullif(sc.simulation_details->'details'->>'taxaJurosMensal', '')::numeric,
- *                        'taxa_anual', nullif(sc.simulation_details->'details'->>'taxaJurosAnual', '')::numeric,
- *                        'cet', nullif(sc.simulation_details->'details'->>'cet', '')::numeric,
- *                        'regime', sc.simulation_details->'details'->>'interestRegime',
- *                        'indexador', sc.simulation_details->'details'->>'rateIndexer',
- *                        'tabela', sc.simulation_details->'details'->>'tabela',
- *                        'id_produto', sc.simulation_details->'details'->>'idProduto',
- *                        'produto', sc.simulation_details->'details'->>'produto'
- *                      ) as b
- *                 from public.simulation_consults sc
- *                where sc.simulation_id = s.id
- *                  and sc.installment_value is not null
- *                  and sc.simulation_details->>'financial_institution_name' is not null
- *                  and sc.simulation_details ? 'details'
- *                  and sc.simulation_details->'details'->>'visivel' is distinct from 'false'
- *                  and sc.created_at = (select max(c2.created_at) from public.simulation_consults c2
- *                                        where c2.simulation_id = s.id and c2.simulation_details ? 'details')
- *                order by sc.simulation_details->>'financial_institution_name', sc.is_selected desc nulls last,
- *                         sc.installments desc nulls last, nullif(sc.simulation_details->'details'->>'taxaJurosAnual', '')::numeric
- *             ) c
- *         ) cond on true
- *         -- Condição principal: a que ficou em simulations; depois do envio (sem os detalhes), a primeira da lista
- *         left join lateral (
- *           select coalesce(nullif(d->>'taxaJurosMensal', ''), cond.banks->0->>'taxa_mensal')::numeric as taxa_mensal,
- *                  coalesce(nullif(d->>'taxaJurosAnual', ''), cond.banks->0->>'taxa_anual')::numeric as taxa_anual,
- *                  coalesce(d->>'interestRegime', cond.banks->0->>'regime') as regime,
- *                  coalesce(d->>'rateIndexer', cond.banks->0->>'indexador') as indexador,
- *                  coalesce(d->>'tabela', cond.banks->0->>'tabela') as tabela,
- *                  coalesce(d->>'produto', cond.banks->0->>'produto') as produto,
- *                  coalesce(d->>'idProduto', cond.banks->0->>'id_produto') as id_produto
- *             from (select s.simulation_details->'details' as d) x
- *         ) main on true
- *         -- Resposta de cada banco à proposta enviada (webhook da FlowCredi): só nome e status, nunca o motivo
- *         left join lateral (
- *           select jsonb_agg(jsonb_build_object(
- *                    'bank', b->>'bankName',
- *                    'status_id', rt.status_id,
- *                    'status_name', bst.name
- *                  ) order by b->>'bankName') as items
- *             from (
- *               select su.simulation_details->'banks' as banks
- *                 from public.simulation_updates su
- *                where su.simulation_id = s.id
- *                  and jsonb_typeof(su.simulation_details->'banks') = 'array'
- *                order by su.created_at desc
- *                limit 1
- *             ) u
- *             cross join lateral jsonb_array_elements(u.banks) b
- *             left join public.result_partner_types rt on rt.partner_id = s.partner_id and rt.description = b->>'status'
- *             left join public.status_types bst on bst.id = rt.status_id
- *            where nullif(b->>'bankName', '') is not null
- *         ) resp on true
- *         -- Cartão: todas as parcelas gravadas na última simulação (1x, 3x, 6x…), com o valor daquele dia
- *         left join lateral (
- *           select jsonb_agg(jsonb_build_object('installments', sc.installments, 'installment_value', sc.installment_value, 'fee_percent', nullif(sc.simulation_details->>'fee_percent', '')::numeric) order by sc.installments) as options
- *             from public.simulation_consults sc
- *            where s.product_id = 8
- *              and sc.simulation_id = s.id
- *              and sc.installments is not null
- *              and sc.installment_value is not null
- *              and sc.created_at = (select max(c2.created_at) from public.simulation_consults c2 where c2.simulation_id = s.id)
- *         ) card on true
- *        where s.entity_id = p_entity_id
- *     ) t;
+ *              'has_detail', coalesce(jsonb_array_length(cond.banks), 0) > 0,
+ *              'banks', coalesce(cond.banks, '[]'::jsonb),
+ *              'bank_responses', coalesce(resp.items, '[]'::jsonb),
+ *              'installment_options', coalesce(card.options, '[]'::jsonb),
+ *              'offer', case when so.id is not null then jsonb_build_object(
+ *                'offer_id', so.offer_id,
+ *                'offer_description', so.offer_description,
+ *                'offer_detailed_description', so.offer_details->>'offer_detailed_description',
+ *                'category', so.offer_details->>'category',
+ *                'subcategory', so.offer_details->>'subcategory',
+ *                'offer_value', so.offer_value,
+ *                'offer_current_value', so.offer_current_value,
+ *                'offer_available', so.offer_available,
+ *                'offer_checked_at', so.offer_checked_at,
+ *                'event_description', so.event_description,
+ *                'event_end_date', so.event_end_date,
+ *                'offer_type_id', so.offer_details->'offer_type_id',
+ *                'is_shopping', so.offer_details->'is_shopping',
+ *                'lot_number', so.offer_details->'lot_number',
+ *                'price_formatted', so.offer_details->>'price_formatted',
+ *                'system_metric', so.offer_details->>'system_metric',
+ *                'offer_status_sold', so.offer_details->'offer_status_sold',
+ *                'location', so.offer_details->'location',
+ *                'photos', coalesce(so.offer_details->'photos', '[]'::jsonb),
+ *                'event', jsonb_build_object(
+ *                  'event_end_date', so.event_end_date,
+ *                  'modality_id', so.event_details->'modality_id',
+ *                  'modality_desc', so.event_details->>'modality_desc'
+ *                ),
+ *                'seller', jsonb_build_object('trade_name', coalesce(so.trade_name, so.legal_name))
+ *              ) end,
+ *              'rules', jsonb_build_object(
+ *                'simulation_validity_days', cfg.rules->'simulation_validity_days',
+ *                'payment_fees_valid_from', cfg.rules->'payment_fees_valid_from',
+ *                'default_installments', cfg.rules->'default_installments'
+ *              )
+ *            ) as row_data
+ *       from paged i
+ *       join public.simulations s on s.id = i.id
+ *       left join public.simulation_offers so on so.id = i.offer_row_id
+ *       left join public.orchestrator_configs cfg on cfg.id = i.config_id
+ *       left join public.product_types pt on pt.id = s.product_id
+ *       left join public.partners p on p.id = s.partner_id
+ *       left join public.status_types st on st.id = s.status_id
+ *       left join public.financial_institutions fi on fi.id = s.financial_institution_id
+ *       -- Condições da última simulação gravada (FlowCredi): uma por banco, a exibida ao cliente (is_selected).
+ *       -- Condição com visivel = false nunca aparece.
+ *       left join lateral (
+ *         select jsonb_agg(c.b order by (c.b->>'is_selected')::boolean desc, (c.b->>'installment_value')::numeric) as banks
+ *           from (
+ *             select distinct on (sc.simulation_details->>'financial_institution_name')
+ *                    jsonb_build_object(
+ *                      'consult_id', sc.id,
+ *                      'bank', sc.simulation_details->>'financial_institution_name',
+ *                      'logo', sc.simulation_details->'details'->>'logoUrl',
+ *                      'is_selected', coalesce(sc.is_selected, false),
+ *                      'installments', sc.installments,
+ *                      'installment_value', sc.installment_value,
+ *                      'last_installment_value', sc.last_installment_value,
+ *                      'financed_amount', sc.financed_amount,
+ *                      'taxa_mensal', nullif(sc.simulation_details->'details'->>'taxaJurosMensal', '')::numeric,
+ *                      'taxa_anual', nullif(sc.simulation_details->'details'->>'taxaJurosAnual', '')::numeric,
+ *                      'cet', nullif(sc.simulation_details->'details'->>'cet', '')::numeric,
+ *                      'regime', sc.simulation_details->'details'->>'interestRegime',
+ *                      'indexador', sc.simulation_details->'details'->>'rateIndexer',
+ *                      'tabela', sc.simulation_details->'details'->>'tabela',
+ *                      'id_produto', sc.simulation_details->'details'->>'idProduto',
+ *                      'produto', sc.simulation_details->'details'->>'produto'
+ *                    ) as b
+ *               from public.simulation_consults sc
+ *              where sc.simulation_id = s.id
+ *                and sc.installment_value is not null
+ *                and sc.simulation_details->>'financial_institution_name' is not null
+ *                and sc.simulation_details ? 'details'
+ *                and sc.simulation_details->'details'->>'visivel' is distinct from 'false'
+ *                and sc.created_at = (select max(c2.created_at) from public.simulation_consults c2
+ *                                      where c2.simulation_id = s.id and c2.simulation_details ? 'details')
+ *              order by sc.simulation_details->>'financial_institution_name', sc.is_selected desc nulls last,
+ *                       sc.installments desc nulls last, nullif(sc.simulation_details->'details'->>'taxaJurosAnual', '')::numeric
+ *           ) c
+ *       ) cond on true
+ *       -- Condição principal: a que ficou em simulations; depois do envio (sem os detalhes), a primeira da lista
+ *       left join lateral (
+ *         select coalesce(nullif(d->>'taxaJurosMensal', ''), cond.banks->0->>'taxa_mensal')::numeric as taxa_mensal,
+ *                coalesce(nullif(d->>'taxaJurosAnual', ''), cond.banks->0->>'taxa_anual')::numeric as taxa_anual,
+ *                coalesce(d->>'interestRegime', cond.banks->0->>'regime') as regime,
+ *                coalesce(d->>'rateIndexer', cond.banks->0->>'indexador') as indexador,
+ *                coalesce(d->>'tabela', cond.banks->0->>'tabela') as tabela,
+ *                coalesce(d->>'produto', cond.banks->0->>'produto') as produto,
+ *                coalesce(d->>'idProduto', cond.banks->0->>'id_produto') as id_produto
+ *           from (select s.simulation_details->'details' as d) x
+ *       ) main on true
+ *       -- Resposta de cada banco à proposta enviada (webhook da FlowCredi): só nome e status, nunca o motivo
+ *       left join lateral (
+ *         select jsonb_agg(jsonb_build_object(
+ *                  'bank', b->>'bankName',
+ *                  'status_id', rt.status_id,
+ *                  'status_name', bst.name
+ *                ) order by b->>'bankName') as items
+ *           from (
+ *             select su.simulation_details->'banks' as banks
+ *               from public.simulation_updates su
+ *              where su.simulation_id = s.id
+ *                and jsonb_typeof(su.simulation_details->'banks') = 'array'
+ *              order by su.created_at desc
+ *              limit 1
+ *           ) u
+ *           cross join lateral jsonb_array_elements(u.banks) b
+ *           left join public.result_partner_types rt on rt.partner_id = s.partner_id and rt.description = b->>'status'
+ *           left join public.status_types bst on bst.id = rt.status_id
+ *          where nullif(b->>'bankName', '') is not null
+ *       ) resp on true
+ *       -- Cartão: todas as parcelas gravadas na última simulação (1x, 3x, 6x…), com o valor daquele dia
+ *       left join lateral (
+ *         select jsonb_agg(jsonb_build_object('installments', sc.installments, 'installment_value', sc.installment_value, 'fee_percent', nullif(sc.simulation_details->>'fee_percent', '')::numeric) order by sc.installments) as options
+ *           from public.simulation_consults sc
+ *          where s.product_id = 8
+ *            and sc.simulation_id = s.id
+ *            and sc.installments is not null
+ *            and sc.installment_value is not null
+ *            and sc.created_at = (select max(c2.created_at) from public.simulation_consults c2 where c2.simulation_id = s.id)
+ *       ) card on true
+ *      where not i.is_redirect
+ *   ),
+ *   -- Dados do card das idas ao parceiro da página
+ *   redirect_rows as (
+ *     select vu.created_at, vu.id,
+ *            jsonb_build_object(
+ *              'id', vu.id,
+ *              'created_at', vu.created_at,
+ *              'product_id', vu.product_id,
+ *              'product_name', pt.name,
+ *              'partner_id', vu.partner_id,
+ *              'partner_name', p.name,
+ *              'page_url', oc.page_url,
+ *              'rules', jsonb_build_object('simulation_validity_days', oc.rules->'simulation_validity_days')
+ *            ) as row_data
+ *       from paged i
+ *       join public.visit_updates vu on vu.id = i.id
+ *       join public.orchestrator_configs oc on oc.id = i.config_id
+ *       left join public.product_types pt on pt.id = vu.product_id
+ *       left join public.partners p on p.id = vu.partner_id
+ *      where i.is_redirect
+ *   )
+ *   select jsonb_build_object(
+ *            'ok', true,
+ *            'counts', (select list from counts),
+ *            -- Lotes que ainda podem mudar (true ou nulo), de todas as simulações: a sbx-simulation-query confere na Superbid
+ *            'pending_offers', (select coalesce(jsonb_agg(distinct i.offer_id), '[]'::jsonb) from items i
+ *                                where nullif(i.offer_id, '') is not null and i.offer_available is not false),
+ *            'tab', (select tab from chosen),
+ *            'page', (select page from pager),
+ *            'page_size', v_size,
+ *            'total', (select total from pager),
+ *            -- Selo "Parceria com:" dos produtos pedidos: o da simulação mais recente que tem
+ *            'partnership', (
+ *              select jsonb_build_object('label', oc.page_configs->'offer_panel'->'partner'->>'label',
+ *                                        'name', oc.page_configs->'offer_panel'->'partner'->>'name')
+ *                from items i
+ *                join public.orchestrator_configs oc on oc.id = i.config_id
+ *               where not i.is_redirect and i.product_id = any (p_products)
+ *                 and nullif(oc.page_configs->'offer_panel'->'partner'->>'name', '') is not null
+ *               order by i.created_at desc
+ *               limit 1),
+ *            'simulations', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc, r.offer_row_id), '[]'::jsonb) from simulation_rows r),
+ *            'partner_redirects', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc), '[]'::jsonb) from redirect_rows r))
+ *     into v_result;
  *
- *   select coalesce(jsonb_agg(row_data order by created_at desc), '[]'::jsonb)
- *     into v_redirects
- *     from (
- *       select vu.created_at,
- *              jsonb_build_object(
- *                'id', vu.id,
- *                'created_at', vu.created_at,
- *                'product_id', vu.product_id,
- *                'product_name', pt.name,
- *                'partner_id', vu.partner_id,
- *                'partner_name', p.name,
- *                'page_url', oc.page_url,
- *                'rules', jsonb_build_object('simulation_validity_days', oc.rules->'simulation_validity_days')
- *              ) as row_data
- *         from public.visit_updates vu
- *         join public.visit_entities ve on ve.visit_id = vu.visit_id
- *         join public.orchestrator_configs oc
- *           on oc.is_active and oc.config_type = 'PRODUCT' and oc.lookup_id = vu.product_id
- *          and oc.partner_id = vu.partner_id
- *          and split_part(regexp_replace(vu.origin_url, '^https?://[^/]+', ''), '?', 1) = oc.page_url
- *         left join public.product_types pt on pt.id = vu.product_id
- *         left join public.partners p on p.id = vu.partner_id
- *        where ve.entity_id = p_entity_id
- *          and vu.action_description = 'REDIRECT_PARTNER_PAGE'
- *     ) t;
- *
- *   return jsonb_build_object('ok', true, 'simulations', v_simulations, 'partner_redirects', v_redirects);
+ *   return v_result;
  * exception when others then
  *   return jsonb_build_object('ok', false, 'error', 'database_error');
  * end;
  * $function$;
  *
- * revoke execute on function public.get_customer_simulations(text) from public, anon, authenticated, service_role, db_edge_worker;
- * grant execute on function public.get_customer_simulations(text) to db_edge_worker;
+ * revoke execute on function public.get_customer_simulations(text, integer[], text, integer, integer) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_customer_simulations(text, integer[], text, integer, integer) to db_edge_worker;
  *
  * Histórico:
+ * - 27/12/2026: resposta em páginas de 24, com as quantidades por produto e aba contadas no banco; `light` só com as
+ *   quantidades; lotes conferidos só ao abrir a tela.
  * - 27/12/2026: a RPC devolve a vigência das tarifas do cartão (`rules.payment_fees_valid_from`), no lugar da dos fatores.
  * - 27/12/2026: a RPC devolve a tarifa de cada prazo do cartão (`installment_options[].fee_percent`); esta função só repassa.
  * - 27/12/2026: a RPC devolve também a Parcela Padrão da rota (`rules.default_installments`), do carrossel de parcelas do cartão.
@@ -268,29 +367,36 @@ import { sql } from "../_shared/db.ts";
 import { logError } from "../_shared/logger.ts";
 import { OFFER_BASE_URLS } from "../_shared/offer-query.ts";
 import { refreshOfferStatuses } from "../_shared/offer-status.ts";
-import { parseSimulationId, toDetailConsults, toSummary, type ConsultRow } from "./simulation-data.ts";
+import { chooseSection, parsePage, parseSections, parseSimulationId, parseTab, toDetailConsults, type ConsultRow, type ProductTabCount } from "./simulation-data.ts";
 
-/** Lote de uma simulação como a RPC devolve (só o que a função usa). */
-interface CustomerOffer {
-  offer_id?: string | null;
-  offer_available?: boolean | null;
-  offer_current_value?: number | null;
-  offer_checked_at?: string | null;
-}
+/** Simulações por página: o mesmo número da lista de ofertas. */
+const PAGE_SIZE = 24;
 
 /** Resposta da RPC `get_customer_simulations`. */
 interface CustomerSimulations {
   ok: boolean;
   error?: string;
-  simulations?: Array<{ offer?: CustomerOffer | null } & Record<string, unknown>>;
+  counts?: ProductTabCount[];
+  /** Lotes que ainda podem mudar, de todas as simulações. Só para esta função: não vai para o navegador. */
+  pending_offers?: string[];
+  tab?: string | null;
+  page?: number;
+  page_size?: number;
+  total?: number;
+  partnership?: Record<string, unknown> | null;
+  simulations?: Record<string, unknown>[];
   partner_redirects?: Record<string, unknown>[];
 }
 
-/** Lê as simulações do cliente no banco. */
-async function readSimulations(entityId: string): Promise<CustomerSimulations> {
-  const [row] = await sql`select public.get_customer_simulations(${entityId}) as r`;
+/** Lê no banco uma página das simulações do cliente. Sem produtos: só as quantidades e os lotes a conferir. */
+async function readSimulations(entityId: string, products: number[] | null = null, tab: string | null = null, page = 1): Promise<CustomerSimulations> {
+  const list = products ? `{${products.join(",")}}` : null;
+  const [row] = await sql`select public.get_customer_simulations(${entityId}::text, ${list}::integer[], ${tab}::text, ${page}::integer, ${PAGE_SIZE}::integer) as r`;
   return (row?.r ?? { ok: false, error: "database_error" }) as CustomerSimulations;
 }
+
+/** Resposta de falha da RPC. */
+const databaseFailure = (result: CustomerSimulations) => ({ status: 500, data: { success: false, code: result.error ?? "database_error" } });
 
 /**
  * Condições gravadas de uma simulação do cliente (última vez que simulou). `null` = a simulação não existe ou é
@@ -329,37 +435,47 @@ serve(
         return { status: 200, data: { success: true, mode: "detail", simulation_id: simulationId, consults } };
       }
 
-      let result = await readSimulations(entityId);
-      if (!result.ok) {
-        return { status: 500, data: { success: false, code: result.error ?? "database_error" } };
+      if (mode === "light") {
+        const summary = await readSimulations(entityId);
+        if (!summary.ok) return databaseFailure(summary);
+        return { status: 200, data: { success: true, mode, counts: summary.counts ?? [] } };
       }
 
-      let offersRefreshed = false;
-      if (mode === "full") {
-        // Só os lotes que ainda podem mudar (true ou null); depois de false, não consulta de novo
-        const pending = (result.simulations ?? [])
-          .map((simulation) => simulation.offer)
-          .filter((offer): offer is CustomerOffer => Boolean(offer?.offer_id) && offer?.offer_available !== false)
-          .map((offer) => String(offer.offer_id));
-        if (pending.length === 0) {
-          offersRefreshed = true;
-        } else {
-          const saved = await refreshOfferStatuses(sql, OFFER_BASE_URLS[environment], pending);
-          if (saved) {
-            offersRefreshed = true;
-            result = await readSimulations(entityId);
-          }
+      const sections = parseSections(params.get("sections"));
+      if (!sections) return { status: 400, data: { success: false, code: "invalid_sections" } };
+      const refresh = params.get("refresh") !== "0";
+
+      // Trocar de página, aba ou seção já diz a seção e não confere lotes: uma leitura só
+      let products = sections[0];
+      let offersRefreshed: boolean | null = null;
+      if (refresh || sections.length > 1) {
+        const overview = await readSimulations(entityId);
+        if (!overview.ok) return databaseFailure(overview);
+        products = chooseSection(sections, overview.counts ?? []);
+        if (refresh) {
+          // Só os lotes que ainda podem mudar (true ou null); depois de false, não consulta de novo
+          const pending = overview.pending_offers ?? [];
+          offersRefreshed = pending.length === 0 || (await refreshOfferStatuses(sql, OFFER_BASE_URLS[environment], pending)) !== null;
         }
       }
 
+      const result = await readSimulations(entityId, products, parseTab(params.get("tab")), parsePage(params.get("page")));
+      if (!result.ok) return databaseFailure(result);
       return {
         status: 200,
         data: {
           success: true,
           mode,
           offers_refreshed: offersRefreshed,
-          simulations: mode === "light" ? (result.simulations ?? []).map(toSummary) : result.simulations ?? [],
-          partner_redirects: mode === "light" ? (result.partner_redirects ?? []).map(toSummary) : result.partner_redirects ?? [],
+          counts: result.counts ?? [],
+          products,
+          tab: result.tab ?? null,
+          page: result.page ?? 1,
+          page_size: result.page_size ?? PAGE_SIZE,
+          total: result.total ?? 0,
+          partnership: result.partnership ?? null,
+          simulations: result.simulations ?? [],
+          partner_redirects: result.partner_redirects ?? [],
         },
       };
     } catch (err) {
