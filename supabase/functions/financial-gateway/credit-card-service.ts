@@ -15,6 +15,7 @@
  *    decimal mas entregava percentual.
  * 
  * Histórico:
+ * - 27/12/2026: cada prazo grava `fee_percent` (tarifa do fator da rota), mostrado na tela como "Tarifa".
  * - 27/12/2026: a condição principal é a Parcela Padrão da rota (`rules.default_installments`); sem ela, o maior prazo.
  * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
  *
@@ -151,6 +152,9 @@ export async function processSimulationCreditCard(
     const prazo = Number(prazoStr);
     const installmentValue = amountToFinance * Number(factor);
     const cetRate = calculateRate(-amountToFinance, Number(installmentValue.toFixed(2)), prazo);
+    // Tarifa do prazo: o que o fator acrescenta sobre o valor (ex.: 12 × 0,09916667 = 1,19 → 19%). Vem do fator, e não
+    // da parcela em centavos, que daria 19,09% só pelo arredondamento.
+    const feePercent = Number(((Number(factor) * prazo - 1) * 100).toFixed(2));
   
     return {
       status_id: STATUS.COM_CONDICOES, // Simulação · Com condições (condição comercial gerada)
@@ -167,6 +171,7 @@ export async function processSimulationCreditCard(
       financed_amount: amountToFinance,
       installments: prazo,
       cet_rate: cetRate, 
+      fee_percent: feePercent,
       installment_value: Number(installmentValue.toFixed(2))
     };
   });

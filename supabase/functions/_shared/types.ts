@@ -7,6 +7,7 @@
  * (`STAGE_OF_STATUS`), que repetem os ids das tabelas do banco.
  *
  * Histórico:
+ * - 27/12/2026: `Consultation.fee_percent`, tarifa do prazo do cartão.
  * - 27/12/2026: `Consultation.partner_response`, a resposta inteira do parceiro para a condição (só gravada).
  * - 25/12/2026: cabeçalho do arquivo (v111). Nada muda no funcionamento.
  */
@@ -298,6 +299,8 @@ export interface Consultation {
   financed_amount: number | null;
   installments: number | null;
   cet_rate: number | null;
+  /** Cartão: tarifa do prazo em % (fator da rota × prazo − 1), calculada na financial-gateway. */
+  fee_percent?: number | null;
   /** Resposta inteira do parceiro para esta condição (já sem segredos). Só é gravada: não vai ao navegador. */
   partner_response?: unknown;
   installment_value: number | null; // 1ª parcela (no PRICE, a parcela fixa)

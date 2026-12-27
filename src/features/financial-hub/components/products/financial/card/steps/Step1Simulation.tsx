@@ -26,6 +26,7 @@
  *
  * Histórico:
  * - 27/12/2026: carrossel de parcelas no lugar da grade, com total pago e tarifa da parcela escolhida.
+ * - 27/12/2026: fontes maiores, prazo escolhido em azul degradê, "/mês", e a tarifa gravada pela financial-gateway (`fee_percent`).
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -217,7 +218,7 @@ export function Step1Simulation() {
   const offerDescText = offer?.offer_description ? offer.offer_description.replace(/[.,]+$/, "") : "";
 
   return (
-    <div className="w-full space-y-8 animate-in fade-in duration-500">
+    <div className="w-full max-w-lg mx-auto space-y-8 animate-in fade-in duration-500">
       <div className="bg-white dark:bg-neutral-950 space-y-6">
         
         {/* =========================================================================
@@ -225,7 +226,7 @@ export function Step1Simulation() {
          * ========================================================================= */}
         <div className="flex items-start gap-4">
           {/* Imagem totalmente solta sem nenhum box */}
-          <div className="hidden sm:flex shrink-0 items-center justify-center w-20 h-20 dark:bg-black">
+          <div className="hidden sm:flex shrink-0 items-center justify-center w-20 h-20 -ml-6 dark:bg-black">
             <img src={nightMode ? "/assets/home/cartao-dark-240.webp" : "/assets/home/cartao-240.webp"} alt="Cartão" className="w-full h-full object-contain relative" />
           </div>
 
@@ -291,9 +292,10 @@ export function Step1Simulation() {
                 options={(simulationResult?.consults || []).map((item: GatewayConsult) => ({
                   installments: Number(item.installments),
                   installment_value: Number(item.installment_value),
+                  fee_percent: item.fee_percent ?? null,
                 }))}
                 defaultInstallments={state.data.rules?.default_installments}
-                amount={offerValue}
+                large
               />
             </div>
           )}

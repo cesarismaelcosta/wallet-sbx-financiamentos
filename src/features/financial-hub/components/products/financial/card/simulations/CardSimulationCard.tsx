@@ -8,6 +8,7 @@
  * os valores e pede "Simular novamente".
  *
  * Histórico:
+ * - 27/12/2026: tarifa = `fee_percent` gravado em cada prazo (vem da RPC em `installment_options`).
  * - 27/12/2026: carrossel de parcelas (`InstallmentOffer`), aberto na Parcela Padrão da rota, com total pago e tarifa.
  * - 27/12/2026: as parcelas são as gravadas na simulação (`installment_options`); antes eram recalculadas com os
  *   fatores do dia.
@@ -52,7 +53,6 @@ export function CardSimulationCard({
         <InstallmentOffer
           options={options}
           defaultInstallments={simulation.rules?.default_installments}
-          amount={simulation.financed_amount ?? simulation.requested_value}
         />
         <p className="text-center text-[11px] text-neutral-400 dark:text-neutral-500">
           * Sobre o valor do lote, sem comissões ou taxas.

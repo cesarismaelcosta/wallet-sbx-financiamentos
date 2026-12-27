@@ -14,6 +14,7 @@
  * Histórico:
  * - 25/12/2026: caminho do arquivo no cabeçalho (v110). Nada muda na tela.
  * - 26/12/2026: `simulation_validity_days` e `payment_factors_valid_from` em ProductRules (tela Simulações).
+ * - 27/12/2026: `GatewayConsult.fee_percent`, tarifa do prazo do cartão (financial-gateway).
  */
 
 // Informações de controle do Wizard (Genérico para todas as jornadas)
@@ -345,6 +346,8 @@ export interface GatewayConsult {
   financed_amount: number | null;
   installments: number | null;
   cet_rate?: number | null;
+  /** Cartão: tarifa do prazo em %, gravada pela financial-gateway. */
+  fee_percent?: number | null;
   installment_value: number | null;
   amortization_type?: string | null;
   last_installment_value?: number | null;

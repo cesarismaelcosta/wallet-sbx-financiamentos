@@ -14,6 +14,7 @@
  * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
  *
  * Histórico:
+ * - 27/12/2026: `installment_options[].fee_percent` (tarifa gravada pela financial-gateway).
  * - 27/12/2026: cartão: parcela em que a tela abre e tarifa; imóveis: banco que aprovou a proposta.
  * - 27/12/2026: CET ao ano de cada banco (`CustomerBank.cet`).
  * - 27/12/2026: status sem texto próprio usa o nome de `status_types`; taxa com regime e índice, resposta de cada
@@ -116,7 +117,7 @@ export interface CustomerSimulation {
   /** Resposta de cada banco à proposta enviada (FlowCredi). */
   bank_responses?: BankResponse[] | null;
   /** Cartão: parcelas gravadas na simulação (1x, 3x, 6x…). */
-  installment_options?: { installments: number; installment_value: number }[] | null;
+  installment_options?: { installments: number; installment_value: number; fee_percent?: number | null }[] | null;
   offer: CustomerOffer | null;
   rules: SimulationRules | null;
 }
