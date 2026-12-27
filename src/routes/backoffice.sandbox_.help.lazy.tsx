@@ -43,7 +43,8 @@
  *   validade e vigência, sbx-simulation-query e situação dos lotes); Screening grava a situação dos lotes.
  *   Em 27/12/2026: item "Quem pode chamar" na aba RPCs do banco (quem executa RPC, anon sem acesso a tabela,
  *   permissões explícitas no arquivo do `create function` — AGENTS.md seção 7). Regime e índice da taxa da FlowCredi;
- *   "Ver detalhes", resposta dos bancos e modos da sbx-simulation-query; teste consulta-simulacoes.
+ *   "Ver detalhes", resposta dos bancos e modos da sbx-simulation-query; teste consulta-simulacoes. Carrossel no passo
+ *   de ofertas de imóveis e lote que não volta na consulta.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -2993,6 +2994,7 @@ $$);`} />,
                       <><b>Abas:</b> Financiamento (imóveis, carros, caminhões) e Cartão = Publicadas (lote aberto ou ainda não conferido), Expiradas (pedem nova simulação) e Encerradas (lote fora de negócio). Crédito (home equity e car equity) = Em andamento e Expirados. Seguro = as idas ao site do parceiro. A quantidade fica num Badge azul na aba aberta e cinza nas outras.</>,
                       <><b>Cards:</b> um por produto, em <Code>products/&lt;tipo&gt;/&lt;produto&gt;/simulations/</Code>, sobre o card base <Code>shared/simulations/SimulationCard.tsx</Code>, no mesmo padrão visual do card de ofertas (<Code>CardOfferV</Code>): foto com carrossel e placeholder "Foto Indisponível", selos azuis sobre a foto, modalidade, vendedor, local, lote e painel de valor. Cada produto tem também seu skeleton-espelho (<Code>*SimulationCardSkeleton</Code>), como o <Code>CardOfferVSkeleton</Code>. Mostram o que foi gravado na simulação.</>,
                       <><b>Bancos (imóveis):</b> um logo por banco da última simulação, na condição exibida ao cliente; clicar troca parcela, valor e taxa do card.</>,
+                      <><b>Mesmo desenho no passo de ofertas de imóveis:</b> o <Code>FlowOffersStep</Code> usa o <Code>BankCarousel</Code> e o <Code>OfertaEncontrada</Code>. Abre no banco da menor 1ª parcela; clicar em outro banco troca parcela, valor financiado e taxa. Home e Car Equity não têm banco: continuam com um bloco por condição.</>,
                       <><b>Ver detalhes (FlowCredi):</b> abre o painel do passo de ofertas com as condições e as parcelas gravadas. Não simula de novo e não chama o parceiro. Condição sem a tabela de parcelas gravada mostra só o resumo.</>,
                       <><b>Resposta dos bancos (FlowCredi):</b> depois do envio da proposta, um banco por linha com o nosso status, do último aviso recebido. O motivo da recusa não aparece.</>,
                       <><b>Cartão:</b> as parcelas são as gravadas na simulação, com o valor daquele dia.</>,
@@ -3025,11 +3027,11 @@ $$);`} />,
                     q: "Como a situação dos lotes é atualizada?",
                     a: <>Três campos novos: <Code>offer_available</Code> e <Code>offer_checked_at</Code> em <Code>visit_offers</Code> e <Code>simulation_offers</Code>, e <Code>offer_current_value</Code> em <Code>simulation_offers</Code>. Índice parcial por <Code>offer_id</Code> onde <Code>offer_available</Code> não é false.</>,
                     bullets: [
-                      <><b>offer_available:</b> true = a Superbid deixa negociar (<Code>available</Code>, <Code>giveYourBid</Code> ou <Code>makeYourProposal</Code>) e a data de fim não passou; false = vendido, encerrado, removido, data de fim passada ou fora da consulta; vazio = registro antigo, ainda não conferido. Regra em <Code>classifyOfferAvailable</Code> (<Code>_shared/upstream-offer.ts</Code>).</>,
+                      <><b>offer_available:</b> true = a Superbid deixa negociar (<Code>available</Code>, <Code>giveYourBid</Code> ou <Code>makeYourProposal</Code>) e a data de fim não passou; false = vendido, encerrado, removido, data de fim passada ou, no Screening, fora da consulta; vazio = registro antigo, ainda não conferido. Regra em <Code>classifyOfferAvailable</Code> (<Code>_shared/upstream-offer.ts</Code>).</>,
                       <><b>Só muda lote true ou vazio.</b> Depois de false, nada muda: um lote republicado pode ter outro preço e outras características.</>,
                       <><b>Valor:</b> em <Code>visit_offers</Code> o próprio <Code>offer_value</Code>; em <Code>simulation_offers</Code> o <Code>offer_current_value</Code>, porque o <Code>offer_value</Code> de lá é o valor com que o cliente simulou e não muda.</>,
                       <><b>Quem atualiza:</b> a visita e a simulação (o lote lido na hora pela <Code>hydrate-data</Code>), o Screening (páginas da listagem e conferência pelo id) e a tela de simulações. Todos pela RPC <Code>save_offer_statuses</Code> (só <Code>db_edge_worker</Code>), em <Code>_shared/offer-status.ts</Code>.</>,
-                      <><b>Consulta em grupo:</b> <Code>filter=id:[...]</Code> na API de ofertas, até 60 lotes por chamada (<Code>fetchOffersByIdsRaw</Code>). Lote que não volta é tratado como fora de negócio.</>,
+                      <><b>Consulta em grupo:</b> <Code>filter=id:[...]</Code> na API de ofertas, até 60 lotes por chamada (<Code>fetchOffersByIdsRaw</Code>). Na tela de simulações, lote que não volta fica como está: o banco não guarda de qual ambiente da Superbid ele veio, e o lote de produção não existe na consulta de homologação. No Screening, que só consulta produção, o lote que não volta aberto é tratado como fora de negócio.</>,
                     ],
                   },
                 ]}

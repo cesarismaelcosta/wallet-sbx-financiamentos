@@ -2,14 +2,17 @@
  * @fileoverview Step "Ofertas disponíveis" das jornadas FlowCredi (Financiamento Imobiliário e Home Equity)
  * @path src/features/financial-hub/components/shared/flowcredi/FlowOffersStep.tsx
  *
- * Mostra as condições devolvidas pela simulação (`consults`) no padrão de
- * blocos do Cartão: um bloco por banco (Taxa Balcão; sem Balcão, a menor taxa), com logo,
- * tabela · juros e 1ª/última parcela. Clicar no bloco abre a gaveta "Detalhar"
+ * Mostra as condições devolvidas pela simulação (`consults`).
+ * Imóveis: carrossel dos bancos e a condição do banco escolhido (Taxa Balcão; sem Balcão, a menor taxa), com os mesmos
+ * componentes de Minhas simulações (`BankCarousel` e `OfertaEncontrada`). Abre no banco da menor 1ª parcela.
+ * Home e Car Equity (sem banco): um bloco por condição, no padrão do Cartão, com tabela, juros e 1ª/última parcela.
+ * "Ver detalhes" (imóveis) ou clicar no bloco abre a gaveta "Detalhar"
  * (tabela de parcelas, só consulta). "Continuar" leva ao próximo step: o lead da
  * FlowCredi não leva banco, então o cliente não escolhe oferta.
  * Sem condição: mesmo estado de recusa de Veículos (Step2Confirm).
  *
  * Histórico:
+ * - 27/12/2026: imóveis com o carrossel de bancos de Minhas simulações, no lugar de um bloco por banco.
  * - 27/12/2026: taxa de imóveis com o índice do pós-fixado (+ IPCA, + TR…), quando a FlowCredi informa.
  */
 
@@ -20,8 +23,9 @@ import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { DetailSheet } from "./DetailSheet";
-import { BankLogo } from "./BankLogo";
-import { pct, termLabel, commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosFixado, isBalcao, conditionLabel, rateLabel, FlowWizardData, FlowParcela } from "./flowcredi.types";
+import { BankCarousel } from "@/features/financial-hub/components/shared/simulations/BankCarousel";
+import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
+import { pct, termLabel, commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosFixado, isBalcao, conditionLabel, rateLabel, rateIndexSuffix, FlowWizardData, FlowParcela } from "./flowcredi.types";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 
 export function FlowOffersStep() {
@@ -29,6 +33,8 @@ export function FlowOffersStep() {
   const nightMode = resolvedTheme === "dark";
   const { state, update, back } = useWizard<FlowWizardData>();
   const [detailOf, setDetailOf] = useState<FlowCondition | null>(null);
+  // Imóveis: banco escolhido no carrossel (posição em `conditions`)
+  const [selected, setSelected] = useState(0);
 
   const data = state?.data ?? {};
   const product = flowProductOf(data);
@@ -117,6 +123,10 @@ export function FlowOffersStep() {
     );
   }
 
+  // Imóveis: a condição do banco escolhido
+  const current = conditions[selected] ?? conditions[0];
+  const currentIndex = rateIndexSuffix(current);
+
   return (
     <div className="w-full space-y-4 animate-in fade-in duration-500">
       {/* Mesmo estilo da descrição do WizardHeader (a frase depende da simulação) */}
@@ -135,7 +145,38 @@ export function FlowOffersStep() {
       </p>
 
       <div>
-        {/* Blocos no padrão do Cartão */}
+        {!isEquity ? (
+          /* Imóveis: bancos no topo; clicar troca os valores (mesmos componentes de Minhas simulações) */
+          <div className="flex max-w-xl flex-col gap-3 border border-neutral-300 bg-neutral-50 px-4 py-4 shadow-xs dark:border-neutral-700 dark:bg-neutral-900 animate-in slide-in-from-bottom-4 fade-in duration-500 ease-out">
+            <BankCarousel
+              banks={conditions.map((c) => ({ consult_id: `${c.banco}-${c.idProduto}-${c.seguradora?.id}`, bank: c.banco, logo: c.logoUrl ?? null }))}
+              selected={conditions.indexOf(current)}
+              onSelect={setSelected}
+            />
+            <OfertaEncontrada
+              installments={Number(current.prazo ?? inputs?.installments ?? 0)}
+              installmentValue={current.primeiraParcela}
+              lastInstallment={current.ultimaParcela}
+              financed={current.valorFinanciado ?? inputs?.requested_value ?? null}
+              rate={current.taxaJurosMensal}
+              rateLabel={`Taxa de juros (${current.tabela})`}
+              rateText={
+                <>
+                  {pct(current.taxaJurosAnual)} a.a.
+                  {currentIndex && <span className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">{currentIndex}</span>}
+                </>
+              }
+            />
+            <button
+              type="button"
+              onClick={() => setDetailOf(current)}
+              className="self-center text-xs font-semibold text-[#2246A7] hover:underline dark:text-blue-400"
+            >
+              Ver detalhes →
+            </button>
+          </div>
+        ) : (
+        /* Home e Car Equity: blocos no padrão do Cartão */
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-xl animate-in slide-in-from-bottom-4 fade-in duration-500 ease-out">
           {conditions.map((c) => (
             <button
@@ -144,20 +185,11 @@ export function FlowOffersStep() {
               onClick={() => setDetailOf(c)}
               className="w-full flex flex-col items-start pl-4 pr-4 pt-2.5 pb-2 text-left bg-neutral-50 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-none overflow-hidden hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:border-neutral-900 dark:hover:border-neutral-100 transition-all focus-visible:ring-0 focus-visible:outline-none focus:border-neutral-900 dark:focus:border-neutral-100 hover:-translate-y-0.5 shadow-xs"
             >
-              {/* Logo à esquerda (padrão do backoffice; cantos 10px por causa do logo do Inter) + tabela/taxa e "Ver detalhes" */}
+              {/* Tabela, taxa e "Ver detalhes" */}
               <div className="flex items-center gap-3">
-                {!isEquity && <BankLogo src={c.logoUrl} alt={c.banco} />}
                 <div className="min-w-0">
-                  {isEquity ? (
-                    <>
-                      <p className="text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">{conditionLabel(c, "home_equity")}</p>
-                      <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">{rateLabel(c, "home_equity")}</p>
-                    </>
-                  ) : (
-                    <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                      {c.tabela} · {rateLabel(c, "mortgage")}
-                    </p>
-                  )}
+                  <p className="text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">{conditionLabel(c, "home_equity")}</p>
+                  <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">{rateLabel(c, "home_equity")}</p>
                   <p className="text-xs font-semibold text-[#2246A7] dark:text-blue-400">Ver detalhes →</p>
                 </div>
               </div>
@@ -185,6 +217,7 @@ export function FlowOffersStep() {
             </button>
           ))}
         </div>
+        )}
       </div>
 
       {/* Ações: mesmo padrão do Auto Equity (Voltar · Continuar) */}

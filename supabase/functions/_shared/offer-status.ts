@@ -8,6 +8,9 @@
  *
  * - Só lote com `offer_available` true ou null é consultado e atualizado (a RPC confere de novo). Depois de false,
  *   nada muda: um lote republicado pode ter outro preço e outras características.
+ * - Tela Simulações: lote que a Superbid não devolve fica como está. O banco não guarda de qual ambiente da Superbid veio
+ *   o lote, e o de produção não existe na consulta de homologação (e vice-versa): marcar como fora de negócio seria um
+ *   erro sem volta. No Screening a consulta é sempre em produção e só de lotes dele: o que não volta aberto = false.
  * - Valor: em `visit_offers` vai para `offer_value`; em `simulation_offers`, para `offer_current_value` (o
  *   `offer_value` de lá é o valor simulado e não muda). Só com o lote aberto.
  * - Falha da Superbid ou do banco só vai para o log: nunca derruba quem chamou (AGENTS.md §7, dado de exibição).
@@ -82,6 +85,7 @@
  * `(offer_id) where offer_available is not false` nas duas.
  *
  * Histórico:
+ * - 27/12/2026: `refreshOfferStatuses` não muda lote que a Superbid não devolveu (antes gravava false).
  * - 27/12/2026: corpo completo da função no cabeçalho.
  * - 26/12/2026: criação (tela Simulações e status dos lotes).
  */
@@ -132,7 +136,8 @@ export async function saveOfferStatuses(sql: typeof Database, items: OfferStatus
 
 /**
  * Consulta na Superbid os lotes pedidos (todos de uma vez, em grupos de 60) e grava a situação. Devolve os itens
- * gravados, ou `null` se a Superbid falhou (aí nada é gravado e a tela mostra o que está no banco).
+ * gravados, ou `null` se a Superbid falhou (aí nada é gravado e a tela mostra o que está no banco). Lote que não voltou
+ * pode ser do outro ambiente: não é gravado.
  */
 export async function refreshOfferStatuses(sql: typeof Database, baseUrl: string, offerIds: string[]): Promise<OfferStatusItem[] | null> {
   const ids = [...new Set(offerIds.filter(Boolean))];
@@ -144,7 +149,8 @@ export async function refreshOfferStatuses(sql: typeof Database, baseUrl: string
     logError("offer-status.fetch", err, { offers: ids.length });
     return null;
   }
-  const items = buildOfferStatusItems(ids, offers);
+  const returned = new Set(offers.map((offer) => String(offer.id)));
+  const items = buildOfferStatusItems(ids.filter((id) => returned.has(id)), offers);
   await saveOfferStatuses(sql, items);
   return items;
 }

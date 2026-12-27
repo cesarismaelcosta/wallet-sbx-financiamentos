@@ -5,9 +5,10 @@
  * Mostra os bancos que a consulta retornou (vindos da `simulation_consults`, campo `banks` da RPC). O banco
  * selecionado fica em destaque; ao clicar em outro, o card troca os valores (parcela, taxa, financiado) para
  * os desse banco. São os bancos da última simulação, na condição exibida de cada um; a resposta de cada banco à
- * proposta fica no `BankResponses`.
+ * proposta fica no `BankResponses`. Também usado no passo de ofertas de imóveis (`flowcredi/FlowOffersStep.tsx`).
  *
  * Histórico:
+ * - 27/12/2026: usado também no passo de ofertas de imóveis; com um banco só, mostra o logo dele; nome do banco para leitor de tela quando não há logo.
  * - 27/12/2026: comentários corrigidos. Nada muda na tela.
  * - 26/12/2026: bancos no topo, sem rótulo; o selecionado maior e colorido, os demais menores e mais claros (cinza).
  * - 26/12/2026: criação.
@@ -15,17 +16,17 @@
 
 import type { CustomerBank } from "@/features/financial-hub/simulations/simulation-rules";
 
-/** Logos dos bancos da simulação; clicar troca o banco do card. Com um banco só, não aparece. */
+/** Logos dos bancos da simulação; clicar troca o banco do card. Com um banco só, fica o logo dele. */
 export function BankCarousel({
   banks,
   selected,
   onSelect,
 }: {
-  banks: CustomerBank[];
+  banks: Pick<CustomerBank, "consult_id" | "bank" | "logo">[];
   selected: number;
   onSelect: (i: number) => void;
 }) {
-  if (banks.length < 2) return null;
+  if (banks.length === 0) return null;
   return (
     // Altura do carrossel FIXA (h-11): os slots nunca mudam de tamanho, então o card não "pisca" ao trocar
     // de banco. O selecionado aparece colorido e em tamanho cheio; os demais menores (centralizados no slot)
@@ -38,6 +39,7 @@ export function BankCarousel({
             key={b.consult_id}
             type="button"
             title={b.bank || "Banco"}
+            aria-label={b.bank || "Banco"}
             aria-pressed={active}
             onClick={() => onSelect(i)}
             className="flex h-11 w-11 shrink-0 items-center justify-center"

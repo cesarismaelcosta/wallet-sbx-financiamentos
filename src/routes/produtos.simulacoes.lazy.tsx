@@ -17,6 +17,7 @@
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
  *
  * Histórico:
+ * - 27/12/2026: no celular, o selo de parceria sai de cima das abas e vai para a linha de cima.
  * - 27/12/2026: "Ver detalhes" lê o que foi gravado, sem refazer a simulação; taxa com o índice informado pela
  *   FlowCredi; status que faltavam; resposta de cada banco à proposta.
  * - 26/12/2026: aba padrão = primeira COM conteúdo (não cai em aba vazia); grid 1 coluna (card horizontal) / 2 no xl; main sem scroll horizontal (overflow-x-clip).
@@ -398,8 +399,9 @@ function SimulationsPage() {
               </div>
             )}
             {!loadError && data && sections.length > 0 && (
-              <div className="mb-4 flex items-center justify-between gap-4 border-b border-neutral-200 dark:border-neutral-800">
-                <div className="flex gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              // Celular: o selo de parceria fica na linha de cima, para não cobrir as abas; desktop: na mesma linha, à direita
+              <div className="mb-4 flex flex-col-reverse items-start gap-2 border-b border-neutral-200 dark:border-neutral-800 md:flex-row md:items-center md:justify-between md:gap-4">
+                <div className="flex max-w-full gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {tabs.map((t) => (
                     <button
                       key={t.key}
@@ -416,7 +418,7 @@ function SimulationsPage() {
                     </button>
                   ))}
                 </div>
-                {/* Selo de parceria do produto (uma vez, à direita, alinhado com as abas, acima da linha cinza). */}
+                {/* Selo de parceria do produto (uma vez; no desktop à direita, alinhado com as abas; no celular acima delas). */}
                 {partnership?.name && (
                   <div className="mb-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-none border border-neutral-200 bg-neutral-50 px-3 py-1.5 shadow-xs dark:border-neutral-800 dark:bg-neutral-800">
                     {partnership.label && (

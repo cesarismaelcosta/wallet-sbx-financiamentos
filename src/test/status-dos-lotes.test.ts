@@ -9,6 +9,7 @@
  * e `giveYourBid` = true; lote vencido com `statusId` 1 e `closed` = false). `fetch` e banco simulados.
  *
  * Histórico:
+ * - 27/12/2026: lote que a Superbid não devolve não é gravado pela tela Simulações.
  * - 26/12/2026: criado com a tela Simulações.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -119,6 +120,33 @@ describe("refreshOfferStatuses: falha da Superbid não grava nada", () => {
     const sql = vi.fn();
     const { refreshOfferStatuses } = await loadStatus();
     expect(await refreshOfferStatuses(sql, "https://offer-query.example", ["123"])).toBeNull();
+    expect(sql).not.toHaveBeenCalled();
+  });
+});
+
+describe("refreshOfferStatuses: só grava o que a Superbid devolveu", () => {
+  /** Banco simulado: guarda os itens enviados à RPC. */
+  const fakeSql = () => vi.fn(async (_parts: TemplateStringsArray, _items: unknown) => [{ r: { ok: true } }]);
+
+  it("lote que não voltou (outro ambiente) fica de fora; o que voltou encerrado vira false", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
+      offers: [lot(1, { giveYourBid: true }, "2099-01-01T00:00:00Z"), lot(2, { closed: true, giveYourBid: true }, "2099-01-01T00:00:00Z")],
+    }), { status: 200 })));
+    const sql = fakeSql();
+    const { refreshOfferStatuses } = await loadStatus();
+    const expected = [
+      { offer_id: "1", offer_available: true, offer_value: 2200 },
+      { offer_id: "2", offer_available: false, offer_value: null },
+    ];
+    expect(await refreshOfferStatuses(sql, "https://offer-query.example", ["1", "2", "3"])).toEqual(expected);
+    expect(sql.mock.calls[0][1]).toEqual(expected);
+  });
+
+  it("nenhum lote voltou: não chama o banco", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ offers: [] }), { status: 200 })));
+    const sql = fakeSql();
+    const { refreshOfferStatuses } = await loadStatus();
+    expect(await refreshOfferStatuses(sql, "https://offer-query.example", ["3"])).toEqual([]);
     expect(sql).not.toHaveBeenCalled();
   });
 });
