@@ -14,16 +14,28 @@
  * - 26/12/2026: criação.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { SimulationCard } from "@/features/financial-hub/components/shared/simulations/SimulationCard";
 import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
 import { BankCarousel } from "@/features/financial-hub/components/shared/simulations/BankCarousel";
+import { DetailSheet } from "@/features/financial-hub/components/shared/flowcredi/DetailSheet";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 import {
   isExpired,
   financingStatusLabel,
 } from "@/features/financial-hub/simulations/simulation-rules";
-import { pct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import {
+  pct,
+  isBalcao,
+  type FlowCondition,
+  type FlowConsult,
+  type FlowInputs,
+  type FlowParcela,
+  type FlowWizardData,
+} from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { STATUS } from "@/features/financial-hub/components/shared/types";
+import { callSimulation } from "@/features/financial-hub/core/services/gateway";
+import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 
 /** Card de uma simulação de financiamento imobiliário. */
 export function ImoveisSimulationCard({
@@ -77,40 +89,135 @@ export function ImoveisSimulationCard({
       </>
     ) : null;
 
-  return (
-    <SimulationCard
-      title={offer?.offer_description || simulation.product_name || "financiamento imobiliário"}
-      createdAt={simulation.created_at}
-      statusName={financingStatusLabel(simulation.status_id)}
-      closed={closed}
-      expired={expired}
-      offer={offer}
-      rows={[]}
-      extra={
-        hasOfferFound && inst && instVal != null ? (
-          <div className="flex flex-col gap-3">
-            {/* Bancos no topo: o selecionado maior e colorido; os demais menores e mais claros. */}
-            <BankCarousel banks={banks} selected={sel} onSelect={setSel} />
-            <OfertaEncontrada
-              installments={inst}
-              installmentValue={instVal}
-              installmentSuffix={isSac ? "1ª" : "mês"}
-              lastInstallment={isSac ? lastVal : null}
-              financed={financed}
-              rate={rate}
-              rateLabel={rateLabel}
-              rateText={rateText}
-              onDetail={onOpenDetail}
-            />
-          </div>
-        ) : null
+  // "Ver detalhes": abre o mesmo painel lateral do step (DetailSheet). Como aqui não há o estado do wizard,
+  // busco as condições do banco pelo gateway (como o step faz), usando os ids da visita que estão na URL.
+  const { execute } = useSafeCall();
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [consults, setConsults] = useState<FlowConsult[]>([]);
+  const selectedBankName = bank?.bank ?? null;
+  const propertyValue = Number(offer?.offer_value ?? 0);
+
+  const openDetail = () => {
+    setDetailOpen(true);
+    if (consults.length > 0 || detailLoading) return;
+    setDetailLoading(true);
+    const urlParams = new URLSearchParams(
+      typeof window !== "undefined" ? window.location.search : "",
+    );
+    const payload = {
+      action: "SIMULATE",
+      visit_id: urlParams.get("visit_id") ?? undefined,
+      visit_update_id: urlParams.get("visit_update_id") ?? undefined,
+      offer_id: offer?.offer_id,
+      simulation_id: simulation.id,
+      product_id: simulation.product_id,
+      partner_id: simulation.partner_id ?? undefined,
+      simulation_details: {
+        requested_value: simulation.financed_amount ?? simulation.requested_value ?? undefined,
+        installments: simulation.installments ?? undefined,
+      },
+    };
+    execute(() => callSimulation(payload, "EXECUTE_SIMULATION"))
+      .then((res) => {
+        const list = ((res as { consults?: FlowConsult[] } | null)?.consults ?? []).filter(
+          (c) => c.details,
+        );
+        setConsults(list);
+      })
+      .catch(() => setConsults([]))
+      .finally(() => setDetailLoading(false));
+  };
+
+  // Condições do banco selecionado para o painel: a exibida (is_selected) abre; as visíveis entram na faixa.
+  const bankConsults = useMemo(
+    () => consults.filter((c) => c.details?.banco === selectedBankName),
+    [consults, selectedBankName],
+  );
+  const detailCondition =
+    bankConsults.find((c) => c.is_selected)?.details ?? bankConsults[0]?.details ?? null;
+  const detailOptions = bankConsults
+    .filter((c) => c.status_id === STATUS.COM_CONDICOES && c.details?.visivel !== false)
+    .map((c) => c.details as FlowCondition)
+    .sort(
+      (a, b) => Number(isBalcao(b)) - Number(isBalcao(a)) || a.taxaJurosAnual - b.taxaJurosAnual,
+    );
+  const knownSchedules = useMemo(() => {
+    const out: Record<string, FlowParcela[]> = {};
+    for (const c of consults) {
+      if (c.details && c.installment_schedule?.length) {
+        out[`${c.details.idProduto}|${c.details.seguradora?.id ?? ""}`] = c.installment_schedule;
       }
-      noValues={noOffer}
-      whatsappContact={simulation.whatsapp}
-      onOpenDetail={onOpenDetail}
-      onSimulateAgain={!closed ? onSimulateAgain : undefined}
-      simulating={simulating}
-      error={error}
-    />
+    }
+    return out;
+  }, [consults]);
+  const detailSchedule = detailCondition
+    ? (bankConsults.find((c) => c.details === detailCondition)?.installment_schedule ?? [])
+    : [];
+  const detailInputs: FlowInputs = {
+    requested_value: simulation.financed_amount ?? simulation.requested_value ?? 0,
+    installments: simulation.installments ?? 0,
+    monthly_income: 0,
+    property_value: propertyValue,
+  };
+  const detailData = {
+    flowProduct: "mortgage",
+    simulation_id: simulation.id,
+    product_id: simulation.product_id,
+    partner_id: simulation.partner_id ?? undefined,
+    offer: offer ? { offer_id: offer.offer_id } : undefined,
+  } as unknown as FlowWizardData;
+
+  return (
+    <>
+      {detailOpen && (
+        <DetailSheet
+          open={detailOpen}
+          onOpenChange={(o) => setDetailOpen(o)}
+          condition={detailCondition}
+          schedule={detailSchedule}
+          options={detailOptions}
+          knownSchedules={knownSchedules}
+          inputs={detailInputs}
+          data={detailData}
+          propertyValue={propertyValue}
+        />
+      )}
+      <SimulationCard
+        title={offer?.offer_description || simulation.product_name || "financiamento imobiliário"}
+        createdAt={simulation.created_at}
+        statusName={financingStatusLabel(simulation.status_id)}
+        closed={closed}
+        expired={expired}
+        offer={offer}
+        rows={[]}
+        extra={
+          hasOfferFound && inst && instVal != null ? (
+            <div className="flex flex-col gap-3">
+              {/* Bancos no topo: o selecionado maior e colorido; os demais menores e mais claros. */}
+              <BankCarousel banks={banks} selected={sel} onSelect={setSel} />
+              <OfertaEncontrada
+                installments={inst}
+                installmentValue={instVal}
+                installmentSuffix={isSac ? "1ª" : "mês"}
+                lastInstallment={isSac ? lastVal : null}
+                financed={financed}
+                rate={rate}
+                rateLabel={rateLabel}
+                rateText={rateText}
+                onDetail={openDetail}
+                detailLoading={detailLoading}
+              />
+            </div>
+          ) : null
+        }
+        noValues={noOffer}
+        whatsappContact={simulation.whatsapp}
+        onOpenDetail={onOpenDetail}
+        onSimulateAgain={!closed ? onSimulateAgain : undefined}
+        simulating={simulating}
+        error={error}
+      />
+    </>
   );
 }

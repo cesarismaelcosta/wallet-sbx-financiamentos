@@ -26,6 +26,7 @@ export function OfertaEncontrada({
   rateLabel,
   rateText,
   onDetail,
+  detailLoading,
   lastInstallment,
   bankLogoUrl,
   bankName,
@@ -42,6 +43,8 @@ export function OfertaEncontrada({
   rateText?: ReactNode;
   /** "Ver detalhes" (abre o painel de condições, como no step). Sem ele, o link não aparece. */
   onDetail?: () => void;
+  /** Mostra "Carregando..." no link enquanto busca as condições. */
+  detailLoading?: boolean;
   /** Última parcela (SAC): some quando igual à primeira. */
   lastInstallment?: number | null;
   bankLogoUrl?: string | null;
@@ -119,14 +122,15 @@ export function OfertaEncontrada({
           </div>
         </div>
       </div>
-      {/* Ver detalhes: abre o painel de condições (como no step), logo abaixo da linha da taxa. */}
+      {/* Ver detalhes: abre o painel de condições (DetailSheet), como no step — logo abaixo da linha da taxa. */}
       {onDetail && (
         <button
           type="button"
           onClick={onDetail}
-          className="mt-2 text-xs font-semibold text-[#2246A7] hover:underline dark:text-blue-400"
+          disabled={detailLoading}
+          className="mt-2 text-xs font-semibold text-[#2246A7] hover:underline disabled:cursor-wait disabled:opacity-70 dark:text-blue-400"
         >
-          Ver detalhes →
+          {detailLoading ? "Carregando…" : "Ver detalhes →"}
         </button>
       )}
     </div>
