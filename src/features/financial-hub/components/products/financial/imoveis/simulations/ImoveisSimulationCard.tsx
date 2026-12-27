@@ -7,10 +7,14 @@
  * destaque + Valor financiado + Taxa de juros, com o logo do banco. Abaixo, o `BankCarousel` com os bancos da
  * consulta (`simulation.banks`, da `simulation_consults`): clicar troca os valores para os do banco escolhido.
  * SAC: quando a última parcela difere da primeira, o destaque é a 1ª e mostra a última logo abaixo.
- * "Ver detalhes" mostra as condições e parcelas gravadas do banco escolhido (`SavedDetailSheet`). Depois do envio da
- * proposta, aparece a resposta de cada banco (`BankResponses`).
+ * "Ver detalhes" mostra as condições e parcelas gravadas do banco escolhido (`SavedDetailSheet`). Com mais bancos do que
+ * cabem, o carrossel arrasta e mostra setas.
+ * Depois da resposta (`proposalStage`, a mesma regra de Home e Car Equity), saem as parcelas e o "Ver detalhes": ficam o
+ * valor financiado, o prazo e os logos dos bancos que aprovaram ou, sem nenhum, dos que negaram (`AnsweredBanks`).
  *
  * Histórico:
+ * - 27/12/2026: depois da resposta, só os bancos que aprovaram (ou os que negaram); antes, uma lista com o status de cada
+ *   um, embaixo das parcelas simuladas.
  * - 27/12/2026: depois da aprovação, abre no banco que aprovou (antes, no de menor parcela).
  * - 27/12/2026: CET do banco escolhido no lugar da taxa de juros (sem o CET, continua a taxa).
  * - 27/12/2026: "Ver detalhes" lê o que foi gravado (antes refazia a simulação); índice da taxa (IPCA, TR…) só quando
@@ -24,7 +28,8 @@ import { useState } from "react";
 import { SimulationCard } from "@/features/financial-hub/components/shared/simulations/SimulationCard";
 import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
 import { BankCarousel } from "@/features/financial-hub/components/shared/simulations/BankCarousel";
-import { BankResponses } from "@/features/financial-hub/components/shared/simulations/BankResponses";
+import { AnsweredBanks } from "@/features/financial-hub/components/shared/simulations/AnsweredBanks";
+import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import {
   SavedDetailLink,
   SavedDetailSheet,
@@ -32,9 +37,8 @@ import {
 import { useSavedDetail } from "@/features/financial-hub/components/shared/simulations/saved-detail";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 import {
-  approvedBankIndex,
   isExpired,
-  financingStatusLabel,
+  proposalStage,
 } from "@/features/financial-hub/simulations/simulation-rules";
 import {
   costOf,
@@ -59,8 +63,6 @@ export function ImoveisSimulationCard({
   // Bancos da consulta (carrossel). O selecionado manda nos valores do card.
   const banks = simulation.banks ?? [];
   const [sel, setSel] = useState(() => {
-    const approved = approvedBankIndex(simulation);
-    if (approved >= 0) return approved;
     const i = banks.findIndex((b) => b.is_selected);
     return i >= 0 ? i : 0;
   });
@@ -106,6 +108,31 @@ export function ImoveisSimulationCard({
 
   const detail = useSavedDetail(simulation.id);
 
+  // Depois da resposta: o que foi pedido e os bancos que responderam, sem as parcelas da simulação
+  const { stage, label, banks: answered } = proposalStage(simulation);
+  const requestRows = [
+    { label: "Valor financiado", value: financed != null ? BRL(financed) : null },
+    { label: "Prazo desejado", value: inst ? `${inst} meses` : null },
+  ].filter((row) => row.value);
+  const answeredExtra =
+    requestRows.length > 0 || answered.length > 0 ? (
+      <div className="flex flex-1 flex-col gap-3">
+        <dl className="text-[13px]">
+          {requestRows.map((row) => (
+            <div key={row.label} className="flex items-baseline justify-between gap-3 py-1">
+              <dt className="text-neutral-500 dark:text-neutral-400">{row.label}</dt>
+              <dd className="font-medium tabular-nums text-neutral-900 dark:text-neutral-100">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+        {answered.length > 0 && (
+          <div className="flex flex-1 flex-col justify-center border-t border-neutral-200 pt-3 dark:border-neutral-800">
+            <AnsweredBanks banks={answered} denied={stage === "denied"} />
+          </div>
+        )}
+      </div>
+    ) : null;
+
   return (
     <>
       <SavedDetailSheet
@@ -117,13 +144,15 @@ export function ImoveisSimulationCard({
       <SimulationCard
         title={offer?.offer_description || simulation.product_name || "financiamento imobiliário"}
         createdAt={simulation.created_at}
-        statusName={financingStatusLabel(simulation.status_id, simulation.status_name)}
+        statusName={label}
         closed={closed}
         expired={expired}
         offer={offer}
         rows={[]}
         extra={
-          hasOfferFound && inst && instVal != null ? (
+          stage !== "waiting" ? (
+            answeredExtra
+          ) : hasOfferFound && inst && instVal != null ? (
             <div className="flex flex-col gap-3">
               {/* Bancos no topo: o selecionado maior e colorido; os demais menores e mais claros. */}
               <BankCarousel banks={banks} selected={sel} onSelect={setSel} />
@@ -138,7 +167,6 @@ export function ImoveisSimulationCard({
                 rateText={rateText}
               />
               {simulation.has_detail && <SavedDetailLink detail={detail} />}
-              <BankResponses responses={simulation.bank_responses} />
             </div>
           ) : null
         }

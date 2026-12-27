@@ -2,10 +2,12 @@
  * @fileoverview CreditSimulationCardSkeleton — esqueleto do card de empréstimo (tela /produtos/simulacoes)
  * @path src/features/financial-hub/components/shared/simulations/CreditSimulationCardSkeleton.tsx
  *
- * Espelha o `CreditSimulationCard` em modo fantasma (pulse): faixa, tags, linhas e botão, sempre na vertical.
+ * Espelha o `CreditSimulationCard` em modo fantasma (pulse): faixa, tags, linhas, meio (caixas das opções, parcelas
+ * e taxa) e botão, sempre na vertical.
  * Mesmos tons do `SimulationCardSkeleton`.
  *
  * Histórico:
+ * - 27/12/2026: meio com as caixas das opções.
  * - 27/12/2026: criação.
  */
 
@@ -31,6 +33,16 @@ export function CreditSimulationCardSkeleton({ rows = 6 }: { rows?: number }) {
               <div className="h-3 w-20 rounded-none bg-neutral-400/15" />
             </div>
           ))}
+        </div>
+        {/* Meio fantasma: caixas das opções, parcelas e taxa */}
+        <div className="mt-2 flex flex-col items-center border-t border-neutral-200 py-3 dark:border-neutral-800">
+          <div className="grid h-12 w-full grid-cols-4 items-center gap-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className={`rounded-[4px] bg-neutral-400/15 ${i === 0 ? "h-12" : "h-10"}`} />
+            ))}
+          </div>
+          <div className="mt-4 h-6 w-56 max-w-full rounded-none bg-neutral-400/25" />
+          <div className="mt-3 h-3 w-40 rounded-none bg-neutral-400/15" />
         </div>
         {/* Botão fantasma */}
         <div className="mt-4 h-10 w-full rounded-none border border-neutral-200 bg-white dark:border-neutral-700 dark:bg-neutral-900" />

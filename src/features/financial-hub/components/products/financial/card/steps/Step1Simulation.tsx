@@ -25,6 +25,7 @@
  * Usado por: card.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
  *
  * Histórico:
+ * - 27/12/2026: nota do "*" depois dos botões; skeleton com as caixas do tamanho das parcelas, sem encolher.
  * - 27/12/2026: carrossel de parcelas no lugar da grade, com total pago e tarifa da parcela escolhida.
  * - 27/12/2026: fontes maiores, prazo escolhido em azul degradê, "/mês", e a tarifa gravada pela financial-gateway (`fee_percent`).
  * - 27/12/2026: botões "Início" e "Consultar outras ofertas" no fim (o passo único não tinha saída), via `useVisitNavigation`.
@@ -250,10 +251,10 @@ export function Step1Simulation() {
             // ESQUELETO: mesma estrutura e alturas do quadro final (InstallmentOffer `large` + OfertaEncontrada), só piscando,
             // sem texto. Nada muda de altura quando as parcelas chegam: a tela não se desloca.
             <div className="max-w-xl border border-neutral-300 bg-neutral-50 px-4 py-4 shadow-xs dark:border-neutral-700 dark:bg-neutral-900 animate-in fade-in duration-300">
-              <div className="flex flex-col gap-5">
-                <div className="flex h-11 items-center justify-center gap-1 sm:gap-2">
+              <div className="flex flex-col gap-5 overflow-hidden">
+                <div className="mx-auto flex h-11 w-max items-center gap-1 sm:gap-2">
                   {skeletonTerms.map((term) => (
-                    <div key={`skeleton-${term}`} className="flex h-11 min-w-0 max-w-11 flex-1 items-center justify-center">
+                    <div key={`skeleton-${term}`} className="flex h-11 w-11 shrink-0 items-center justify-center">
                       <div
                         className={`animate-pulse rounded-[4px] bg-neutral-200 dark:bg-neutral-700 ${
                           term === skeletonDefault ? "h-11 w-full" : "h-8 w-8"
@@ -294,11 +295,6 @@ export function Step1Simulation() {
           )}
         </div>
 
-        <p className="text-[12px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed pb-4">
-          * Considera o valor do lance no momento da simulação, sem adicionar eventuais comissões ou outras taxas que
-          também podem ser parceladas.
-        </p>
-
         {/* Ações no fim do passo único, como no fim da Fandi: "Início" (estilo do "Voltar") e "Consultar outras ofertas"
             (mesma base do botão do WhatsApp da Fandi: h-12, borda 2 px, `flex-1`). Os dois gravam a visita e não dependem do histórico do navegador. */}
         <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-4 pt-4 w-full">
@@ -325,6 +321,12 @@ export function Step1Simulation() {
             </Button>
           </div>
         </div>
+
+        {/* Nota do "*" depois dos botões, como no passo de ofertas da FlowCredi */}
+        <p className="text-[12px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed">
+          * Considera o valor do lance no momento da simulação, sem adicionar eventuais comissões ou outras taxas que
+          também podem ser parceladas.
+        </p>
       </div>
     </div>
   );

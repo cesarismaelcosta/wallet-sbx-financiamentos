@@ -38,6 +38,7 @@
  *    servidor não são: a tela mantém o login.
  *
  * Histórico:
+ * - 27/12/2026: `saveChosenCondition`: grava a condição marcada no passo de ofertas de Home e Car Equity.
  * - 27/12/2026: `needsLogin`, usada na abertura de /produtos e da /sbxpay.
  * - 25/12/2026: `signinUrlWithoutExpiredNotice` usa `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: comentários de duas funções de volta ao lugar certo (v110). Nada muda na tela.
@@ -330,7 +331,7 @@ export async function callOrchestrator(
  */
 export async function callSimulation(
   payload: OrchestratorPayload | object,
-  step: "EXECUTE_SIMULATION" | "SUBMIT_LEAD" = "EXECUTE_SIMULATION",
+  step: "EXECUTE_SIMULATION" | "SUBMIT_LEAD" | "CHOOSE_CONDITION" = "EXECUTE_SIMULATION",
 ): Promise<GatewayResult> {
   const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/financial-gateway`;
   const { currentPath, loginFallbackUrl } = currentContext();
@@ -349,6 +350,22 @@ export async function callSimulation(
 
   if (!response.ok) await throwFromResponse(response, currentPath, "NETWORK_OR_SERVER_DOWN");
   return response.json();
+}
+
+/**
+ * saveChosenCondition
+ * Grava a condição que o cliente marcou no passo de ofertas (Home e Car Equity), para Minhas simulações abrir nela.
+ * Não simula nem envia nada ao parceiro. Falhou: a jornada segue e o card abre na primeira opção.
+ */
+export async function saveChosenCondition(
+  ids: Record<"visit_id" | "visit_update_id" | "simulation_id" | "product_id" | "partner_id", string | number | null | undefined>,
+  selected: { banco: string; idProduto: string; idSeguradora?: string },
+): Promise<void> {
+  try {
+    await callSimulation({ action: "SIMULATE", ...ids, simulation_details: { selected } }, "CHOOSE_CONDITION");
+  } catch {
+    // Sem aviso na tela: não impede o cliente de continuar, e o passo seguinte trata a sessão expirada
+  }
 }
 
 /**

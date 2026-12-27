@@ -8,6 +8,8 @@
  * aba e vigentes da home). A aba de cada simulação é decidida na RPC. Datas fixas; não abre tela nem chama a rede.
  *
  * Histórico:
+ * - 27/12/2026: abas de empréstimo por produto e detalhe aberto na opção marcada; os testes do banco que aprovou em imóveis
+ *   passaram para `card-imoveis.test.tsx`.
  * - 27/12/2026: crédito só com a aba Em andamento.
  * - 27/12/2026: as abas passaram para a RPC; testes de `totalOf`, `firstTabWithItems` e `currentCountsByProduct`.
  * - 27/12/2026: a tarifa do cartão passou para `cartao-e-limites.test.ts` (quem calcula é a financial-gateway).
@@ -21,7 +23,6 @@ import { describe, expect, it } from "vitest";
 import { savedDetailOf } from "@/features/financial-hub/components/shared/simulations/saved-detail";
 import type { FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import {
-  approvedBankIndex,
   currentCountsByProduct,
   defaultInstallment,
   firstTabWithItems,
@@ -30,9 +31,10 @@ import {
   isExpired,
   isFeeTableOutdated,
   offerValueChanged,
+  requestGroupsOf,
+  tabsOf,
   TABS_BY_GROUP,
   totalOf,
-  type CustomerBank,
   type CustomerOffer,
   type SimulationCount,
 } from "@/features/financial-hub/simulations/simulation-rules";
@@ -88,6 +90,20 @@ describe("simulações do cliente: grupos e abas", () => {
     expect(firstTabWithItems(COUNTS, [9, 10])).toBe("all");
     expect(firstTabWithItems([], [6, 7])).toBe("active");
   });
+
+  it("empréstimos: uma aba por produto que o cliente tem; os outros, por situação", () => {
+    const both: SimulationCount[] = [...COUNTS, { product_id: 7, tab: "active", total: 2, current: 2 }];
+    expect(tabsOf(both, [6, 7]).map((t) => [t.label, t.product, t.total])).toEqual([["Home Equity", 6, 4], ["Car Equity", 7, 2]]);
+    expect(tabsOf(COUNTS, [6, 7]).map((t) => t.label)).toEqual(["Home Equity"]);
+    expect(tabsOf(COUNTS, [2, 3, 4, 5]).map((t) => [t.label, t.product, t.total])).toEqual([["Publicadas", null, 4], ["Expiradas", null, 0], ["Encerradas", null, 5]]);
+  });
+
+  it("empréstimos: pede um produto por vez, o da URL primeiro; os outros, a seção inteira", () => {
+    expect(requestGroupsOf([6, 7])).toEqual([[6], [7]]);
+    expect(requestGroupsOf([6, 7], 7)).toEqual([[7], [6]]);
+    expect(requestGroupsOf([6, 7], 8)).toEqual([[6], [7]]);
+    expect(requestGroupsOf([2, 3, 4, 5], 5)).toEqual([[2, 3, 4, 5]]);
+  });
 });
 
 describe("simulações do cliente: validade e vigência", () => {
@@ -142,28 +158,6 @@ describe("simulações do cliente: parcelas do cartão", () => {
   });
 });
 
-describe("simulações do cliente: banco que aprovou", () => {
-  const banks = ["Inter", "Caixa", "Itaú"].map((bank) => ({ bank }) as CustomerBank);
-  /** Resposta de dois bancos à proposta, pelo status de cada um. */
-  const respostas = (caixa: number, itau: number) => [
-    { bank: "Caixa", status_id: caixa, status_name: null },
-    { bank: " ITAU ", status_id: itau, status_name: null },
-  ];
-
-  it("aprovada ou adiante: o banco com o mesmo status, sem diferença de acento ou maiúscula", () => {
-    expect(approvedBankIndex({ status_id: 1, banks, bank_responses: respostas(1, 2) })).toBe(1);
-    expect(approvedBankIndex({ status_id: 1, banks, bank_responses: respostas(2, 1) })).toBe(2);
-    expect(approvedBankIndex({ status_id: 5, banks, bank_responses: respostas(5, 3) })).toBe(1);
-  });
-
-  it("sem aprovação, sem resposta ou com banco que não foi simulado: -1", () => {
-    expect(approvedBankIndex({ status_id: 3, banks, bank_responses: respostas(3, 3) })).toBe(-1);
-    expect(approvedBankIndex({ status_id: 1, banks, bank_responses: null })).toBe(-1);
-    expect(approvedBankIndex({ status_id: 1, banks: null, bank_responses: respostas(1, 2) })).toBe(-1);
-    expect(approvedBankIndex({ status_id: 1, banks, bank_responses: [{ bank: "Bradesco", status_id: 1, status_name: null }] })).toBe(-1);
-  });
-});
-
 describe("simulações do cliente: Ver detalhes", () => {
   /** Condição gravada de teste. */
   const consult = (banco: string, idProduto: string, taxa: number, extra: Partial<FlowConsult> = {}) =>
@@ -184,6 +178,9 @@ describe("simulações do cliente: Ver detalhes", () => {
   it("crédito: mostra todas as condições; sem nada gravado, não abre", () => {
     expect(savedDetailOf(list, null).options).toHaveLength(3);
     expect(savedDetailOf([], null).main).toBeNull();
+    // Home e Car Equity: abre na opção marcada no card; sem ela entre as gravadas, na exibida
+    expect(savedDetailOf(list, null, "Prime").main?.details?.idProduto).toBe("Prime");
+    expect(savedDetailOf(list, null, "Outro").main?.details?.banco).toBe("Caixa");
   });
 });
 

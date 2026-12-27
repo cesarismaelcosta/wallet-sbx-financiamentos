@@ -12,12 +12,14 @@
  *
  * Em que aba cada simulação fica e quais são as vigentes quem decide é o banco (RPC `get_customer_simulations`):
  * - Financiamento e Cartão = Publicadas (lote `offer_available` true ou null) · Expiradas (pede nova simulação) ·
- *   Encerradas (false, mesmo que já tenha expirado); Crédito = Em andamento (expirado e não
- *   enviado ao banco não aparece); Seguro = uma lista só;
+ *   Encerradas (false, mesmo que já tenha expirado); Crédito = em andamento, com uma aba por produto na tela (expirado e
+ *   não enviado ao banco não aparece); Seguro = uma lista só;
  * - vigentes: Publicadas dentro da validade, Em andamento, e idas ao parceiro dentro da validade.
  * `isExpired` e `isFeeTableOutdated` são as mesmas contas da RPC, para o aviso do card: mudou lá, muda aqui.
  *
  * Histórico:
+ * - 27/12/2026: empréstimos com uma aba por produto (`tabsOf`), momento do card (`proposalStage`, também em imóveis; saiu `approvedBankIndex`), logo na resposta do banco
+ *   e a opção marcada pelo cliente (`chosen`).
  * - 27/12/2026: crédito sem a aba Expirados; valor solicitado e garantia (`CreditInfo`) e a linha da dívida (`creditDebtRow`).
  * - 27/12/2026: a aba de cada simulação e as vigentes passaram para a RPC; saíram `tabOf`, `needsNewSimulation`,
  *   `isCurrentSimulation`, `isCurrentRedirect` e `productsWithTotals`; entraram `SimulationCount`, `totalOf` e `firstTabWithItems`.
@@ -158,16 +160,23 @@ export interface CreditInfo {
 /** Resposta de um banco à proposta enviada, já com o nosso status (`status_types`). */
 export interface BankResponse {
   bank: string;
+  /** Logo do banco cadastrado; nulo sem associação na tela Bancos. */
+  logo?: string | null;
   status_id: number | null;
   status_name: string | null;
 }
 
-/** Um banco retornado na consulta (simulation_consults), para o carrossel do financiamento. */
+/**
+ * Uma condição da consulta (simulation_consults), para os carrosséis. Financiamento: uma por banco. Crédito (home e car
+ * equity): todas as opções da FlowCredi.
+ */
 export interface CustomerBank {
   consult_id: string;
   bank: string | null;
   logo: string | null;
   is_selected: boolean;
+  /** Home e Car Equity: a opção que o cliente marcou no passo de ofertas ao continuar. */
+  chosen?: boolean;
   installments: number | null;
   installment_value: number | null;
   last_installment_value: number | null;
@@ -227,23 +236,42 @@ export function financingStatusLabel(statusId: number | null, statusName: string
 /** Status da simulação a partir da aprovação: pré-aprovado, aprovada, em formalização, contrato assinado e paga. */
 const APPROVED_STATUS = new Set([12, 1, 14, 5, 6]);
 
-/** Nome do banco para comparar: sem acento, sem espaço nas pontas e em minúsculas. */
-const bankKey = (name: string | null): string =>
-  (name ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+/** Status de resposta negativa: recusada e negado. */
+const DENIED_STATUS = new Set([2, 13]);
+
+/** Status de proposta enviada e ainda sem resposta: em análise e enviado. */
+const WAITING_STATUS = new Set([3, 11]);
+
+/** Momento do card de empréstimo e de imóveis: o texto da tag e os bancos que aparecem. */
+export interface ProposalStage {
+  stage: "waiting" | "approved" | "denied";
+  /** Já foi enviada aos bancos e aguarda resposta. */
+  sent: boolean;
+  label: string | null;
+  banks: BankResponse[];
+}
 
 /**
- * Posição, em `banks`, do banco que aprovou a proposta: o que tem o mesmo status da simulação, quando ela está
- * aprovada ou adiante. -1 sem aprovação ou quando o banco que respondeu não está entre os simulados.
+ * Momento do card de Home Equity, Car Equity e imóveis, pela resposta de cada banco:
+ * - algum aprovou (ou pré-aprovou): "Aprovada", só com os bancos que aprovaram;
+ * - ninguém aprovou e a proposta foi negada: "Sem ofertas", com os que negaram;
+ * - o resto, inclusive um negado com outro ainda analisando: as opções (ou os bancos) da simulação e o status de hoje.
  */
-export function approvedBankIndex(
-  simulation: Pick<CustomerSimulation, "status_id" | "banks" | "bank_responses">,
-): number {
-  const status = simulation.status_id;
-  if (status == null || !APPROVED_STATUS.has(status)) return -1;
-  const approved = new Set(
-    (simulation.bank_responses ?? []).filter((r) => r.status_id === status).map((r) => bankKey(r.bank)),
-  );
-  return (simulation.banks ?? []).findIndex((b) => !!b.bank && approved.has(bankKey(b.bank)));
+export function proposalStage(simulation: Pick<CustomerSimulation, "status_id" | "status_name" | "bank_responses">): ProposalStage {
+  const status = simulation.status_id ?? -1;
+  const answers = (simulation.bank_responses ?? []).filter((r) => r.bank && r.status_id != null);
+  /** Bancos que responderam com um destes status. */
+  const withStatus = (wanted: Set<number>) => answers.filter((r) => wanted.has(r.status_id as number));
+  const approved = withStatus(APPROVED_STATUS);
+  const inAnalysis = WAITING_STATUS.has(status) || DENIED_STATUS.has(status);
+  if (APPROVED_STATUS.has(status) || (inAnalysis && approved.length > 0)) {
+    const label = APPROVED_STATUS.has(status) ? financingStatusLabel(status, simulation.status_name) : financingStatusLabel(1);
+    return { stage: "approved", sent: true, label, banks: approved };
+  }
+  if (DENIED_STATUS.has(status) && withStatus(WAITING_STATUS).length === 0) {
+    return { stage: "denied", sent: true, label: "Sem ofertas", banks: withStatus(DENIED_STATUS) };
+  }
+  return { stage: "waiting", sent: inAnalysis, label: financingStatusLabel(inAnalysis ? 3 : simulation.status_id, simulation.status_name), banks: [] };
 }
 
 /** Cartão: parcela em que a tela abre. A Parcela Padrão da rota, se foi simulada; senão, o maior prazo. */
@@ -283,6 +311,44 @@ export const TABS_BY_GROUP: Record<SimulationGroup, { key: SimulationTab; label:
   ],
   insurance: [{ key: "all", label: "Idas ao parceiro" }],
 };
+
+/** Nome da aba de cada empréstimo. Produto de crédito novo ganha a aba dele aqui. */
+const CREDIT_TAB_LABELS: Record<number, string> = {
+  6: "Home Equity",
+  7: "Car Equity",
+};
+
+/** Uma aba da tela, com a quantidade. `product`: só nas abas que são de um produto (empréstimos). */
+export interface ScreenTab {
+  id: string;
+  key: SimulationTab;
+  label: string;
+  product: number | null;
+  total: number;
+}
+
+/**
+ * Abas da seção, na ordem da tela. Financiamento, cartão e seguro: por situação. Empréstimos: uma por produto que o cliente
+ * tem, porque os cards de cada um têm alturas diferentes.
+ */
+export function tabsOf(counts: SimulationCount[], products: number[]): ScreenTab[] {
+  const tabs = TABS_BY_GROUP[groupOf(products[0])];
+  if (groupOf(products[0]) !== "credit") {
+    return tabs.map((t) => ({ id: t.key, key: t.key, label: t.label, product: null, total: totalOf(counts, products, t.key) }));
+  }
+  return products
+    .map((id) => ({ id: String(id), key: tabs[0].key, label: CREDIT_TAB_LABELS[id] ?? tabs[0].label, product: id, total: totalOf(counts, [id], tabs[0].key) }))
+    .filter((t) => t.total > 0);
+}
+
+/**
+ * Seção da tela → como pedir à função: empréstimo vai um produto por vez (`6;7`), o da URL primeiro, e vale o primeiro que o
+ * cliente tem; nas demais, a seção inteira.
+ */
+export function requestGroupsOf(products: number[], first: number | null = null): number[][] {
+  if (groupOf(products[0]) !== "credit") return [products];
+  return [...products].sort((a, b) => Number(b === first) - Number(a === first)).map((id) => [id]);
+}
 
 /** Grupo do produto; produto sem grupo cai em financiamento (lote). */
 export function groupOf(productId: number): SimulationGroup {

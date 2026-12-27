@@ -7,7 +7,8 @@
  *   Só aparecem as seções que o cliente tem. O carrossel fica no fluxo da página (desktop e celular) e sobe junto
  *   ao rolar, liberando espaço para os cards.
  * - Abas do grupo do produto (desenho da tela Bancos: nome + Badge com a quantidade): Financiamento e Cartão =
- *   Publicadas · Encerradas; Crédito = Em andamento; Seguro = idas ao parceiro.
+ *   Publicadas · Expiradas · Encerradas; Empréstimos = uma aba por produto que o cliente tem (Home Equity, Car Equity);
+ *   Seguro = idas ao parceiro.
  * - Um card por produto, em `products/<tipo>/<produto>/simulations/`.
  * - "Simular novamente": CONSULT no orquestrador com o produto (e o lote, quando houver), como o "Simular" de
  *   produtos.ofertas; o orquestrador decide a rota (AGENTS.md §7).
@@ -17,11 +18,12 @@
  * a tela, a função confere os lotes na Superbid antes de responder; ao trocar de página, aba ou seção, não.
  * Computador: Anterior e Próxima. Celular: carrega mais ao rolar, como a lista de ofertas. Regras em
  * `simulations/simulation-rules.ts`.
- * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
+ * `?produto=<id>` abre no produto (botão "Minhas simulações" da home); nos empréstimos, na aba dele.
  * Empréstimos (home e car equity): cards verticais, até três por linha no computador, todos da
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 27/12/2026: empréstimos com uma aba por produto, no lugar de "Em andamento".
  * - 27/12/2026: empréstimos em cards verticais e sem a aba Expirados.
  * - 27/12/2026: uma página por vez, com as quantidades contadas no banco; no celular, mais 24 ao rolar.
  * - 27/12/2026: no celular, o selo de parceria sai de cima das abas e vai para a linha de cima.
@@ -59,11 +61,13 @@ import {
   firstTabWithItems,
   groupOf,
   offerValueChanged,
-  TABS_BY_GROUP,
+  requestGroupsOf,
+  tabsOf,
   totalOf,
   type CustomerOffer,
   type CustomerSimulation,
   type PartnerRedirect,
+  type ScreenTab,
   type SimulationTab,
 } from "@/features/financial-hub/simulations/simulation-rules";
 import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
@@ -161,9 +165,13 @@ const SIMULATION_CARD_SKELETONS: Record<number, () => ReactElement> = {
 /** Erro de uma tentativa de "Simular novamente", mostrado dentro do card. */
 const SIMULATE_ERROR = "Não foi possível abrir a simulação. Tente de novo.";
 
-/** O que a tela pede: seção (nula ao abrir: a função escolhe), aba (nula: a primeira com simulação) e página. */
+/**
+ * O que a tela pede: seção (nula ao abrir: a função escolhe), produto (só nos empréstimos, que têm uma aba por produto; nulo:
+ * o primeiro que o cliente tem), aba (nula: a primeira com simulação) e página.
+ */
 interface PageRequest {
   sectionKey: number | null;
+  product: number | null;
   tab: SimulationTab | null;
   page: number;
 }
@@ -197,7 +205,7 @@ function SimulationsPage() {
   // Última página recebida: quantidades, total e selo. Os cards ficam em `items`
   const [data, setData] = useState<SimulationsPage | null>(null);
   const [items, setItems] = useState<LoadedItems>({ simulations: [], redirects: [] });
-  const [request, setRequest] = useState<PageRequest>({ sectionKey: null, tab: null, page: 1 });
+  const [request, setRequest] = useState<PageRequest>({ sectionKey: null, product: null, tab: null, page: 1 });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   // Os lotes não puderam ser conferidos na Superbid ao abrir a tela
@@ -215,10 +223,12 @@ function SimulationsPage() {
     const opening = !openedRef.current;
     const wanted = opening ? sectionOfProduct(urlProduct) : SECTIONS.find((sec) => sec.key === request.sectionKey);
     const others = opening ? SECTIONS.filter((sec) => sec !== wanted) : [];
+    // Empréstimo pedido por aba: só o produto dela. Ao abrir ou trocar de seção, a função escolhe o primeiro com simulação
+    const groups = request.product !== null ? [[request.product]] : [...(wanted ? [wanted] : []), ...others].flatMap((sec) => requestGroupsOf(sec.products, urlProduct));
     setLoading(true);
     setLoadError(null);
     fetchSimulationsPage(
-      { sections: [...(wanted ? [wanted] : []), ...others].map((sec) => sec.products), tab: request.tab, page: request.page, refresh: opening },
+      { sections: groups, tab: request.tab, page: request.page, refresh: opening },
       { signal: controller.signal },
     )
       .then((result) => {
@@ -250,27 +260,32 @@ function SimulationsPage() {
   // Seção aberta: a escolhida pelo cliente; ao abrir, a que a função devolveu
   const openSection = data ? sectionOfProduct(data.products[0]) : null;
   const selectedSection = sections.find((sec) => sec.key === (request.sectionKey ?? openSection?.key)) ?? sections[0] ?? null;
-  const tabs = selectedSection ? TABS_BY_GROUP[groupOf(selectedSection.products[0])] : [];
+  const tabs = data && selectedSection ? tabsOf(data.counts, selectedSection.products) : [];
   // Selo "Parceria com:" da seção (uma vez, na linha das abas): vem do config
   const partnership = data && openSection?.key === selectedSection?.key ? data.partnership : null;
   // Aba aberta: a escolhida pelo cliente; senão a primeira COM conteúdo (não cai numa aba vazia, ex.: "Publicadas" 0
   // com 15 em Expiradas); se tudo zero, a primeira.
   const currentTab = request.tab ?? (data && selectedSection ? firstTabWithItems(data.counts, selectedSection.products) : null);
+  // Empréstimos: produto da aba aberta (o escolhido; senão o que a função devolveu; ao trocar de seção, o primeiro)
+  const currentProduct =
+    tabs.length > 0 && tabs[0].product !== null
+      ? request.product ?? (openSection?.key === selectedSection?.key ? data?.products[0] ?? null : tabs[0].product)
+      : null;
   const totalPages = data ? Math.max(Math.ceil(data.total / data.page_size), 1) : 1;
   // Celular: a página nova entra embaixo, sem apagar os cards que já estão na tela
   const appending = isMobile && request.page > 1;
   const showSkeleton = !data || (loading && !appending);
   // Produto da lista (ao abrir, o da URL). Empréstimo tem card vertical: até três por linha, todos da mesma altura
   // (auto-rows-fr); no celular, um por linha, cada um com a sua. Os demais produtos, um por linha
-  const listProduct = selectedSection?.products[0] ?? urlProduct;
+  const listProduct = currentProduct ?? selectedSection?.products[0] ?? urlProduct;
   const listGrid = `grid grid-cols-1 gap-4 ${groupOf(listProduct) === "credit" ? "md:auto-rows-fr md:grid-cols-2 xl:grid-cols-3" : ""}`;
 
   /** Abre uma aba da seção atual, na primeira página. */
-  const openTab = (key: SimulationTab) => setRequest({ sectionKey: selectedSection?.key ?? null, tab: key, page: 1 });
+  const openTab = (tab: ScreenTab) => setRequest({ sectionKey: selectedSection?.key ?? null, product: tab.product, tab: tab.key, page: 1 });
 
   /** Computador: abre outra página e volta ao topo da lista. */
   const openPage = (page: number) => {
-    setRequest({ sectionKey: selectedSection?.key ?? null, tab: currentTab, page });
+    setRequest({ sectionKey: selectedSection?.key ?? null, product: currentProduct, tab: currentTab, page });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -352,12 +367,12 @@ function SimulationsPage() {
     const handleScroll = () => {
       if (loading || loadError || loadedPage >= totalPages) return;
       if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 400) {
-        setRequest({ sectionKey: sectionOpenKey, tab: currentTab, page: loadedPage + 1 });
+        setRequest({ sectionKey: sectionOpenKey, product: currentProduct, tab: currentTab, page: loadedPage + 1 });
       }
     };
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
-  }, [isMobile, loading, loadError, loadedPage, totalPages, sectionOpenKey, currentTab]);
+  }, [isMobile, loading, loadError, loadedPage, totalPages, sectionOpenKey, currentProduct, currentTab]);
 
   /** Aviso de falha ao carregar uma página, com nova tentativa. */
   const pageError = loadError && (
@@ -378,7 +393,7 @@ function SimulationsPage() {
           <button
             key={sec.key}
             type="button"
-            onClick={() => setRequest({ sectionKey: sec.key, tab: null, page: 1 })}
+            onClick={() => setRequest({ sectionKey: sec.key, product: null, tab: null, page: 1 })}
             aria-pressed={active}
             className={`carousel-box group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
               active ? "border-2 border-[#64A1E7]" : "border border-neutral-200 hover:border-[#64A1E7]/60 dark:border-neutral-700"
@@ -457,21 +472,24 @@ function SimulationsPage() {
               // Celular: o selo de parceria fica na linha de cima, para não cobrir as abas; desktop: na mesma linha, à direita
               <div className="mb-4 flex flex-col-reverse items-start gap-2 border-b border-neutral-200 dark:border-neutral-800 md:flex-row md:items-center md:justify-between md:gap-4">
                 <div className="flex max-w-full gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                  {tabs.map((t) => (
-                    <button
-                      key={t.key}
-                      type="button"
-                      onClick={() => openTab(t.key)}
-                      className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors ${
-                        currentTab === t.key ? "border-[#2246A7] font-semibold text-neutral-900 dark:text-neutral-100" : "border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
-                      }`}
-                    >
-                      <span>{t.label}</span>
-                      <Badge variant={currentTab === t.key ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
-                        {totalOf(data.counts, selectedSection.products, t.key).toLocaleString("pt-BR")}
-                      </Badge>
-                    </button>
-                  ))}
+                  {tabs.map((t) => {
+                    const active = t.product !== null ? currentProduct === t.product : currentTab === t.key;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => openTab(t)}
+                        className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors ${
+                          active ? "border-[#2246A7] font-semibold text-neutral-900 dark:text-neutral-100" : "border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+                        }`}
+                      >
+                        <span>{t.label}</span>
+                        <Badge variant={active ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
+                          {t.total.toLocaleString("pt-BR")}
+                        </Badge>
+                      </button>
+                    );
+                  })}
                 </div>
                 {/* Selo de parceria do produto (uma vez; no desktop à direita, alinhado com as abas; no celular acima delas). */}
                 {partnership?.name && (

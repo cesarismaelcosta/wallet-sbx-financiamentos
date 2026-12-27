@@ -11,12 +11,13 @@
  * mostra o resumo, sem chamar o gateway.
  *
  * Histórico:
+ * - 27/12/2026: a faixa das condições (`DragStrip`) foi para `simulations/OptionCarousel.tsx`; a condição aberta fica à vista.
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros.
  * - 27/12/2026: `savedOnly` e taxa de imóveis com o índice do pós-fixado (+ IPCA, + TR…).
  */
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -27,6 +28,7 @@ import {
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
+import { DragStrip } from "@/features/financial-hub/components/shared/simulations/OptionCarousel";
 import { BankLogo } from "./BankLogo";
 import { DetailCharts } from "./DetailCharts";
 import {
@@ -44,6 +46,7 @@ import {
   FlowWizardData,
 } from "./flowcredi.types";
 
+/** Propriedades do painel de detalhes. */
 interface DetailSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -57,6 +60,7 @@ interface DetailSheetProps {
   savedOnly?: boolean; // só o que foi gravado: nunca busca parcelas no gateway (Minhas simulações)
 }
 
+/** Bloco de número em destaque, no topo do painel. */
 const Tile = ({ label, value, sub, main }: { label: string; value: string; sub?: string; main?: boolean }) => (
   <div
     className={`border-t-[3px] border-[#2246A7] px-3.5 py-3 ${
@@ -75,91 +79,7 @@ const Tile = ({ label, value, sub, main }: { label: string; value: string; sub?:
   </div>
 );
 
-/**
- * Faixa horizontal das condições: arrasta com o dedo (nativo) ou com o mouse, sem barra
- * de rolagem visível, com setas azuis nas pontas (só aparecem quando há o que rolar).
- */
-function DragStrip({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const drag = useRef({ active: false, moved: false, startX: 0, startLeft: 0 });
-  const [canLeft, setCanLeft] = useState(false);
-  const [canRight, setCanRight] = useState(false);
-
-  const update = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    setCanLeft(el.scrollLeft > 2);
-    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
-  }, []);
-
-  useEffect(() => {
-    update();
-    const el = ref.current;
-    if (!el) return;
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [update, children]);
-
-  const scrollByPage = (dir: 1 | -1) => {
-    const el = ref.current;
-    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: "smooth" });
-  };
-
-  // Arrastar com o mouse (no toque o navegador já rola sozinho).
-  const onPointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType !== "mouse" || !ref.current) return;
-    drag.current = { active: true, moved: false, startX: e.clientX, startLeft: ref.current.scrollLeft };
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    const d = drag.current;
-    if (!d.active || !ref.current) return;
-    const dx = e.clientX - d.startX;
-    if (Math.abs(dx) > 4) d.moved = true;
-    ref.current.scrollLeft = d.startLeft - dx;
-  };
-  const endDrag = () => {
-    drag.current.active = false;
-  };
-  // Depois de arrastar, o clique não troca de condição.
-  const onClickCapture = (e: React.MouseEvent) => {
-    if (drag.current.moved) {
-      e.stopPropagation();
-      e.preventDefault();
-      drag.current.moved = false;
-    }
-  };
-
-  const arrow = "absolute top-1/2 -translate-y-1/2 z-10 h-8 w-8 rounded-full bg-[#2246A7]/70 backdrop-blur-sm text-white shadow-md flex items-center justify-center hover:bg-[#2246A7]/90 transition-colors";
-
-  return (
-    <div className="relative">
-      <div
-        ref={ref}
-        onScroll={update}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onPointerLeave={endDrag}
-        onClickCapture={onClickCapture}
-        className="flex gap-2 overflow-x-auto select-none cursor-grab active:cursor-grabbing [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {children}
-      </div>
-      {canLeft && (
-        <button type="button" aria-label="Condições anteriores" onClick={() => scrollByPage(-1)} className={`${arrow} -left-3`}>
-          <ChevronLeft className="h-4 w-4" strokeWidth={2.5} />
-        </button>
-      )}
-      {canRight && (
-        <button type="button" aria-label="Próximas condições" onClick={() => scrollByPage(1)} className={`${arrow} -right-3`}>
-          <ChevronRight className="h-4 w-4" strokeWidth={2.5} />
-        </button>
-      )}
-    </div>
-  );
-}
-
+/** Dado simples: rótulo e valor. */
 const Fact = ({ label, value }: { label: string; value: string }) => (
   <div className="px-3 py-2.5 border-neutral-200 dark:border-neutral-800">
     <p className="text-[10px] uppercase tracking-wider text-neutral-500 dark:text-neutral-400">{label}</p>
@@ -167,6 +87,7 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
   </div>
 );
 
+/** Painel "Ver detalhes": resumo da condição, as outras do mesmo banco e as parcelas, por ano. */
 export function DetailSheet({
   open,
   onOpenChange,
@@ -183,6 +104,7 @@ export function DetailSheet({
   const product = flowProductOf(data);
   const isEquity = product !== "mortgage"; // home e car equity
   const isAuto = product === "auto_equity";
+  /** Chave da condição nas parcelas guardadas: produto e seguradora. */
   const keyOf = (x: FlowCondition) => `${x.idProduto}|${x.seguradora?.id ?? ""}`;
   const [current, setCurrent] = useState<FlowCondition | null>(null); // condição em exibição
   const [schedules, setSchedules] = useState<Record<string, FlowParcela[]>>({}); // parcelas já carregadas (só na tela)
@@ -250,11 +172,14 @@ export function DetailSheet({
   // aparece numa linha extra ao tocar no mês.
   const composition = "hidden sm:table-cell";
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  /** Data "DD/MM/AAAA" como "jan/27". */
   const mesAno = (d: string) => {
     const [, mm, yyyy] = String(d).split("/");
     return mm && yyyy ? `${MESES[Number(mm) - 1]}/${yyyy.slice(2)}` : d;
   };
+  /** Soma de uma coluna das parcelas do ano. */
   const sum = (rows: FlowParcela[], k: keyof FlowParcela) => rows.reduce((t, x) => t + Number(x[k] ?? 0), 0);
+  // Parcelas em grupos de 12: ano 1, ano 2…
   const years = (() => {
     const out: { ano: number; rows: FlowParcela[] }[] = [];
     parcelas.forEach((p, idx) => {
@@ -265,6 +190,7 @@ export function DetailSheet({
     return out;
   })();
   const allOpen = years.length > 0 && openYears.size === years.length;
+  /** Abre ou recolhe um ano. */
   const toggleYear = (ano: number) =>
     setOpenYears((prev) => {
       const next = new Set(prev);
@@ -284,7 +210,7 @@ export function DetailSheet({
             {c && !isEquity && <BankLogo src={c.logoUrl} alt={c.banco} size="lg" />}
             <div className="min-w-0 flex-1">
               <SheetTitle className="text-lg font-bold text-neutral-900 dark:text-neutral-100 tracking-tight">
-                {c ? (isEquity ? conditionLabel(c, "home_equity") : c.banco) : "Detalhes"}
+                {c ? (isEquity ? conditionLabel(c, product) : c.banco) : "Detalhes"}
               </SheetTitle>
               {/* Imóveis: o nome da condição já aparece na seleção (fica só para leitor de tela) */}
               <SheetDescription className={isEquity ? "text-xs text-neutral-500 dark:text-neutral-400 truncate" : "sr-only"}>
@@ -305,7 +231,7 @@ export function DetailSheet({
               <p className="text-[10px] uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-1.5">
                 {isEquity ? "Outras condições" : `Condições do ${c.banco}`}
               </p>
-              <DragStrip>
+              <DragStrip selected={options.findIndex((o) => keyOf(o) === keyOf(c))}>
                 {options.map((o) => {
                   const active = keyOf(o) === keyOf(c);
                   const spinning = active && loading; // borda girando enquanto as parcelas carregam
@@ -313,6 +239,7 @@ export function DetailSheet({
                     <button
                       key={keyOf(o)}
                       type="button"
+                      data-option
                       onClick={() => choose(o)}
                       disabled={loading}
                       className={`relative overflow-hidden shrink-0 text-left px-3 py-2 border rounded-none transition-colors disabled:cursor-wait ${
@@ -333,7 +260,7 @@ export function DetailSheet({
                         </>
                       )}
                       <span className="relative block text-xs font-semibold text-neutral-900 dark:text-neutral-100 whitespace-nowrap">
-                        {conditionLabel(o, isEquity ? "home_equity" : "mortgage")}
+                        {conditionLabel(o, product)}
                       </span>
                       <span className="relative block text-[11px] text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
                         {rateLabel(o, isEquity ? "home_equity" : "mortgage")} · {BRL(o.primeiraParcela)}

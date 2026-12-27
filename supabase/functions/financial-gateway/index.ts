@@ -30,6 +30,9 @@
  * 7. {Raw Payload Thin}: `raw_client_payload` guarda o THIN sanitizado, não o
  *    corpo bruto — evita persistir PII/valores injetados pelo cliente.
  *
+ * Histórico:
+ * - 27/12/2026: step `CHOOSE_CONDITION`: grava a condição que o cliente marcou no passo de ofertas (`chosen-condition.ts`).
+ *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
  */
@@ -39,6 +42,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // Importações do ecossistema local e de parceiros
 import { processSimulation } from "./simulation-handler.ts";
+import { readChosenCondition, saveChosenCondition } from "./chosen-condition.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { SIGNIN_ROUTE } from "../_shared/app-routes.ts";
 import { validateOfferAccess, validateSimulationIntegrity } from "../_shared/gateKeeper.ts";
@@ -215,6 +219,13 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
 
       // Marca para o motor não repetir o mesmo roundtrip (Defense in Depth sem custo duplo).
       payload.__integrity_validated = true;
+
+      // Condição marcada no "Continuar" do passo de ofertas: só grava a marca, sem simular nem chamar o parceiro.
+      if (thin.step === "CHOOSE_CONDITION") {
+        const chosen = readChosenCondition(thin);
+        if (!chosen) throw new Error("INVALID_PAYLOAD: Condição ausente ou inválida.");
+        return { status: 200, data: { success: await saveChosenCondition(sql, String(thin.simulation_id), chosen) } };
+      }
 
       // ---------------------------------------------------------------------
       // 4. PROCESSAMENTO DE SIMULAÇÃO (Integração Fandi / FlowCredi)

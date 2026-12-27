@@ -17,6 +17,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 27/12/2026: `get_customer_simulations` com todas as opções do crédito, a marcada pelo cliente e o logo de quem respondeu.
  * - 27/12/2026: `get_customer_simulations` com o valor pedido e a garantia no crédito, sem o crédito expirado não enviado.
  * - 27/12/2026: `get_customer_simulations` em páginas, com as quantidades por produto e aba.
  * - 27/12/2026: `get_customer_simulations` com condições dos bancos, CET, respostas, parcelas do cartão e Parcela Padrão; "login do
@@ -1103,7 +1104,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_customer_simulations",
     group: "Jornada",
-    objective: "Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice), a resposta de cada banco à proposta, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e regras da rota (simulation_validity_days, payment_fees_valid_from, default_installments), e as idas ao site do parceiro. Crédito expirado e não enviado ao banco não aparece nem conta. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).",
+    objective: "Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e regras da rota (simulation_validity_days, payment_fees_valid_from, default_installments), e as idas ao site do parceiro. Crédito expirado e não enviado ao banco não aparece nem conta. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).",
     args: "p_entity_id text, p_products integer[], p_tab text, p_page integer, p_page_size integer",
     returns: "jsonb",
     executors: ["db_edge_worker"],

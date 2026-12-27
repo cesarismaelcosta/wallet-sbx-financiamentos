@@ -469,6 +469,10 @@ Regras:
 - Grade de 2 colunas no desktop, 1 no celular; linhas alinhadas, sem buracos quando um campo some.
 - Listas (bancos, tipos…) em **ordem alfabética**, com "Outros" no fim abrindo campo de texto.
   Exceção: anos, do mais recente para o mais antigo.
+- **Mais de uma opção para o cliente escolher** (bancos, condições, parcelas), nos passos e em Minhas simulações: sempre o
+  carrossel `shared/simulations/OptionCarousel.tsx`. Caixas do mesmo tamanho (o da maior) e a escolhida em destaque; o que
+  não cabe na largura rola, com setas só do lado que tem mais. Opção única (ex.: Fandi) não usa carrossel.
+- Passo com resultado de simulação: a nota do `*` das condições fica no fim, depois dos botões.
 - Valores em `BRL(...)`, datas DD/MM/AAAA.
 - Troca de passo: rola ao topo do wizard e foca o primeiro campo (`WizardEngine`).
 - Use os componentes existentes (`Select`, `Input`, `Label`, `SliderCustomizado`, classes

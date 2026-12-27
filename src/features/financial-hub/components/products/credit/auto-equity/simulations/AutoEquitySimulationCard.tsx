@@ -5,10 +5,11 @@
  * Usa o card de empréstimo `shared/simulations/CreditSimulationCard.tsx` e as regras de `simulations/simulation-rules.ts`.
  * Mostra só o que foi gravado na simulação (AGENTS.md §6). Aqui ficam o desenho da faixa e as linhas da garantia:
  * ano e UF, placa (já mascarada pelo banco) e se o veículo é do cliente ou de terceiro.
- * "Ver detalhes" mostra as condições e parcelas gravadas (`SavedDetailSheet`), quando existem. Depois do envio da
- * proposta, aparece a resposta de cada banco (`BankResponses`).
+ * Antes da resposta dos bancos, o card mostra as opções simuladas em carrossel, com "Ver detalhes" (`SavedDetailSheet`);
+ * depois, os logos dos bancos que aprovaram ou dos que negaram (`AnsweredBanks`).
  *
  * Histórico:
+ * - 27/12/2026: comentário do card com as opções em carrossel e os logos dos bancos. O código deste arquivo não mudou.
  * - 27/12/2026: card vertical com a faixa azul e o valor solicitado (`CreditSimulationCard`); dados do veículo; "Simular
  *   novamente" sempre.
  * - 27/12/2026: "Ver detalhes" com o que foi gravado, resposta de cada banco, taxa com o índice do pós-fixado e que

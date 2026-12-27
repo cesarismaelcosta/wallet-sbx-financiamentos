@@ -5,13 +5,17 @@
  * Mostra as condições devolvidas pela simulação (`consults`).
  * Imóveis: carrossel dos bancos e a condição do banco escolhido (Taxa Balcão; sem Balcão, a menor taxa), com os mesmos
  * componentes de Minhas simulações (`BankCarousel` e `OfertaEncontrada`). Abre no banco da menor 1ª parcela.
- * Home e Car Equity (sem banco): um bloco por condição, no padrão do Cartão, com tabela, juros e 1ª/última parcela.
- * "Ver detalhes" (imóveis) ou clicar no bloco abre a gaveta "Detalhar"
+ * Home e Car Equity (sem banco): carrossel com uma caixa por condição e os valores da escolhida (`ConditionOffer`, o
+ * mesmo do card de Minhas simulações).
+ * "Ver detalhes" abre a gaveta "Detalhar"
  * (tabela de parcelas, só consulta). "Continuar" leva ao próximo step: o lead da
- * FlowCredi não leva banco, então o cliente não escolhe oferta.
+ * FlowCredi não leva banco nem condição, então a escolha não muda a proposta. Em Home e Car Equity, a condição marcada
+ * é gravada na simulação ao continuar (`saveChosenCondition`), para o card de Minhas simulações abrir nela.
  * Sem condição: mesmo estado de recusa de Veículos (Step2Confirm).
  *
  * Histórico:
+ * - 27/12/2026: Home e Car Equity com o carrossel de condições (`ConditionOffer`), no lugar de um bloco por condição; a
+ *   condição marcada é gravada ao continuar.
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros.
  * - 27/12/2026: imóveis com o carrossel de bancos de Minhas simulações, no lugar de um bloco por banco.
  * - 27/12/2026: taxa de imóveis com o índice do pós-fixado (+ IPCA, + TR…), quando a FlowCredi informa.
@@ -25,10 +29,14 @@ import { useWizard } from "@/features/financial-hub/components/shared/WizardProv
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { DetailSheet } from "./DetailSheet";
 import { BankCarousel } from "@/features/financial-hub/components/shared/simulations/BankCarousel";
+import { ConditionOffer } from "@/features/financial-hub/components/shared/simulations/ConditionOffer";
+import { optionsFromConditions } from "@/features/financial-hub/components/shared/simulations/condition-options";
+import { saveChosenCondition } from "@/features/financial-hub/core/services/gateway";
 import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
-import { pct, termLabel, commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosFixado, isBalcao, conditionLabel, rateLabel, rateIndexSuffix, costOf, FlowWizardData, FlowParcela } from "./flowcredi.types";
+import { commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isBalcao, selectionOf, rateIndexSuffix, costOf, FlowWizardData, FlowParcela } from "./flowcredi.types";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 
+/** Passo de ofertas das jornadas FlowCredi. */
 export function FlowOffersStep() {
   const { resolvedTheme } = useTheme();
   const nightMode = resolvedTheme === "dark";
@@ -38,6 +46,8 @@ export function FlowOffersStep() {
   const [selected, setSelected] = useState(0);
 
   const data = state?.data ?? {};
+  // Home e Car Equity: condição marcada (`idProduto`); ao voltar para este passo, continua a mesma
+  const [chosenId, setChosenId] = useState<string | null>(data.flowChosen ?? null);
   const product = flowProductOf(data);
   // Home e car equity: produtos da própria FlowCredi (todas as condições, sem logo de banco)
   const isEquity = product !== "mortgage";
@@ -48,16 +58,14 @@ export function FlowOffersStep() {
   // Um bloco por banco: a condição que o gateway marcou como exibida (is_selected:
   // Taxa Balcão do banco; sem Balcão → menor taxa), já com as parcelas mês a mês.
   const best = results.filter((r) => r.status_id === STATUS.COM_CONDICOES && r.is_selected && r.details);
-  // Imóveis: menor 1ª parcela primeiro. Home equity (as condições que a FlowCredi devolver): Price em cima,
-  // SAC embaixo; pré-fixado à esquerda, pós-fixado à direita.
-  const conditions = best
-    .map((r) => r.details as FlowCondition)
-    .sort((a, b) =>
-      isEquity
-        ? (a.tabela === "PRICE" ? 0 : 1) - (b.tabela === "PRICE" ? 0 : 1) || Number(isPosFixado(a)) - Number(isPosFixado(b))
-        : a.primeiraParcela - b.primeiraParcela,
-    );
+  // Imóveis: menor 1ª parcela primeiro. Home e Car Equity: a ordem é a do `condition-options.ts`.
+  const conditions = best.map((r) => r.details as FlowCondition);
+  if (!isEquity) conditions.sort((a, b) => a.primeiraParcela - b.primeiraParcela);
+  const equityOptions = isEquity ? optionsFromConditions(conditions, product, Number(inputs?.installments ?? 0)) : [];
+  const equitySelected = Math.max(equityOptions.findIndex((o) => o.id === chosenId), 0);
+  const equityCondition = conditions.find((c) => c.idProduto === equityOptions[equitySelected]?.id);
   const entradaFlow = commonDownPayment(conditions);
+  /** Parcelas que vieram com a condição; vazio quando a FlowCredi não mandou a tabela. */
   const scheduleOf = (c: FlowCondition) => best.find((r) => r.details === c)?.installment_schedule ?? [];
   // Parcelas que já vieram na simulação, por condição (mesma chave da gaveta: idProduto|seguradora)
   const knownSchedules: Record<string, FlowParcela[]> = {};
@@ -73,10 +81,24 @@ export function FlowOffersStep() {
       .map((r) => r.details as FlowCondition)
       .sort((a, b) => Number(isBalcao(b)) - Number(isBalcao(a)) || a.taxaJurosAnual - b.taxaJurosAnual || a.primeiraParcela - b.primeiraParcela);
 
+  /** Próximo passo. Home e Car Equity: grava a condição marcada, sem fazer o cliente esperar. */
   const handleContinue = () => {
+    if (equityCondition && data.simulation_id) {
+      const urlParams = new URLSearchParams(window.location.search);
+      void saveChosenCondition(
+        {
+          visit_id: urlParams.get("visit_id") || data.visit_id,
+          visit_update_id: urlParams.get("visit_update_id") || data.visit_update_id,
+          simulation_id: data.simulation_id,
+          product_id: data.product_id,
+          partner_id: data.partner_id,
+        },
+        selectionOf(equityCondition),
+      );
+    }
     update({
       meta: { ...state.meta, step: Number(state.meta?.step ?? 0) + 1 },
-      data: { ...data, flowInputs: inputs },
+      data: { ...data, flowInputs: inputs, flowChosen: equityCondition?.idProduto },
     });
   };
 
@@ -178,47 +200,20 @@ export function FlowOffersStep() {
             </button>
           </div>
         ) : (
-        /* Home e Car Equity: blocos no padrão do Cartão */
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-w-xl animate-in slide-in-from-bottom-4 fade-in duration-500 ease-out">
-          {conditions.map((c) => (
-            <button
-              key={`${c.banco}-${c.idProduto}-${c.seguradora?.id}`}
-              type="button"
-              onClick={() => setDetailOf(c)}
-              className="w-full flex flex-col items-start pl-4 pr-4 pt-2.5 pb-2 text-left bg-neutral-50 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-none overflow-hidden hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:border-neutral-900 dark:hover:border-neutral-100 transition-all focus-visible:ring-0 focus-visible:outline-none focus:border-neutral-900 dark:focus:border-neutral-100 hover:-translate-y-0.5 shadow-xs"
-            >
-              {/* Tabela, taxa e "Ver detalhes" */}
-              <div className="flex items-center gap-3">
-                <div className="min-w-0">
-                  <p className="text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">{conditionLabel(c, "home_equity")}</p>
-                  <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">{rateLabel(c, "home_equity")}</p>
-                  <p className="text-xs font-semibold text-[#2246A7] dark:text-blue-400">Ver detalhes →</p>
-                </div>
+          /* Home e Car Equity: uma caixa por condição; clicar troca os valores (mesmo componente de Minhas simulações) */
+          <div className="max-w-xl border border-neutral-300 bg-neutral-50 px-4 py-5 shadow-xs dark:border-neutral-700 dark:bg-neutral-900 animate-in slide-in-from-bottom-4 fade-in duration-500 ease-out">
+            <ConditionOffer large options={equityOptions} selected={equitySelected} onSelect={(i) => setChosenId(equityOptions[i].id)}>
+              <div className="mt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => equityCondition && setDetailOf(equityCondition)}
+                  className="px-3 py-1 text-[13px] font-semibold text-[#2246A7] hover:underline dark:text-blue-400"
+                >
+                  Ver detalhes →
+                </button>
               </div>
-
-              <div className="w-full h-px bg-neutral-200/70 dark:bg-neutral-700/70 mt-2.5 mb-2.5" />
-              {/* 1ª e última parcela em todos (no Price o seguro varia; item 27) */}
-                <div className="grid grid-cols-2 gap-4 w-full">
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400 whitespace-nowrap leading-none mb-0.5">
-                      1ª parcela
-                    </p>
-                    <p className="text-[13px] font-bold tracking-tight text-brand-accent leading-tight">
-                      {BRL(c.primeiraParcela)}
-                    </p>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-medium uppercase tracking-wider text-neutral-500 dark:text-neutral-400 whitespace-nowrap leading-none mb-0.5">
-                      Última parcela
-                    </p>
-                    <p className="text-[13px] font-medium tracking-tight text-neutral-600 dark:text-neutral-400 leading-tight">
-                      {BRL(c.ultimaParcela)}
-                    </p>
-                  </div>
-                </div>
-            </button>
-          ))}
-        </div>
+            </ConditionOffer>
+          </div>
         )}
       </div>
 

@@ -10,6 +10,8 @@
  * Valor do imóvel, dados pessoais e limites são resolvidos no servidor.
  *
  * Histórico:
+ * - 27/12/2026: Car Equity com o nome do produto (`conditionLabel`).
+ * - 27/12/2026: `flowChosen`: condição marcada no passo de ofertas de Home e Car Equity.
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros (`costOf`, `rateLabel`).
  * - 27/12/2026: regime de juros e índice (IPCA, TR…) vêm da FlowCredi, também em imóveis; antes o "+ IPCA" saía do
  *   nome do produto. Simulação antiga, sem os campos, continua pelo nome.
@@ -17,6 +19,7 @@
 
 import type { BFFUserProfile, HubData } from "@/features/financial-hub/components/shared/types";
 
+/** Uma parcela da tabela devolvida pela FlowCredi. */
 export interface FlowParcela {
   parcela: number;
   data: string;
@@ -63,6 +66,7 @@ export interface FlowCondition {
   visivel?: boolean;
 }
 
+/** Uma condição da simulação, como o gateway devolve e grava (`simulation_consults`). */
 export interface FlowConsult {
   status_id: number;
   is_selected: boolean;
@@ -147,10 +151,12 @@ export const isBalcao = (c: Pick<FlowCondition, "produto" | "idProduto">) => /ba
 
 /**
  * Nome da condição para o cliente. Imóveis: produto do banco ("Padrão" no lugar da Taxa Balcão;
- * no banco fica o nome original). Home equity: "Pré-fixado · Price".
+ * no banco fica o nome original). Home equity: "Pré-fixado · Price". Car equity: o produto ("Crédito Pessoal"), porque
+ * dois deles têm a mesma tabela e o mesmo regime.
  */
 export const conditionLabel = (c: FlowCondition, product: FlowProduct) =>
-  product !== "mortgage" // home e car equity: produtos da própria FlowCredi
+  product === "auto_equity" ? c.produto
+    : product === "home_equity"
     ? `${isPosFixado(c) ? "Pós-fixado" : "Pré-fixado"} · ${c.tabela === "SAC" ? "SAC" : "Price"}`
     : isBalcao(c) ? "Padrão" : c.produto;
 
@@ -179,6 +185,7 @@ export interface FlowWizardData extends HubData {
   flowInputs?: Partial<FlowInputs>; // inputs do cliente (Car Equity preenche passo a passo)
   flowSimulatedWith?: FlowInputs; // inputs da última simulação
   flowResults?: FlowConsult[]; // condições por banco da última simulação
+  flowChosen?: string; // Home e Car Equity: condição marcada no passo de ofertas (idProduto)
   flowLeadSent?: boolean;
   acceptedConsentIds?: string[];
   // Cliente (entidade do cadastro no topo do wizard)
@@ -189,6 +196,7 @@ export interface FlowWizardData extends HubData {
   birth_date?: string;
   address?: BFFUserProfile["address"];
 }
+/** Produto da FlowCredi na jornada; sem a marca, imóveis. */
 export const flowProductOf = (data: FlowWizardData | null | undefined): FlowProduct =>
   data?.flowProduct === "home_equity" || data?.flowProduct === "auto_equity" ? data.flowProduct : "mortgage";
 
@@ -200,6 +208,7 @@ export const propertyValueOf = (data: FlowWizardData | null | undefined): number
     data?.flowInputs?.vehicle_value ?? data?.flowSimulatedWith?.vehicle_value ?? data?.offer?.offer_value ?? 0,
   );
 
+/** O cliente não mudou valor, prazo nem renda desde a última simulação. */
 export const sameInputs = (a?: FlowInputs | null, b?: FlowInputs | null) =>
   !!a &&
   !!b &&
@@ -216,17 +225,20 @@ export const commonDownPayment = (conditions: FlowCondition[]): number | null =>
   return values.length === 1 && conditions.every((c) => typeof c.valorEntrada === "number") ? values[0] : null;
 };
 
+/** O que identifica a condição escolhida no pedido ao gateway. */
 export const selectionOf = (c: FlowCondition) => ({
   banco: c.banco,
   idProduto: c.idProduto,
   idSeguradora: c.seguradora?.id,
 });
 
+/** Percentual em português ("1,29%"); sem valor, "—". */
 export const pct = (n: number | null | undefined, digits = 2) =>
   n === null || n === undefined || isNaN(Number(n))
     ? "—"
     : `${Number(n).toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 
+/** Prazo em meses como "10 anos e 2 meses". */
 export const termLabel = (months: number) => {
   const years = Math.floor(months / 12);
   const rest = months % 12;

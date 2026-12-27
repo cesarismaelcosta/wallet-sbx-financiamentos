@@ -7,6 +7,7 @@
  * sem simulações. O serviço e os cards são simulados, sem rede; a conta das abas é da RPC e não é testada aqui.
  *
  * Histórico:
+ * - 27/12/2026: empréstimos com uma aba por produto.
  * - 27/12/2026: empréstimos só com a aba Em andamento, em até três cards por linha, da mesma altura.
  * - 27/12/2026: criado com a tela em páginas.
  */
@@ -36,11 +37,16 @@ vi.mock("@/features/financial-hub/components/products/credit/home-equity/simulat
   HomeEquitySimulationCard: ({ simulation }: { simulation: { id: string } }) => <article>{simulation.id}</article>,
 }));
 
-/** 50 simulações de cartão publicadas, 3 encerradas e 2 de home equity em andamento. */
+vi.mock("@/features/financial-hub/components/products/credit/auto-equity/simulations/AutoEquitySimulationCard", () => ({
+  AutoEquitySimulationCard: ({ simulation }: { simulation: { id: string } }) => <article>car-{simulation.id}</article>,
+}));
+
+/** 50 simulações de cartão publicadas, 3 encerradas, 2 de home equity e 30 de car equity em andamento. */
 const COUNTS = [
   { product_id: 8, tab: "published", total: 50, current: 50 },
   { product_id: 8, tab: "closed", total: 3, current: 0 },
   { product_id: 6, tab: "active", total: 2, current: 2 },
+  { product_id: 7, tab: "active", total: 30, current: 30 },
 ];
 
 /** Responde como o servidor: primeira seção com simulação, aba pedida ou a primeira com itens, 24 por página. */
@@ -97,21 +103,24 @@ describe("Minhas simulações: abrir", () => {
   it("pede todas as seções conferindo os lotes e mostra só a primeira página, com as quantidades do banco", async () => {
     await open();
     expect(state.fetchPage).toHaveBeenCalledTimes(1);
-    expect(lastQuery()).toEqual({ sections: [[8], [2, 3, 4, 5], [1], [6, 7], [9, 10]], tab: null, page: 1, refresh: true });
+    expect(lastQuery()).toEqual({ sections: [[8], [2, 3, 4, 5], [1], [6], [7], [9, 10]], tab: null, page: 1, refresh: true });
     expect(cards()).toHaveLength(24);
     expect(box.textContent).toContain("Publicadas50");
     expect(box.textContent).toContain("Encerradas3");
     expect(box.textContent).toContain("53Cartão");
-    expect(box.textContent).toContain("2Empréstimos");
+    expect(box.textContent).toContain("32Empréstimos");
     expect(box.textContent).toContain("Página 1 de 3");
   });
 
   it("com ?produto= na URL, a seção dele vai na frente", async () => {
     state.search = { produto: "7" };
     await open();
-    expect(lastQuery().sections[0]).toEqual([6, 7]);
-    expect(lastQuery().sections).toHaveLength(5);
-    expect(cards()).toEqual(["active-1", "active-2"]);
+    expect(lastQuery().sections.slice(0, 2)).toEqual([[7], [6]]);
+    expect(lastQuery().sections).toHaveLength(6);
+    expect(cards()).toHaveLength(24);
+    expect(cards()[0]).toBe("car-active-1");
+    await click("Próxima");
+    expect(lastQuery()).toEqual({ sections: [[7]], tab: "active", page: 2, refresh: false });
   });
 
   it("cliente sem simulações", async () => {
@@ -141,11 +150,16 @@ describe("Minhas simulações: computador", () => {
     expect(lastQuery()).toEqual({ sections: [[8]], tab: "closed", page: 1, refresh: false });
     expect(cards()).toHaveLength(3);
     expect(box.querySelector("article")?.parentElement?.className).not.toContain("xl:grid-cols-3");
-    await click("2Empréstimos");
+    await click("32Empréstimos");
     expect(box.textContent).not.toContain("Expirad");
     expect(box.querySelector("article")?.parentElement?.className).toContain("md:auto-rows-fr md:grid-cols-2 xl:grid-cols-3");
-    expect(lastQuery()).toEqual({ sections: [[6, 7]], tab: null, page: 1, refresh: false });
+    expect(lastQuery()).toEqual({ sections: [[6], [7]], tab: null, page: 1, refresh: false });
     expect(cards()).toEqual(["active-1", "active-2"]);
+    expect(box.textContent).not.toContain("Em andamento");
+    expect(box.textContent).toContain("Home Equity2Car Equity30");
+    await click("Car Equity");
+    expect(lastQuery()).toEqual({ sections: [[7]], tab: "active", page: 1, refresh: false });
+    expect(cards()).toHaveLength(24);
   });
 
   it("falha ao trocar de página: avisa e deixa tentar novamente", async () => {

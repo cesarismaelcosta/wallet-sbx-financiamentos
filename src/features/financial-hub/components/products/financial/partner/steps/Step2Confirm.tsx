@@ -12,6 +12,7 @@
  * Usado por: simulacao.manifest.ts.
  *
  * Histórico:
+ * - 27/12/2026: nota do "*" depois dos botões. Texto igual.
  * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -27,6 +28,7 @@ import type { SimulacaoWizardData } from "../simulacao.types";
 // =========================================================================
 // Link para oferta na plataforma sbX
 // =========================================================================
+/** Endereço do lote no site da Superbid; sem o id do lote, "#". */
 const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   if (!offerData?.offer_id) return "#";
   const slug = (offerData.offer_description || "")
@@ -38,6 +40,7 @@ const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   return `https://www.superbid.net/oferta/${slug}-${offerData.offer_id}`;
 };
 
+/** Passo final dos parceiros sem API própria: as condições encontradas ou "Nenhuma oferta disponível". */
 export function Step2Confirm() {
   const { state, back } = useWizard<SimulacaoWizardData>();
   const result = state.data.simulationResult;
@@ -162,11 +165,6 @@ export function Step2Confirm() {
               </div>
             </div>
 
-            {/* Disclaimer */}
-            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed">
-              *As condições apresentadas não são garantia de aprovação. Fale com nossos especialistas para seguirmos com a análise da sua linha de crédito.
-            </p>
-
             {/* Botões: Layout Horizontal */}
             <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-4 pt-6 w-full">
               
@@ -191,6 +189,11 @@ export function Step2Confirm() {
               </div>
 
             </div>
+
+            {/* Disclaimer: depois dos botões, como no passo de ofertas da FlowCredi */}
+            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed">
+              *As condições apresentadas não são garantia de aprovação. Fale com nossos especialistas para seguirmos com a análise da sua linha de crédito.
+            </p>
           </>
         ) : (
           /* Estado de Recusa - Padronizado e Minimalista */

@@ -5,9 +5,11 @@
  * Abre o mesmo painel do passo de ofertas (`DetailSheet`) com as condições e parcelas gravadas na simulação, lidas
  * pela `sbx-simulation-query` (modo `detail`). Não simula de novo, não chama o parceiro e não grava nada.
  * A leitura (uma vez por card) está em `saved-detail.ts`; aqui ficam o painel e o link.
- * Imóveis: condições do banco escolhido no carrossel. Home e Car Equity: todas (são produtos da própria FlowCredi).
+ * Imóveis: condições do banco escolhido no carrossel. Home e Car Equity: todas (são produtos da própria FlowCredi),
+ * aberto na opção marcada no card.
  *
  * Histórico:
+ * - 27/12/2026: Home e Car Equity abrem na opção marcada no card.
  * - 27/12/2026: "Ver detalhes" carregando com a linha azul girando em volta (mesmo efeito do DetailSheet).
  * - 27/12/2026: criação. Antes o "Ver detalhes" refazia a simulação no parceiro.
  */
@@ -22,14 +24,17 @@ export function SavedDetailSheet({
   simulation,
   product,
   bank,
+  conditionId,
   detail,
 }: {
   simulation: CustomerSimulation;
   product: FlowProduct;
   bank: string | null;
+  /** Home e Car Equity: opção marcada no card (`idProduto`), em que o painel abre. */
+  conditionId?: string | null;
   detail: SavedDetailState;
 }) {
-  const { main, options, schedules } = savedDetailOf(detail.consults, bank);
+  const { main, options, schedules } = savedDetailOf(detail.consults, bank, conditionId);
   if (!detail.open || !main?.details) return null;
   // Valor do bem com que a simulação foi feita (imóvel ou veículo)
   const propertyValue = Number(main.requested_value ?? simulation.requested_value ?? simulation.offer?.offer_value ?? 0);

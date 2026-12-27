@@ -7,6 +7,7 @@
  * O painel e o link estão em `SavedDetailSheet.tsx`. Conferido em `src/test/simulacoes-cliente.test.ts`.
  *
  * Histórico:
+ * - 27/12/2026: abre na opção marcada no card de Home e Car Equity.
  * - 27/12/2026: criação.
  */
 
@@ -38,6 +39,7 @@ export function useSavedDetail(simulationId: string): SavedDetailState {
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
 
+  /** Abre o painel; na primeira vez, busca o que foi gravado. */
   const show = useCallback(() => {
     if (loading) return;
     if (consults.length > 0) {
@@ -68,10 +70,13 @@ export function useSavedDetail(simulationId: string): SavedDetailState {
   return { open, loading, error, consults, show, close: useCallback(() => setOpen(false), []) };
 }
 
-/** Condição que abre o painel, as outras do mesmo banco e as parcelas gravadas de cada uma. */
-export function savedDetailOf(consults: FlowConsult[], bank: string | null) {
+/**
+ * Condição que abre o painel, as outras do mesmo banco e as parcelas gravadas de cada uma. `conditionId`: a opção marcada
+ * no card de Home e Car Equity (`idProduto`), que abre primeiro.
+ */
+export function savedDetailOf(consults: FlowConsult[], bank: string | null, conditionId: string | null = null) {
   const list = consults.filter((c) => c.details && (!bank || c.details.banco === bank));
-  const main = list.find((c) => c.is_selected) ?? list[0] ?? null;
+  const main = (conditionId ? list.find((c) => c.details?.idProduto === conditionId) : null) ?? list.find((c) => c.is_selected) ?? list[0] ?? null;
   const schedules: Record<string, FlowParcela[]> = {};
   for (const c of list) {
     if (c.details && c.installment_schedule?.length) {

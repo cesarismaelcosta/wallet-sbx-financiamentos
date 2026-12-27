@@ -34,6 +34,8 @@
 -- p_page_size), no lugar da lista inteira.
 -- 27/12/2026: get_customer_simulations devolve o valor pedido e a garantia no crédito (home e car equity) e deixa de fora o
 -- crédito expirado que não foi enviado ao banco.
+-- 27/12/2026: get_customer_simulations devolve todas as opções simuladas no crédito, a que o cliente marcou e o logo dos bancos
+-- que responderam.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -2703,17 +2705,20 @@ begin
       left join public.partners p on p.id = s.partner_id
       left join public.status_types st on st.id = s.status_id
       left join public.financial_institutions fi on fi.id = s.financial_institution_id
-      -- Condições da última simulação gravada (FlowCredi): uma por banco, a exibida ao cliente (is_selected).
+      -- Condições da última simulação gravada (FlowCredi). Financiamento: uma por banco, a exibida ao cliente (is_selected).
+      -- Crédito (6 e 7): todas as exibidas; são opções da própria FlowCredi, com o mesmo nome de banco. chosen: a que o
+      -- cliente marcou no passo de ofertas ao continuar.
       -- Condição com visivel = false nunca aparece.
       left join lateral (
         select jsonb_agg(c.b order by (c.b->>'is_selected')::boolean desc, (c.b->>'installment_value')::numeric) as banks
           from (
-            select distinct on (sc.simulation_details->>'financial_institution_name')
+            select distinct on (case when s.product_id in (6, 7) then sc.id::text else sc.simulation_details->>'financial_institution_name' end)
                    jsonb_build_object(
                      'consult_id', sc.id,
                      'bank', sc.simulation_details->>'financial_institution_name',
                      'logo', sc.simulation_details->'details'->>'logoUrl',
                      'is_selected', coalesce(sc.is_selected, false),
+                     'chosen', coalesce(sc.simulation_details->>'chosen', '') = 'true',
                      'installments', sc.installments,
                      'installment_value', sc.installment_value,
                      'last_installment_value', sc.last_installment_value,
@@ -2733,9 +2738,11 @@ begin
                and sc.simulation_details->>'financial_institution_name' is not null
                and sc.simulation_details ? 'details'
                and sc.simulation_details->'details'->>'visivel' is distinct from 'false'
+               and (s.product_id not in (6, 7) or sc.is_selected)
                and sc.created_at = (select max(c2.created_at) from public.simulation_consults c2
                                      where c2.simulation_id = s.id and c2.simulation_details ? 'details')
-             order by sc.simulation_details->>'financial_institution_name', sc.is_selected desc nulls last,
+             order by case when s.product_id in (6, 7) then sc.id::text else sc.simulation_details->>'financial_institution_name' end,
+                      sc.is_selected desc nulls last,
                       sc.installments desc nulls last, nullif(sc.simulation_details->'details'->>'taxaJurosAnual', '')::numeric
           ) c
       ) cond on true
@@ -2750,10 +2757,12 @@ begin
                coalesce(d->>'idProduto', cond.banks->0->>'id_produto') as id_produto
           from (select s.simulation_details->'details' as d) x
       ) main on true
-      -- Resposta de cada banco à proposta enviada (webhook da FlowCredi): só nome e status, nunca o motivo
+      -- Resposta de cada banco à proposta enviada (webhook da FlowCredi): só nome, logo e status, nunca o motivo.
+      -- Logo: pelo de-para de bancos do parceiro (código do banco; sem ele, o nome)
       left join lateral (
         select jsonb_agg(jsonb_build_object(
                  'bank', b->>'bankName',
+                 'logo', lg.logo_url,
                  'status_id', rt.status_id,
                  'status_name', bst.name
                ) order by b->>'bankName') as items
@@ -2768,6 +2777,16 @@ begin
           cross join lateral jsonb_array_elements(u.banks) b
           left join public.result_partner_types rt on rt.partner_id = s.partner_id and rt.description = b->>'status'
           left join public.status_types bst on bst.id = rt.status_id
+          left join lateral (
+            select fr.logo_url
+              from public.financial_institution_partners m
+              join public.financial_institutions fr on fr.id = m.financial_institution_id
+             where m.partner_id = s.partner_id
+               and public.normalize_partner_description(m.description)
+                 = public.normalize_partner_description(coalesce(nullif(b->>'bankCode', ''), b->>'bankName'))
+               and m.is_active and fr.is_active
+             limit 1
+          ) lg on true
          where nullif(b->>'bankName', '') is not null
       ) resp on true
       -- Cartão: todas as parcelas gravadas na última simulação (1x, 3x, 6x…), com o valor daquele dia
@@ -2871,7 +2890,7 @@ $function$;
 ALTER FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice), a resposta de cada banco à proposta, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e regras da rota (simulation_validity_days, payment_fees_valid_from, default_installments), e as idas ao site do parceiro. Crédito expirado e não enviado ao banco não aparece nem conta. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).';
+COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e regras da rota (simulation_validity_days, payment_fees_valid_from, default_installments), e as idas ao site do parceiro. Crédito expirado e não enviado ao banco não aparece nem conta. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).';
 
 
 

@@ -26,6 +26,7 @@
  * Usado por: veiculos.manifest.ts.
  *
  * Histórico:
+ * - 27/12/2026: nota do "*" depois dos botões. Texto igual.
  * - 25/12/2026: caminho e nome da jornada corrigidos no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -42,6 +43,7 @@ import type { VeiculosWizardData } from "../veiculos.types";
 // =========================================================================
 // 🤖 [UTILITY ARCHITECTURE]: Slugificação Segura para Ofertas sbX
 // =========================================================================
+/** Endereço do lote no site da Superbid; sem o id do lote, "#". */
 const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   if (!offerData?.offer_id) return "#";
   const slug = (offerData.offer_description || "")
@@ -53,6 +55,7 @@ const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   return `https://www.superbid.net/oferta/${slug}-${offerData.offer_id}`;
 };
 
+/** Passo final do financiamento de veículos: pré-aprovado, com os valores e o WhatsApp, ou a tela de recusa. */
 export function Step2Confirm() {
   // =========================================================================
   // 🤖 [LOCAL STATE ARCHITECTURE]: Consumo de Estado do Wizard
@@ -191,13 +194,6 @@ export function Step2Confirm() {
               </div>
             </div>
 
-            {/* Disclaimer */}
-            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed">
-              {isPJ
-                ? "*O valor de parcela é baseado em taxas de referência para financiamentos com nosso parceiro e não representa garantia de aprovação. Fale com nossos especialistas para seguirmos com a análise de crédito e buscarmos as melhores condições para você financiar essa oferta."
-                : "*As condições apresentadas não são garantia de aprovação. Fale com nossos especialistas para seguirmos com a análise da sua linha de crédito."}
-            </p>
-
             {/* =========================================================================
              * 🤖 [ACTION ARCHITECTURE]: Botões de Navegação com Governança Zero-Radius
              * ========================================================================= */}
@@ -220,6 +216,13 @@ export function Step2Confirm() {
                 />
               </div>
             </div>
+
+            {/* Disclaimer: depois dos botões, como no passo de ofertas da FlowCredi */}
+            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed">
+              {isPJ
+                ? "*O valor de parcela é baseado em taxas de referência para financiamentos com nosso parceiro e não representa garantia de aprovação. Fale com nossos especialistas para seguirmos com a análise de crédito e buscarmos as melhores condições para você financiar essa oferta."
+                : "*As condições apresentadas não são garantia de aprovação. Fale com nossos especialistas para seguirmos com a análise da sua linha de crédito."}
+            </p>
           </>
         ) : (
           /* =========================================================================

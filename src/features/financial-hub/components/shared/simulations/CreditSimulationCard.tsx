@@ -3,27 +3,36 @@
  * @path src/features/financial-hub/components/shared/simulations/CreditSimulationCard.tsx
  *
  * Só vertical, no computador e no celular: empréstimo não tem lote nem foto para um card horizontal. De cima para baixo:
- * faixa azul com o produto, o valor solicitado e um desenho suave cortado na borda; status e data; condições e dados da
- * garantia; "Ver detalhes" (`SavedDetailLink`, o mesmo de imóveis); resposta dos bancos; botões.
+ * faixa azul com o produto, o valor solicitado e um desenho suave cortado na borda; status e data; dados da garantia; o
+ * meio, que muda com a resposta dos bancos (`proposalStage`); botões.
+ * - Aguardando: as opções simuladas em carrossel (`ConditionOffer`), aberto na que o cliente marcou, com "Ver detalhes"
+ *   (`SavedDetailLink`, o mesmo de imóveis). Enviada sem opções gravadas (Car Equity sem o passo de ofertas): só o aviso.
+ * - Aprovada: os logos dos bancos que aprovaram. Sem ofertas: os dos que negaram (`AnsweredBanks`).
+ * O prazo só tem linha própria quando as opções, que já o mostram, não aparecem.
  * Cada produto escolhe o desenho e as linhas da garantia. Mostra só o que foi gravado; linha sem valor não aparece.
  * O skeleton espelho é o `CreditSimulationCardSkeleton`.
  *
  * Empréstimo expirado não chega aqui: a RPC `get_customer_simulations` já o deixa de fora.
  *
  * Histórico:
+ * - 27/12/2026: opções simuladas em carrossel e logos dos bancos que responderam; antes, só a opção de menor parcela e uma
+ *   lista com o status de cada banco.
  * - 27/12/2026: criação, com o desenho aprovado. Antes o crédito usava o `SimulationCard`.
  */
 
+import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { BRL, formatDate, formatPercent } from "@/features/financial-hub/components/shared/formatters";
-import { rateIndexSuffix, type FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
-import { BankResponses } from "@/features/financial-hub/components/shared/simulations/BankResponses";
+import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
+import type { FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { AnsweredBanks } from "@/features/financial-hub/components/shared/simulations/AnsweredBanks";
+import { ConditionOffer } from "@/features/financial-hub/components/shared/simulations/ConditionOffer";
+import { optionsFromBanks } from "@/features/financial-hub/components/shared/simulations/condition-options";
 import { SavedDetailLink, SavedDetailSheet } from "@/features/financial-hub/components/shared/simulations/SavedDetailSheet";
 import { SimulationActions } from "@/features/financial-hub/components/shared/simulations/SimulationActions";
 import { PhotoBadge, type SimulationCardRow } from "@/features/financial-hub/components/shared/simulations/SimulationCard";
 import { useSavedDetail } from "@/features/financial-hub/components/shared/simulations/saved-detail";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
-import { creditDebtRow, financingStatusLabel } from "@/features/financial-hub/simulations/simulation-rules";
+import { proposalStage, creditDebtRow } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Card de uma simulação de empréstimo. */
 export function CreditSimulationCard({
@@ -51,29 +60,25 @@ export function CreditSimulationCard({
   const detail = useSavedDetail(simulation.id);
   const created = formatDate(simulation.created_at);
   const credit = simulation.credit;
-  const status = financingStatusLabel(simulation.status_id, simulation.status_name);
-  const noOffer = simulation.status_id === 10; // "Sem ofertas": sem parcela nem taxa
-  // Pós-fixado: a taxa leva o índice que a FlowCredi informou (sem ele, pelo nome do produto)
-  const rateIndex = rateIndexSuffix({
-    interestRegime: simulation.regime,
-    rateIndexer: simulation.indexador,
-    produto: simulation.produto,
-    idProduto: simulation.id_produto,
+  const { stage, sent, label: status, banks: answered } = proposalStage(simulation);
+  // "Sem ofertas" (10): a simulação não trouxe opção. Aprovada ou negada: os bancos entram no lugar das opções
+  const options = stage === "waiting" && simulation.status_id !== 10 ? optionsFromBanks(simulation.banks, product) : [];
+  const [selected, setSelected] = useState(() => {
+    const chosen = simulation.banks?.find((b) => b.chosen)?.id_produto;
+    return Math.max(options.findIndex((o) => o.id === chosen), 0);
   });
   const requested = credit?.requested_credit ?? simulation.financed_amount;
   const assetValue = credit?.asset_value ?? simulation.requested_value;
   const rows: SimulationCardRow[] = [
-    { label: "Parcela", value: !noOffer && simulation.installment_value != null ? BRL(simulation.installment_value) : null },
-    { label: "Taxa de juros", value: !noOffer && simulation.cet_rate != null ? `${formatPercent(simulation.cet_rate)} a.m.${rateIndex}` : null },
     ...assetRows,
     { label: assetValueLabel, value: assetValue != null ? BRL(assetValue) : null },
     creditDebtRow(credit),
-    { label: "Prazo desejado", value: simulation.installments != null ? `${simulation.installments} meses` : null },
+    { label: "Prazo desejado", value: options.length === 0 && simulation.installments != null ? `${simulation.installments} meses` : null },
   ].filter((row) => row.value !== null && row.value !== undefined && row.value !== "");
 
   return (
     <>
-      <SavedDetailSheet simulation={simulation} product={product} bank={null} detail={detail} />
+      <SavedDetailSheet simulation={simulation} product={product} bank={null} conditionId={options[selected]?.id} detail={detail} />
       <article className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900">
         {/* Faixa azul: produto, valor solicitado e o desenho atrás do texto */}
         <div className="relative h-[118px] shrink-0 overflow-hidden bg-[linear-gradient(135deg,#64A1E7_0%,#2246A7_100%)] p-4 text-white dark:bg-[linear-gradient(135deg,#3F78BD_0%,#1B3885_100%)]">
@@ -88,24 +93,12 @@ export function CreditSimulationCard({
         </div>
 
         <div className="flex flex-1 flex-col p-4">
-          {/* Status na tag azul e data com hora na preta, como nos cards com foto; o logo do banco à direita */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex flex-col items-start gap-1.5">
-              {status && <PhotoBadge>{status}</PhotoBadge>}
-              <PhotoBadge tone="black">
-                Simulado em {created.d} <span className="text-[8px] opacity-90">{created.h}</span>
-              </PhotoBadge>
-            </div>
-            {simulation.financial_institution?.logo_url && (
-              <span className="h-8 w-8 shrink-0 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
-                <img
-                  src={simulation.financial_institution.logo_url}
-                  alt={simulation.financial_institution.name || "Banco"}
-                  loading="lazy"
-                  className="h-full w-full object-cover"
-                />
-              </span>
-            )}
+          {/* Status na tag azul e data com hora na preta, como nos cards com foto */}
+          <div className="flex flex-col items-start gap-1.5">
+            {status && <PhotoBadge>{status}</PhotoBadge>}
+            <PhotoBadge tone="black">
+              Simulado em {created.d} <span className="text-[8px] opacity-90">{created.h}</span>
+            </PhotoBadge>
           </div>
 
           <dl className="mt-3 text-[13px]">
@@ -117,7 +110,20 @@ export function CreditSimulationCard({
             ))}
           </dl>
 
-          <BankResponses responses={simulation.bank_responses} />
+          {/* Meio: ocupa o espaço que sobra, para os cards da mesma linha terem a mesma altura */}
+          {(options.length > 0 || answered.length > 0 || (stage === "waiting" && sent)) && (
+            <div className="mt-2 flex flex-1 flex-col justify-center border-t border-neutral-200 py-3 dark:border-neutral-800">
+              {options.length > 0 ? (
+                <ConditionOffer options={options} selected={selected} onSelect={setSelected}>
+                  {simulation.has_detail && <SavedDetailLink detail={detail} />}
+                </ConditionOffer>
+              ) : answered.length > 0 ? (
+                <AnsweredBanks banks={answered} denied={stage === "denied"} />
+              ) : (
+                <p className="text-center text-[13px] text-neutral-500 dark:text-neutral-400">Aguardando a resposta dos bancos</p>
+              )}
+            </div>
+          )}
           {error && (
             <p className="mt-3 border border-red-200 bg-red-50 p-2 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
               {error}
@@ -126,11 +132,6 @@ export function CreditSimulationCard({
 
           {/* Rodapé alinhado embaixo: no computador, todos os cards têm a mesma altura (grade da tela) */}
           <div className="mt-auto pt-3">
-            {simulation.has_detail && (
-              <div className="-mx-4 mb-1 border-t border-neutral-200 dark:border-neutral-800">
-                <SavedDetailLink detail={detail} />
-              </div>
-            )}
             <SimulationActions
               productName={title}
               whatsappContact={simulation.whatsapp}
