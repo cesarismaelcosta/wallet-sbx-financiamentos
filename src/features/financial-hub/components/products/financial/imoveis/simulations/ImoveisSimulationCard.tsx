@@ -19,7 +19,10 @@ import { SimulationCard } from "@/features/financial-hub/components/shared/simul
 import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
 import { BankCarousel } from "@/features/financial-hub/components/shared/simulations/BankCarousel";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
-import { isExpired } from "@/features/financial-hub/simulations/simulation-rules";
+import {
+  isExpired,
+  financingStatusLabel,
+} from "@/features/financial-hub/simulations/simulation-rules";
 import {
   pct,
   isPosIPCA,
@@ -76,7 +79,7 @@ export function ImoveisSimulationCard({
     <SimulationCard
       title={offer?.offer_description || simulation.product_name || "financiamento imobiliário"}
       createdAt={simulation.created_at}
-      statusName={simulation.status_name}
+      statusName={financingStatusLabel(simulation.status_id)}
       closed={closed}
       expired={expired}
       offer={offer}

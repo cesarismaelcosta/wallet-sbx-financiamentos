@@ -378,9 +378,6 @@
 
   html {
     font-family: var(--font-sans);
-    /* Reserva sempre o espaço da barra de rolagem, para a página (e o header fixo centralizado)
-     * não deslocarem na horizontal quando o scrollbar aparece/some ao trocar de produto/aba. */
-    scrollbar-gutter: stable;
   }
 
   body {

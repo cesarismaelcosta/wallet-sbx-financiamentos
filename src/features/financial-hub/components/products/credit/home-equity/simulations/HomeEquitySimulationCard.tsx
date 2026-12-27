@@ -14,7 +14,10 @@
 import { SimulationCard } from "@/features/financial-hub/components/shared/simulations/SimulationCard";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 import { BRL, formatPercent } from "@/features/financial-hub/components/shared/formatters";
-import { isExpired } from "@/features/financial-hub/simulations/simulation-rules";
+import {
+  isExpired,
+  financingStatusLabel,
+} from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Card de uma simulação de crédito com garantia de imóvel. */
 export function HomeEquitySimulationCard({
@@ -51,7 +54,7 @@ export function HomeEquitySimulationCard({
     <SimulationCard
       title={simulation.product_name || "crédito com garantia de imóvel"}
       createdAt={simulation.created_at}
-      statusName={simulation.status_name}
+      statusName={financingStatusLabel(simulation.status_id)}
       expired={expired}
       middleInfo={middleInfo}
       rows={[

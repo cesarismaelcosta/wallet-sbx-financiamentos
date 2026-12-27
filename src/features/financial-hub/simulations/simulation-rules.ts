@@ -128,6 +128,31 @@ export interface PartnerRedirect {
   rules: SimulationRules | null;
 }
 
+/**
+ * Rótulo de status do financiamento no card (com "·" separando situação e sub-situação):
+ * - "Consulta condições · Não enviada" (9 COM_CONDICOES: simulou, ainda não enviou para análise);
+ * - "Enviada para análise · Aguardando" (3 EM_ANALISE / 11 ENVIADO: enviada, nada aprovado nem negado);
+ * - "Aprovada" (1 APROVADA / 12 PRE_APROVADO: alguma aprovada);
+ * - "Sem oferta aprovada" (2 RECUSADA / 13 NEGADO: alguma negada e nenhuma aprovada).
+ */
+export function financingStatusLabel(statusId: number | null): string | null {
+  switch (statusId) {
+    case 9:
+      return "Consulta condições · Não enviada";
+    case 3:
+    case 11:
+      return "Enviada para análise · Aguardando";
+    case 1:
+    case 12:
+      return "Aprovada";
+    case 2:
+    case 13:
+      return "Sem oferta aprovada";
+    default:
+      return null;
+  }
+}
+
 /** Grupo de cada produto (product_types.id). */
 const GROUP_BY_PRODUCT: Record<number, SimulationGroup> = {
   1: "financing", // Fin. Imobiliário
