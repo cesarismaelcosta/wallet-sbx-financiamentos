@@ -22,7 +22,7 @@
  * `integration_details` usadas pelas rotas são editáveis (campo vazio = sem regra):
  * 1. Credenciais & Canais: cnpjLoja, urlWhatsApp, urlRedirect, email (EMAIL) e
  *    partner_environment (Produção | Staging; ausente = produção).
- * 2. Regras — Parcelamento: installment_options, payment_factors, default_installments,
+ * 2. Regras — Parcelamento: installment_options, payment_factors (parceiros), payment_fees (cartão), default_installments,
  *    max_financed_amount, min/max_down_payment_percentage, max_offer_cap_percent,
  *    allow_custom_value.
  * 3. Regras — Valores, prazos e elegibilidade (LimitsRulesBuilder): min/max_property_value,
@@ -34,7 +34,10 @@
  *    visible_bank_conditions (condições exibidas por banco no financiamento imobiliário),
  *    show_offers_step (car equity: etapa de ofertas na jornada; ausente = desligada),
  *    simulation_validity_days (tela Simulações: dias até Expirado; ausente = não expira).
- * 2a. Parcelamento: payment_factors_valid_from (cartão: vigência da tabela de fatores, AAAA-MM-DD).
+ * 2a. Parcelamento: payment_fees_valid_from (cartão: vigência da tabela de tarifas, AAAA-MM-DD).
+ * 2b. Parcelamento: payment_fees (cartão: tarifa em % por prazo, no lugar do fator). É a tarifa mostrada ao cliente e a
+ *    que forma a parcela. Rota do cartão só salva com a tarifa de todos os prazos. Mudou a tarifa, mudar também a tabela da
+ *    página da conta (`CARD_FEES` em sbxpay.lazy.tsx).
  * Chave nova em rules/integration_details: incluir aqui e em ProductRules/IntegrationDetails.
  *
  * [EXIBIÇÃO NA HOME] (aba Geral > "Exibição na Home"):
@@ -177,6 +180,8 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
  *
  * Histórico:
+ * - 27/12/2026: cartão: "Tarifas por prazo" e "Vigência das tarifas" no lugar dos fatores (obrigatório para salvar);
+ *   fator e o seu construtor só nas rotas de parceiro. Comentário nas funções e tipos que não tinham.
  * - 27/12/2026: texto de ajuda da Parcela Padrão, que passa a valer no cartão; comentário nas funções que não tinham.
  * - 26/12/2026: campos Validade da simulação (dias) e Vigência dos fatores (cartão), da tela Simulações do cliente.
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
@@ -197,6 +202,7 @@ import {
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { cardFeesError, isCardRoute } from "@/lib/card-fees";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -240,6 +246,7 @@ const HOME_STATUS_OPTIONS = [
   { value: "hidden", label: "Oculto" },
 ];
 
+/** Linha de `orchestrator_configs`, como a RPC devolve e como é enviada para salvar. */
 type OrchestratorRow = {
   id?: string | number;
   lookup_id: string;
@@ -265,10 +272,15 @@ type OrchestratorRow = {
 
 // Rascunhos do editor: o JSON é digitado/montado aos poucos, então tudo é opcional.
 type DraftLink = { text?: string; type?: string; url?: string; tooltip_text?: string; terms_url?: string };
+/** Termo de consentimento em edição (`consent_configs`). */
 type DraftConsent = { id?: string; template_text?: string; links?: DraftLink[]; position?: number; is_required?: boolean; terms_type?: string };
+/** Pedaço de texto do painel da oferta (título ou descrição), com o seu tipo. */
 type DraftTextPart = { text?: string; type?: string };
+/** Benefício do painel da oferta: ícone, título e descrição. */
 type DraftBenefit = { icon?: string; title?: string; description?: string };
+/** Rodapé: texto e o link de cada palavra entre chaves. */
 type DraftFooter = { template_text?: string; links?: DraftLink[] };
+/** Textos da página em edição (`page_configs`): painel da oferta e rodapé. */
 type DraftPageConfigs = {
   offer_panel?: {
     partner?: { name?: string; label?: string };
@@ -278,7 +290,9 @@ type DraftPageConfigs = {
   };
   footer?: DraftFooter;
 };
+/** Pergunta frequente em edição (`page_faqs`). */
 type DraftFaq = { question?: string; answer?: string; bullets?: string[]; position?: number };
+/** Conteúdo já lido de cada JSON do editor: alimenta os campos, o Live Preview e o que é salvo. */
 type RoutePreview = {
   page_configs: DraftPageConfigs | null;
   consent_configs: DraftConsent[] | null;
@@ -291,7 +305,7 @@ type RoutePreview = {
 // [SUB-COMPONENTES DE CONSTRUTORES/BUILDERS]
 // =========================================================================
 
-/** Edita os fatores por prazo (`rules.payment_factors`): uma linha por prazo, em meses, com o seu fator. */
+/** Edita os fatores por prazo (`rules.payment_factors`): uma linha por prazo, em meses, com o seu fator. Só rotas de parceiro: o cartão usa a tarifa. */
 function PaymentFactorsBuilder({ factors = {}, onChange }: { factors: Record<string, number>; onChange: (f: Record<string, number>) => void; }) {
   const [entries, setEntries] = useState<Array<{ term: string; factor: number | string }>>(() => Object.entries(factors || {}).map(([term, factor]) => ({ term, factor })));
 
@@ -303,6 +317,7 @@ function PaymentFactorsBuilder({ factors = {}, onChange }: { factors: Record<str
   // eslint-disable-next-line react-hooks/exhaustive-deps -- sincroniza só quando os fatores recebidos mudam
   }, [factors]);
 
+  /** Guarda as linhas e devolve os fatores em `onChange`. Linha sem prazo não entra; fator vazio vira 0. */
   const triggerChange = (newEntries: Array<{ term: string; factor: number | string }>) => {
     setEntries(newEntries);
     const newObj: Record<string, number> = {};
@@ -312,23 +327,26 @@ function PaymentFactorsBuilder({ factors = {}, onChange }: { factors: Record<str
     onChange(newObj);
   };
 
+  /** Troca o prazo ou o fator de uma linha. */
   const updateEntry = (index: number, field: "term" | "factor", value: string) => {
     const newEntries = [...entries];
     newEntries[index][field] = value;
     triggerChange(newEntries);
   };
 
+  /** Tira uma linha. */
   const removeEntry = (index: number) => {
     const newEntries = entries.filter((_, i) => i !== index);
     triggerChange(newEntries);
   };
 
+  /** Acrescenta uma linha vazia. Só vai para a regra depois que o prazo for digitado. */
   const addEntry = () => setEntries([...entries, { term: "", factor: "" }]);
 
   return (
     <div className="space-y-2 pt-2 border-t border-border">
       <div className="flex justify-between items-center">
-        <label className="text-[10px] font-medium text-muted-foreground uppercase">Fatores de Pagamento por Prazo <HelpTip text="Fator por prazo (em meses) usado para calcular a parcela: valor financiado × fator. Usado no cartão e nos parceiros sem cálculo próprio." /></label>
+        <label className="text-[10px] font-medium text-muted-foreground uppercase">Fatores de Pagamento por Prazo <HelpTip text="Fator por prazo (em meses) usado para calcular a parcela: valor financiado × fator. Usado nos parceiros sem cálculo próprio." /></label>
         <button type="button" onClick={addEntry} className="text-[10px] font-medium text-foreground hover:underline flex items-center">
           <Plus size={12} className="mr-0.5" /> Adicionar Fator
         </button>
@@ -412,12 +430,14 @@ function RowsBuilder<T extends Record<string, number | string | undefined>>({
   /** Coluna de texto ao lado da chave (gravada no campo `field`); `known` = nome padrão por chave. */
   description?: { field: keyof T & string; label: string; known?: Record<string, string> };
 }) {
+  /** Transforma o objeto salvo (chave → valores) nas linhas da tela. */
   const toRows = (v?: Record<string, T>) => Object.entries(v || {}).map(([k, vals]) => ({ key: k, vals: { ...vals } as Record<string, number | string | undefined> }));
   const [rows, setRows] = useState(() => toRows(value));
   useEffect(() => {
     if (Object.keys(value || {}).length !== rows.length) setRows(toRows(value));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- sincroniza só quando o valor recebido muda
   }, [value]);
+  /** Guarda as linhas e devolve o objeto em `onChange`. Linha sem chave não entra; sem nenhuma linha, devolve `undefined`. */
   const commit = (next: typeof rows) => {
     setRows(next);
     const obj: Record<string, T> = {};
@@ -476,12 +496,14 @@ function RowsBuilder<T extends Record<string, number | string | undefined>>({
 
 /** Bloco "Regras — Valores, prazos e elegibilidade". */
 function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange: (r: ProductRules) => void }) {
+  /** Grava uma regra. Valor vazio (texto ou lista) apaga a chave: campo vazio = sem regra. */
   const set = (key: keyof ProductRules, v: unknown) => {
     const next = { ...rules } as Record<string, unknown>;
     if (v === undefined || v === "" || (Array.isArray(v) && v.length === 0)) delete next[key];
     else next[key] = v;
     onChange(next as ProductRules);
   };
+  /** Campo numérico de uma regra, com o rótulo e a ajuda. */
   const num = (key: keyof ProductRules, label: string, help?: string) => (
     <div className="space-y-1">
       <label className={fieldLabel}>{label}{help && <HelpTip text={help} />}</label>
@@ -579,6 +601,7 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
 function ConsentItemBuilder({ consent, onUpdate, onRemove }: { consent: DraftConsent; onUpdate: (c: DraftConsent) => void; onRemove: () => void; }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  /** Atualiza o texto do termo e os links: um por palavra entre chaves, mantendo o que já estava preenchido. */
   const handleTextChange = (newText: string) => {
     const matches = newText.match(/\{([^}]+)\}/g) || [];
     const currentTags = matches.map((m) => m.replace(/[{}]/g, ""));
@@ -587,6 +610,7 @@ function ConsentItemBuilder({ consent, onUpdate, onRemove }: { consent: DraftCon
     onUpdate({ ...consent, template_text: newText, links: newLinks });
   };
 
+  /** Põe entre chaves a palavra selecionada no termo, que passa a ser um link. */
   const handleInsertTag = () => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -600,6 +624,7 @@ function ConsentItemBuilder({ consent, onUpdate, onRemove }: { consent: DraftCon
     setTimeout(() => textarea.focus(), 0);
   };
 
+  /** Altera o link de uma palavra do termo (tipo, endereço ou texto de ajuda). */
   const updateLinkConfig = (index: number, updates: DraftLink) => {
     const newLinks = [...(consent.links || [])];
     newLinks[index] = { ...newLinks[index], ...updates };
@@ -750,6 +775,7 @@ function BenefitsBuilder({ benefits = [], onChange }: { benefits: DraftBenefit[]
 function FooterBuilder({ footer = {}, onChange }: { footer: DraftFooter | undefined; onChange: (f: DraftFooter) => void }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  /** Atualiza o texto do rodapé e os links: um por palavra entre chaves, mantendo o que já estava preenchido. */
   const handleTextChange = (newText: string) => {
     const matches = newText.match(/\{([^}]+)\}/g) || [];
     const currentTags = matches.map((m) => m.replace(/[{}]/g, ""));
@@ -758,6 +784,7 @@ function FooterBuilder({ footer = {}, onChange }: { footer: DraftFooter | undefi
     onChange({ ...footer, template_text: newText, links: newLinks });
   };
 
+  /** Põe entre chaves a palavra selecionada no rodapé, que passa a ser um link. */
   const handleInsertTag = () => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -853,6 +880,7 @@ function OrchestratorConfigEditor({
 
   const [jsonErrors, setJsonErrors] = useState<Record<string, string | null>>({});
 
+  /** Lê o JSON digitado: válido, atualiza a prévia; inválido, mostra o erro e mantém a prévia; vazio, limpa a prévia. */
   const handleJsonChange = (field: keyof typeof jsonEditors, value: string) => {
     setJsonEditors((prev) => ({ ...prev, [field]: value }));
     if (!value.trim() || value === "{}" || value === "[]") {
@@ -872,6 +900,7 @@ function OrchestratorConfigEditor({
     }
   };
 
+  /** Confere os campos obrigatórios (no cartão, também as tarifas), monta a linha e chama `onSave`. Campo sem edição válida vai como estava no JSON. */
   const handleSaveClick = async () => {
     const hasErrors = Object.values(jsonErrors).some((err) => err !== null);
     if (hasErrors) { alert("Corrija os erros de JSON antes de salvar."); return; }
@@ -883,6 +912,9 @@ function OrchestratorConfigEditor({
       alert("O campo E-mail de Destino é obrigatório quando o método for E-mail.");
       return;
     }
+
+    const feesError = isCardRoute(formData.page_url) ? cardFeesError(parsedPreview.rules) : null;
+    if (feesError) { alert(feesError); return; }
 
     try {
       setIsSaving(true);
@@ -1072,7 +1104,9 @@ function OrchestratorConfigEditor({
                 {(() => {
                   const rules = parsedPreview.rules || {};
                   const integration = parsedPreview.integration_details || {};
+                  /** Atualiza as regras na prévia e no JSON do editor, para os dois ficarem iguais. */
                   const updateRules = (newRules: ProductRules) => { setParsedPreview({ ...parsedPreview, rules: newRules }); setJsonEditors({ ...jsonEditors, rules: JSON.stringify(newRules, null, 2) }); };
+                  /** Atualiza os dados de integração na prévia e no JSON do editor. */
                   const updateIntegration = (newInt: IntegrationDetails) => { setParsedPreview({ ...parsedPreview, integration_details: newInt }); setJsonEditors({ ...jsonEditors, integration_details: JSON.stringify(newInt, null, 2) }); };
 
                   return (
@@ -1104,10 +1138,24 @@ function OrchestratorConfigEditor({
                         <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">2. Regras — Parcelamento <HelpTip text="Parcelas e entrada das simulações de veículos, parceiros e cartão." /></h4>
                         <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border"><label className="text-[10px] font-medium text-muted-foreground uppercase">Permite valor livre <HelpTip text="Ligado: o cliente pode pedir valor acima do lote, até o Cap máximo." /></label><Switch checked={rules.allow_custom_value === true} onCheckedChange={(c) => updateRules({ ...rules, allow_custom_value: c })} /></div>
                         <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Opções de Parcelas <HelpTip text="Prazos que o cliente pode escolher, separados por vírgula (ex.: 12, 24, 36)." /></label><Input value={Array.isArray(rules.installment_options) ? rules.installment_options.join(", ") : ""} onChange={(e) => { const parsedArray = e.target.value.split(",").map((n) => Number(n.trim())).filter((n) => !isNaN(n) && n > 0); updateRules({ ...rules, installment_options: parsedArray }); }} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
-                        <PaymentFactorsBuilder factors={rules.payment_factors || {}} onChange={(newFactors) => updateRules({ ...rules, payment_factors: newFactors })} />
-                        <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Vigência dos fatores <HelpTip text="Cartão: dia em que a tabela de fatores atual passou a valer. Digite sempre que trocar os fatores. Na tela Simulações do cliente, simulação feita antes desse dia não mostra as parcelas e pede para simular de novo." /></label><Input type="date" value={rules.payment_factors_valid_from ?? ""} onChange={(e) => updateRules({ ...rules, payment_factors_valid_from: e.target.value || undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                        {isCardRoute(formData.page_url) ? (
+                          <>
+                            <RowsBuilder<{ fee?: number }>
+                              title="Tarifas por prazo"
+                              help="Cartão: tarifa (%) de cada prazo, em meses. É a tarifa que o cliente vê e a que forma a parcela: valor do lote + tarifa, dividido pelo prazo. Digite a vigente."
+                              keyLabel="Prazo (meses)"
+                              addLabel="Adicionar prazo"
+                              columns={[{ field: "fee", label: "Tarifa %" }]}
+                              value={Object.fromEntries(Object.entries(rules.payment_fees || {}).map(([term, fee]) => [term, { fee: fee ?? undefined }]))}
+                              onChange={(v) => updateRules({ ...rules, payment_fees: v && Object.fromEntries(Object.entries(v).map(([term, { fee }]) => [term, fee ?? null])) })}
+                            />
+                            <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Vigência das tarifas <HelpTip text="Cartão: dia em que a tabela de tarifas atual passou a valer. Digite sempre que trocar as tarifas. Na tela Simulações do cliente, simulação feita antes desse dia não mostra as parcelas e pede para simular de novo." /></label><Input type="date" value={rules.payment_fees_valid_from ?? ""} onChange={(e) => updateRules({ ...rules, payment_fees_valid_from: e.target.value || undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          </>
+                        ) : (
+                          <PaymentFactorsBuilder factors={rules.payment_factors || {}} onChange={(newFactors) => updateRules({ ...rules, payment_factors: newFactors })} />
+                        )}
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Parcela Padrão <HelpTip text="Prazo que já vem escolhido na simulação. No cartão, tem de ser um dos prazos dos fatores; se não for, vale o maior." /></label><Input type="number" value={rules.default_installments ?? ""} onChange={(e) => updateRules({ ...rules, default_installments: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Parcela Padrão <HelpTip text="Prazo que já vem escolhido na simulação. No cartão, tem de ser um dos prazos das tarifas; se não for, vale o maior." /></label><Input type="number" value={rules.default_installments ?? ""} onChange={(e) => updateRules({ ...rules, default_installments: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                           <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Máx Financiado <HelpTip text="Cartão: maior valor que pode ser financiado, em R$. Vazio = sem limite." /></label><Input type="number" value={rules.max_financed_amount ?? ""} onChange={(e) => updateRules({ ...rules, max_financed_amount: e.target.value ? Number(e.target.value) : undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         </div>
                         <div className="grid grid-cols-3 gap-2 pt-1">
@@ -1130,6 +1178,7 @@ function OrchestratorConfigEditor({
                   const config = parsedPreview.page_configs || {};
                   const offer = config.offer_panel || { partner: {}, headline: { parts: [] }, description: { parts: [] }, benefits: [] };
                   const footer = config.footer || { template_text: "", links: [] };
+                  /** Atualiza os textos da página na prévia e no JSON do editor. */
                   const updateConfig = (newConfig: DraftPageConfigs) => { setParsedPreview({ ...parsedPreview, page_configs: newConfig }); setJsonEditors({ ...jsonEditors, page_configs: JSON.stringify(newConfig, null, 2) }); };
 
                   return (
@@ -1253,6 +1302,7 @@ function OrchestratorConfigsBackofficePage() {
 
   const printRef = useRef<HTMLDivElement>(null);
 
+  /** Carrega as rotas e os nomes de produtos, categorias e parceiros (RPC `get_backoffice_orchestrator_data`). Com erro, a lista fica vazia. */
   async function load() {
     setLoading(true);
     try {
@@ -1301,6 +1351,7 @@ function OrchestratorConfigsBackofficePage() {
     setIsEditorOpen(true);
   };
 
+  /** Salva a rota (RPC `save_backoffice_orchestrator_config`), fecha o editor e recarrega a lista. Com erro, devolve a mensagem para o editor mostrar. */
   const handleSaveRoute = async (payload: OrchestratorRow) => {
     try {
       const { error } = await supabase.rpc('save_backoffice_orchestrator_config', {
@@ -1317,6 +1368,7 @@ function OrchestratorConfigsBackofficePage() {
     }
   };
 
+  /** Nome do que a rota atende (produto, categoria, vendedor ou evento). Sem nome conhecido, mostra o ID. */
   const getProductOrCategoryName = (r: OrchestratorRow) => {
     if (r.config_type === "PRODUCT" && productsMap[r.lookup_id]) return productsMap[r.lookup_id];
     if (r.config_type === "CATEGORY" && categoriesMap[r.lookup_id]) return categoriesMap[r.lookup_id];
@@ -1325,12 +1377,14 @@ function OrchestratorConfigsBackofficePage() {
     return r.lookup_id ? `ID #${r.lookup_id}` : "—";
   };
 
+  /** Parceiro da rota (nome e logo): da coluna `partner_id` ou, sem ela, dos JSON da rota. Sem parceiro, `null`. */
   const getPartnerInfo = (r: OrchestratorRow) => {
     const partnerId = r.partner_id || r.integration_details?.partner_id || r.page_configs?.offer_panel?.partner?.id;
     if (partnerId && partnersMap[String(partnerId)]) return partnersMap[String(partnerId)];
     return null;
   };
 
+  /** Rotas da lista, com o filtro de situação e a busca, em ordem de ID. */
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return rows
@@ -1357,8 +1411,11 @@ function OrchestratorConfigsBackofficePage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- getProductOrCategoryName depende de productsMap/categoriesMap, já listados
   }, [rows, search, statusFilter, productsMap, categoriesMap]);
 
+  /** Parceiros para a lista de escolha do editor. */
   const partnersList = useMemo(() => Object.entries(partnersMap).map(([id, p]) => ({ id, name: p.name })), [partnersMap]);
+  /** Produtos para a lista de escolha do editor. */
   const productsList = useMemo(() => Object.entries(productsMap).map(([id, name]) => ({ id, name })), [productsMap]);
+  /** Categorias para a lista de escolha do editor. */
   const categoriesList = useMemo(() => Object.entries(categoriesMap).map(([id, name]) => ({ id, name })), [categoriesMap]);
 
   /**

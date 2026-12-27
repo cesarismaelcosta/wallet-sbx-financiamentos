@@ -9,11 +9,12 @@
  *   simulação) · Encerradas (false);
  *   Crédito = Em andamento · Expirados; Seguro = uma lista só;
  * - Expirado: passou `rules.simulation_validity_days` dias desde a simulação;
- * - Cartão: simulação feita antes de `rules.payment_factors_valid_from` não mostra parcelas e pede "Simular novamente";
+ * - Cartão: simulação feita antes de `rules.payment_fees_valid_from` não mostra parcelas e pede "Simular novamente";
  * - aviso de valor: só quando `offer_current_value` difere do valor simulado;
  * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
  *
  * Histórico:
+ * - 27/12/2026: vigência das tarifas do cartão (`payment_fees_valid_from`, `isFeeTableOutdated`) no lugar da dos fatores.
  * - 27/12/2026: saiu `cardFeePercent`: a tarifa do cartão vem gravada, a tela não calcula mais.
  * - 27/12/2026: `installment_options[].fee_percent` (tarifa gravada pela financial-gateway).
  * - 27/12/2026: cartão: parcela em que a tela abre e tarifa; imóveis: banco que aprovou a proposta.
@@ -65,7 +66,8 @@ export interface CustomerOffer {
 /** Regras da rota que valem para a tela. */
 export interface SimulationRules {
   simulation_validity_days?: number | null;
-  payment_factors_valid_from?: string | null;
+  /** Cartão: dia em que a tabela de tarifas atual passou a valer. */
+  payment_fees_valid_from?: string | null;
   /** Cartão: Parcela Padrão da rota, em que o carrossel de parcelas abre. */
   default_installments?: number | null;
 }
@@ -270,8 +272,8 @@ export function isExpired(
   return now.getTime() - created > validityDays * 24 * 60 * 60 * 1000;
 }
 
-/** Cartão: a simulação foi feita antes da vigência dos fatores atuais (`payment_factors_valid_from`, AAAA-MM-DD). */
-export function isFactorTableOutdated(
+/** Cartão: a simulação foi feita antes da vigência das tarifas atuais (`payment_fees_valid_from`, AAAA-MM-DD). */
+export function isFeeTableOutdated(
   createdAt: string,
   validFrom: string | null | undefined,
 ): boolean {
@@ -297,16 +299,16 @@ export function tabOf(simulation: SimulationSummary, now: Date = new Date()): Si
   return "published";
 }
 
-/** A simulação pede "Simular novamente": expirou (financiamento) ou os fatores mudaram (cartão). */
+/** A simulação pede "Simular novamente": expirou (financiamento) ou as tarifas mudaram (cartão). */
 export function needsNewSimulation(
   simulation: SimulationSummary,
   now: Date = new Date(),
 ): boolean {
   const group = groupOf(simulation.product_id);
   if (group === "card")
-    return isFactorTableOutdated(
+    return isFeeTableOutdated(
       simulation.created_at,
-      simulation.rules?.payment_factors_valid_from,
+      simulation.rules?.payment_fees_valid_from,
     );
   if (group === "financing")
     return isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);

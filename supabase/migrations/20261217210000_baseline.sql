@@ -28,7 +28,8 @@
 -- 27/12/2026: situação do lote em visit_offers (offer_available, offer_checked_at) e simulation_offers (também
 -- offer_current_value); 3 funções novas (get_customer_simulations, save_offer_statuses e get_backoffice_rpc_catalog);
 -- comentário em todas as funções, igual ao de src/lib/sandbox-rpc-catalog.ts.
--- 27/12/2026: get_customer_simulations devolve o CET de cada banco e a Parcela Padrão da rota (cartão).
+-- 27/12/2026: get_customer_simulations devolve o CET de cada banco, a Parcela Padrão da rota e a vigência das tarifas
+-- (payment_fees_valid_from, no lugar de payment_factors_valid_from), as duas do cartão.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -2560,7 +2561,7 @@ begin
                ) end,
                'rules', jsonb_build_object(
                  'simulation_validity_days', cfg.rules->'simulation_validity_days',
-                 'payment_factors_valid_from', cfg.rules->'payment_factors_valid_from',
+                 'payment_fees_valid_from', cfg.rules->'payment_fees_valid_from',
                  'default_installments', cfg.rules->'default_installments'
                )
              ) as row_data
@@ -2702,7 +2703,7 @@ $function$;
 ALTER FUNCTION "public"."get_customer_simulations"("p_entity_id" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text") IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — simulações do usuário da sessão (entity_id) com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice), a resposta de cada banco à proposta, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor) e regras da rota (simulation_validity_days, payment_factors_valid_from, default_installments), e as idas ao site do parceiro. Só db_edge_worker (sbx-simulation-query).';
+COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text") IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — simulações do usuário da sessão (entity_id) com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice), a resposta de cada banco à proposta, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor) e regras da rota (simulation_validity_days, payment_fees_valid_from, default_installments), e as idas ao site do parceiro. Só db_edge_worker (sbx-simulation-query).';
 
 
 

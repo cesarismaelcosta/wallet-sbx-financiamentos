@@ -3,7 +3,7 @@
  * @path supabase/functions/sbx-simulation-query/index.ts
  *
  * Devolve as simulações do cliente da sessão sbX e as idas ao site do parceiro (seguro), com as regras da rota
- * (validade e vigência dos fatores do cartão). Mesma segurança da `sbx-offer-query`: GET, sessão validada pelo
+ * (validade e vigência das tarifas do cartão). Mesma segurança da `sbx-offer-query`: GET, sessão validada pelo
  * wrapper (`withSecurity`, `authMode: session`, cabeçalhos obrigatórios e 10 chamadas por minuto por IP no
  * `registry.ts`). O cliente é sempre o `user_id` do token, nunca um parâmetro do navegador.
  *
@@ -109,7 +109,7 @@
  *                ) end,
  *                'rules', jsonb_build_object(
  *                  'simulation_validity_days', cfg.rules->'simulation_validity_days',
- *                  'payment_factors_valid_from', cfg.rules->'payment_factors_valid_from',
+ *                  'payment_fees_valid_from', cfg.rules->'payment_fees_valid_from',
  *                  'default_installments', cfg.rules->'default_installments'
  *                )
  *              ) as row_data
@@ -251,6 +251,7 @@
  * grant execute on function public.get_customer_simulations(text) to db_edge_worker;
  *
  * Histórico:
+ * - 27/12/2026: a RPC devolve a vigência das tarifas do cartão (`rules.payment_fees_valid_from`), no lugar da dos fatores.
  * - 27/12/2026: a RPC devolve a tarifa de cada prazo do cartão (`installment_options[].fee_percent`); esta função só repassa.
  * - 27/12/2026: a RPC devolve também a Parcela Padrão da rota (`rules.default_installments`), do carrossel de parcelas do cartão.
  * - 27/12/2026: CET ao ano de cada banco na RPC (imóveis).

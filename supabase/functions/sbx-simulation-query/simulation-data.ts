@@ -6,6 +6,7 @@
  * `src/test/consulta-simulacoes.test.ts`.
  *
  * Histórico:
+ * - 27/12/2026: resumo com a vigência das tarifas do cartão (`payment_fees_valid_from`), no lugar da dos fatores.
  * - 27/12/2026: criação.
  */
 
@@ -36,7 +37,7 @@ export function toSummary(item: Row): Row {
     ...(item.offer ? { offer: { offer_available: asRow(item.offer).offer_available ?? null } } : {}),
     rules: {
       simulation_validity_days: rules.simulation_validity_days ?? null,
-      payment_factors_valid_from: rules.payment_factors_valid_from ?? null,
+      payment_fees_valid_from: rules.payment_fees_valid_from ?? null,
     },
   };
 }

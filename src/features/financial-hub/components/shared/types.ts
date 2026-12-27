@@ -15,6 +15,7 @@
  * - 25/12/2026: caminho do arquivo no cabeçalho (v110). Nada muda na tela.
  * - 26/12/2026: `simulation_validity_days` e `payment_factors_valid_from` em ProductRules (tela Simulações).
  * - 27/12/2026: `GatewayConsult.fee_percent`, tarifa do prazo do cartão (financial-gateway).
+ * - 27/12/2026: `payment_fees` e `payment_fees_valid_from` em ProductRules: o cartão usa a tarifa, não o fator.
  */
 
 // Informações de controle do Wizard (Genérico para todas as jornadas)
@@ -107,18 +108,18 @@ export interface Vehicle {
   [key: string]: unknown; // Captura cor, placa, chassi ou quilometragem
 }
 
-/**
- * @interface Offer
- * @description A oferta comercial genérica. 
- * Não mapeamos detalhes específicos (veículo, imóvel) aqui para manter a 
- * flexibilidade total via index signature.
- */
 /** Foto da oferta (a principal vem com highlight). */
 export interface OfferPhoto {
   link?: string;
   highlight?: boolean;
 }
 
+/**
+ * @interface Offer
+ * @description A oferta comercial genérica.
+ * Não mapeamos detalhes específicos (veículo, imóvel) aqui para manter a
+ * flexibilidade total via index signature.
+ */
 export interface Offer {
   offer_id: string;
   offer_description: string;
@@ -290,7 +291,10 @@ export interface ProductRules {
   term_step_months?: number;
   default_installments?: number;
   installment_options?: number[];
+  /** Parceiros sem cálculo próprio: fator da parcela por prazo (meses). O cartão não usa. */
   payment_factors?: Record<string, number>;
+  /** Cartão: tarifa em % por prazo (meses), mostrada ao cliente e usada na parcela. `null` = ainda sem tarifa (não salva). */
+  payment_fees?: Record<string, number | null>;
   // Renda
   min_monthly_income?: number;
   // Limites por produto
@@ -320,8 +324,8 @@ export interface ProductRules {
   show_offers_step?: boolean;
   /** Tela Simulações: dias de validade da simulação (passou, fica Expirado). Ausente = não expira. */
   simulation_validity_days?: number;
-  /** Cartão: data (AAAA-MM-DD) em que a tabela de fatores atual passou a valer; simulação anterior pede nova simulação. */
-  payment_factors_valid_from?: string;
+  /** Cartão: data (AAAA-MM-DD) em que a tabela de tarifas atual passou a valer; simulação anterior pede nova simulação. */
+  payment_fees_valid_from?: string;
 }
 
 // =========================================================================

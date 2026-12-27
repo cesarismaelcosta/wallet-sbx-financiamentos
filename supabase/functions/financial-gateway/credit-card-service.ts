@@ -15,6 +15,8 @@
  *    decimal mas entregava percentual.
  * 
  * Histórico:
+ * - 27/12/2026: prazos e parcelas saem só da tarifa cadastrada na rota (`rules.payment_fees`); o cartão não usa mais
+ *   fator (`payment_factors`), que era a mesma tarifa arredondada.
  * - 27/12/2026: cada prazo grava `fee_percent` (tarifa do fator da rota), mostrado na tela como "Tarifa".
  * - 27/12/2026: a condição principal é a Parcela Padrão da rota (`rules.default_installments`); sem ela, o maior prazo.
  * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
@@ -94,6 +96,27 @@ function calculateRate(pv: number, pmt: number, n: number): number {
  */
 
 /**
+ * Prazos do cartão com a sua tarifa (`rules.payment_fees`), do menor para o maior. Prazo sem tarifa válida (número de
+ * 0 para cima) fica de fora: nunca vira parcela sem tarifa.
+ */
+function cardTerms(rules: JourneyRules | null | undefined): { term: number; fee: number }[] {
+  return Object.entries(rules?.payment_fees ?? {})
+    .flatMap(([term, fee]) => (typeof fee === "number" && Number.isFinite(fee) && fee >= 0 ? [{ term: Number(term), fee }] : []))
+    .filter(({ term }) => Number.isInteger(term) && term > 0)
+    .sort((a, b) => a.term - b.term);
+}
+
+/**
+ * Valor da parcela: (valor + tarifa) ÷ prazo, arredondado no centavo (meio centavo sobe).
+ * A conta é feita em centavos inteiros, com a tarifa em até 4 casas: o único arredondamento é o do fim.
+ */
+function installmentAmount(amount: number, fee: number, term: number): number {
+  const cents = Math.round(amount * 100);
+  const withFee = cents * Math.round((100 + fee) * 10000);
+  return Math.round(withFee / (1000000 * term)) / 100;
+}
+
+/**
  * @description Centraliza o pipeline de simulação de parcelamento de cartão.
  * Itera sobre todos os prazos configurados nas regras do Orchestrator e 
  * retorna o grid financeiro completo e pré-calculado.
@@ -122,22 +145,21 @@ export async function processSimulationCreditCard(
   debugLog("Processando simulação em massa para Cartão:", {requestedValue, downPayment, amountToFinance});
 
   // 3. 🛡️ GUARD CLAUSE: Validação de Regras
-  if (!rules?.payment_factors || Object.keys(rules.payment_factors).length === 0) {
+  const terms = cardTerms(rules);
+  if (terms.length === 0) {
     return {
       success: false,
       message: "Nenhuma regra de parcelamento disponível para esta oferta.",
       consults: [],
-      raw: { error: "No payment_factors found in the provided rules." }
+      raw: { error: "No payment_fees found in the provided rules." }
     } as SimulationResponse;
   }
 
   // 🛡️ EXTRAÇÃO E ORDENAÇÃO DE PRAZOS
   // Como as chaves de objetos em JS nem sempre garantem ordem, a ordenação é vital.
-  const prazosDisponiveis = Object.keys(rules.payment_factors)
-    .map(Number)
-    .sort((a, b) => a - b); 
+  const prazosDisponiveis = terms.map(({ term }) => term);
   
-  // Parcela Padrão da rota (`default_installments`), quando é um dos prazos com fator; senão, o maior prazo:
+  // Parcela Padrão da rota (`default_installments`), quando é um dos prazos com tarifa; senão, o maior prazo:
   // ✨ SMART SELECTION UI: Seleciona o maior prazo por padrão (ex: 12x)
   // UX Strategy: A parcela mais longa gera o menor ticket mensal, aumentando a conversão.
   // Garante que o Front-end não renderize um grid totalmente desmarcado.
@@ -148,13 +170,9 @@ export async function processSimulationCreditCard(
 
   // 4. MAPEAMENTO DO GRID DE PARCELAS (CPU-Bound Math)
   // Processamento intencionalmente síncrono para velocidade máxima na V8 Engine
-  const consults: Consultation[] = Object.entries(rules.payment_factors).map(([prazoStr, factor]) => {
-    const prazo = Number(prazoStr);
-    const installmentValue = amountToFinance * Number(factor);
-    const cetRate = calculateRate(-amountToFinance, Number(installmentValue.toFixed(2)), prazo);
-    // Tarifa do prazo: o que o fator acrescenta sobre o valor (ex.: 12 × 0,09916667 = 1,19 → 19%). Vem do fator, e não
-    // da parcela em centavos, que daria 19,09% só pelo arredondamento.
-    const feePercent = Number(((Number(factor) * prazo - 1) * 100).toFixed(2));
+  const consults: Consultation[] = terms.map(({ term: prazo, fee }) => {
+    const installmentValue = installmentAmount(amountToFinance, fee, prazo);
+    const cetRate = calculateRate(-amountToFinance, installmentValue, prazo);
   
     return {
       status_id: STATUS.COM_CONDICOES, // Simulação · Com condições (condição comercial gerada)
@@ -171,8 +189,9 @@ export async function processSimulationCreditCard(
       financed_amount: amountToFinance,
       installments: prazo,
       cet_rate: cetRate, 
-      fee_percent: feePercent,
-      installment_value: Number(installmentValue.toFixed(2))
+      // Tarifa do prazo: a cadastrada na rota, como está. Nunca é calculada: é a informação contratual do cliente.
+      fee_percent: fee,
+      installment_value: installmentValue
     };
   });
 

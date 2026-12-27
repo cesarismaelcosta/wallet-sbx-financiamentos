@@ -4,7 +4,7 @@
  * @path src/test/simulacoes-cliente.test.ts
  *
  * Cobre `src/features/financial-hub/simulations/simulation-rules.ts`: grupo e abas de cada produto, validade
- * (Expirado), vigência dos fatores do cartão, aviso de valor alterado, contagem de vigentes por produto e a lista
+ * (Expirado), vigência das tarifas do cartão, aviso de valor alterado, contagem de vigentes por produto e a lista
  * de produtos do carrossel. Datas fixas; não abre tela nem chama a rede.
  *
  * Histórico:
@@ -25,7 +25,7 @@ import {
   financingStatusLabel,
   groupOf,
   isExpired,
-  isFactorTableOutdated,
+  isFeeTableOutdated,
   needsNewSimulation,
   offerValueChanged,
   productsWithTotals,
@@ -78,7 +78,7 @@ function simulation(productId: number, createdAt: string, overrides: Partial<Cus
     amortization_type: null,
     whatsapp: null,
     offer: productId === 6 || productId === 7 ? null : offer(),
-    rules: { simulation_validity_days: 30, payment_factors_valid_from: productId === 8 ? "2026-11-01" : null },
+    rules: { simulation_validity_days: 30, payment_fees_valid_from: productId === 8 ? "2026-11-01" : null },
     ...overrides,
   };
 }
@@ -122,9 +122,9 @@ describe("simulações do cliente: validade e vigência", () => {
     expect(isExpired("2020-01-01T00:00:00Z", null, NOW)).toBe(false);
   });
 
-  it("cartão simulado antes da vigência dos fatores pede nova simulação; depois, não", () => {
-    expect(isFactorTableOutdated("2026-10-31T23:00:00Z", "2026-11-01")).toBe(true);
-    expect(isFactorTableOutdated("2026-11-02T10:00:00Z", "2026-11-01")).toBe(false);
+  it("cartão simulado antes da vigência das tarifas pede nova simulação; depois, não", () => {
+    expect(isFeeTableOutdated("2026-10-31T23:00:00Z", "2026-11-01")).toBe(true);
+    expect(isFeeTableOutdated("2026-11-02T10:00:00Z", "2026-11-01")).toBe(false);
     expect(needsNewSimulation(simulation(8, "2026-10-15T00:00:00Z"), NOW)).toBe(true);
   });
 
@@ -187,6 +187,7 @@ describe("simulações do cliente: parcelas do cartão", () => {
 
 describe("simulações do cliente: banco que aprovou", () => {
   const banks = ["Inter", "Caixa", "Itaú"].map((bank) => ({ bank }) as CustomerBank);
+  /** Resposta de dois bancos à proposta, pelo status de cada um. */
   const respostas = (caixa: number, itau: number) => [
     { bank: "Caixa", status_id: caixa, status_name: null },
     { bank: " ITAU ", status_id: itau, status_name: null },

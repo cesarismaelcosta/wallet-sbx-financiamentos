@@ -43,6 +43,7 @@ import { setFastPathState } from "@/features/financial-hub/core/services/fastPat
 import { CardWizardData } from "../card.types";
 import { InstallmentOffer } from "../InstallmentOffer";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
+import { defaultInstallment } from "@/features/financial-hub/simulations/simulation-rules";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
@@ -62,10 +63,10 @@ const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   return `https://www.superbid.net/oferta/${slug}-${offerData.offer_id}`;
 };
 
-/** Passo único do cartão: simula ao abrir e mostra as parcelas do lote. */
 /** Lista de lotes que aceitam cartão: a mesma do botão "Cartão" da home. */
 const OTHER_OFFERS_ROUTE = `/produtos/ofertas?flow=${encodeURIComponent("Cartão")}`;
 
+/** Passo único do cartão: simula ao abrir e mostra as parcelas do lote. */
 export function Step1Simulation() {
   // =========================================================================
   // 🤖 [LOCAL STATE ARCHITECTURE]: Gerenciamento de Ciclo de Vida e Estados
@@ -90,9 +91,7 @@ export function Step1Simulation() {
   const isLoadingUI = loading || !state?.data?.simulationResult;
   // Skeleton: os prazos da rota, com a Parcela Padrão já maior (como abre no quadro final); sem regra, 6 caixas e o maior prazo
   const skeletonTerms: number[] = state.data.rules?.installment_options?.length ? state.data.rules.installment_options : [1, 3, 6, 12, 15, 18];
-  const skeletonDefault = skeletonTerms.includes(Number(state.data.rules?.default_installments))
-    ? Number(state.data.rules?.default_installments)
-    : skeletonTerms[skeletonTerms.length - 1];
+  const skeletonDefault = defaultInstallment(skeletonTerms, state.data.rules?.default_installments);
 
   // =========================================================================
   // 🤖 [RENDER GUARD ARCHITECTURE]: Gatilho Automatizado de Simulação por Oferta

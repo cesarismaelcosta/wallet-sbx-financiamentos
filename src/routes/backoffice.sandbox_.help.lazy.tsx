@@ -47,7 +47,7 @@
  *   de ofertas de imóveis e lote que não volta na consulta. CET da FlowCredi no lugar da taxa em imóveis.
  *   Carrossel de parcelas do cartão, Parcela Padrão da rota no cartão e banco que aprovou em destaque em imóveis.
  *   Barras fixas das telas do cliente paradas quando uma lista abre e uma entrada por função no config.toml.
- *   Tarifa do cartão pelo fator da rota; login no "Voltar" do navegador e na falha ao abrir a página.
+ *   Tarifa do cartão cadastrada na rota (payment_fees), no lugar do fator, e botões de saída do passo; login no "Voltar" do navegador e na falha ao abrir a página.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -134,6 +134,7 @@ function CodeBlock({ title, code }: { title: string; code: string }) {
   const printing = useContext(PrintContext);
   const [copied, setCopied] = useState(false);
 
+  /** Copia o código e mostra a confirmação por 2 segundos. */
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(code);
@@ -229,6 +230,7 @@ function HelpAccordion({ items }: { items: HelpItem[] }) {
   );
 }
 
+/** Dados de um card da Ajuda. */
 interface HelpCardProps {
   title: string;
   description: ReactNode;
@@ -274,6 +276,7 @@ function HelpTab({ value, children }: { value: TabValue; children: ReactNode }) 
   /** Data do PDF. Só tem valor durante o clique: fora dele, o conteúdo do PDF não fica na página. */
   const [printedAt, setPrintedAt] = useState<string | null>(null);
 
+  /** Monta o PDF da aba num iframe escondido, com o estilo da página, e abre a impressão do navegador. */
   const handlePrintSheet = () => {
     flushSync(() => setPrintedAt(new Date().toLocaleDateString("pt-BR")));
     const reportHTML = printRef.current?.innerHTML;
@@ -491,6 +494,7 @@ const TABS = [
   { value: "screening", label: "Screening", icon: Filter },
 ] as const;
 
+/** Identificador de uma aba da Ajuda. */
 type TabValue = (typeof TABS)[number]["value"];
 
 /** Classe dos botões das abas: ícone em cima, nome embaixo. */
@@ -508,6 +512,7 @@ function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void })
   const [canLeft, setCanLeft] = useState(false);
   const [canRight, setCanRight] = useState(false);
 
+  /** Confere se há abas escondidas de cada lado, para mostrar ou esconder as setas. */
   const update = useCallback(() => {
     const el = ref.current;
     if (!el) return;
@@ -524,6 +529,7 @@ function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void })
     return () => observer.disconnect();
   }, [update]);
 
+  /** Rola o menu 80% da largura visível para um lado (-1 = esquerda, 1 = direita). */
   const scrollByPage = (direction: 1 | -1) => {
     const el = ref.current;
     if (el) el.scrollBy({ left: direction * el.clientWidth * 0.8, behavior: "smooth" });
@@ -534,6 +540,7 @@ function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void })
     if (e.pointerType !== "mouse" || !ref.current) return;
     drag.current = { active: true, moved: false, startX: e.clientX, startLeft: ref.current.scrollLeft };
   };
+  /** Move o menu junto com o mouse. Mais de 4 px já conta como arrasto, e não como clique. */
   const onPointerMove = (e: PointerEvent) => {
     const d = drag.current;
     if (!d.active || !ref.current) return;
@@ -541,6 +548,7 @@ function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void })
     if (Math.abs(dx) > 4) d.moved = true;
     ref.current.scrollLeft = d.startLeft - dx;
   };
+  /** Termina o arrasto. */
   const endDrag = () => {
     drag.current.active = false;
   };
@@ -760,7 +768,7 @@ end $$;`;
 
 /** Roteiro de testes por produto: o que cada um confere e em qual arquivo (`src/test`). */
 const TEST_PRODUCT_ROWS: ReactNode[][] = [
-  ["Cartão de Crédito", "Parcelas por prazo, Parcela Padrão da rota marcada (sem ela, o maior prazo), tarifa pelo fator da rota, taxa ao mês, valor igual ao do lote, sem entrada, limite da rota, e-mail do resultado", <Code>cartao-e-limites</Code>],
+  ["Cartão de Crédito", "Parcelas por prazo, Parcela Padrão da rota marcada (sem ela, o maior prazo), tarifa cadastrada na rota (sem conta) e igual à da /sbxpay, taxa ao mês, valor igual ao do lote, sem entrada, limite da rota, e-mail do resultado; saída do passo gravando a visita", <><Code>cartao-e-limites</Code> <Code>tarifa-do-cartao</Code> <Code>saida-da-jornada</Code></>],
   ["Fin. Carros e Fin. Caminhões (Fandi)", "Pedido enviado à Fandi (cliente, veículo, lote), valor dentro da faixa, endereço de retorno aceito pelo webhook; no retorno: assinatura, prazo de 5 min, dono da simulação, aviso repetido, Aprovada/Recusada e banco fora do cadastro", <Code>fandi-webhook</Code>],
   ["Fin. Imobiliário (FlowCredi)", "Até 80% do imóvel e 36 a 420 meses (padrão), limites por subcategoria, faixa de valor do imóvel, cidade e UF do lote, banco fixo só da rota, escolha da Taxa Balcão, regime e índice da taxa (IPCA, TR…)", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-balcao</Code> <Code>consulta-simulacoes</Code></>],
   ["Home Equity (FlowCredi)", "Tipo do imóvel, tipos bloqueados, % por tipo menos saldo devedor, estado, cidade, CEP e valor obrigatórios, prazo de 12 a 240 meses", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-home-equity-term</Code></>],
@@ -777,7 +785,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
   ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção), rótulos e meses dos gráficos, nome das logos dos bancos", <Code>backoffice-acesso-e-relatorios</Code>],
-  ["Simulações do cliente", "Abas por produto, validade, vigência dos fatores do cartão, aviso de valor alterado, box azul da home; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, resumo sem valores, telas do cliente sem acesso direto ao banco; situação do lote (offer_available), consulta em grupo de 60 e falha da Superbid sem gravar", <><Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code></>],
+  ["Simulações do cliente", "Abas por produto, validade, vigência das tarifas do cartão, aviso de valor alterado, box azul da home; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, resumo sem valores, telas do cliente sem acesso direto ao banco; situação do lote (offer_available), consulta em grupo de 60 e falha da Superbid sem gravar", <><Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code></>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
@@ -2223,11 +2231,13 @@ $$);`} />,
                     a: <>Em <Code>financial-gateway/credit-card-service.ts</Code>, sem API de parceiro:</>,
                     bullets: [
                       <>A tela simula sozinha ao abrir, com o valor do lote. Não há entrada nem valor livre: o servidor recusa valor diferente do lote, qualquer entrada e valor acima de <Code>max_financed_amount</Code>.</>,
-                      <>Para cada prazo de <Code>payment_factors</Code>: parcela = valor × fator. A taxa mensal é calculada a partir da parcela e gravada na simulação. Sem <Code>payment_factors</Code>, a resposta é "Nenhuma regra de parcelamento disponível para esta oferta."</>,
-                      <>Todos os prazos são gravados. A principal é a Parcela Padrão da rota (<Code>default_installments</Code>); se ela não for um dos prazos com fator, vale o maior. O status fica Com ofertas (9). Erro na simulação fica como Falha (8).</>,
+                      <>Para cada prazo de <Code>payment_fees</Code>: parcela = (valor do lote + tarifa) ÷ prazo, feita em centavos inteiros e arredondada só no centavo final. Exemplo: R$ 1.000 em 12x com 19% = 1.190 ÷ 12 = R$ 99,17. O cartão não usa fator: <Code>payment_factors</Code> é só dos parceiros sem cálculo próprio. A taxa mensal é calculada a partir da parcela e gravada na simulação. Prazo sem tarifa não é oferecido; sem <Code>payment_fees</Code>, a resposta é "Nenhuma regra de parcelamento disponível para esta oferta."</>,
+                      <>Todos os prazos são gravados. A principal é a Parcela Padrão da rota (<Code>default_installments</Code>); se ela não for um dos prazos com tarifa, vale o maior. O status fica Com ofertas (9). Erro na simulação fica como Falha (8).</>,
                       <>O cliente recebe um e-mail com as condições (<Code>credit-card-notifications.ts</Code>).</>,
-                      <>A tela mostra uma caixa por prazo (<Code>InstallmentOffer</Code>), aberta na Parcela Padrão. Clicar em outra troca parcela, total pago e tarifa, sem simular de novo. Tarifa = (fator do prazo × número de parcelas − 1) × 100, com os fatores da rota (Backoffice → Rotas). A <Code>financial-gateway</Code> calcula e grava em <Code>simulation_consults.simulation_details.fee_percent</Code>; a tela só mostra. Simulação gravada sem esse campo mostra "—".</>,
-                      <>A jornada termina no carrossel de parcelas: não há envio de proposta nem aviso de status (webhook). O valor mostrado não inclui comissões e outras taxas.</>,
+                      <>A tela mostra uma caixa por prazo (<Code>InstallmentOffer</Code>), aberta na Parcela Padrão. Clicar em outra troca parcela, total pago e tarifa, sem simular de novo. A tarifa é a cadastrada em <Code>payment_fees</Code>, sem nenhuma conta: a <Code>financial-gateway</Code> grava em <Code>simulation_consults.simulation_details.fee_percent</Code> e a tela mostra. Simulação gravada sem tarifa mostra "—".</>,
+                      <><b>Cadastrar a tarifa:</b> Backoffice › Rotas › editar a rota do cartão › aba "Regras & Integração" › "Tarifas por prazo". Cada linha tem prazo (meses) e tarifa (%). Trocou a tabela, digite também a "Vigência das tarifas". A rota só salva com a tarifa de todos os prazos. A tabela de tarifas da página <Code>/sbxpay</Code> é fixa no código (<Code>CARD_FEES</Code>): mudou a tarifa, mudar nos dois.</>,
+                      <><b>Saída do passo:</b> "Início" vai para a home e "Consultar outras ofertas", para a lista de lotes com cartão. Os dois gravam a visita antes de sair (<Code>useVisitNavigation.ts</Code>) e não usam o histórico do navegador.</>,
+                      <>A jornada termina no próprio passo das parcelas: não há envio de proposta nem aviso de status (webhook). O valor mostrado não inclui comissões e outras taxas.</>,
                     ],
                   },
                   {
@@ -2237,7 +2247,7 @@ $$);`} />,
                       <HelpTable
                         head={["Onde fica", "O que é", "Onde se altera"]}
                         rows={[
-                          [<><Code>orchestrator_configs.rules</Code></>, <><Code>payment_factors</Code> (prazos e fatores: é daqui que saem as parcelas), <Code>default_installments</Code> (Parcela Padrão, em que a tela abre) e <Code>max_financed_amount</Code> (maior valor). Opções de parcelas, entrada e valor livre não mudam o cartão.</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
+                          [<><Code>orchestrator_configs.rules</Code></>, <><Code>payment_fees</Code> (tarifa em % de cada prazo: é daqui que saem os prazos, as parcelas e a tarifa mostrada ao cliente), <Code>payment_fees_valid_from</Code> (Vigência das tarifas), <Code>default_installments</Code> (Parcela Padrão, em que a tela abre) e <Code>max_financed_amount</Code> (maior valor). Opções de parcelas, entrada e valor livre não mudam o cartão.</>, <>Backoffice › Rotas › editar › "Regras &amp; Integração"</>],
                           [<><Code>orchestrator_configs</Code>: <Code>page_configs</Code>, <Code>page_faqs</Code> e <Code>consent_configs</Code></>, <>Textos do painel da oferta, rodapé e dúvidas. A tela do cartão não pede aceites.</>, <>Backoffice › Rotas › editar › "Oferta &amp; Rodapé" e "LGPD &amp; FAQs"</>],
                           [<>Secrets</>, <>Nenhum próprio, porque não há parceiro externo.</>, <>Não se aplica</>],
                           [<>Etapas (steps)</>, <>Dispara a simulação e mostra as parcelas. Não calcula nem guarda regra.</>, <>Código, em <Code>products/financial/card</Code></>],
@@ -3006,7 +3016,7 @@ $$);`} />,
                       <><b>Resposta dos bancos (FlowCredi):</b> depois do envio da proposta, um banco por linha com o nosso status, do último aviso recebido. O motivo da recusa não aparece.</>,
                       <><b>Cartão:</b> o mesmo carrossel de parcelas do passo, aberto na Parcela Padrão da rota, com total pago e tarifa. As parcelas são as gravadas na simulação, com o valor daquele dia.</>,
                       <><b>Valor do lote mudou:</b> o card mostra &quot;Valor atual: R$ X em DD/MM/AAAA HH:MM. O valor pode mudar até o fim do evento.&quot;, só quando o valor atual é diferente do simulado.</>,
-                      <><b>Simular novamente:</b> CONSULT no orquestrador com o produto e o lote, como o Simular da lista de ofertas; o orquestrador decide a rota. Aparece no financiamento expirado, no cartão com fatores novos, no crédito expirado e no seguro.</>,
+                      <><b>Simular novamente:</b> CONSULT no orquestrador com o produto e o lote, como o Simular da lista de ofertas; o orquestrador decide a rota. Aparece no financiamento expirado, no cartão com tarifas novas, no crédito expirado e no seguro.</>,
                       <><b>Home:</b> cada seção de produto ganha o botão Minhas simulações (contorno, com a quantidade de vigentes numa pílula com degradê), só com login e só com simulação vigente. No menu do avatar também há o item Minhas simulações (sempre, com login).</>,
                     ],
                   },
@@ -3015,7 +3025,7 @@ $$);`} />,
                     a: <>Duas chaves em <Code>orchestrator_configs.rules</Code>, editáveis na tela Rotas:</>,
                     bullets: [
                       <><Code>simulation_validity_days</Code> (Validade da simulação, dias; 30 nas rotas de financiamento, crédito e seguro): passou, fica Expirado.</>,
-                      <><Code>payment_factors_valid_from</Code> (Vigência dos fatores, cartão; sempre digitada): simulação feita antes desse dia não mostra as parcelas e pede para simular de novo.</>,
+                      <><Code>payment_fees_valid_from</Code> (Vigência das tarifas, cartão; sempre digitada): simulação feita antes desse dia não mostra as parcelas e pede para simular de novo.</>,
                       <>Regras em <Code>src/features/financial-hub/simulations/simulation-rules.ts</Code>, conferidas em <Code>simulacoes-cliente.test.ts</Code>.</>,
                     ],
                   },

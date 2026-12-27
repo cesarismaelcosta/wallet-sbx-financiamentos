@@ -18,6 +18,7 @@ import { isPosFixado as telaPos, rateIndexSuffix as telaIndice, rateLabel, costO
 
 /** Resposta do handler antes do wrapper. */
 type HandlerResult = { status: number; data: Record<string, unknown> };
+/** Função que atende a requisição, como o `withSecurity` a recebe. */
 type Handler = (req: Request, ctx?: unknown) => Promise<HandlerResult>;
 
 const h = vi.hoisted(() => ({
@@ -119,7 +120,7 @@ describe("sbx-simulation-query: resumo e lista", () => {
     const res = await call("mode=light");
     expect(res.data.simulations).toEqual([{
       id: ID, created_at: "2026-12-20T00:00:00Z", product_id: 1, offer: { offer_available: true },
-      rules: { simulation_validity_days: 30, payment_factors_valid_from: null },
+      rules: { simulation_validity_days: 30, payment_fees_valid_from: null },
     }]);
     expect(h.refresh).not.toHaveBeenCalled();
   });

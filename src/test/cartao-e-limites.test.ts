@@ -8,7 +8,7 @@
  * entrada e parcelas não saem do que a rota permite. O e-mail é só montado, nunca enviado.
  *
  * Histórico:
- * - 27/12/2026: tarifa de cada prazo pelo fator da rota.
+ * - 27/12/2026: prazos, parcela e tarifa saem da tarifa cadastrada na rota (`payment_fees`), sem fator.
  * - 27/12/2026: Parcela Padrão da rota.
  * - 25/12/2026: criado (estratégia de testes, produto Cartão, que não tinha teste).
  */
@@ -16,7 +16,9 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 
-type Consult = { installments: number; installment_value: number; is_selected: boolean; financed_amount: number; cet_rate: number; fee_percent: number; status_id: number };
+/** Condição de um prazo, só com o que os testes conferem. */
+type Consult = { installments: number; installment_value: number; is_selected: boolean; financed_amount: number; cet_rate: number; fee_percent: number | null; status_id: number };
+/** Resposta da simulação do cartão. */
 type Resp = { success: boolean; message: string; consults: Consult[]; raw: { notifications?: { recipient: string; subject: string }[] } };
 
 /** Carrega a simulação do cartão. */
@@ -38,7 +40,8 @@ const payload = (requested = 10000, downPayment = 0) => ({
   simulation_details: { requested_value: requested, down_payment_amount: downPayment },
   page_configs: {},
 });
-const rules = { payment_factors: { "12": 0.0958, "1": 1.0, "6": 0.1775 } };
+/** Tarifas de exemplo, fora de ordem e com uma de zero. */
+const rules = { payment_fees: { "12": 14.96, "1": 0, "6": 6.5 } };
 
 describe("processSimulationCreditCard", () => {
   it("monta uma parcela por prazo, em ordem, com o maior prazo marcado", async () => {
@@ -53,8 +56,9 @@ describe("processSimulationCreditCard", () => {
     expect(r.consults.every((c) => c.status_id === 9 && c.financed_amount === 10000)).toBe(true);
   });
 
-  it("marca só a Parcela Padrão da rota; se ela não tem fator, vale o maior prazo", async () => {
+  it("marca só a Parcela Padrão da rota; se ela não tem tarifa, vale o maior prazo", async () => {
     const card = await loadCard();
+    /** Prazos marcados com esta Parcela Padrão na rota. */
     const marcada = async (padrao: unknown) =>
       (await card(payload(), { ...rules, default_installments: padrao })).consults.filter((c) => c.is_selected).map((c) => c.installments);
     expect(await marcada(6)).toEqual([6]);
@@ -72,22 +76,48 @@ describe("processSimulationCreditCard", () => {
     expect(byTerm[12].cet_rate).toBe(2.21);
   });
 
-  it("tarifa vem do fator da rota e é a mesma em qualquer valor, até em lote de poucos reais", async () => {
+  it("parcela = (valor + tarifa) ÷ prazo, exata no centavo, com as tarifas da rota", async () => {
     const card = await loadCard();
-    const rota = { payment_factors: { "1": 1.03, "3": 0.36666667, "6": 0.19166667, "12": 0.09916667, "15": 0.08133333, "18": 0.07 } };
-    for (const valor of [60.96, 10000]) {
+    const payment_fees = { "1": 3, "3": 10, "6": 15, "12": 19, "15": 22, "18": 26 };
+    // Valores conferidos à mão: 1.000 em 12x = 1.190 ÷ 12 = 99,17 (o exemplo da página /sbxpay)
+    const esperado: [number, number[]][] = [
+      [1000, [1030, 366.67, 191.67, 99.17, 81.33, 70]],
+      [60.96, [62.79, 22.35, 11.68, 6.05, 4.96, 4.27]],
+      [120000, [123600, 44000, 23000, 11900, 9760, 8400]],
+    ];
+    for (const [valor, parcelas] of esperado) {
       const pedido = payload(valor);
       pedido.offer.offer_value = valor;
-      const r = await card(pedido, rota);
-      expect(Object.fromEntries(r.consults.map((c) => [c.installments, c.fee_percent]))).toEqual({ 1: 3, 3: 10, 6: 15, 12: 19, 15: 22, 18: 26 });
+      const r = await card(pedido, { payment_fees });
+      expect(r.consults.map((c) => c.installments)).toEqual([1, 3, 6, 12, 15, 18]);
+      expect(r.consults.map((c) => c.installment_value)).toEqual(parcelas);
+      expect(r.consults.map((c) => c.fee_percent)).toEqual([3, 10, 15, 19, 22, 26]);
     }
   });
 
-  it("sem fatores na rota não simula e não monta e-mail", async () => {
+  it("parcela bate com a conta exata em inteiros, em valores espalhados até o teto, com tarifa quebrada", async () => {
     const card = await loadCard();
-    const r = await card(payload(), { payment_factors: {} });
-    expect(r.success).toBe(false);
-    expect(r.consults).toEqual([]);
+    const payment_fees = { "1": 3, "7": 10.15, "12": 19, "18": 26.99 };
+    for (let cents = 1; cents <= 12_000_000; cents += 39_119) {
+      const pedido = payload(cents / 100);
+      pedido.offer.offer_value = cents / 100;
+      for (const c of (await card(pedido, { payment_fees })).consults) {
+        const numerator = BigInt(cents) * BigInt(Math.round((100 + Number(c.fee_percent)) * 100));
+        const divisor = 10_000n * BigInt(c.installments);
+        expect(Math.round(c.installment_value * 100)).toBe(Number((2n * numerator + divisor) / (2n * divisor)));
+      }
+    }
+  });
+
+  it("prazo sem tarifa válida não é oferecido; sem nenhuma tarifa não simula e não monta e-mail", async () => {
+    const card = await loadCard();
+    const r = await card(payload(), { payment_fees: { "1": 3, "3": null, "6": "15", "12": -1, "0": 5, x: 5 } });
+    expect(r.consults.map((c) => c.installments)).toEqual([1]);
+    for (const vazio of [{}, { payment_fees: {} }, { payment_factors: { "12": 0.09916667 } }]) {
+      const semTarifa = await card(payload(), vazio);
+      expect(semTarifa.success).toBe(false);
+      expect(semTarifa.consults).toEqual([]);
+    }
   });
 
   it("prepara o e-mail do resultado para o cliente", async () => {

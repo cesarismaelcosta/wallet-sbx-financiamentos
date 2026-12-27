@@ -69,7 +69,7 @@ export interface SimulationCardProps {
   rows: SimulationCardRow[];
   /** Lote da simulação (campos do card de ofertas + situação). Sem ele, card simples (seguro). */
   offer?: CustomerOffer | null;
-  /** Texto curto acima do botão (ex.: tabela de fatores nova no cartão). */
+  /** Texto curto acima do botão (ex.: tabela de tarifas nova no cartão). */
   note?: string | null;
   /** Mostra "Simular novamente". */
   onSimulateAgain?: () => void;

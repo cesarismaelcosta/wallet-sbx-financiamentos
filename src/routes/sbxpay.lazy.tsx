@@ -29,6 +29,7 @@
  * - Textos para o Google em `sbxpay.tsx`.
  *
  * Histórico:
+ * - 27/12/2026: comentário da tabela de tarifas do cartão: onde fica a tarifa da simulação. Nada muda na tela.
  * - 27/12/2026: queda de rede ou erro do servidor ao abrir a página não apaga mais o login.
  * - 25/12/2026: `as any` trocado por `as never`; comentário de cada classe de estilo em cima dela (v120). Nada muda na tela.
  * - 25/12/2026: comentário de SbxPayPage de volta para cima da função (v110). Nada muda na tela.
@@ -167,7 +168,10 @@ const TARIFFS = [
   { label: "Boleto para adicionar saldo", value: "R$ 4,90" },
 ];
 
-/** Acréscimo do pagamento com cartão de crédito, por faixa de parcelas. */
+/**
+ * Acréscimo do pagamento com cartão de crédito, por faixa de parcelas. A simulação do cartão mostra a tarifa cadastrada
+ * em Backoffice → Rotas (`rules.payment_fees`): mudou aqui, mudar lá. `tarifa-do-cartao.test.ts` confere o seed.
+ */
 const CARD_FEES = [
   { installments: "1x", fee: "3%" },
   { installments: "2x a 3x", fee: "10%" },

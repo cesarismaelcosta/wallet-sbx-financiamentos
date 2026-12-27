@@ -3,11 +3,12 @@
  * @path src/features/financial-hub/components/products/financial/card/simulations/CardSimulationCard.tsx
  *
  * Usa o card base `shared/simulations/SimulationCard.tsx` e as regras de `simulations/simulation-rules.ts`.
- * Mostra só o que foi gravado na simulação (AGENTS.md §6). Simulação feita antes da vigência dos fatores
- * (`rules.payment_factors_valid_from`) conta como Expirada (selo na foto, como os outros produtos): esconde
+ * Mostra só o que foi gravado na simulação (AGENTS.md §6). Simulação feita antes da vigência das tarifas
+ * (`rules.payment_fees_valid_from`) conta como Expirada (selo na foto, como os outros produtos): esconde
  * os valores e pede "Simular novamente".
  *
  * Histórico:
+ * - 27/12/2026: Expirada pela vigência das tarifas (`payment_fees_valid_from`), no lugar da dos fatores.
  * - 27/12/2026: tarifa = `fee_percent` gravado em cada prazo (vem da RPC em `installment_options`); prazo escolhido no
  *   azul degradê e "/mês", pelo `InstallmentOffer` (os mesmos do passo da simulação).
  * - 27/12/2026: carrossel de parcelas (`InstallmentOffer`), aberto na Parcela Padrão da rota, com total pago e tarifa.
@@ -26,7 +27,7 @@ import { InstallmentOffer } from "@/features/financial-hub/components/products/f
 import { SimulationCard } from "@/features/financial-hub/components/shared/simulations/SimulationCard";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
-import { isFactorTableOutdated } from "@/features/financial-hub/simulations/simulation-rules";
+import { isFeeTableOutdated } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Card de uma simulação de parcelamento no cartão. */
 export function CardSimulationCard({
@@ -38,10 +39,10 @@ export function CardSimulationCard({
 }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
-  // Fatores desatualizados: conta como Expirada (selo na foto + só o botão), como os outros produtos.
+  // Tarifas desatualizadas: conta como Expirada (selo na foto + só o botão), como os outros produtos.
   const expired =
     !closed &&
-    isFactorTableOutdated(simulation.created_at, simulation.rules?.payment_factors_valid_from);
+    isFeeTableOutdated(simulation.created_at, simulation.rules?.payment_fees_valid_from);
   const noOffer = simulation.status_id === 10; // "Sem ofertas": sem valores, só o botão
   // Todas as parcelas gravadas na simulação (1x, 3x, 6x, 12x, 15x, 18x), com o valor daquele dia.
   const options = (simulation.installment_options ?? []).map((o) => ({

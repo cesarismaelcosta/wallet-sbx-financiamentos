@@ -7,6 +7,7 @@
  * (`STAGE_OF_STATUS`), que repetem os ids das tabelas do banco.
  *
  * Histórico:
+ * - 27/12/2026: `JourneyRules.payment_fees`, tarifa por prazo do cartão; `payment_factors` só para parceiros.
  * - 27/12/2026: `Consultation.fee_percent`, tarifa do prazo do cartão.
  * - 27/12/2026: `Consultation.partner_response`, a resposta inteira do parceiro para a condição (só gravada).
  * - 25/12/2026: cabeçalho do arquivo (v111). Nada muda no funcionamento.
@@ -299,7 +300,7 @@ export interface Consultation {
   financed_amount: number | null;
   installments: number | null;
   cet_rate: number | null;
-  /** Cartão: tarifa do prazo em % (fator da rota × prazo − 1), calculada na financial-gateway. */
+  /** Cartão: tarifa do prazo em % cadastrada na rota (`rules.payment_fees`). */
   fee_percent?: number | null;
   /** Resposta inteira do parceiro para esta condição (já sem segredos). Só é gravada: não vai ao navegador. */
   partner_response?: unknown;
@@ -386,7 +387,8 @@ export interface IntegrationDetails {
 export interface JourneyRules {
   id?: string | number;
   allow_private_events?: boolean; // aceita lote de evento privado (ausente = true)
-  payment_factors?: Record<string, number>; // prazo (meses) -> fator da parcela
+  payment_factors?: Record<string, number>; // parceiros: prazo (meses) -> fator da parcela
+  payment_fees?: Record<string, number | null>; // cartão: prazo (meses) -> tarifa em %, que forma a parcela
   allow_custom_value?: boolean;
   max_offer_cap_percent?: number;
   min_down_payment_percentage?: number;
@@ -577,6 +579,7 @@ export type BFFUserProfile = {
 // =========================================================================
 // [2] OFERTA: Detalhamento do Lote e Entidades Associadas
 // =========================================================================
+/** Foto do lote (a principal vem com `highlight`). */
 export interface BFFOfferPhoto {
   highlight: boolean;
   link: string;
@@ -586,6 +589,7 @@ export interface BFFOfferPhoto {
   content_type: string;
 }
 
+/** Detalhe da oferta: lote, gestor, evento e entidades associadas. */
 export interface BFFOfferDetails {
   offer: {
     offer_id: string;
