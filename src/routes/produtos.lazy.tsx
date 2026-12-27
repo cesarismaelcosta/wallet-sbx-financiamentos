@@ -47,8 +47,12 @@
  *    erro "logado sem visita" da rodada descartada também leva ao login, se a tela ainda existir
  *    (`isComponentMounted`). Os outros erros da rodada descartada continuam ignorados. No site
  *    publicado (produção) o efeito roda uma vez só.
+ * 11. {Falha ao gravar a visita, com login}: só apaga a sessão e vai para o login quando o erro é de
+ *    sessão (`needsLogin`). Com queda de rede, tempo esgotado ou erro do servidor, o login continua e a
+ *    página abre; a visita é pedida de novo na próxima abertura.
  *
  * Histórico:
+ * - 27/12/2026: queda de rede ou erro do servidor ao abrir a página não apaga mais o login (item 11).
  * - 25/12/2026: `as any` trocado por `as never`; import de CaughtError junto dos outros; comentário nas funções que não tinham e
  *   `@module` corrigido (v120). Nada muda na tela.
  * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
@@ -65,7 +69,7 @@ import { createLazyFileRoute, Outlet, useNavigate, useRouterState } from "@tanst
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
-import { callOrchestrator, callPublicSignin, callPublicVisit, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callPublicSignin, callPublicVisit, needsLogin, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { getDefaultSbxEnvironment, USE_COOKIE, getTokenForPayload } from "@/services/session";
 import { HOME_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
 import { useHandoffRedeem } from "@/features/financial-hub/core/hooks/useHandoffRedeem";
@@ -378,6 +382,14 @@ export function ProdutosLayOut() {
         // Rodada descartada (o efeito rodou de novo antes da resposta; item 10 do topo): só o caso
         // "logado sem visita" segue, e só se a tela ainda existe. Os outros erros dela são ignorados.
         if (!isMounted && !(isLoggedWithoutVisit && isComponentMounted.current)) return;
+
+        // Falha que não é de sessão (item 11 do topo): mantém o login e abre a página
+        if (!needsLogin(err)) {
+          console.error("[Layout] Falha ao gravar a visita; o login continua:", err?.code || "sem código");
+          setUserData(contextProfile);
+          setIsVerifying(false);
+          return;
+        }
         isRedirecting.current = true;
 
         // Login com volta para esta página. O destino assinado é pedido antes de apagar a

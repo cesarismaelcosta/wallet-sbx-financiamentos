@@ -14,6 +14,7 @@
  * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
  *
  * Histórico:
+ * - 27/12/2026: saiu `cardFeePercent`: a tarifa do cartão vem gravada, a tela não calcula mais.
  * - 27/12/2026: `installment_options[].fee_percent` (tarifa gravada pela financial-gateway).
  * - 27/12/2026: cartão: parcela em que a tela abre e tarifa; imóveis: banco que aprovou a proposta.
  * - 27/12/2026: CET ao ano de cada banco (`CustomerBank.cet`).
@@ -217,13 +218,6 @@ export function approvedBankIndex(
 export function defaultInstallment(options: number[], configured: number | null | undefined): number {
   const wanted = Number(configured);
   return options.includes(wanted) ? wanted : Math.max(0, ...options);
-}
-
-/** Cartão: tarifa em %, quanto o total pago passa do valor simulado. Nulo sem o valor; nunca negativa (centavos). */
-export function cardFeePercent(total: number, amount: number | null | undefined): number | null {
-  const base = Number(amount);
-  if (!(base > 0)) return null;
-  return Math.max(0, (total / base - 1) * 100);
 }
 
 /** Grupo de cada produto (product_types.id). */

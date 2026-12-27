@@ -8,6 +8,7 @@
  * de produtos do carrossel. Datas fixas; não abre tela nem chama a rede.
  *
  * Histórico:
+ * - 27/12/2026: a tarifa do cartão passou para `cartao-e-limites.test.ts` (quem calcula é a financial-gateway).
  * - 27/12/2026: parcela padrão e tarifa do cartão; banco que aprovou em imóveis.
  * - 27/12/2026: rótulo de todos os status e painel "Ver detalhes" (`savedDetailOf`); telas do cliente sem acesso ao banco.
  * - 26/12/2026: criado com a tela /produtos/simulacoes.
@@ -19,7 +20,6 @@ import { savedDetailOf } from "@/features/financial-hub/components/shared/simula
 import type { FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import {
   approvedBankIndex,
-  cardFeePercent,
   currentCountsByProduct,
   defaultInstallment,
   financingStatusLabel,
@@ -182,13 +182,6 @@ describe("simulações do cliente: parcelas do cartão", () => {
     expect(defaultInstallment(prazos, 12)).toBe(12);
     expect([undefined, null, 0, 48].map((v) => defaultInstallment(prazos, v))).toEqual([18, 18, 18, 18]);
     expect(defaultInstallment([], 12)).toBe(0);
-  });
-
-  it("tarifa é quanto o total pago passa do valor; sem valor, nula; nunca negativa por centavos", () => {
-    expect(cardFeePercent(12 * 2544.19, 25655.7)).toBeCloseTo(19, 2);
-    expect(cardFeePercent(26425.37, 25655.7)).toBeCloseTo(3, 2);
-    expect(cardFeePercent(3 * 3.33, 10)).toBe(0);
-    expect([0, null, undefined].map((v) => cardFeePercent(100, v))).toEqual([null, null, null]);
   });
 });
 

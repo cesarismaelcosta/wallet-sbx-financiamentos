@@ -34,8 +34,11 @@
  *    copiado ou colado em outra aba não leva a assinatura e abre uma visita nova. Ela vai junto
  *    em `callPublicVisit`/`callPublicSignin` e no destino do "Simular" (lista de ofertas). Sem ela,
  *    o servidor não continua a visita anônima nem a entrega no login.
+ * 5. {Erro que pede login}: `needsLogin` diz se o erro é de sessão. Rede, tempo esgotado e erro do
+ *    servidor não são: a tela mantém o login.
  *
  * Histórico:
+ * - 27/12/2026: `needsLogin`, usada na abertura de /produtos e da /sbxpay.
  * - 25/12/2026: `signinUrlWithoutExpiredNotice` usa `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: comentários de duas funções de volta ao lugar certo (v110). Nada muda na tela.
  *
@@ -183,6 +186,19 @@ function buildGatewayError(errorData: RawGatewayError | null | undefined, status
     fallback_url: errorData?.fallback_url || defaultFallback,
     details: sanitizePayloadForLogs(errorData),
   };
+}
+
+/**
+ * O erro pede login de novo: sessão vencida ou ausente (`SESSION_EXPIRED`, `UNAUTHORIZED`, 401) ou perfil não
+ * identificado (`PROFILE_UNAVAILABLE`). São os casos em que o servidor manda para o login. Falha de rede, tempo
+ * esgotado e erro do servidor respondem `false`: a sessão continua valendo e não deve ser apagada.
+ */
+export function needsLogin(error: { code?: string | number; status?: number } | null | undefined): boolean {
+  if (!error) return false;
+  return (
+    error.status === 401 ||
+    ["SESSION_EXPIRED", "UNAUTHORIZED", "PROFILE_UNAVAILABLE"].includes(String(error.code ?? ""))
+  );
 }
 
 /** Caminho atual usado em headers de contexto e fallback de login. */

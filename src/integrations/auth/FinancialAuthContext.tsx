@@ -14,14 +14,18 @@
  * - `backofficeAccess` (claim do token de sessão, assinado no servidor): login cadastrado
  *   em usuário ativo do backoffice. Lido no login e no F5; só mostra o link "Backoffice"
  *   no menu do avatar.
+ * - Botão "Voltar" do navegador: a página pode voltar da memória do navegador (`pageshow` com `persisted`),
+ *   do jeito que estava antes do login ou da saída. O contexto lê de novo a sessão guardada na aba: com outro
+ *   login, atualiza a tela; sem sessão, limpa. Vale para todas as páginas do cliente.
  *
  * Histórico:
+ * - 27/12/2026: "Voltar" do navegador lê a sessão de novo; antes, a lista aberta sem login voltava com "Entrar".
  * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from "react";
 // 🧹 FIX: Importando getTokenForPayload para ler do Cookie em Prod
-import { manualLogout, clearSession, setSessionToken, authHeaders, getTokenForPayload } from "@/services/session";
+import { manualLogout, clearSession, setSessionToken, authHeaders, getTokenForPayload, USE_COOKIE } from "@/services/session";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
 
 
@@ -166,6 +170,24 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
     setIsLoading(false);
   }, []);
 
+  // Token que está na tela agora, para o "Voltar" comparar com o guardado na aba
+  const sessionTokenRef = useRef<string | null>(null);
+  useEffect(() => {
+    sessionTokenRef.current = sessionToken;
+  }, [sessionToken]);
+
+  /**
+   * Página de volta da memória do navegador ("Voltar"): compara a sessão da tela com a guardada na aba. Igual, não
+   * mexe em nada (o perfil completo só existe na memória); diferente, lê de novo; sem sessão, limpa a tela.
+   * No modo cookie, o JavaScript não vê a sessão, então não há o que comparar.
+   */
+  const syncRestoredPage = useCallback((event: PageTransitionEvent) => {
+    if (!event.persisted || USE_COOKIE) return;
+    const storedToken = getTokenForPayload() || null;
+    if (storedToken === sessionTokenRef.current) return;
+    if (storedToken) hydrateSession();
+    else handleAmnesia();
+  }, [hydrateSession, handleAmnesia]);
 
   // -----------------------------------------------------------------------
   // [EVENTS & LIFECYCLE]: Escuta de Handoff (Hydrate) e Expiração (Amnésia)
@@ -182,13 +204,15 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
 
     window.addEventListener("session_hydrated", onSessionHydrated);
     window.addEventListener("session_expired", handleAmnesia);
+    window.addEventListener("pageshow", syncRestoredPage);
 
     // 3. Cleanup rigoroso na desmontagem
     return () => {
       window.removeEventListener("session_hydrated", onSessionHydrated);
       window.removeEventListener("session_expired", handleAmnesia);
+      window.removeEventListener("pageshow", syncRestoredPage);
     };
-  }, [hydrateSession, handleAmnesia]);
+  }, [hydrateSession, handleAmnesia, syncRestoredPage]);
 
   // 🧹 FIX: Memoização do Value inteiro. Evita que o React dispare renders
   // em todos os componentes filhos apenas porque o Provider foi reavaliado.

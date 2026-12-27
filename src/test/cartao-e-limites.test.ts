@@ -8,6 +8,7 @@
  * entrada e parcelas não saem do que a rota permite. O e-mail é só montado, nunca enviado.
  *
  * Histórico:
+ * - 27/12/2026: tarifa de cada prazo pelo fator da rota.
  * - 27/12/2026: Parcela Padrão da rota.
  * - 25/12/2026: criado (estratégia de testes, produto Cartão, que não tinha teste).
  */
@@ -15,7 +16,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 
-type Consult = { installments: number; installment_value: number; is_selected: boolean; financed_amount: number; cet_rate: number; status_id: number };
+type Consult = { installments: number; installment_value: number; is_selected: boolean; financed_amount: number; cet_rate: number; fee_percent: number; status_id: number };
 type Resp = { success: boolean; message: string; consults: Consult[]; raw: { notifications?: { recipient: string; subject: string }[] } };
 
 /** Carrega a simulação do cartão. */
@@ -69,6 +70,17 @@ describe("processSimulationCreditCard", () => {
     const byTerm = Object.fromEntries(r.consults.map((c) => [c.installments, c]));
     expect(byTerm[1].cet_rate).toBe(0);
     expect(byTerm[12].cet_rate).toBe(2.21);
+  });
+
+  it("tarifa vem do fator da rota e é a mesma em qualquer valor, até em lote de poucos reais", async () => {
+    const card = await loadCard();
+    const rota = { payment_factors: { "1": 1.03, "3": 0.36666667, "6": 0.19166667, "12": 0.09916667, "15": 0.08133333, "18": 0.07 } };
+    for (const valor of [60.96, 10000]) {
+      const pedido = payload(valor);
+      pedido.offer.offer_value = valor;
+      const r = await card(pedido, rota);
+      expect(Object.fromEntries(r.consults.map((c) => [c.installments, c.fee_percent]))).toEqual({ 1: 3, 3: 10, 6: 15, 12: 19, 15: 22, 18: 26 });
+    }
   });
 
   it("sem fatores na rota não simula e não monta e-mail", async () => {

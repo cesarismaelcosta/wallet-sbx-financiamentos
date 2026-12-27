@@ -23,10 +23,13 @@
  *   vai para o login: depois dele, a pessoa volta para a /sbxpay. Antes, logado sem visita nada era
  *   gravado e o logo, o "Início" e o "Voltar" do cabeçalho esperavam 5 s a visita que nunca vinha
  *   (`waitForPageVisit` em `PanelHeader.tsx`). Enquanto vai para o login, a visita anônima não é gravada.
+ * - Falha ao gravar a visita, com login: só apaga a sessão quando o erro é de sessão (`needsLogin`). Com
+ *   queda de rede ou erro do servidor, o login continua e a página abre, igual ao layout de /produtos.
  * - "Ainda com dúvidas?": "Fale Conosco (SAC)" abre o portal de suporte da SBX em outra aba.
  * - Textos para o Google em `sbxpay.tsx`.
  *
  * Histórico:
+ * - 27/12/2026: queda de rede ou erro do servidor ao abrir a página não apaga mais o login.
  * - 25/12/2026: `as any` trocado por `as never`; comentário de cada classe de estilo em cima dela (v120). Nada muda na tela.
  * - 25/12/2026: comentário de SbxPayPage de volta para cima da função (v110). Nada muda na tela.
  *
@@ -39,7 +42,7 @@ import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
-import { callOrchestrator, callPublicSignin, callPublicVisit, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callPublicSignin, callPublicVisit, needsLogin, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { getDefaultSbxEnvironment } from "@/services/session";
 import { SIGNIN_ROUTE } from "@/config/routes";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
@@ -298,6 +301,12 @@ function SbxPayPage() {
         .catch(async (caught: unknown) => {
           const err = caught as CaughtError;
           if (isRedirecting.current) return;
+          // Falha que não é de sessão: mantém o login e a página aberta; nova tentativa na próxima abertura
+          if (!needsLogin(err)) {
+            visitRequested.current = false;
+            console.error("[SBX Pay] Falha ao gravar a visita; o login continua:", err?.code || "sem código");
+            return;
+          }
           isRedirecting.current = true;
           // Logado sem visita na URL: login com volta para esta página. O destino assinado é
           // pedido antes de apagar a sessão (a `public-gateway` não usa sessão).
@@ -319,7 +328,7 @@ function SbxPayPage() {
               console.error("[SBX Pay] Falha ao pedir o login com volta:", (signinErr as CaughtError)?.code || "sem código");
             }
           }
-          // Mesmo fim do layout de /produtos: apaga a sessão e vai para o login do servidor
+          // Erro de sessão, mesmo fim do layout de /produtos: apaga a sessão e vai para o login do servidor
           logout();
           const fallbackUrl = err?.fallback_url || err?.response?.data?.fallback_url || err?.data?.fallback_url;
           if (fallbackUrl) {
