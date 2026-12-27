@@ -46,7 +46,7 @@
  *   end if;
  *
  *   with simulation_items as (
- *     select s.id, s.created_at, s.product_id, so.id as offer_row_id, so.offer_id, so.offer_available, cfg.id as config_id, cfg.rules
+ *     select s.id, s.created_at, s.product_id, s.status_id, so.id as offer_row_id, so.offer_id, so.offer_available, cfg.id as config_id, cfg.rules
  *       from public.simulations s
  *       left join public.simulation_offers so on so.simulation_id = s.id
  *       -- Rota: mesma ordem da orchestrator (EVENT > SELLER > PRODUCT > SUBCATEGORY > CATEGORY), só do parceiro
@@ -89,21 +89,24 @@
  *                 then x.created_at < (x.rules->>'payment_fees_valid_from')::date::timestamp at time zone 'America/Sao_Paulo'
  *                 else false end as outdated
  *       from (
- *         select false as is_redirect, i.id, i.created_at, i.product_id, i.offer_row_id, i.offer_id, i.offer_available, i.config_id, i.rules from simulation_items i
+ *         select false as is_redirect, i.id, i.created_at, i.product_id, i.status_id, i.offer_row_id, i.offer_id, i.offer_available, i.config_id, i.rules from simulation_items i
  *         union all
- *         select true, i.id, i.created_at, i.product_id, null, null, null, i.config_id, i.rules from redirect_items i
+ *         select true, i.id, i.created_at, i.product_id, null, null, null, null, i.config_id, i.rules from redirect_items i
  *       ) x
  *   ),
  *   -- Aba de cada uma, pelo produto: seguro (9, 10); crédito (6, 7); cartão (8) e financiamento (os demais).
- *   -- Encerrada (lote fora de negócio) vem antes de expirada
+ *   -- Encerrada (lote fora de negócio) vem antes de expirada.
+ *   -- Crédito expirado não aparece nem conta: sem lote, não há o que mostrar. A validade só vale para o que não foi enviado
+ *   -- ao banco: sem status, 0 pendente envio, 8 falha, 9 com ofertas e 10 sem ofertas
  *   items as materialized (
  *     select d.*,
  *            case when d.is_redirect or d.product_id in (9, 10) then 'all'
- *                 when d.product_id in (6, 7) then case when d.expired then 'expired' else 'active' end
+ *                 when d.product_id in (6, 7) then 'active'
  *                 when d.offer_available is false then 'closed'
  *                 when case when d.product_id = 8 then d.outdated else d.expired end then 'expired'
  *                 else 'published' end as tab
  *       from dated d
+ *      where not (d.product_id in (6, 7) and not d.is_redirect and d.expired and coalesce(d.status_id, 0) in (0, 8, 9, 10))
  *   ),
  *   -- Quantidade de cada produto e aba. current: as vigentes, a conta do botão da home
  *   counts as (
@@ -174,6 +177,7 @@
  *              'banks', coalesce(cond.banks, '[]'::jsonb),
  *              'bank_responses', coalesce(resp.items, '[]'::jsonb),
  *              'installment_options', coalesce(card.options, '[]'::jsonb),
+ *              'credit', credit.info,
  *              'offer', case when so.id is not null then jsonb_build_object(
  *                'offer_id', so.offer_id,
  *                'offer_description', so.offer_description,
@@ -292,6 +296,41 @@
  *            and sc.installment_value is not null
  *            and sc.created_at = (select max(c2.created_at) from public.simulation_consults c2 where c2.simulation_id = s.id)
  *       ) card on true
+ *       -- Crédito (6 home equity, 7 car equity): o valor que o cliente pediu e a garantia que informou.
+ *       -- A placa sai mascarada (ABC••23); CEP e banco do saldo devedor não saem
+ *       left join lateral (
+ *         select jsonb_build_object(
+ *                  'requested_credit', case when jsonb_typeof(s.raw_payload->'simulation_details'->'requested_value') = 'number'
+ *                    then (s.raw_payload->'simulation_details'->>'requested_value')::numeric else s.financed_amount end,
+ *                  'property_type', h.real_estate_type,
+ *                  'property_city', h.city,
+ *                  'property_state', h.state,
+ *                  'vehicle_year', v.manufacture_year,
+ *                  'vehicle_state', v.licensing_state,
+ *                  'vehicle_plate', case when length(v.plate) = 7 then left(v.plate, 3) || '••' || right(v.plate, 2) end,
+ *                  'vehicle_own', case when v.kinship_degree is not null then v.kinship_degree = 'SELF' end,
+ *                  'asset_value', coalesce(h.estimated_value, v.declared_value),
+ *                  'debt_free', coalesce(h.is_debt_free, v.is_debt_free),
+ *                  'debt_amount', coalesce(h.debt_amount, v.debt_amount)
+ *                ) as info
+ *           from (select 1) x
+ *           left join lateral (
+ *             select ch.real_estate_type, ch.city, ch.state, ch.estimated_value, ch.is_debt_free, ch.debt_amount
+ *               from public.simulation_collateral_home ch
+ *              where s.product_id = 6 and ch.simulation_id = s.id
+ *              order by ch.created_at desc
+ *              limit 1
+ *           ) h on true
+ *           left join lateral (
+ *             select regexp_replace(cv.license_plate, '[^A-Za-z0-9]', '', 'g') as plate, cv.manufacture_year, cv.licensing_state,
+ *                    cv.kinship_degree, cv.declared_value, cv.is_debt_free, cv.debt_amount
+ *               from public.simulation_collateral_vehicle cv
+ *              where s.product_id = 7 and cv.simulation_id = s.id
+ *              order by cv.created_at desc
+ *              limit 1
+ *           ) v on true
+ *          where s.product_id in (6, 7)
+ *       ) credit on true
  *      where not i.is_redirect
  *   ),
  *   -- Dados do card das idas ao parceiro da página
@@ -348,6 +387,8 @@
  * grant execute on function public.get_customer_simulations(text, integer[], text, integer, integer) to db_edge_worker;
  *
  * Histórico:
+ * - 27/12/2026: a RPC devolve o valor pedido e a garantia no crédito (`credit`) e deixa de fora o crédito expirado que não foi
+ *   enviado ao banco; esta função só repassa.
  * - 27/12/2026: resposta em páginas de 24, com as quantidades por produto e aba contadas no banco; `light` só com as
  *   quantidades; lotes conferidos só ao abrir a tela.
  * - 27/12/2026: a RPC devolve a vigência das tarifas do cartão (`rules.payment_fees_valid_from`), no lugar da dos fatores.

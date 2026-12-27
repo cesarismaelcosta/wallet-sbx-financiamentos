@@ -8,6 +8,7 @@
  * aba e vigentes da home). A aba de cada simulação é decidida na RPC. Datas fixas; não abre tela nem chama a rede.
  *
  * Histórico:
+ * - 27/12/2026: crédito só com a aba Em andamento.
  * - 27/12/2026: as abas passaram para a RPC; testes de `totalOf`, `firstTabWithItems` e `currentCountsByProduct`.
  * - 27/12/2026: a tarifa do cartão passou para `cartao-e-limites.test.ts` (quem calcula é a financial-gateway).
  * - 27/12/2026: parcela padrão e tarifa do cartão; banco que aprovou em imóveis.
@@ -29,6 +30,7 @@ import {
   isExpired,
   isFeeTableOutdated,
   offerValueChanged,
+  TABS_BY_GROUP,
   totalOf,
   type CustomerBank,
   type CustomerOffer,
@@ -54,12 +56,12 @@ function offer(overrides: Partial<CustomerOffer> = {}): CustomerOffer {
   };
 }
 
-/** Quantidades de teste, como a RPC devolve: Veículos em dois produtos, crédito só expirado, seguro e um sem produto. */
+/** Quantidades de teste, como a RPC devolve: Veículos em dois produtos, crédito em andamento, seguro e um sem produto. */
 const COUNTS: SimulationCount[] = [
   { product_id: 2, tab: "published", total: 3, current: 2 },
   { product_id: 2, tab: "closed", total: 5, current: 0 },
   { product_id: 5, tab: "published", total: 1, current: 1 },
-  { product_id: 6, tab: "expired", total: 4, current: 0 },
+  { product_id: 6, tab: "active", total: 4, current: 4 },
   { product_id: 9, tab: "all", total: 2, current: 1 },
   { product_id: null, tab: "published", total: 7, current: 7 },
 ];
@@ -81,7 +83,8 @@ describe("simulações do cliente: grupos e abas", () => {
 
   it("a seção abre na primeira aba com simulação; vazia, na primeira do grupo", () => {
     expect(firstTabWithItems(COUNTS, [2, 3, 4, 5])).toBe("published");
-    expect(firstTabWithItems(COUNTS, [6, 7])).toBe("expired");
+    expect(firstTabWithItems(COUNTS, [6, 7])).toBe("active");
+    expect(TABS_BY_GROUP.credit.map((t) => t.key)).toEqual(["active"]);
     expect(firstTabWithItems(COUNTS, [9, 10])).toBe("all");
     expect(firstTabWithItems([], [6, 7])).toBe("active");
   });
@@ -113,7 +116,7 @@ describe("simulações do cliente: aviso de valor alterado", () => {
 
 describe("simulações do cliente: botão da home", () => {
   it("soma só as vigentes de cada produto; sem vigente ou sem produto, fica fora", () => {
-    expect(currentCountsByProduct(COUNTS)).toEqual({ 2: 2, 5: 1, 9: 1 });
+    expect(currentCountsByProduct(COUNTS)).toEqual({ 2: 2, 5: 1, 6: 4, 9: 1 });
     expect(currentCountsByProduct([])).toEqual({});
   });
 });

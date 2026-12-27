@@ -7,7 +7,7 @@
  *   Só aparecem as seções que o cliente tem. O carrossel fica no fluxo da página (desktop e celular) e sobe junto
  *   ao rolar, liberando espaço para os cards.
  * - Abas do grupo do produto (desenho da tela Bancos: nome + Badge com a quantidade): Financiamento e Cartão =
- *   Publicadas · Encerradas; Crédito = Em andamento · Expirados; Seguro = idas ao parceiro.
+ *   Publicadas · Encerradas; Crédito = Em andamento; Seguro = idas ao parceiro.
  * - Um card por produto, em `products/<tipo>/<produto>/simulations/`.
  * - "Simular novamente": CONSULT no orquestrador com o produto (e o lote, quando houver), como o "Simular" de
  *   produtos.ofertas; o orquestrador decide a rota (AGENTS.md §7).
@@ -18,8 +18,11 @@
  * Computador: Anterior e Próxima. Celular: carrega mais ao rolar, como a lista de ofertas. Regras em
  * `simulations/simulation-rules.ts`.
  * `?produto=<id>` abre no produto (botão "Minhas simulações" da home).
+ * Empréstimos (home e car equity): cards verticais, até três por linha no computador, todos da
+ * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 27/12/2026: empréstimos em cards verticais e sem a aba Expirados.
  * - 27/12/2026: uma página por vez, com as quantidades contadas no banco; no celular, mais 24 ao rolar.
  * - 27/12/2026: no celular, o selo de parceria sai de cima das abas e vai para a linha de cima.
  * - 27/12/2026: "Ver detalhes" lê o que foi gravado, sem refazer a simulação; taxa com o índice informado pela
@@ -250,13 +253,17 @@ function SimulationsPage() {
   const tabs = selectedSection ? TABS_BY_GROUP[groupOf(selectedSection.products[0])] : [];
   // Selo "Parceria com:" da seção (uma vez, na linha das abas): vem do config
   const partnership = data && openSection?.key === selectedSection?.key ? data.partnership : null;
-  // Aba aberta: a escolhida pelo cliente; senão a primeira COM conteúdo (não cai numa aba vazia, ex.: "Em andamento" 0
-  // com 15 em Expirados); se tudo zero, a primeira.
+  // Aba aberta: a escolhida pelo cliente; senão a primeira COM conteúdo (não cai numa aba vazia, ex.: "Publicadas" 0
+  // com 15 em Expiradas); se tudo zero, a primeira.
   const currentTab = request.tab ?? (data && selectedSection ? firstTabWithItems(data.counts, selectedSection.products) : null);
   const totalPages = data ? Math.max(Math.ceil(data.total / data.page_size), 1) : 1;
   // Celular: a página nova entra embaixo, sem apagar os cards que já estão na tela
   const appending = isMobile && request.page > 1;
   const showSkeleton = !data || (loading && !appending);
+  // Produto da lista (ao abrir, o da URL). Empréstimo tem card vertical: até três por linha, todos da mesma altura
+  // (auto-rows-fr); no celular, um por linha, cada um com a sua. Os demais produtos, um por linha
+  const listProduct = selectedSection?.products[0] ?? urlProduct;
+  const listGrid = `grid grid-cols-1 gap-4 ${groupOf(listProduct) === "credit" ? "md:auto-rows-fr md:grid-cols-2 xl:grid-cols-3" : ""}`;
 
   /** Abre uma aba da seção atual, na primeira página. */
   const openTab = (key: SimulationTab) => setRequest({ sectionKey: selectedSection?.key ?? null, tab: key, page: 1 });
@@ -493,9 +500,9 @@ function SimulationsPage() {
         ) : showSkeleton ? (
           <>
             {/* Cards fantasma, do produto da seção aberta (ao abrir, o da URL) */}
-            <div className="grid grid-cols-1 gap-4">
+            <div className={listGrid}>
               {(() => {
-                const SkeletonCard = SIMULATION_CARD_SKELETONS[selectedSection?.products[0] ?? urlProduct] ?? ImoveisSimulationCardSkeleton;
+                const SkeletonCard = SIMULATION_CARD_SKELETONS[listProduct] ?? ImoveisSimulationCardSkeleton;
                 return [0, 1, 2, 3].map((i) => <SkeletonCard key={i} />);
               })()}
             </div>
@@ -506,7 +513,7 @@ function SimulationsPage() {
               <p className="mb-3 text-[11px] text-neutral-500 dark:text-neutral-400">Não foi possível conferir os lotes agora; os dados são da última consulta.</p>
             )}
 
-            <div className="grid grid-cols-1 gap-4">
+            <div className={listGrid}>
               {items.simulations.map(renderSimulation)}
               {items.redirects.map(renderRedirect)}
             </div>

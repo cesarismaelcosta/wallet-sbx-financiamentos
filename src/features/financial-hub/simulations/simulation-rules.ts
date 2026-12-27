@@ -12,11 +12,13 @@
  *
  * Em que aba cada simulação fica e quais são as vigentes quem decide é o banco (RPC `get_customer_simulations`):
  * - Financiamento e Cartão = Publicadas (lote `offer_available` true ou null) · Expiradas (pede nova simulação) ·
- *   Encerradas (false, mesmo que já tenha expirado); Crédito = Em andamento · Expirados; Seguro = uma lista só;
+ *   Encerradas (false, mesmo que já tenha expirado); Crédito = Em andamento (expirado e não
+ *   enviado ao banco não aparece); Seguro = uma lista só;
  * - vigentes: Publicadas dentro da validade, Em andamento, e idas ao parceiro dentro da validade.
  * `isExpired` e `isFeeTableOutdated` são as mesmas contas da RPC, para o aviso do card: mudou lá, muda aqui.
  *
  * Histórico:
+ * - 27/12/2026: crédito sem a aba Expirados; valor solicitado e garantia (`CreditInfo`) e a linha da dívida (`creditDebtRow`).
  * - 27/12/2026: a aba de cada simulação e as vigentes passaram para a RPC; saíram `tabOf`, `needsNewSimulation`,
  *   `isCurrentSimulation`, `isCurrentRedirect` e `productsWithTotals`; entraram `SimulationCount`, `totalOf` e `firstTabWithItems`.
  * - 27/12/2026: vigência das tarifas do cartão (`payment_fees_valid_from`, `isFeeTableOutdated`) no lugar da dos fatores.
@@ -31,6 +33,8 @@
  * - 26/12/2026: CustomerOffer ganhou os campos do card de ofertas (fotos, local, lote, modalidade/evento, vendedor).
  * - 26/12/2026: criação.
  */
+
+import { BRL } from "@/features/financial-hub/components/shared/formatters";
 
 /** Grupos da tela, cada um com as suas abas. */
 export type SimulationGroup = "financing" | "card" | "credit" | "insurance";
@@ -125,8 +129,30 @@ export interface CustomerSimulation {
   bank_responses?: BankResponse[] | null;
   /** Cartão: parcelas gravadas na simulação (1x, 3x, 6x…). */
   installment_options?: { installments: number; installment_value: number; fee_percent?: number | null }[] | null;
+  /** Crédito (home e car equity): valor solicitado e garantia. Nulo nos outros produtos. */
+  credit?: CreditInfo | null;
   offer: CustomerOffer | null;
   rules: SimulationRules | null;
+}
+
+/** O que o cliente pediu e a garantia que informou no crédito. Campo que não foi gravado vem nulo. */
+export interface CreditInfo {
+  /** Valor que o cliente digitou. */
+  requested_credit: number | null;
+  property_type: string | null;
+  property_city: string | null;
+  property_state: string | null;
+  vehicle_year: number | null;
+  vehicle_state: string | null;
+  /** Já mascarada pelo banco (ABC••23). */
+  vehicle_plate: string | null;
+  /** Veículo do próprio cliente (true) ou de terceiro (false). */
+  vehicle_own: boolean | null;
+  /** Valor do imóvel ou do veículo. */
+  asset_value: number | null;
+  /** Imóvel ou veículo quitado. */
+  debt_free: boolean | null;
+  debt_amount: number | null;
 }
 
 /** Resposta de um banco à proposta enviada, já com o nosso status (`status_types`). */
@@ -254,7 +280,6 @@ export const TABS_BY_GROUP: Record<SimulationGroup, { key: SimulationTab; label:
   ],
   credit: [
     { key: "active", label: "Em andamento" },
-    { key: "expired", label: "Expirados" },
   ],
   insurance: [{ key: "all", label: "Idas ao parceiro" }],
 };
@@ -292,6 +317,13 @@ export function isFeeTableOutdated(
 export function offerValueChanged(offer: CustomerOffer | null | undefined): boolean {
   if (!offer || offer.offer_current_value == null || offer.offer_value == null) return false;
   return Number(offer.offer_current_value) !== Number(offer.offer_value);
+}
+
+/** Crédito: a linha da dívida do bem. Quitado = "Situação: Quitado"; com dívida = "Saldo devedor"; sem o dado, sem valor. */
+export function creditDebtRow(credit: CreditInfo | null | undefined): { label: string; value: string | null } {
+  if (credit?.debt_free == null) return { label: "Situação", value: null };
+  if (credit.debt_free) return { label: "Situação", value: "Quitado" };
+  return { label: "Saldo devedor", value: credit.debt_amount != null ? BRL(credit.debt_amount) : null };
 }
 
 /** Quantidade dos produtos informados, em uma aba ou em todas. */

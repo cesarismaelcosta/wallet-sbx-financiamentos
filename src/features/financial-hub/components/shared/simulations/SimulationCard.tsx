@@ -9,6 +9,7 @@
  * Os ajustes da simulação: "Simulado em", status, aviso de valor alterado e o botão "Simular novamente".
  * Cada produto (`products/<tipo>/<produto>/simulations/`) escolhe as linhas; regras em
  * `simulations/simulation-rules.ts`. Sem lote (seguro), o card não mostra foto nem bloco de oferta.
+ * Empréstimos (home e car equity) têm card próprio, só vertical: `CreditSimulationCard`.
  *
  * Layout: no desktop o card é horizontal (foto à esquerda, dados no meio, valores/ações à direita, no
  * padrão do `ScreeningOfferRow`); no celular inverte e fica vertical (foto no topo, dados, valores).
@@ -18,6 +19,8 @@
  * mudar até o fim do evento."
  *
  * Histórico:
+ * - 27/12/2026: os botões viraram o `SimulationActions`; saíram o logo do banco e o meio do crédito, que ganhou o
+ *   `CreditSimulationCard`.
  * - 26/12/2026: valor simulado no rodapé do meio; painel lateral abre só pelo nome (como em ofertas), não pela foto.
  * - 26/12/2026: card horizontal no desktop / vertical no celular (base ScreeningOfferRow); botão WhatsApp simples
  *   ("Continuar pelo WhatsApp / Falar agora com um especialista") nas válidas/expiradas quando há número.
@@ -31,9 +34,8 @@
  * - 26/12/2026: criação.
  */
 
-import { ArrowLeft, ArrowRight, Loader2, MapPin, MessageCircle } from "lucide-react";
+import { ArrowLeft, ArrowRight, MapPin } from "lucide-react";
 import type { ReactNode } from "react";
-import { Button } from "@/components/ui/button";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
 import {
   ModalityTag,
@@ -43,6 +45,7 @@ import {
   type CardEventData,
 } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
+import { SimulationActions } from "@/features/financial-hub/components/shared/simulations/SimulationActions";
 import {
   offerValueChanged,
   type CustomerOffer,
@@ -80,9 +83,6 @@ export interface SimulationCardProps {
   onOpenDetail?: () => void;
   /** Esconde os valores da simulação (sem alterar o status): ex.: "Sem ofertas". Mostra só status + botão. */
   noValues?: boolean;
-  /** Logo do banco (financial_institution.logo_url), no canto superior direito do painel de valor. */
-  bankLogoUrl?: string | null;
-  bankName?: string | null;
   /** Conteúdo extra no painel de valor, abaixo das linhas (ex.: grade de parcelas do cartão). Some na expirada/encerrada. */
   extra?: ReactNode;
   /** Contato de WhatsApp do parceiro (integration_details). Com ele, nas válidas/expiradas aparece o botão. */
@@ -91,8 +91,6 @@ export interface SimulationCardProps {
   hideValueMetric?: boolean;
   /** Alinhamento da coluna de valores à direita: "center" (padrão) ou "left" (ex.: cartão). */
   valueAlign?: "center" | "left";
-  /** Conteúdo no meio do card para produtos sem lote (ex.: crédito): o que o cliente informou. */
-  middleInfo?: ReactNode;
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -103,7 +101,7 @@ const PHOTO_UNAVAILABLE = (
 );
 
 /** Selo sobre a foto (mesmo padrão dos selos do card de ofertas): azul por padrão, preto para "Expirada". */
-function PhotoBadge({ children, tone = "blue" }: { children: ReactNode; tone?: "blue" | "black" }) {
+export function PhotoBadge({ children, tone = "blue" }: { children: ReactNode; tone?: "blue" | "black" }) {
   return (
     <span
       className={`${tone === "black" ? "bg-neutral-900" : "bg-[#2246A7]"} text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none`}
@@ -111,14 +109,6 @@ function PhotoBadge({ children, tone = "blue" }: { children: ReactNode; tone?: "
       {children}
     </span>
   );
-}
-
-/** Monta o link do WhatsApp a partir do contato (URL pronta ou número) + mensagem institucional. */
-function whatsappUrl(contact: string, productName: string): string {
-  const msg = `Olá! Estou na Superbid e gostaria de mais informações sobre ${productName}.`;
-  if (contact.startsWith("http")) return `${contact}?text=${encodeURIComponent(msg)}`;
-  const digits = contact.replace(/[^0-9]/g, "");
-  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
 }
 
 /**
@@ -139,13 +129,10 @@ export function SimulationCard({
   error,
   onOpenDetail,
   noValues,
-  bankLogoUrl,
-  bankName,
   extra,
   whatsappContact,
   hideValueMetric,
   valueAlign = "center",
-  middleInfo,
 }: SimulationCardProps) {
   const created = formatDate(createdAt);
   const visibleRows = rows.filter(
@@ -161,7 +148,6 @@ export function SimulationCard({
   // Coluna da direita só aparece quando tem algo (valores, parcelas, aviso, erro ou botões). Na encerrada
   // fica vazia, então some junto com a linha divisória — o meio e a foto ocupam o espaço direto.
   const hasRightColumn =
-    Boolean(bankLogoUrl) ||
     (!hideRows && visibleRows.length > 0) ||
     (!hideRows && Boolean(extra)) ||
     (!hideRows && Boolean(note)) ||
@@ -287,7 +273,7 @@ export function SimulationCard({
           )}
         </div>
 
-        {/* Sem foto (seguro/crédito): a data e o status vão aqui (não há foto para as tags). */}
+        {/* Sem foto (seguro): a data e o status vão aqui (não há foto para as tags). */}
         {!hasOffer && (
           <div className="mt-1 flex flex-wrap items-center gap-x-2 pt-1 text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
             <span>
@@ -300,9 +286,6 @@ export function SimulationCard({
             )}
           </div>
         )}
-
-        {/* Infos informadas pelo cliente (ex.: crédito — valor do imóvel/veículo, prazo), para preencher o meio. */}
-        {!hasOffer && middleInfo}
 
         {/* Valor do lote NO MOMENTO DA SIMULAÇÃO (offer_value), no rodapé do meio (como o "Valor de venda" do screening). */}
         {hasOffer && offer?.offer_value != null && (
@@ -337,16 +320,6 @@ export function SimulationCard({
         <div
           className={`relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 md:w-[360px] md:border-l md:border-t-0 ${valueAlign === "left" ? "text-left" : "text-center"}`}
         >
-          {bankLogoUrl && (
-            <span className="absolute right-4 top-4 h-8 w-8 overflow-hidden rounded-[6px] border border-neutral-200 dark:border-neutral-700">
-              <img
-                src={bankLogoUrl}
-                alt={bankName || "Banco"}
-                loading="lazy"
-                className="h-full w-full object-cover"
-              />
-            </span>
-          )}
           {/* O valor do lote agora fica no meio do card (rodapé). Aqui à direita vão só os valores da simulação. */}
           {!hideRows && visibleRows.length > 0 && (
             <div>
@@ -392,46 +365,12 @@ export function SimulationCard({
 
           {/* Ações no rodapé da coluna (mt-auto): no cartão as parcelas crescem e preenchem acima; nos demais
               o botão alinha embaixo (na expirada ocupa o espaço que sobra). */}
-          {(onSimulateAgain || showWhatsapp) && (
-            <div className="mt-auto flex flex-col gap-2 pt-2">
-              {onSimulateAgain && (
-                <Button
-                  onClick={onSimulateAgain}
-                  disabled={simulating}
-                  variant="outline"
-                  className="group flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-all duration-300 ease-out hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
-                >
-                  {simulating ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Aguarde...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Simular novamente</span>
-                      <ArrowRight
-                        size={15}
-                        strokeWidth={1.5}
-                        className="transition-transform duration-300 group-hover:translate-x-1"
-                      />
-                    </>
-                  )}
-                </Button>
-              )}
-              {/* WhatsApp (simples, 1 linha, mesmo estilo do botão Simular novamente). */}
-              {showWhatsapp && whatsappContact && (
-                <a
-                  href={whatsappUrl(whatsappContact, offerDesc)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex h-10 w-full items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
-                >
-                  <MessageCircle size={16} strokeWidth={1.5} />
-                  Continuar pelo WhatsApp
-                </a>
-              )}
-            </div>
-          )}
+          <SimulationActions
+            productName={offerDesc}
+            whatsappContact={showWhatsapp ? whatsappContact : null}
+            onSimulateAgain={onSimulateAgain}
+            simulating={simulating}
+          />
         </div>
       )}
     </article>

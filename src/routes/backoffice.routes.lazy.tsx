@@ -33,7 +33,8 @@
  *    subcategory_limits, allow_private_events (aceita lote de evento privado; ausente = sim),
  *    visible_bank_conditions (condições exibidas por banco no financiamento imobiliário),
  *    show_offers_step (car equity: etapa de ofertas na jornada; ausente = desligada),
- *    simulation_validity_days (tela Simulações: dias até Expirado; ausente = não expira).
+ *    simulation_validity_days (tela Simulações: dias até Expirado; no crédito, some se não foi enviada ao
+ *    banco; ausente = não expira).
  * 2a. Parcelamento: payment_fees_valid_from (cartão: vigência da tabela de tarifas, AAAA-MM-DD).
  * 2b. Parcelamento: payment_fees (cartão: tarifa em % por prazo, no lugar do fator). É a tarifa mostrada ao cliente e a
  *    que forma a parcela. Rota do cartão só salva com a tarifa de todos os prazos. Mudou a tarifa, mudar também a tabela da
@@ -180,6 +181,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
  *
  * Histórico:
+ * - 27/12/2026: texto de ajuda da Validade da simulação: no crédito, a expirada e não enviada deixa de aparecer.
  * - 27/12/2026: cartão: "Tarifas por prazo" e "Vigência das tarifas" no lugar dos fatores (obrigatório para salvar);
  *   fator e o seu construtor só nas rotas de parceiro. Comentário nas funções e tipos que não tinham.
  * - 27/12/2026: texto de ajuda da Parcela Padrão, que passa a valer no cartão; comentário nas funções que não tinham.
@@ -552,7 +554,7 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         <Switch checked={rules.show_offers_step === true} onCheckedChange={(c) => set("show_offers_step", c)} />
       </div>
       <div className="grid grid-cols-3 gap-2">
-        {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento e seguro) ou vai para a aba Expirados (crédito). Vazio = não expira.")}
+        {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento e seguro) ou deixa de aparecer, se não foi enviada ao banco (crédito). Vazio = não expira.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Elegibilidade</p>
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">

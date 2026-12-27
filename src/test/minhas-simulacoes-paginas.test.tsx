@@ -7,6 +7,7 @@
  * sem simulações. O serviço e os cards são simulados, sem rede; a conta das abas é da RPC e não é testada aqui.
  *
  * Histórico:
+ * - 27/12/2026: empréstimos só com a aba Em andamento, em até três cards por linha, da mesma altura.
  * - 27/12/2026: criado com a tela em páginas.
  */
 import { act, type ComponentType } from "react";
@@ -35,11 +36,11 @@ vi.mock("@/features/financial-hub/components/products/credit/home-equity/simulat
   HomeEquitySimulationCard: ({ simulation }: { simulation: { id: string } }) => <article>{simulation.id}</article>,
 }));
 
-/** 50 simulações de cartão publicadas, 3 encerradas e 2 de home equity expiradas. */
+/** 50 simulações de cartão publicadas, 3 encerradas e 2 de home equity em andamento. */
 const COUNTS = [
   { product_id: 8, tab: "published", total: 50, current: 50 },
   { product_id: 8, tab: "closed", total: 3, current: 0 },
-  { product_id: 6, tab: "expired", total: 2, current: 0 },
+  { product_id: 6, tab: "active", total: 2, current: 2 },
 ];
 
 /** Responde como o servidor: primeira seção com simulação, aba pedida ou a primeira com itens, 24 por página. */
@@ -110,7 +111,7 @@ describe("Minhas simulações: abrir", () => {
     await open();
     expect(lastQuery().sections[0]).toEqual([6, 7]);
     expect(lastQuery().sections).toHaveLength(5);
-    expect(cards()).toEqual(["expired-1", "expired-2"]);
+    expect(cards()).toEqual(["active-1", "active-2"]);
   });
 
   it("cliente sem simulações", async () => {
@@ -139,9 +140,12 @@ describe("Minhas simulações: computador", () => {
     await click("Encerradas");
     expect(lastQuery()).toEqual({ sections: [[8]], tab: "closed", page: 1, refresh: false });
     expect(cards()).toHaveLength(3);
+    expect(box.querySelector("article")?.parentElement?.className).not.toContain("xl:grid-cols-3");
     await click("2Empréstimos");
+    expect(box.textContent).not.toContain("Expirad");
+    expect(box.querySelector("article")?.parentElement?.className).toContain("md:auto-rows-fr md:grid-cols-2 xl:grid-cols-3");
     expect(lastQuery()).toEqual({ sections: [[6, 7]], tab: null, page: 1, refresh: false });
-    expect(cards()).toEqual(["expired-1", "expired-2"]);
+    expect(cards()).toEqual(["active-1", "active-2"]);
   });
 
   it("falha ao trocar de página: avisa e deixa tentar novamente", async () => {
