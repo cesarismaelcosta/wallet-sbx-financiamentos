@@ -8,7 +8,8 @@
  * os valores e pede "Simular novamente".
  *
  * Histórico:
- * - 27/12/2026: tarifa = `fee_percent` gravado em cada prazo (vem da RPC em `installment_options`).
+ * - 27/12/2026: tarifa = `fee_percent` gravado em cada prazo (vem da RPC em `installment_options`); prazo escolhido no
+ *   azul degradê e "/mês", pelo `InstallmentOffer` (os mesmos do passo da simulação).
  * - 27/12/2026: carrossel de parcelas (`InstallmentOffer`), aberto na Parcela Padrão da rota, com total pago e tarifa.
  * - 27/12/2026: as parcelas são as gravadas na simulação (`installment_options`); antes eram recalculadas com os
  *   fatores do dia.
@@ -46,6 +47,7 @@ export function CardSimulationCard({
   const options = (simulation.installment_options ?? []).map((o) => ({
     installments: Number(o.installments),
     installment_value: Number(o.installment_value),
+    fee_percent: o.fee_percent ?? null,
   }));
   const parcelasExtra =
     options.length > 0 ? (
