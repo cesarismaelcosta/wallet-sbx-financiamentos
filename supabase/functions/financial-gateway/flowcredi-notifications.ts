@@ -9,6 +9,7 @@
  * home equity não tem oferta. Logos via CID (anexos do bucket `logos`).
  *
  * Histórico:
+ * - 27/12/2026: imóveis com o CET no lugar da taxa de juros (sem o CET, continua a taxa).
  * - 27/12/2026: índice do pós-fixado (IPCA, TR…) vem da FlowCredi, também em imóveis; antes era "+ IPCA" pelo nome.
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
@@ -110,7 +111,7 @@ export function generateUserEmailNotificationHtml(
               <td valign="middle">
                 ${nome}
                 <div style="font-size:12px; font-weight:500; color:#404040;">${
-                  isMortgage ? `${esc(d.tabela)} · ${PCT(d.taxaJurosAnual)} a.a.${esc(rateIndexSuffix(d))}*` : `${PCT(d.taxaJurosMensal)} a.m.${esc(rateIndexSuffix(d))}*`
+                  isMortgage ? `${esc(d.tabela)} · ${d.cet ? `CET ${PCT(d.cet)}` : PCT(d.taxaJurosAnual)} a.a.${esc(rateIndexSuffix(d))}*` : `${PCT(d.taxaJurosMensal)} a.m.${esc(rateIndexSuffix(d))}*`
                 }</div>
               </td>
             </tr></table>
@@ -218,7 +219,7 @@ export function generateUserEmailNotificationHtml(
         <p style="margin-top:24px; font-size:12px; color:${muted}; line-height:1.6; text-align:left;">
           ${isAuto
             ? "* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do veículo. Não são garantia de aprovação. As taxas podem mudar na análise."
-            : `* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do imóvel pelo banco. Não são garantia de aprovação. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos as condições de cada banco. As taxas podem mudar na análise do banco. ${isMortgage ? "ITBI, registro e avaliação do imóvel não estão incluídos." : "No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."}`}
+            : `* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do imóvel pelo banco. Não são garantia de aprovação. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos as condições de cada banco. As taxas podem mudar na análise do banco. ${isMortgage ? `${items.some((x) => x.d.cet) ? "O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. " : ""}ITBI, registro e avaliação do imóvel não estão incluídos.` : "No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."}`}
         </p>
       </td></tr>
       <tr><td style="background-color:${surfaceAlt}; padding:20px 32px; border-top:1px solid ${line}; text-align:center;">

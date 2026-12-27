@@ -19,6 +19,8 @@
  * Regime de juros e índice (pré, pós, IPCA, TR…) não vêm na simulação: vêm do catálogo
  * GET /tipos-credito/{tipoCredito}/bancos (`loadRateCatalog`, regras em flowcredi-rate.ts) e são gravados em
  * `details.interestRegime` e `details.rateIndexer`. Catálogo fora do ar não derruba a simulação (ficam null).
+ * CET (`cet`, % ao ano: juros, seguros e tarifa, sem a correção do índice) vem em cada condição, com ou sem as parcelas, e vai em `details.cet`. Não
+ * vai em `cet_rate`, que é ao mês nos outros parceiros. A resposta inteira de cada condição fica em `partner_response`.
  *
  * --- PROCESSOS (Process API) ---
  * POST {process-api}/processos · Bearer FLOWCREDI_API_KEY (token do Portal Parceiro).
@@ -47,6 +49,7 @@
  * (ausente = production). O token da secret FLOWCREDI_API_KEY precisa ser do mesmo ambiente.
  *
  * --- HISTÓRICO ---
+ * - 27/12/2026: CET de cada condição e a resposta inteira da FlowCredi gravada (antes o CET era descartado).
  * - 27/12/2026: regime de juros e índice de cada condição, do catálogo da FlowCredi.
  * - 25/12/2026: `loadInstitutions` chama `resolveInstitutions` sem o cliente (o módulo cria o seu); `flowAlert` usa
  *   o cliente de serviço criado uma vez no módulo.
@@ -56,6 +59,7 @@
 import { Consultation, Entity, SimulationPayload, JourneyRules } from "../_shared/types.ts";
 import { STATUS } from "../_shared/types.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
+import { stripSecrets } from "../_shared/strip-secrets.ts";
 import { normalizeInstitution, resolveInstitutions, type ResolvedInstitution } from "../_shared/financial-institutions.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendSystemAlert } from "../_shared/alert.ts";
@@ -174,6 +178,8 @@ export interface FlowSimItem {
   valorEntrada: number;
   taxaJurosMensal: number; // %
   taxaJurosAnual: number; // %
+  cet?: number; // % ao ano: juros, seguros e tarifa, sem a correção do índice
+  cesh?: number; // vem junto do CET; a doc não explica, só é gravado
   prazo: number;
   tabela: FlowTabela;
   uf: string;
@@ -226,6 +232,8 @@ export interface FlowConditionDetails {
   tabela: FlowTabela;
   taxaJurosAnual: number;
   taxaJurosMensal: number;
+  /** CET em % ao ano, como a FlowCredi devolve (sem a correção do índice); null = não informado. */
+  cet: number | null;
   primeiraParcela: number;
   ultimaParcela: number;
   amortizacao: number;
@@ -583,8 +591,10 @@ function applySchedule(consult: FlowConsultation, schedule: FlowParcela[]) {
  * As condições do banco vão em `details`, inclusive se a renda informada atende à mínima (`rendaSuficiente`).
  * `isSelected`: condição que aparece no card do banco. `visivel`: se a rota deixa mostrar essa condição ao cliente.
  * `rate`: regime e índice do produto, do catálogo da FlowCredi.
+ * `partner_response`: a condição como a FlowCredi devolveu, inteira (as parcelas ficam em `installment_schedule`).
  */
 function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSelected: boolean, message: string | null, inst?: ResolvedInstitution, renda?: number, visivel = true, rate?: FlowRateInfo): Consultation {
+  const { parcelas: _parcelas, ...response } = it;
   const consult: FlowConsultation = {
     status_id: statusId,
     is_selected: isSelected,
@@ -598,7 +608,7 @@ function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSel
     down_payment_percentage: valorImovel > 0 ? Math.round((it.valorEntrada / valorImovel) * 10000) / 100 : null,
     financed_amount: it.valorFinanciado,
     installments: it.prazo,
-    cet_rate: null, // a FlowCredi não informa CET; as taxas ficam em `details`
+    cet_rate: null, // coluna ao mês (Fandi e cartão); o CET da FlowCredi é ao ano e fica em `details.cet`
     amortization_type: it.tabela,
     installment_value: it.primeiraParcela,
     last_installment_value: it.ultimaParcela,
@@ -612,6 +622,7 @@ function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSel
       tabela: it.tabela,
       taxaJurosAnual: it.taxaJurosAnual,
       taxaJurosMensal: it.taxaJurosMensal,
+      cet: Number(it.cet) > 0 ? Number(it.cet) : null,
       primeiraParcela: it.primeiraParcela,
       ultimaParcela: it.ultimaParcela,
       amortizacao: it.amortizacao,
@@ -632,6 +643,7 @@ function toConsult(it: FlowSimItem, valorImovel: number, statusId: number, isSel
       regiao: it.regiao,
       visivel,
     },
+    partner_response: stripSecrets(response),
   };
   return consult;
 }
@@ -763,7 +775,7 @@ export async function simulateConditions(
   });
   // Condição principal (item 62) na frente: a simulação grava a primeira `is_selected`
   // (persist-data). Entre as exibidas, a de maior prazo e, nele, a menor taxa de juros
-  // (provisório: o critério pedido é o CET, que a FlowCredi não informa).
+  // (provisório: o critério pedido é o CET, que a FlowCredi informa em `details.cet`; a troca depende de decisão).
   const mainIdx = consults.reduce((best, c, i) => {
     if (!c.is_selected) return best;
     if (best < 0) return i;

@@ -151,6 +151,7 @@
  *                        'financed_amount', sc.financed_amount,
  *                        'taxa_mensal', nullif(sc.simulation_details->'details'->>'taxaJurosMensal', '')::numeric,
  *                        'taxa_anual', nullif(sc.simulation_details->'details'->>'taxaJurosAnual', '')::numeric,
+ *                        'cet', nullif(sc.simulation_details->'details'->>'cet', '')::numeric,
  *                        'regime', sc.simulation_details->'details'->>'interestRegime',
  *                        'indexador', sc.simulation_details->'details'->>'rateIndexer',
  *                        'tabela', sc.simulation_details->'details'->>'tabela',
@@ -249,6 +250,7 @@
  * grant execute on function public.get_customer_simulations(text) to db_edge_worker;
  *
  * Histórico:
+ * - 27/12/2026: CET ao ano de cada banco na RPC (imóveis).
  * - 27/12/2026: modo `detail` (condições gravadas); modo `light` só com o resumo; na RPC, rota escolhida como na
  *   orchestrator (com o tipo de pessoa), condição exibida de cada banco, regime e índice da taxa e resposta de
  *   cada banco à proposta.

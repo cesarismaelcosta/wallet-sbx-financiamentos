@@ -14,6 +14,7 @@
  * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
  *
  * Histórico:
+ * - 27/12/2026: CET ao ano de cada banco (`CustomerBank.cet`).
  * - 27/12/2026: status sem texto próprio usa o nome de `status_types`; taxa com regime e índice, resposta de cada
  *   banco e parcelas do cartão gravadas; resumo (`SimulationSummary`) para a home e o menu.
  * - 26/12/2026: CustomerSimulation.whatsapp (contato do parceiro, integration_details) para o botão WhatsApp do card.
@@ -136,6 +137,8 @@ export interface CustomerBank {
   financed_amount: number | null;
   taxa_mensal: number | null;
   taxa_anual: number | null;
+  /** CET em % ao ano (FlowCredi), sem a correção do índice; nulo nas simulações antigas. */
+  cet?: number | null;
   /** Regime (PRE/POS) e índice (IPCA, TR…) informados pela FlowCredi; nulos nas simulações antigas. */
   regime?: string | null;
   indexador?: string | null;

@@ -11,6 +11,7 @@
  * proposta, aparece a resposta de cada banco (`BankResponses`).
  *
  * Histórico:
+ * - 27/12/2026: CET do banco escolhido no lugar da taxa de juros (sem o CET, continua a taxa).
  * - 27/12/2026: "Ver detalhes" lê o que foi gravado (antes refazia a simulação); índice da taxa (IPCA, TR…) só quando
  *   a FlowCredi informa (antes "+ IPCA" fixo); resposta de cada banco.
  * - 26/12/2026: carrossel de bancos (troca os valores do card pelo banco selecionado); valor simulado foi pro meio.
@@ -34,7 +35,7 @@ import {
   financingStatusLabel,
 } from "@/features/financial-hub/simulations/simulation-rules";
 import {
-  pct,
+  costOf,
   rateIndexSuffix,
 } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 
@@ -77,7 +78,8 @@ export function ImoveisSimulationCard({
   const isSac = lastVal != null && instVal != null && Math.round(lastVal) !== Math.round(instVal);
   // Taxa como no step: tabela no rótulo ("Taxa de juros (SAC)") e o valor "9,99% a.a." com o índice menor/fino.
   // O índice é o que a FlowCredi informou; sem a informação (simulação antiga), a taxa aparece sem índice.
-  const rateLabel = bank?.tabela ? `Taxa de juros (${bank.tabela})` : undefined;
+  const cost = bank?.taxa_anual != null ? costOf(bank.cet, bank.taxa_anual) : null;
+  const rateLabel = bank?.tabela ? `${cost?.label ?? "Taxa de juros"} (${bank.tabela})` : cost?.label;
   const rateIndex = bank
     ? rateIndexSuffix({
         interestRegime: bank.regime,
@@ -87,9 +89,9 @@ export function ImoveisSimulationCard({
       })
     : "";
   const rateText =
-    bank && bank.taxa_anual != null ? (
+    cost ? (
       <>
-        {pct(bank.taxa_anual)} a.a.
+        {cost.value}
         {rateIndex && (
           <span className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
             {rateIndex}

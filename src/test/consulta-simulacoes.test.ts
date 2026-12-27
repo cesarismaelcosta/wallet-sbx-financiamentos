@@ -10,10 +10,11 @@
  * Banco e serviços externos simulados.
  *
  * Histórico:
+ * - 27/12/2026: CET da FlowCredi (gravação, tela e e-mail) e resposta inteira do parceiro.
  * - 27/12/2026: criação.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isPosFixado as telaPos, rateIndexSuffix as telaIndice, rateLabel, type FlowCondition } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { isPosFixado as telaPos, rateIndexSuffix as telaIndice, rateLabel, costOf, type FlowCondition } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 
 /** Resposta do handler antes do wrapper. */
 type HandlerResult = { status: number; data: Record<string, unknown> };
@@ -166,6 +167,7 @@ describe("FlowCredi: regime e índice da taxa", () => {
       [{ interestRegime: "POS_FIXADO", rateIndexer: "POUPANCA" }, true, " + poupança"],
       [{ interestRegime: "PRE", rateIndexer: null, produto: "CGI Pós indexado IPCA" }, false, ""],
       [{ interestRegime: "POS", rateIndexer: null, produto: "Prime" }, true, ""],
+      [{ interestRegime: "PRE", rateIndexer: "NONE", idProduto: "CGI_PRE_SAC" }, false, ""], // como a FlowCredi manda o pré
       [{ interestRegime: null, rateIndexer: null, idProduto: "CGI_POS_IPCA_SAC" }, true, " + IPCA"], // simulação antiga
       [{ produto: "Taxa Balcão", idProduto: "Balcao" }, false, ""], // imóvel antigo: sem informação, sem índice
     ];
@@ -182,13 +184,13 @@ describe("FlowCredi: regime e índice da taxa", () => {
   });
 
   /** Simula com a FlowCredi respondendo uma condição e o catálogo informado (`null` = catálogo fora do ar). */
-  async function simulate(catalog: unknown) {
+  async function simulate(catalog: unknown, extra: Record<string, unknown> = {}) {
     vi.resetModules();
     const item = {
       tipoCredito: "Financiamento", idProduto: "Balcao", produto: "Taxa Balcão", banco: "Itaú",
       seguradora: { id: "s", nomeProduto: "S", nomeSeguradora: "S" }, primeiraParcela: 2000, ultimaParcela: 1000,
       amortizacao: 1, juros: 1, dfi: 0, mip: 0, tac: 0, rendaMinima: 6000, valorFinanciado: 100000, valorSubsidio: 0,
-      valorEntrada: 50000, taxaJurosMensal: 1, taxaJurosAnual: 12, prazo: 120, tabela: "SAC", uf: "SP", regiao: "Sudeste",
+      valorEntrada: 50000, taxaJurosMensal: 1, taxaJurosAnual: 12, prazo: 120, tabela: "SAC", uf: "SP", regiao: "Sudeste", ...extra,
     };
     const fetchMock = vi.fn(async (url: string) => {
       if (!url.includes("/tipos-credito/")) return new Response(JSON.stringify([item]), { status: 200 });
@@ -201,7 +203,7 @@ describe("FlowCredi: regime e índice da taxa", () => {
     const request = { valorImovel: 150000, valorFinanciado: 100000, prazo: 120, dataNascimento: "1990-01-01", tipoCredito: "Financiamento", env: "staging" };
     const result = await simulateConditions(request);
     await simulateConditions(request);
-    return { details: result.consults[0].details, catalogCalls: fetchMock.mock.calls.filter(([url]) => url.includes("/tipos-credito/Financiamento/bancos")).length };
+    return { consult: result.consults[0], details: result.consults[0].details, catalogCalls: fetchMock.mock.calls.filter(([url]) => url.includes("/tipos-credito/Financiamento/bancos")).length };
   }
 
   it("grava regime e índice na condição e pede o catálogo uma vez só", async () => {
@@ -213,5 +215,42 @@ describe("FlowCredi: regime e índice da taxa", () => {
   it("catálogo fora do ar: a simulação segue, sem regime e índice", async () => {
     const { details } = await simulate(null);
     expect(details).toMatchObject({ banco: "Itaú", interestRegime: null, rateIndexer: null });
+  });
+
+  it("grava o CET ao ano fora da coluna mensal e guarda a resposta inteira, sem segredo e sem repetir as parcelas", async () => {
+    const { consult, details } = await simulate(CATALOG, { cet: 14.05, cesh: 0.57, campoNovo: "x", token: "segredo", parcelas: [{ parcela: 1 }] });
+    expect(details.cet).toBe(14.05);
+    expect(consult.cet_rate).toBeNull();
+    expect(consult.partner_response).toMatchObject({ banco: "Itaú", cet: 14.05, cesh: 0.57, campoNovo: "x", tipoCredito: "Financiamento" });
+    expect(consult.partner_response).not.toHaveProperty("parcelas");
+    expect(JSON.stringify(consult.partner_response)).not.toContain("segredo");
+  });
+
+  it("sem CET na resposta: fica nulo e a tela mostra a taxa de juros", async () => {
+    for (const extra of [{}, { cet: null }, { cet: 0 }, { cet: "x" }]) expect((await simulate(CATALOG, extra)).details.cet).toBeNull();
+    expect(costOf(null, 12.95)).toEqual({ label: "Taxa de juros", value: "12,95% a.a." });
+  });
+
+  it("imóveis: o CET entra no lugar da taxa, com o índice à parte; crédito continua com a taxa ao mês", () => {
+    const condition = { taxaJurosAnual: 12.95, taxaJurosMensal: 1.02, cet: 14.05, interestRegime: "POS", rateIndexer: "TR" } as FlowCondition;
+    expect(costOf(14.05, 12.95)).toEqual({ label: "CET", value: "14,05% a.a." });
+    expect(rateLabel(condition, "mortgage")).toBe("CET 14,05% a.a. + TR");
+    expect(rateLabel(condition, "home_equity")).toBe("1,02% a.m. + TR");
+  });
+
+  it("e-mail de imóveis: CET no lugar da taxa; sem CET, a taxa", async () => {
+    const path = "../../supabase/functions/financial-gateway/flowcredi-notifications.ts";
+    const { generateUserEmailNotificationHtml } = await import(/* @vite-ignore */ path);
+    /** Texto do e-mail com a condição informada. */
+    const html = async (product: string, extra: Record<string, unknown>) =>
+      generateUserEmailNotificationHtml(product, [(await simulate(null, extra)).consult], {}, { valorImovel: 1, valorFinanciado: 1, prazo: 120 }).html as string;
+    const withCet = await html("mortgage", { cet: 14.05 });
+    expect(withCet).toContain("SAC · CET 14,05% a.a.*");
+    expect(withCet).not.toContain("12,00%");
+    expect(withCet).toContain("não inclui a correção por índice");
+    const without = await html("mortgage", {});
+    expect(without).toContain("SAC · 12,00% a.a.*");
+    expect(without).not.toContain("CET");
+    expect(await html("home_equity", { cet: 14.05 })).not.toContain("CET");
   });
 });

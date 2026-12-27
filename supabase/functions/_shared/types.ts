@@ -297,6 +297,8 @@ export interface Consultation {
   financed_amount: number | null;
   installments: number | null;
   cet_rate: number | null;
+  /** Resposta inteira do parceiro para esta condição (já sem segredos). Só é gravada: não vai ao navegador. */
+  partner_response?: unknown;
   installment_value: number | null; // 1ª parcela (no PRICE, a parcela fixa)
   amortization_type?: string | null; // SAC | PRICE
   last_installment_value?: number | null; // última parcela

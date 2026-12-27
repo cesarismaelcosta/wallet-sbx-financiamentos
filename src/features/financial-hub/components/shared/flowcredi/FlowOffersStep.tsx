@@ -12,6 +12,7 @@
  * Sem condição: mesmo estado de recusa de Veículos (Step2Confirm).
  *
  * Histórico:
+ * - 27/12/2026: imóveis com o CET no lugar da taxa de juros.
  * - 27/12/2026: imóveis com o carrossel de bancos de Minhas simulações, no lugar de um bloco por banco.
  * - 27/12/2026: taxa de imóveis com o índice do pós-fixado (+ IPCA, + TR…), quando a FlowCredi informa.
  */
@@ -25,7 +26,7 @@ import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/Th
 import { DetailSheet } from "./DetailSheet";
 import { BankCarousel } from "@/features/financial-hub/components/shared/simulations/BankCarousel";
 import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
-import { pct, termLabel, commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosFixado, isBalcao, conditionLabel, rateLabel, rateIndexSuffix, FlowWizardData, FlowParcela } from "./flowcredi.types";
+import { pct, termLabel, commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, isPosFixado, isBalcao, conditionLabel, rateLabel, rateIndexSuffix, costOf, FlowWizardData, FlowParcela } from "./flowcredi.types";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 
 export function FlowOffersStep() {
@@ -126,6 +127,7 @@ export function FlowOffersStep() {
   // Imóveis: a condição do banco escolhido
   const current = conditions[selected] ?? conditions[0];
   const currentIndex = rateIndexSuffix(current);
+  const currentCost = costOf(current.cet, current.taxaJurosAnual);
 
   return (
     <div className="w-full space-y-4 animate-in fade-in duration-500">
@@ -159,10 +161,10 @@ export function FlowOffersStep() {
               lastInstallment={current.ultimaParcela}
               financed={current.valorFinanciado ?? inputs?.requested_value ?? null}
               rate={current.taxaJurosMensal}
-              rateLabel={`Taxa de juros (${current.tabela})`}
+              rateLabel={`${currentCost.label} (${current.tabela})`}
               rateText={
                 <>
-                  {pct(current.taxaJurosAnual)} a.a.
+                  {currentCost.value}
                   {currentIndex && <span className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">{currentIndex}</span>}
                 </>
               }
@@ -246,7 +248,7 @@ export function FlowOffersStep() {
           ? "* Valores de referência, sujeitos à análise de crédito e do veículo. As taxas podem mudar na análise."
           : isEquity
           ? "* Valores de referência, sujeitos à análise de crédito e do imóvel. As parcelas já incluem seguros (MIP e DFI) e tarifa. No Price, juros e amortização ficam iguais e só o seguro varia; no SAC, as parcelas diminuem mês a mês. No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."
-          : "* Valores de referência, sujeitos à análise de crédito e do imóvel pelo banco. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos a taxa Balcão de cada banco, a taxa base para quem não é cliente; condições especiais dependem do seu relacionamento com o banco. ITBI, registro e avaliação do imóvel não estão incluídos."}
+          : "* Valores de referência, sujeitos à análise de crédito e do imóvel pelo banco. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos a taxa Balcão de cada banco, a taxa base para quem não é cliente; condições especiais dependem do seu relacionamento com o banco. O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. ITBI, registro e avaliação do imóvel não estão incluídos."}
       </p>
 
       <DetailSheet

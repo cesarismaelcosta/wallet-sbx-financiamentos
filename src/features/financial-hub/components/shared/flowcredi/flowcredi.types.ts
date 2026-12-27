@@ -10,6 +10,7 @@
  * Valor do imóvel, dados pessoais e limites são resolvidos no servidor.
  *
  * Histórico:
+ * - 27/12/2026: imóveis com o CET no lugar da taxa de juros (`costOf`, `rateLabel`).
  * - 27/12/2026: regime de juros e índice (IPCA, TR…) vêm da FlowCredi, também em imóveis; antes o "+ IPCA" saía do
  *   nome do produto. Simulação antiga, sem os campos, continua pelo nome.
  */
@@ -39,6 +40,8 @@ export interface FlowCondition {
   tabela: "SAC" | "PRICE";
   taxaJurosAnual: number;
   taxaJurosMensal: number;
+  /** CET em % ao ano: juros, seguros e tarifa, sem a correção do índice. Simulação antiga: sem o campo. */
+  cet?: number | null;
   primeiraParcela: number;
   ultimaParcela: number;
   amortizacao: number;
@@ -151,11 +154,18 @@ export const conditionLabel = (c: FlowCondition, product: FlowProduct) =>
     ? `${isPosFixado(c) ? "Pós-fixado" : "Pré-fixado"} · ${c.tabela === "SAC" ? "SAC" : "Price"}`
     : isBalcao(c) ? "Padrão" : c.produto;
 
-/** Taxa para o cliente. Imóveis: ao ano. Home e car equity: ao mês. No pós-fixado, com o índice (+ IPCA, + TR…). */
+/**
+ * Imóveis: rótulo e valor ao ano que o cliente vê. O CET, quando a FlowCredi informou; sem ele (simulação antiga), a
+ * taxa de juros. Nenhum dos dois inclui a correção do índice (TR, IPCA…), que aparece ao lado.
+ */
+export const costOf = (cet: number | null | undefined, taxaAnual: number): { label: string; value: string } =>
+  cet ? { label: "CET", value: `${pct(cet)} a.a.` } : { label: "Taxa de juros", value: `${pct(taxaAnual)} a.a.` };
+
+/** Taxa para o cliente. Imóveis: ao ano, o CET quando há. Home e car equity: ao mês. No pós-fixado, com o índice (+ IPCA, + TR…). */
 export const rateLabel = (c: FlowCondition, product: FlowProduct) =>
   product !== "mortgage"
     ? `${pct(c.taxaJurosMensal)} a.m.${rateIndexSuffix(c)}`
-    : `${pct(c.taxaJurosAnual)} a.a.${rateIndexSuffix(c)}`;
+    : `${c.cet ? "CET " : ""}${costOf(c.cet, c.taxaJurosAnual).value}${rateIndexSuffix(c)}`;
 
 /** Produto FlowCredi da jornada (gravado em `data.flowProduct` pelo step de simulação). */
 export type FlowProduct = "mortgage" | "home_equity" | "auto_equity";

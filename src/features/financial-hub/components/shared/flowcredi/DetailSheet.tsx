@@ -11,6 +11,7 @@
  * mostra o resumo, sem chamar o gateway.
  *
  * Histórico:
+ * - 27/12/2026: imóveis com o CET no lugar da taxa de juros.
  * - 27/12/2026: `savedOnly` e taxa de imóveis com o índice do pós-fixado (+ IPCA, + TR…).
  */
 
@@ -38,6 +39,8 @@ import {
   flowProductOf,
   conditionLabel,
   rateLabel,
+  rateIndexSuffix,
+  costOf,
   FlowWizardData,
 } from "./flowcredi.types";
 
@@ -362,7 +365,11 @@ export function DetailSheet({
                 {isEquity ? (
                   <Tile label="Juros" value={rateLabel(c, "home_equity")} sub={`${pct(c.taxaJurosAnual)} ao ano`} />
                 ) : (
-                  <Tile label="Juros" value={rateLabel(c, "mortgage")} sub={`${pct(c.taxaJurosMensal)} ao mês`} />
+                  <Tile
+                    label={c.cet ? "CET" : "Juros"}
+                    value={`${costOf(c.cet, c.taxaJurosAnual).value}${rateIndexSuffix(c)}`}
+                    sub={c.cet ? "juros, seguros e tarifa" : `${pct(c.taxaJurosMensal)} ao mês`}
+                  />
                 )}
               </div>
               <div
@@ -553,7 +560,7 @@ export function DetailSheet({
                   "Valores de referência, sujeitos à análise de crédito e do veículo."
                 ) : (
                   <>
-                    Valores de referência. MIP varia com a idade e o saldo devedor;{" "}
+                    Valores de referência. {!isEquity && c?.cet ? "O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. " : ""}MIP varia com a idade e o saldo devedor;{" "}
                     {isEquity ? "registro e avaliação do imóvel não estão incluídos." : "ITBI, registro e avaliação do imóvel não estão incluídos."}
                   </>
                 )}

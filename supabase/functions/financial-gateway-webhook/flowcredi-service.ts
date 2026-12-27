@@ -31,8 +31,8 @@
  *  - código marcado com "Avisa a equipe" na tela Resultados (`alert_enabled`): um e-mail quando o status de um banco
  *    muda para ele naquela simulação. A FlowCredi manda a lista inteira a cada aviso: banco que não mudou não avisa de novo;
  *  - banco principal da simulação: o status mais avançado; empate (ex.: dois aprovados) → o de
- *    maior prazo e, nele, a menor taxa de juros (provisório: o critério pedido é o CET, que a
- *    FlowCredi não informa em nenhuma API). O id da linha do de-para vai em result_partner_id;
+ *    maior prazo e, nele, a menor taxa de juros (provisório: o critério pedido é o CET, que
+ *    vem na simulação, mas não no aviso nem no retorno dos bancos: conferido em 28 retornos gravados). O id da linha do de-para vai em result_partner_id;
  *  - banco da simulação (simulations.financial_institution_id) = o desse status principal, pelo de-para
  *    financial_institution_partners (_shared/financial-institutions.ts). Banco sem associação → vazio, com o código em
  *    simulation_details.financial_institution_partner_code e alerta. Só recusas → o banco não muda;
@@ -48,6 +48,7 @@
  * nossa (a FlowCredi tenta de novo). Erros no log com logError (sem dados pessoais).
  *
  * Histórico:
+ * - 27/12/2026: comentários sobre o CET corrigidos (ele vem na simulação). Nada muda no funcionamento.
  * - 25/12/2026: `resolveInstitutions` sem o cliente (o módulo cria o seu); alertas do webhook (token ausente, token
  *   recusado e assinatura inválida) com o limite de um por hora contado para todas as instâncias (`claim_rate_limit_alert`,
  *   chamada pelo `sql`/`db_edge_worker`) e cliente do alerta (só o envio) criado uma vez.
@@ -177,7 +178,7 @@ const snapshot = (banks: BankInProcess[]) =>
 /**
  * Banco principal (item 62): o de status mais avançado (PRIORITY). Mais de um no mesmo status →
  * o de maior prazo e, nele, a menor taxa de juros (annualNominalRate). Provisório: o critério
- * pedido é o CET, que a FlowCredi não informa. Sem taxa/prazo informados → vai para o fim.
+ * pedido é o CET, que não vem no retorno dos bancos (só na simulação). Sem taxa/prazo informados → vai para o fim.
  */
 export function pickWinner<T extends { status_id: number; termMonths: number | null; rate: number | null }>(mapped: T[]): T | null {
   for (const p of PRIORITY) {

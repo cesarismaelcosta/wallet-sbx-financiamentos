@@ -19,6 +19,7 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 27/12/2026: a resposta do parceiro gravada em cada condição (`partner_response`) não vai ao navegador.
  * - 25/12/2026: lint sem erro: chaves nos `case` do Cartão e da Fandi (v124). Nada muda no funcionamento.
  * - 25/12/2026: `processSimulationFandi` não recebe mais o cliente do banco (os alertas saíram de lá).
  * 
@@ -364,13 +365,16 @@ export async function processSimulation(
   // Normaliza o bloco de consultoria vencedor/ativo
   const finalConsult = gatewayResult?.consults?.find(c => c.is_selected === true) || gatewayResult?.consults?.[0];
 
+  // A resposta inteira do parceiro (`partner_response`) fica só no banco
+  const consults = (gatewayResult?.consults || []).map(({ partner_response: _response, ...consult }) => consult);
+
   const payloadFinal = {
     success: gatewayResult?.success || false,
     status_id: finalConsult?.status_id,
     simulation_id: payload.simulation_id,
     simulation_update_id: payload.simulation_update_id,
     mensagem: gatewayResult?.message,
-    consults: gatewayResult?.consults || [],
+    consults,
     // ✨ INCLUSÃO DA HIDRATEÇÃO SERVER-SIDE (O .state que o Front-end precisa)
     state: {
       entity: payload.entity,
@@ -382,7 +386,7 @@ export async function processSimulation(
       page_configs: payload.page_configs,
       consent_configs: payload.consent_configs,
       simulationResult: {
-        consults: gatewayResult?.consults || [],
+        consults,
         simulation_id: payload.simulation_id,
         simulation_update_id: payload.simulation_update_id,
       }
