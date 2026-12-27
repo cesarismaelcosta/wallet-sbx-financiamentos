@@ -87,6 +87,8 @@ export interface CustomerSimulation {
   amortization_type: string | null;
   /** Contato de WhatsApp do parceiro (integration_details do produto): número ou URL pronta. */
   whatsapp: string | null;
+  /** Selo "Parceria com:" do config (page_configs.offer_panel.partner). Cartão não tem (vem nulo). */
+  partnership?: { label: string | null; name: string | null } | null;
   /** Bancos da consulta (carrossel do financiamento): um por banco distinto (o mais recente). */
   banks?: CustomerBank[] | null;
   /** Condições da consulta FlowCredi (uma por banco+produto, deduplicadas): alimenta os blocos e o painel. */

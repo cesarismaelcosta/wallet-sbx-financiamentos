@@ -52,9 +52,6 @@ export function OfertaEncontrada({
           />
         </span>
       )}
-      <div className="text-[10px] font-normal uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
-        Oferta encontrada
-      </div>
       {isSac ? (
         // SAC: "336x  R$ 1ª  a  R$ última", mesma fonte do valor para o Nx e o "a"; rótulos discretos,
         // fonte fina/pequena e cinza claro, centralizados acima de cada valor.

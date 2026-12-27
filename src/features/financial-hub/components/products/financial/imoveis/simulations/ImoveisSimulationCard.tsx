@@ -86,7 +86,7 @@ export function ImoveisSimulationCard({
       }
       noValues={noOffer}
       whatsappContact={simulation.whatsapp}
-      partnerName={simulation.partner_name}
+      partnership={simulation.partnership}
       onOpenDetail={onOpenDetail}
       onSimulateAgain={!closed ? onSimulateAgain : undefined}
       simulating={simulating}
