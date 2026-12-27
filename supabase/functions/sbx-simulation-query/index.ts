@@ -204,7 +204,7 @@
  *         ) resp on true
  *         -- Cartão: todas as parcelas gravadas na última simulação (1x, 3x, 6x…), com o valor daquele dia
  *         left join lateral (
- *           select jsonb_agg(jsonb_build_object('installments', sc.installments, 'installment_value', sc.installment_value) order by sc.installments) as options
+ *           select jsonb_agg(jsonb_build_object('installments', sc.installments, 'installment_value', sc.installment_value, 'fee_percent', nullif(sc.simulation_details->>'fee_percent', '')::numeric) order by sc.installments) as options
  *             from public.simulation_consults sc
  *            where s.product_id = 8
  *              and sc.simulation_id = s.id
@@ -251,6 +251,7 @@
  * grant execute on function public.get_customer_simulations(text) to db_edge_worker;
  *
  * Histórico:
+ * - 27/12/2026: a RPC devolve a tarifa de cada prazo do cartão (`installment_options[].fee_percent`); esta função só repassa.
  * - 27/12/2026: a RPC devolve também a Parcela Padrão da rota (`rules.default_installments`), do carrossel de parcelas do cartão.
  * - 27/12/2026: CET ao ano de cada banco na RPC (imóveis).
  * - 27/12/2026: modo `detail` (condições gravadas); modo `light` só com o resumo; na RPC, rota escolhida como na

@@ -2655,7 +2655,7 @@ begin
         ) resp on true
         -- Cartão: todas as parcelas gravadas na última simulação (1x, 3x, 6x…), com o valor daquele dia
         left join lateral (
-          select jsonb_agg(jsonb_build_object('installments', sc.installments, 'installment_value', sc.installment_value) order by sc.installments) as options
+          select jsonb_agg(jsonb_build_object('installments', sc.installments, 'installment_value', sc.installment_value, 'fee_percent', nullif(sc.simulation_details->>'fee_percent', '')::numeric) order by sc.installments) as options
             from public.simulation_consults sc
            where s.product_id = 8
              and sc.simulation_id = s.id
