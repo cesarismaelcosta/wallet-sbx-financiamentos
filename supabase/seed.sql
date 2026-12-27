@@ -21,6 +21,8 @@
 -- Se já existirem, nada muda (o bloco deles pode rodar de novo, sozinho). O login ainda depende do grupo
 -- Wallet Produtos (SAML; no DEV, login Google) e do domínio de e-mail ativo (item 6 abaixo).
 -- 25/12/2026: os cadastros deste bloco entram com created_by e updated_by = 'seed'.
+-- 27/12/2026: orchestrator_configs com simulation_validity_days (30, rotas de financiamento, crédito e seguro) e
+-- payment_factors_valid_from (cartão).
 --
 -- CADASTRAR À MÃO num ambiente novo (é de cada ambiente, não entra no seed):
 --  - demais usuários do backoffice e do Screening: telas Usuários, pelos primeiros administradores;

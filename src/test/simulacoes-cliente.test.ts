@@ -8,6 +8,7 @@
  * de produtos do carrossel. Datas fixas; não abre tela nem chama a rede.
  *
  * Histórico:
+ * - 27/12/2026: parcela padrão e tarifa do cartão; banco que aprovou em imóveis.
  * - 27/12/2026: rótulo de todos os status e painel "Ver detalhes" (`savedDetailOf`); telas do cliente sem acesso ao banco.
  * - 26/12/2026: criado com a tela /produtos/simulacoes.
  */
@@ -17,7 +18,10 @@ import { describe, expect, it } from "vitest";
 import { savedDetailOf } from "@/features/financial-hub/components/shared/simulations/saved-detail";
 import type { FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import {
+  approvedBankIndex,
+  cardFeePercent,
   currentCountsByProduct,
+  defaultInstallment,
   financingStatusLabel,
   groupOf,
   isExpired,
@@ -26,6 +30,7 @@ import {
   offerValueChanged,
   productsWithTotals,
   tabOf,
+  type CustomerBank,
   type CustomerOffer,
   type CustomerSimulation,
   type PartnerRedirect,
@@ -168,6 +173,43 @@ describe("simulações do cliente: status no card", () => {
       expect(financingStatusLabel(id, name)).toBe(name);
     }
     expect(financingStatusLabel(null, null)).toBeNull();
+  });
+});
+
+describe("simulações do cliente: parcelas do cartão", () => {
+  it("abre na Parcela Padrão da rota; sem ela ou fora dos prazos simulados, no maior prazo", () => {
+    const prazos = [1, 3, 6, 12, 15, 18];
+    expect(defaultInstallment(prazos, 12)).toBe(12);
+    expect([undefined, null, 0, 48].map((v) => defaultInstallment(prazos, v))).toEqual([18, 18, 18, 18]);
+    expect(defaultInstallment([], 12)).toBe(0);
+  });
+
+  it("tarifa é quanto o total pago passa do valor; sem valor, nula; nunca negativa por centavos", () => {
+    expect(cardFeePercent(12 * 2544.19, 25655.7)).toBeCloseTo(19, 2);
+    expect(cardFeePercent(26425.37, 25655.7)).toBeCloseTo(3, 2);
+    expect(cardFeePercent(3 * 3.33, 10)).toBe(0);
+    expect([0, null, undefined].map((v) => cardFeePercent(100, v))).toEqual([null, null, null]);
+  });
+});
+
+describe("simulações do cliente: banco que aprovou", () => {
+  const banks = ["Inter", "Caixa", "Itaú"].map((bank) => ({ bank }) as CustomerBank);
+  const respostas = (caixa: number, itau: number) => [
+    { bank: "Caixa", status_id: caixa, status_name: null },
+    { bank: " ITAU ", status_id: itau, status_name: null },
+  ];
+
+  it("aprovada ou adiante: o banco com o mesmo status, sem diferença de acento ou maiúscula", () => {
+    expect(approvedBankIndex({ status_id: 1, banks, bank_responses: respostas(1, 2) })).toBe(1);
+    expect(approvedBankIndex({ status_id: 1, banks, bank_responses: respostas(2, 1) })).toBe(2);
+    expect(approvedBankIndex({ status_id: 5, banks, bank_responses: respostas(5, 3) })).toBe(1);
+  });
+
+  it("sem aprovação, sem resposta ou com banco que não foi simulado: -1", () => {
+    expect(approvedBankIndex({ status_id: 3, banks, bank_responses: respostas(3, 3) })).toBe(-1);
+    expect(approvedBankIndex({ status_id: 1, banks, bank_responses: null })).toBe(-1);
+    expect(approvedBankIndex({ status_id: 1, banks: null, bank_responses: respostas(1, 2) })).toBe(-1);
+    expect(approvedBankIndex({ status_id: 1, banks, bank_responses: [{ bank: "Bradesco", status_id: 1, status_name: null }] })).toBe(-1);
   });
 });
 

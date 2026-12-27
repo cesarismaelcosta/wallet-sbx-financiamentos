@@ -11,6 +11,7 @@
  * proposta, aparece a resposta de cada banco (`BankResponses`).
  *
  * Histórico:
+ * - 27/12/2026: depois da aprovação, abre no banco que aprovou (antes, no de menor parcela).
  * - 27/12/2026: CET do banco escolhido no lugar da taxa de juros (sem o CET, continua a taxa).
  * - 27/12/2026: "Ver detalhes" lê o que foi gravado (antes refazia a simulação); índice da taxa (IPCA, TR…) só quando
  *   a FlowCredi informa (antes "+ IPCA" fixo); resposta de cada banco.
@@ -31,6 +32,7 @@ import {
 import { useSavedDetail } from "@/features/financial-hub/components/shared/simulations/saved-detail";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 import {
+  approvedBankIndex,
   isExpired,
   financingStatusLabel,
 } from "@/features/financial-hub/simulations/simulation-rules";
@@ -57,6 +59,8 @@ export function ImoveisSimulationCard({
   // Bancos da consulta (carrossel). O selecionado manda nos valores do card.
   const banks = simulation.banks ?? [];
   const [sel, setSel] = useState(() => {
+    const approved = approvedBankIndex(simulation);
+    if (approved >= 0) return approved;
     const i = banks.findIndex((b) => b.is_selected);
     return i >= 0 ? i : 0;
   });

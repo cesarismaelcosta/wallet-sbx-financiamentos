@@ -8,6 +8,7 @@
  * os valores e pede "Simular novamente".
  *
  * Histórico:
+ * - 27/12/2026: carrossel de parcelas (`InstallmentOffer`), aberto na Parcela Padrão da rota, com total pago e tarifa.
  * - 27/12/2026: as parcelas são as gravadas na simulação (`installment_options`); antes eram recalculadas com os
  *   fatores do dia.
  * - 26/12/2026: parcelas mais baixas e estreitas, só com divisores verticais finos (como no veículo); as duas fileiras não se cruzam.
@@ -19,6 +20,7 @@
  * - 26/12/2026: criação.
  */
 
+import { InstallmentOffer } from "@/features/financial-hub/components/products/financial/card/InstallmentOffer";
 import { SimulationCard } from "@/features/financial-hub/components/shared/simulations/SimulationCard";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
@@ -41,50 +43,18 @@ export function CardSimulationCard({
   const noOffer = simulation.status_id === 10; // "Sem ofertas": sem valores, só o botão
   // Todas as parcelas gravadas na simulação (1x, 3x, 6x, 12x, 15x, 18x), com o valor daquele dia.
   const options = (simulation.installment_options ?? []).map((o) => ({
-    n: String(o.installments),
-    value: Number(o.installment_value),
+    installments: Number(o.installments),
+    installment_value: Number(o.installment_value),
   }));
-  // Grade de parcelas: 2 por linha, que CRESCE para preencher toda a coluna da direita (sem "buraco"),
-  // com fonte maior e bem visível. Cada parcela na mesma linha: "1x R$ 21,63" (o "Nx" menor e sem negrito,
-  // o valor grande e em negrito). Divisores recuados (vertical com folga em cima/embaixo, horizontal nas
-  // laterais), então as linhas NÃO se cruzam nos encontros.
-  const parcelaRows: { n: string; value: number }[][] = [];
-  for (let i = 0; i < options.length; i += 2) parcelaRows.push(options.slice(i, i + 2));
   const parcelasExtra =
     options.length > 0 ? (
-      <div className="flex flex-1 flex-col">
-        <div className="flex flex-1 flex-col">
-          {parcelaRows.map((row, ri) => (
-            <div key={ri} className="relative flex flex-1 items-stretch">
-              {row.map((o, ci) => (
-                <div
-                  key={o.n}
-                  className="relative flex min-w-0 flex-1 justify-center overflow-hidden px-2 py-2"
-                >
-                  {/* Horizontal entre as fileiras: segmento recuado DENTRO da célula (folga nas laterais e no
-                      meio), então não encosta na vertical nem corre contínuo. */}
-                  {ri > 0 && (
-                    <div className="pointer-events-none absolute inset-x-4 top-0 border-t border-neutral-200 dark:border-neutral-800" />
-                  )}
-                  {/* Vertical entre as colunas: recuada em cima/embaixo (não encosta na horizontal). */}
-                  {ci > 0 && (
-                    <div className="pointer-events-none absolute inset-y-3 left-0 border-l border-neutral-200 dark:border-neutral-800" />
-                  )}
-                  {/* Nx colado no valor (par justinho), centralizado. */}
-                  <div className="flex min-w-0 max-w-full items-baseline gap-1">
-                    <span className="shrink-0 text-xs font-normal text-neutral-500 dark:text-neutral-400">
-                      {o.n}x
-                    </span>
-                    <span className="truncate text-sm font-bold tabular-nums text-[#2246A7] dark:text-[#64A1E7] xl:text-base">
-                      {BRL(o.value)}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-        <p className="mt-2 text-[11px] text-neutral-400 dark:text-neutral-500">
+      <div className="flex flex-1 flex-col justify-center gap-3">
+        <InstallmentOffer
+          options={options}
+          defaultInstallments={simulation.rules?.default_installments}
+          amount={simulation.financed_amount ?? simulation.requested_value}
+        />
+        <p className="text-center text-[11px] text-neutral-400 dark:text-neutral-500">
           * Sobre o valor do lote, sem comissões ou taxas.
         </p>
       </div>

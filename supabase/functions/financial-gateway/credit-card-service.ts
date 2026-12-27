@@ -15,6 +15,7 @@
  *    decimal mas entregava percentual.
  * 
  * Histórico:
+ * - 27/12/2026: a condição principal é a Parcela Padrão da rota (`rules.default_installments`); sem ela, o maior prazo.
  * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -135,10 +136,14 @@ export async function processSimulationCreditCard(
     .map(Number)
     .sort((a, b) => a - b); 
   
+  // Parcela Padrão da rota (`default_installments`), quando é um dos prazos com fator; senão, o maior prazo:
   // ✨ SMART SELECTION UI: Seleciona o maior prazo por padrão (ex: 12x)
   // UX Strategy: A parcela mais longa gera o menor ticket mensal, aumentando a conversão.
   // Garante que o Front-end não renderize um grid totalmente desmarcado.
-  const prazoPadrao = prazosDisponiveis[prazosDisponiveis.length - 1];
+  const prazoConfigurado = Number(rules.default_installments);
+  const prazoPadrao = prazosDisponiveis.includes(prazoConfigurado)
+    ? prazoConfigurado
+    : prazosDisponiveis[prazosDisponiveis.length - 1];
 
   // 4. MAPEAMENTO DO GRID DE PARCELAS (CPU-Bound Math)
   // Processamento intencionalmente síncrono para velocidade máxima na V8 Engine
@@ -149,7 +154,7 @@ export async function processSimulationCreditCard(
   
     return {
       status_id: STATUS.COM_CONDICOES, // Simulação · Com condições (condição comercial gerada)
-      is_selected: prazo === prazoPadrao, // Acende `true` apenas na parcela de maior prazo
+      is_selected: prazo === prazoPadrao, // Acende `true` apenas na parcela padrão
       external_operation_id: `SIM-CARD-${Date.now()}-${prazo}`, // Mock de rastreabilidade
       message: "Condição comercial gerada.",
       

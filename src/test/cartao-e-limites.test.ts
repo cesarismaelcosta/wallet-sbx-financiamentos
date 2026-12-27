@@ -8,6 +8,7 @@
  * entrada e parcelas não saem do que a rota permite. O e-mail é só montado, nunca enviado.
  *
  * Histórico:
+ * - 27/12/2026: Parcela Padrão da rota.
  * - 25/12/2026: criado (estratégia de testes, produto Cartão, que não tinha teste).
  */
 import { describe, expect, it, vi } from "vitest";
@@ -49,6 +50,17 @@ describe("processSimulationCreditCard", () => {
     expect(byTerm[1].installment_value).toBe(10000);
     expect(r.consults.filter((c) => c.is_selected).map((c) => c.installments)).toEqual([12]);
     expect(r.consults.every((c) => c.status_id === 9 && c.financed_amount === 10000)).toBe(true);
+  });
+
+  it("marca só a Parcela Padrão da rota; se ela não tem fator, vale o maior prazo", async () => {
+    const card = await loadCard();
+    const marcada = async (padrao: unknown) =>
+      (await card(payload(), { ...rules, default_installments: padrao })).consults.filter((c) => c.is_selected).map((c) => c.installments);
+    expect(await marcada(6)).toEqual([6]);
+    expect(await marcada("6")).toEqual([6]);
+    expect(await marcada(48)).toEqual([12]);
+    expect(await marcada(0)).toEqual([12]);
+    expect(await marcada(null)).toEqual([12]);
   });
 
   it("taxa: à vista é 0%; 12x de R$ 958 sobre R$ 10.000 dá 2,21% ao mês", async () => {

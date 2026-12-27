@@ -35,6 +35,7 @@
  *   ON public.visit_entities (visit_id);
  *
  * Histórico:
+ * - 27/12/2026: situação do lote (item abaixo) aplicada em homologação; sai a citação da migração, já no baseline.
  * - 26/12/2026: `visit_offers.offer_available` e `offer_checked_at` gravados com o lote lido na Superbid (visita e
  *   GET); linha com `offer_available` = false não muda mais.
  * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any` (v124). Nada muda no funcionamento.

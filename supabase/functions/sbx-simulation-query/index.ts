@@ -109,7 +109,8 @@
  *                ) end,
  *                'rules', jsonb_build_object(
  *                  'simulation_validity_days', cfg.rules->'simulation_validity_days',
- *                  'payment_factors_valid_from', cfg.rules->'payment_factors_valid_from'
+ *                  'payment_factors_valid_from', cfg.rules->'payment_factors_valid_from',
+ *                  'default_installments', cfg.rules->'default_installments'
  *                )
  *              ) as row_data
  *         from public.simulations s
@@ -250,6 +251,7 @@
  * grant execute on function public.get_customer_simulations(text) to db_edge_worker;
  *
  * Histórico:
+ * - 27/12/2026: a RPC devolve também a Parcela Padrão da rota (`rules.default_installments`), do carrossel de parcelas do cartão.
  * - 27/12/2026: CET ao ano de cada banco na RPC (imóveis).
  * - 27/12/2026: modo `detail` (condições gravadas); modo `light` só com o resumo; na RPC, rota escolhida como na
  *   orchestrator (com o tipo de pessoa), condição exibida de cada banco, regime e índice da taxa e resposta de

@@ -17,6 +17,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 27/12/2026: `get_customer_simulations` com condições dos bancos, CET, respostas, parcelas do cartão e Parcela Padrão; "login do
+ *   backoffice" no lugar de "login Google" nos textos.
  * - 26/12/2026: criação, com as 126 funções do banco de DEV.
  */
 
@@ -1099,7 +1101,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_customer_simulations",
     group: "Jornada",
-    objective: "Simulações do cliente (/produtos/simulacoes) — simulações do usuário da sessão (entity_id) com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, regime e índice), a resposta de cada banco à proposta, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor) e regras da rota (simulation_validity_days, payment_factors_valid_from), e as idas ao site do parceiro. Só db_edge_worker (sbx-simulation-query).",
+    objective: "Simulações do cliente (/produtos/simulacoes) — simulações do usuário da sessão (entity_id) com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice), a resposta de cada banco à proposta, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor) e regras da rota (simulation_validity_days, payment_factors_valid_from, default_installments), e as idas ao site do parceiro. Só db_edge_worker (sbx-simulation-query).",
     args: "p_entity_id text",
     returns: "jsonb",
     executors: ["db_edge_worker"],

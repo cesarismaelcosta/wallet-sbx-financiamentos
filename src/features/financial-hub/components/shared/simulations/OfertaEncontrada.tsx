@@ -9,6 +9,7 @@
  * horizontal. Não aparece em expirada/encerrada (o card base esconde o `extra` nesses casos).
  *
  * Histórico:
+ * - 27/12/2026: rótulo do valor da esquerda configurável e sufixo opcional, para as parcelas do cartão ("Total pago", sem "/mês").
  * - 27/12/2026: "Ver detalhes" saiu daqui e virou o `SavedDetailLink`, usado também nos cards de crédito.
  * - 26/12/2026: SAC mostra a faixa "336x 1ª a última" (Nx e "a" na fonte do valor; rótulos 1ª/última parcela discretos acima de cada valor).
  * - 26/12/2026: valor da parcela em destaque em azul (como as parcelas do cartão).
@@ -24,6 +25,7 @@ export function OfertaEncontrada({
   installmentValue,
   installmentSuffix = "mês",
   financed,
+  financedLabel = "Valor financiado",
   rate,
   rateLabel,
   rateText,
@@ -33,9 +35,11 @@ export function OfertaEncontrada({
 }: {
   installments: number;
   installmentValue: number;
-  /** Sufixo do destaque: "mês" (price/veículos) ou "1ª" (SAC/imóveis). */
+  /** Sufixo do destaque: "mês" (price/veículos) ou "1ª" (SAC/imóveis). Vazio (cartão): sem sufixo. */
   installmentSuffix?: string;
   financed: number | null;
+  /** Rótulo do valor da esquerda. Padrão "Valor financiado"; no cartão, "Total pago". */
+  financedLabel?: string;
   rate: number | null;
   /** Rótulo da taxa (ex.: "Taxa de juros (SAC)"). Padrão "Taxa de juros". */
   rateLabel?: string;
@@ -94,16 +98,18 @@ export function OfertaEncontrada({
           <span className="text-xl font-bold tracking-tight text-[#2246A7] dark:text-[#64A1E7]">
             {BRL(installmentValue)}
           </span>
-          <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400">
-            /{installmentSuffix}*
-          </span>
+          {installmentSuffix && (
+            <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400">
+              /{installmentSuffix}*
+            </span>
+          )}
         </div>
       )}
       {/* Linha horizontal + duas colunas com a vertical encostando nela (como a grade do cartão). */}
       <div className="mt-2 grid grid-cols-2 divide-x divide-neutral-200 border-t border-neutral-200 pt-2 dark:divide-neutral-800 dark:border-neutral-800">
         <div className="px-2">
           <div className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
-            Valor financiado
+            {financedLabel}
           </div>
           <div className="whitespace-nowrap text-sm font-bold text-neutral-900 dark:text-neutral-100">
             {financed != null ? BRL(financed) : "—"}

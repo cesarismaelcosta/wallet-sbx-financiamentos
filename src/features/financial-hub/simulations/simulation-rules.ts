@@ -14,6 +14,7 @@
  * - vigentes (box azul da home): Publicadas sem expirar, Em andamento, e idas ao parceiro dentro da validade.
  *
  * Histórico:
+ * - 27/12/2026: cartão: parcela em que a tela abre e tarifa; imóveis: banco que aprovou a proposta.
  * - 27/12/2026: CET ao ano de cada banco (`CustomerBank.cet`).
  * - 27/12/2026: status sem texto próprio usa o nome de `status_types`; taxa com regime e índice, resposta de cada
  *   banco e parcelas do cartão gravadas; resumo (`SimulationSummary`) para a home e o menu.
@@ -63,6 +64,8 @@ export interface CustomerOffer {
 export interface SimulationRules {
   simulation_validity_days?: number | null;
   payment_factors_valid_from?: string | null;
+  /** Cartão: Parcela Padrão da rota, em que o carrossel de parcelas abre. */
+  default_installments?: number | null;
 }
 
 /** Resumo de uma simulação ou ida ao parceiro (modo light): só o que serve para contar as vigentes. */
@@ -185,6 +188,41 @@ export function financingStatusLabel(statusId: number | null, statusName: string
     default:
       return statusName;
   }
+}
+
+/** Status da simulação a partir da aprovação: pré-aprovado, aprovada, em formalização, contrato assinado e paga. */
+const APPROVED_STATUS = new Set([12, 1, 14, 5, 6]);
+
+/** Nome do banco para comparar: sem acento, sem espaço nas pontas e em minúsculas. */
+const bankKey = (name: string | null): string =>
+  (name ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+
+/**
+ * Posição, em `banks`, do banco que aprovou a proposta: o que tem o mesmo status da simulação, quando ela está
+ * aprovada ou adiante. -1 sem aprovação ou quando o banco que respondeu não está entre os simulados.
+ */
+export function approvedBankIndex(
+  simulation: Pick<CustomerSimulation, "status_id" | "banks" | "bank_responses">,
+): number {
+  const status = simulation.status_id;
+  if (status == null || !APPROVED_STATUS.has(status)) return -1;
+  const approved = new Set(
+    (simulation.bank_responses ?? []).filter((r) => r.status_id === status).map((r) => bankKey(r.bank)),
+  );
+  return (simulation.banks ?? []).findIndex((b) => !!b.bank && approved.has(bankKey(b.bank)));
+}
+
+/** Cartão: parcela em que a tela abre. A Parcela Padrão da rota, se foi simulada; senão, o maior prazo. */
+export function defaultInstallment(options: number[], configured: number | null | undefined): number {
+  const wanted = Number(configured);
+  return options.includes(wanted) ? wanted : Math.max(0, ...options);
+}
+
+/** Cartão: tarifa em %, quanto o total pago passa do valor simulado. Nulo sem o valor; nunca negativa (centavos). */
+export function cardFeePercent(total: number, amount: number | null | undefined): number | null {
+  const base = Number(amount);
+  if (!(base > 0)) return null;
+  return Math.max(0, (total / base - 1) * 100);
 }
 
 /** Grupo de cada produto (product_types.id). */

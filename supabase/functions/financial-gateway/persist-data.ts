@@ -53,6 +53,7 @@
  *    os dados da oferta (`alertPartnerResult`), a cada vez que chega. Vale para qualquer parceiro.
  *
  * Histórico:
+ * - 27/12/2026: situação do lote (item abaixo) aplicada em homologação; sai a citação da migração, já no baseline.
  * - 26/12/2026: `simulation_offers` grava `offer_current_value` (= valor simulado), `offer_available` e
  *   `offer_checked_at`; `visit_offers` grava `offer_available` e `offer_checked_at`. Linha com `offer_available` =
  *   false não muda mais.

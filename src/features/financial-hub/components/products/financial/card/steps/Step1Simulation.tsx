@@ -20,10 +20,12 @@
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
  *
- * Etapa única da jornada: simula sozinha quando a oferta abre ou o valor muda e mostra a grade de parcelas.
+ * Etapa única da jornada: simula sozinha quando a oferta abre ou o valor muda e mostra o carrossel de parcelas
+ * (`InstallmentOffer`), aberto na Parcela Padrão da rota.
  * Usado por: card.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
  *
  * Histórico:
+ * - 27/12/2026: carrossel de parcelas no lugar da grade, com total pago e tarifa da parcela escolhida.
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -33,6 +35,7 @@ import { useWizard } from "@/features/financial-hub/components/shared/WizardProv
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache"; 
 import { CardWizardData } from "../card.types";
+import { InstallmentOffer } from "../InstallmentOffer";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
@@ -41,6 +44,7 @@ import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-
 // =========================================================================
 // 🤖 [UX ARCHITECTURE]: Hook de Distração Cognitiva para APIs de alta latência
 // =========================================================================
+/** Mensagem que muda a cada 2,5 segundos enquanto a simulação carrega; para na última. */
 function useLoadingMessages(isLoading: boolean) {
   const messages = [
     "Iniciando simulação...",
@@ -70,6 +74,7 @@ function useLoadingMessages(isLoading: boolean) {
 // =========================================================================
 // 🤖 [UTILITY ARCHITECTURE]: Slugificação Segura para Ofertas sbX
 // =========================================================================
+/** Endereço do lote no site da Superbid (título em minúsculas, sem acento, e o id); sem lote, "#". */
 const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   if (!offerData?.offer_id) return "#";
   const slug = (offerData.offer_description || "")
@@ -81,6 +86,7 @@ const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   return `https://www.superbid.net/oferta/${slug}-${offerData.offer_id}`;
 };
 
+/** Passo único do cartão: simula ao abrir e mostra as parcelas do lote. */
 export function Step1Simulation() {
   // =========================================================================
   // 🤖 [LOCAL STATE ARCHITECTURE]: Gerenciamento de Ciclo de Vida e Estados
@@ -267,54 +273,28 @@ export function Step1Simulation() {
                 </span>
               </div>
 
-              {/* GRID FANTASMA PADRONIZADO (Estilo Ofertas Cartão) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <div
-                    key={`skeleton-${i}`}
-                    className="w-full flex flex-col items-start p-4 bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-800 rounded-none overflow-hidden shadow-xs animate-pulse space-y-3"
-                  >
-                    <div className="flex items-baseline gap-2 w-full">
-                      <div className="h-5 w-8 bg-neutral-200 dark:bg-neutral-700 rounded-none"></div>
-                      <div className="h-6 w-28 bg-neutral-200 dark:bg-neutral-700 rounded-none"></div>
-                    </div>
-                    <div className="h-3 w-20 bg-neutral-100 dark:bg-neutral-800 rounded-none"></div>
-                  </div>
-                ))}
+              {/* ESQUELETO: mesmo quadro do carrossel de parcelas */}
+              <div className="flex max-w-xl animate-pulse flex-col items-center gap-3 border border-neutral-300 bg-neutral-50 px-4 py-4 shadow-xs dark:border-neutral-700 dark:bg-neutral-900">
+                <div className="flex h-11 w-full items-center justify-center gap-3 sm:gap-5">
+                  {[1, 2, 3, 4, 5, 6].map((i) => (
+                    <div key={`skeleton-${i}`} className="h-8 w-8 rounded-[4px] bg-neutral-200 dark:bg-neutral-700" />
+                  ))}
+                </div>
+                <div className="h-6 w-36 rounded-none bg-neutral-200 dark:bg-neutral-700" />
+                <div className="h-8 w-full rounded-none bg-neutral-100 dark:bg-neutral-800" />
               </div>
             </div>
           ) : (
-            // [RESOLVED STATE]: Injeção dos dados reais com fundo bg-neutral-50 dark:bg-neutral-800 e fonte serifada de destaque no multiplicador
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl animate-in slide-in-from-bottom-4 fade-in duration-500 ease-out">
-              {(simulationResult?.consults || []).map((item: GatewayConsult, index: number) => {
-                const qtdParcelas = item.installments;
-                const valorParcela = item.installment_value;
-                const totalOpcao = (qtdParcelas as number) * (valorParcela as number); // cartão sempre devolve parcelas e valor
-
-                return (
-                  <button
-                    key={index}
-                    className="w-full flex flex-col items-start pl-6 pr-4 py-3.5 bg-neutral-50 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-none overflow-hidden hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:border-neutral-900 dark:hover:border-neutral-100 transition-all focus-visible:ring-0 focus-visible:outline-none focus:border-neutral-900 dark:focus:border-neutral-100 hover:-translate-y-0.5 shadow-xs"
-                  >
-                    <div className="flex items-baseline gap-1.5 w-full">
-                      <span className="text-[13px] md:text-sm font-medium text-neutral-500 dark:text-neutral-400 shrink-0">
-                        {qtdParcelas}x
-                      </span>
-
-                      <span className="text-lg md:text-xl font-bold tracking-tight text-brand-accent shrink-0">
-                        {BRL(valorParcela)}
-                      </span>
-                    </div>
-
-                    {/* Linha discreta alinhada com o multiplicador */}
-                    <div className="w-7 h-px bg-neutral-200 dark:bg-neutral-700 mt-2 mb-1.5" />
-
-                    <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400">
-                      Total {BRL(totalOpcao)}
-                    </span>
-                  </button>
-                );
-              })}
+            // [RESOLVED STATE]: parcelas simuladas no mesmo quadro do passo de ofertas de imóveis
+            <div className="max-w-xl border border-neutral-300 bg-neutral-50 px-4 py-4 shadow-xs dark:border-neutral-700 dark:bg-neutral-900 animate-in slide-in-from-bottom-4 fade-in duration-500 ease-out">
+              <InstallmentOffer
+                options={(simulationResult?.consults || []).map((item: GatewayConsult) => ({
+                  installments: Number(item.installments),
+                  installment_value: Number(item.installment_value),
+                }))}
+                defaultInstallments={state.data.rules?.default_installments}
+                amount={offerValue}
+              />
             </div>
           )}
         </div>

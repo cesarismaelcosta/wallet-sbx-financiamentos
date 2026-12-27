@@ -24,6 +24,7 @@
  * Usado por: veiculos.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
  *
  * Histórico:
+ * - 27/12/2026: seleção de parcelas com cantos levemente arredondados e a escolhida um pouco maior, como no cartão.
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -47,6 +48,7 @@ import type { VeiculosWizardData } from "../veiculos.types";
 // =========================================================================
 // 🤖 [UTILITY ARCHITECTURE]: Slugificação Segura para Ofertas sbX
 // =========================================================================
+/** Endereço do lote no site da Superbid (título em minúsculas, sem acento, e o id); sem lote, "#". */
 const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   if (!offerData?.offer_id) return "#";
   const slug = (offerData.offer_description || "")
@@ -58,6 +60,7 @@ const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   return `https://www.superbid.net/oferta/${slug}-${offerData.offer_id}`;
 };
 
+/** Etapa 1 de veículos: valor do lance, entrada, parcelas e aceites; o botão chama a simulação. */
 export function Step1Simulation() {
   // =========================================================================
   // 🤖 [LOCAL STATE ARCHITECTURE]: Gerenciamento de Inputs e Ciclo de Vida
@@ -360,17 +363,18 @@ export function Step1Simulation() {
               {(state.data?.rules?.installment_options ?? []).map((p: number) => {
                 const isSelected = localParcelas === p;
                 return (
-                  <div key={p} className="flex-1">
+                  // Altura fixa (h-11): a escolhida cresce dentro do espaço dela e a tela não se desloca.
+                  <div key={p} className="flex h-11 flex-1 items-center">
                     <RadioGroupItem value={String(p)} id={`p-${p}`} className="peer sr-only" disabled={loading} />
                     <Label
                       htmlFor={`p-${p}`}
-                      className={`flex items-center justify-center p-2 border rounded-none transition-all shadow-xs ${
+                      className={`flex w-full items-center justify-center border rounded-[4px] transition-all shadow-xs ${
                         isSelected
-                          ? "border-[#2246A7] bg-white dark:bg-brand-accent-muted"
-                          : "border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700"
+                          ? "h-11 border-[#2246A7] bg-white dark:bg-brand-accent-muted"
+                          : "h-8 border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700"
                       } ${loading ? "!cursor-wait opacity-50" : "cursor-pointer"}`}
                     >
-                      <span className={`font-bold text-xs ${isSelected ? "text-brand-accent" : "text-brand-accent/60"}`}>{p}x</span>
+                      <span className={`font-bold ${isSelected ? "text-sm text-brand-accent" : "text-xs text-brand-accent/60"}`}>{p}x</span>
                     </Label>
                   </div>
                 );

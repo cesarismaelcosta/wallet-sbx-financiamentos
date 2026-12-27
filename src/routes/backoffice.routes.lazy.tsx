@@ -177,6 +177,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
  *
  * Histórico:
+ * - 27/12/2026: texto de ajuda da Parcela Padrão, que passa a valer no cartão; comentário nas funções que não tinham.
  * - 26/12/2026: campos Validade da simulação (dias) e Vigência dos fatores (cartão), da tela Simulações do cliente.
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: orchestrator_configs com home_offer_filter e offer_query_keyword depois de home_order e com created_by e
@@ -290,6 +291,7 @@ type RoutePreview = {
 // [SUB-COMPONENTES DE CONSTRUTORES/BUILDERS]
 // =========================================================================
 
+/** Edita os fatores por prazo (`rules.payment_factors`): uma linha por prazo, em meses, com o seu fator. */
 function PaymentFactorsBuilder({ factors = {}, onChange }: { factors: Record<string, number>; onChange: (f: Record<string, number>) => void; }) {
   const [entries, setEntries] = useState<Array<{ term: string; factor: number | string }>>(() => Object.entries(factors || {}).map(([term, factor]) => ({ term, factor })));
 
@@ -673,6 +675,7 @@ function ConsentItemBuilder({ consent, onUpdate, onRemove }: { consent: DraftCon
   );
 }
 
+/** Edita um texto em pedaços, cada um normal, em negrito ou em destaque (título e subtítulo do painel da oferta). */
 function TextPartsBuilder({ label, parts = [], onChange }: { label: string; parts: DraftTextPart[] | undefined; onChange: (p: DraftTextPart[]) => void; }) {
   return (
     <div className="space-y-1.5">
@@ -700,6 +703,7 @@ function TextPartsBuilder({ label, parts = [], onChange }: { label: string; part
   );
 }
 
+/** Edita a lista de benefícios do painel da oferta: ícone e textos de cada um. */
 function BenefitsBuilder({ benefits = [], onChange }: { benefits: DraftBenefit[] | undefined; onChange: (b: DraftBenefit[]) => void }) {
   const iconOptions = Object.keys(ICON_MAP);
   return (
@@ -742,6 +746,7 @@ function BenefitsBuilder({ benefits = [], onChange }: { benefits: DraftBenefit[]
   );
 }
 
+/** Edita o rodapé: o texto e o endereço de cada palavra marcada entre chaves, que vira link. */
 function FooterBuilder({ footer = {}, onChange }: { footer: DraftFooter | undefined; onChange: (f: DraftFooter) => void }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -796,6 +801,7 @@ function FooterBuilder({ footer = {}, onChange }: { footer: DraftFooter | undefi
 // =========================================================================
 // [COMPONENTE DE EDITOR]: OrchestratorConfigEditor (Split-Screen)
 // =========================================================================
+/** Janela de edição de uma rota: dados gerais, regras e integração, oferta e rodapé, aceites e dúvidas. */
 function OrchestratorConfigEditor({
   initialData = null,
   partnersList = [],
@@ -1101,7 +1107,7 @@ function OrchestratorConfigEditor({
                         <PaymentFactorsBuilder factors={rules.payment_factors || {}} onChange={(newFactors) => updateRules({ ...rules, payment_factors: newFactors })} />
                         <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Vigência dos fatores <HelpTip text="Cartão: dia em que a tabela de fatores atual passou a valer. Digite sempre que trocar os fatores. Na tela Simulações do cliente, simulação feita antes desse dia não mostra as parcelas e pede para simular de novo." /></label><Input type="date" value={rules.payment_factors_valid_from ?? ""} onChange={(e) => updateRules({ ...rules, payment_factors_valid_from: e.target.value || undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Parcela Padrão <HelpTip text="Prazo que já vem escolhido na simulação." /></label><Input type="number" value={rules.default_installments ?? ""} onChange={(e) => updateRules({ ...rules, default_installments: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Parcela Padrão <HelpTip text="Prazo que já vem escolhido na simulação. No cartão, tem de ser um dos prazos dos fatores; se não for, vale o maior." /></label><Input type="number" value={rules.default_installments ?? ""} onChange={(e) => updateRules({ ...rules, default_installments: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                           <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Máx Financiado <HelpTip text="Cartão: maior valor que pode ser financiado, em R$. Vazio = sem limite." /></label><Input type="number" value={rules.max_financed_amount ?? ""} onChange={(e) => updateRules({ ...rules, max_financed_amount: e.target.value ? Number(e.target.value) : undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         </div>
                         <div className="grid grid-cols-3 gap-2 pt-1">
@@ -1228,6 +1234,7 @@ function OrchestratorConfigEditor({
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: OrchestratorConfigsBackofficePage
 // =========================================================================
+/** Tela Rotas: lista das configurações do orquestrador, com busca, filtro de situação e edição. */
 function OrchestratorConfigsBackofficePage() {
   const [rows, setRows] = useState<OrchestratorRow[]>([]);
   const [productsMap, setProductsMap] = useState<Record<string, string>>({});
