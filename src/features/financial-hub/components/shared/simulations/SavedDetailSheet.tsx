@@ -8,6 +8,7 @@
  * Imóveis: condições do banco escolhido no carrossel. Home e Car Equity: todas (são produtos da própria FlowCredi).
  *
  * Histórico:
+ * - 27/12/2026: "Ver detalhes" carregando com a linha azul girando em volta (mesmo efeito do DetailSheet).
  * - 27/12/2026: criação. Antes o "Ver detalhes" refazia a simulação no parceiro.
  */
 
@@ -60,9 +61,21 @@ export function SavedDetailLink({ detail }: { detail: SavedDetailState }) {
         type="button"
         onClick={detail.show}
         disabled={detail.loading}
-        className="text-xs font-semibold text-[#2246A7] hover:underline disabled:cursor-wait disabled:opacity-70 dark:text-blue-400"
+        className={`relative overflow-hidden rounded-none px-3 py-1.5 text-xs font-semibold text-[#2246A7] disabled:cursor-wait dark:text-blue-400 ${
+          detail.loading ? "bg-[#EEF3FC] dark:bg-neutral-800" : "hover:underline"
+        }`}
       >
-        {detail.loading ? "Carregando…" : "Ver detalhes →"}
+        {/* Carregando: a mesma linha azul girando em volta do painel de condições (DetailSheet) */}
+        {detail.loading && (
+          <>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-[150%] animate-spin [animation-duration:1.4s] bg-[conic-gradient(from_0deg,transparent_0deg,transparent_250deg,#2246A7_360deg)]"
+            />
+            <span aria-hidden="true" className="pointer-events-none absolute inset-[2px] bg-[#EEF3FC] dark:bg-neutral-800" />
+          </>
+        )}
+        <span className="relative">{detail.loading ? "Carregando…" : "Ver detalhes →"}</span>
       </button>
       {detail.error && <p className="mt-1 text-[11px] text-red-700 dark:text-red-300">{detail.error}</p>}
     </div>

@@ -27,11 +27,16 @@
  * Histórico:
  * - 27/12/2026: carrossel de parcelas no lugar da grade, com total pago e tarifa da parcela escolhida.
  * - 27/12/2026: fontes maiores, prazo escolhido em azul degradê, "/mês", e a tarifa gravada pela financial-gateway (`fee_percent`).
+ * - 27/12/2026: botões "Início" e "Consultar outras ofertas" no fim (o passo único não tinha saída), via `useVisitNavigation`.
+ * - 27/12/2026: skeleton com a mesma estrutura e altura do quadro final, sem o texto de carregando (saiu o `useLoadingMessages`) e com a Parcela Padrão já maior; a tela não se desloca.
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, ExternalLink } from "lucide-react";
+import { Loader2, ExternalLink, ArrowLeft } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { HOME_ROUTE } from "@/config/routes";
+import { useVisitNavigation } from "@/features/financial-hub/core/hooks/useVisitNavigation";
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache"; 
@@ -41,36 +46,6 @@ import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
-
-// =========================================================================
-// 🤖 [UX ARCHITECTURE]: Hook de Distração Cognitiva para APIs de alta latência
-// =========================================================================
-/** Mensagem que muda a cada 2,5 segundos enquanto a simulação carrega; para na última. */
-function useLoadingMessages(isLoading: boolean) {
-  const messages = [
-    "Iniciando simulação...",
-    "Processando dados da oferta...",
-    "Calculando opções de parcelamento...",
-    "Finalizando simulação...",
-  ];
-
-  const [index, setIndex] = useState(0);
-
-  useEffect(() => {
-    if (!isLoading) {
-      setIndex(0);
-      return;
-    }
-    // Rotaciona as mensagens a cada 2.5 segundos para cobrir longas esperas
-    const interval = setInterval(() => {
-      setIndex((prev) => (prev < messages.length - 1 ? prev + 1 : prev));
-    }, 2500);
-
-    return () => clearInterval(interval);
-  }, [isLoading, messages.length]);
-
-  return messages[index];
-}
 
 // =========================================================================
 // 🤖 [UTILITY ARCHITECTURE]: Slugificação Segura para Ofertas sbX
@@ -88,6 +63,9 @@ const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
 };
 
 /** Passo único do cartão: simula ao abrir e mostra as parcelas do lote. */
+/** Lista de lotes que aceitam cartão: a mesma do botão "Cartão" da home. */
+const OTHER_OFFERS_ROUTE = `/produtos/ofertas?flow=${encodeURIComponent("Cartão")}`;
+
 export function Step1Simulation() {
   // =========================================================================
   // 🤖 [LOCAL STATE ARCHITECTURE]: Gerenciamento de Ciclo de Vida e Estados
@@ -96,6 +74,7 @@ export function Step1Simulation() {
   const nightMode = resolvedTheme === "dark";
   const [loading, setLoading] = useState(false);
   const { state, update } = useWizard<CardWizardData>();
+  const { go, busy } = useVisitNavigation();
 
   const isSimulating = useRef(false);
   const hasAttempted = useRef(false);
@@ -107,9 +86,13 @@ export function Step1Simulation() {
 
   const prevOfferValueRef = useRef(offerValue);
 
-  // [UX]: Inicializa o Tracker de Mensagens
+  // Carregando: o skeleton fica no lugar do quadro até a simulação chegar
   const isLoadingUI = loading || !state?.data?.simulationResult;
-  const loadingMessage = useLoadingMessages(isLoadingUI);
+  // Skeleton: os prazos da rota, com a Parcela Padrão já maior (como abre no quadro final); sem regra, 6 caixas e o maior prazo
+  const skeletonTerms: number[] = state.data.rules?.installment_options?.length ? state.data.rules.installment_options : [1, 3, 6, 12, 15, 18];
+  const skeletonDefault = skeletonTerms.includes(Number(state.data.rules?.default_installments))
+    ? Number(state.data.rules?.default_installments)
+    : skeletonTerms[skeletonTerms.length - 1];
 
   // =========================================================================
   // 🤖 [RENDER GUARD ARCHITECTURE]: Gatilho Automatizado de Simulação por Oferta
@@ -265,24 +248,35 @@ export function Step1Simulation() {
          * ========================================================================= */}
         <div className="py-2">
           {isLoadingUI ? (
-            <div className="space-y-3 animate-in fade-in duration-300">
-              {/* STATUS TRACKER (Minimalista) */}
-              <div className="flex items-center gap-2 px-1 text-neutral-500 dark:text-neutral-400">
-                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0 text-neutral-900 dark:text-neutral-100" />
-                <span className="text-xs font-normal tracking-wide transition-opacity duration-300 animate-in fade-in">
-                  {loadingMessage}
-                </span>
-              </div>
-
-              {/* ESQUELETO: mesmo quadro do carrossel de parcelas */}
-              <div className="flex max-w-xl animate-pulse flex-col items-center gap-3 border border-neutral-300 bg-neutral-50 px-4 py-4 shadow-xs dark:border-neutral-700 dark:bg-neutral-900">
-                <div className="flex h-11 w-full items-center justify-center gap-3 sm:gap-5">
-                  {[1, 2, 3, 4, 5, 6].map((i) => (
-                    <div key={`skeleton-${i}`} className="h-8 w-8 rounded-[4px] bg-neutral-200 dark:bg-neutral-700" />
+            // ESQUELETO: mesma estrutura e alturas do quadro final (InstallmentOffer `large` + OfertaEncontrada), só piscando,
+            // sem texto. Nada muda de altura quando as parcelas chegam: a tela não se desloca.
+            <div className="max-w-xl border border-neutral-300 bg-neutral-50 px-4 py-4 shadow-xs dark:border-neutral-700 dark:bg-neutral-900 animate-in fade-in duration-300">
+              <div className="flex flex-col gap-5">
+                <div className="flex h-11 items-center justify-center gap-1 sm:gap-2">
+                  {skeletonTerms.map((term) => (
+                    <div key={`skeleton-${term}`} className="flex h-11 min-w-0 max-w-11 flex-1 items-center justify-center">
+                      <div
+                        className={`animate-pulse rounded-[4px] bg-neutral-200 dark:bg-neutral-700 ${
+                          term === skeletonDefault ? "h-11 w-full" : "h-8 w-8"
+                        }`}
+                      />
+                    </div>
                   ))}
                 </div>
-                <div className="h-6 w-36 rounded-none bg-neutral-200 dark:bg-neutral-700" />
-                <div className="h-8 w-full rounded-none bg-neutral-100 dark:bg-neutral-800" />
+                <div className="text-center">
+                  <div className="mt-1 flex h-8 items-center justify-center">
+                    <div className="h-7 w-36 animate-pulse bg-neutral-200 dark:bg-neutral-700" />
+                  </div>
+                  <div className="mx-10 mt-5 grid grid-cols-2 divide-x divide-neutral-200 border-t border-neutral-200 pt-3 dark:divide-neutral-800 dark:border-neutral-800">
+                    {[1, 2].map((i) => (
+                      <div key={`skeleton-col-${i}`} className="flex flex-col items-center px-2">
+                        {/* Mesma altura do rótulo (text-xs, 16 px) e do valor (text-base, 24 px) do quadro final */}
+                        <div className="flex h-4 items-center"><div className="h-3 w-16 animate-pulse bg-neutral-200 dark:bg-neutral-700" /></div>
+                        <div className="flex h-6 items-center"><div className="h-5 w-20 animate-pulse bg-neutral-200 dark:bg-neutral-700" /></div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
           ) : (
@@ -305,6 +299,33 @@ export function Step1Simulation() {
           * Considera o valor do lance no momento da simulação, sem adicionar eventuais comissões ou outras taxas que
           também podem ser parceladas.
         </p>
+
+        {/* Ações no fim do passo único, como no fim da Fandi: "Início" (estilo do "Voltar") e "Consultar outras ofertas"
+            (mesma base do botão do WhatsApp da Fandi: h-12, borda 2 px, `flex-1`). Os dois gravam a visita e não dependem do histórico do navegador. */}
+        <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-4 pt-4 w-full">
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy !== null}
+            onClick={() => go(HOME_ROUTE, "card_home_click")}
+            className="w-full sm:w-auto text-[#2246A7] hover:bg-[#E7F2FD] dark:hover:bg-neutral-800 hover:text-[#2246A7] transition-all rounded-none font-medium"
+          >
+            {busy === HOME_ROUTE ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ArrowLeft className="mr-2 h-4 w-4" />}
+            Início
+          </Button>
+          <div className="w-full sm:w-auto flex-1 flex justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy !== null}
+              onClick={() => go(OTHER_OFFERS_ROUTE, "card_other_offers_click")}
+              className="flex-1 h-12 border-2 border-[#2246A7] text-[#2246A7] hover:bg-[#2246A7] hover:text-white rounded-none font-medium tracking-wide transition-colors duration-150 shadow-none disabled:pointer-events-none disabled:opacity-50"
+            >
+              {busy === OTHER_OFFERS_ROUTE && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Consultar outras ofertas
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   );
