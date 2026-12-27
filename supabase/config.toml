@@ -497,3 +497,27 @@ verify_jwt = false
 [functions.public-gateway]
 enabled = true
 verify_jwt = false
+
+[functions.financial-gateway]
+verify_jwt = false
+
+[functions.fipe-lookup]
+verify_jwt = false
+
+[functions.log-access]
+verify_jwt = false
+
+[functions.notification-dispatcher]
+verify_jwt = false
+
+[functions.orchestrator]
+verify_jwt = false
+
+[functions.orchestrator-configs]
+verify_jwt = false
+
+[functions.screening-financing]
+verify_jwt = false
+
+[functions.screening-run]
+verify_jwt = false

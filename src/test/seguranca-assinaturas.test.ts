@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * @fileoverview Testes das assinaturas entre funções, dos jobs (cron), do IP do cliente e dos domínios aceitos
+ * @fileoverview Testes das assinaturas entre funções, dos jobs (cron), do IP do cliente, dos domínios aceitos e do config.toml
  * @path src/test/seguranca-assinaturas.test.ts
  *
  * Cobre `_shared/internal-signature.ts`, `_shared/hmac.ts`, `_shared/client-ip.ts`, `_shared/crypto.ts` e
@@ -10,10 +10,16 @@
  * `localhost` só está na lista do repositório de DEV (diferença proposital, explicada em `allowed-domains.ts`): o
  * teste lê a lista e confere o resultado certo em cada repositório.
  *
+ * `supabase/config.toml`: toda Edge Function tem a sua entrada com `verify_jwt = false`. Sem ela, publicar sem
+ * `--no-verify-jwt` liga a conferência do Supabase, que recusa as chamadas do site antes de chegar no nosso código.
+ *
  * Histórico:
+ * - 27/12/2026: entrada de cada função no config.toml.
  * - 25/12/2026: localhost conforme a lista do ambiente (v122).
  * - 25/12/2026: criado (estratégia de testes, camada de segurança).
  */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SHARED = "../../supabase/functions/_shared";
@@ -209,5 +215,17 @@ describe("domínios aceitos (allowed-domains)", () => {
     const m = await load<M>("allowed-domains.ts", {});
     expect(m.isProductionHost("servicosfinanceiros.sbxos.com")).toBe(true);
     expect(m.isProductionHost("www.superbid.net")).toBe(false);
+  });
+});
+
+describe("config.toml: publicar uma função não muda a conferência do login", () => {
+  const root = resolve(__dirname, "../../supabase");
+  const config = readFileSync(resolve(root, "config.toml"), "utf8").replace(/\r\n/g, "\n");
+  const names = readdirSync(resolve(root, "functions")).filter((name) => existsSync(resolve(root, "functions", name, "index.ts")));
+
+  it.each(names)("%s tem verify_jwt = false", (name) => {
+    const section = config.split(`\n[functions.${name}]\n`);
+    expect(section).toHaveLength(2);
+    expect(section[1].split("\n[")[0]).toMatch(/^verify_jwt = false$/m);
   });
 });

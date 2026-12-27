@@ -50,8 +50,14 @@
  *    logo ao abrir a página (ainda na prévia/skeleton) não cria uma segunda visita, solta.
  *    Com a sessão vencida, o login devolve a pessoa ao destino do clique (`_shared/session-guard.ts`).
  *    Na falha, o console mostra só o código do erro, nunca o `fallback_url` (leva o destino assinado).
+ * 11. {Parado com lista ou painel aberto}: lista suspensa e painel lateral escondem a barra de rolagem
+ *    da página, que fica mais larga. As três barras fixas (topo, logo e barra do celular) usam
+ *    `inset-x-0` com a classe `width-before-scroll-bar`, da própria biblioteca das listas
+ *    (react-remove-scroll-bar, do Radix), que desconta essa largura. Com `w-full`, elas andam. Toda barra
+ *    fixa de tela do cliente segue isto (teste `navegacao-e-formatos`).
  * 
  * Histórico:
+ * - 27/12/2026: cabeçalho não se desloca mais quando uma lista ou um painel abre (mecânica 11).
  * - 27/12/2026: o item "Minhas simulações" usa o mesmo resumo da home (`fetchSimulationsSummary`), numa chamada só.
  * - 26/12/2026: item "Minhas simulações" desabilitado quando o cliente não tem nenhuma simulação (fetchSimulationsQuery light).
  * - 26/12/2026: item "Minhas simulações" no menu do avatar (leva a /produtos/simulacoes com a visita da URL).
@@ -459,7 +465,7 @@ export function PanelHeader({
       {/* =====================================================================
           HEADER FIXO INSTITUCIONAL (Altura Estática: 64px / h-16)
          ===================================================================== */}
-      <header className="fixed top-0 left-0 w-full z-50 bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800 shadow-xs h-16 hidden md:flex items-center transition-colors">
+      <header className="fixed top-0 inset-x-0 width-before-scroll-bar z-50 bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-b border-neutral-200 dark:border-neutral-800 shadow-xs h-16 hidden md:flex items-center transition-colors">
         <div className="max-w-7xl mx-auto w-full px-6 flex items-center justify-between">
           
           {/* Lado Esquerdo: Logo Oficial Superbid */}
@@ -666,7 +672,7 @@ export function PanelHeader({
           para fora da tela ao rolar para baixo e volta ao rolar para cima.
          ===================================================================== */}
       <div
-        className={`md:hidden fixed top-0 inset-x-0 z-50 h-16 flex items-center justify-center bg-white dark:bg-neutral-950 border-b border-neutral-200 dark:border-neutral-800 transition-[transform,background-color] duration-300 ${
+        className={`md:hidden fixed top-0 inset-x-0 width-before-scroll-bar z-50 h-16 flex items-center justify-center bg-white dark:bg-neutral-950 border-b border-neutral-200 dark:border-neutral-800 transition-[transform,background-color] duration-300 ${
           isMobileLogoHidden ? "-translate-y-full" : ""
         }`}
       >
@@ -687,7 +693,7 @@ export function PanelHeader({
       <style>{`@media (max-width: 767.98px) { body { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); } }`}</style>
       <nav
         aria-label="Navegação"
-        className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-t border-neutral-200 dark:border-neutral-800 pb-[env(safe-area-inset-bottom)] transition-colors"
+        className="md:hidden fixed bottom-0 inset-x-0 width-before-scroll-bar z-50 bg-white/95 dark:bg-neutral-950/95 backdrop-blur-md border-t border-neutral-200 dark:border-neutral-800 pb-[env(safe-area-inset-bottom)] transition-colors"
       >
         {authPlaceholder && (
           <div aria-hidden="true" className="absolute inset-x-0 top-0 h-0.5 overflow-hidden">

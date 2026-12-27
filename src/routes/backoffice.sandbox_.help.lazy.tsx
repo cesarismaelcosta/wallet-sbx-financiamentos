@@ -46,6 +46,7 @@
  *   "Ver detalhes", resposta dos bancos e modos da sbx-simulation-query; teste consulta-simulacoes. Carrossel no passo
  *   de ofertas de imóveis e lote que não volta na consulta. CET da FlowCredi no lugar da taxa em imóveis.
  *   Carrossel de parcelas do cartão, Parcela Padrão da rota no cartão e banco que aprovou em destaque em imóveis.
+ *   Barras fixas das telas do cliente paradas quando uma lista abre e uma entrada por função no config.toml.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -769,7 +770,7 @@ const TEST_PRODUCT_ROWS: ReactNode[][] = [
 
 /** O que é testado fora dos produtos. */
 const TEST_AREA_ROWS: ReactNode[][] = [
-  ["Segurança", "Assinaturas entre funções e dos crons, IP do cliente assinado, domínios aceitos, navegação sempre dentro do site (appPath), payload do navegador só com chaves permitidas", <><Code>seguranca-assinaturas</Code> <Code>navegacao-e-formatos</Code> <Code>parceiros-dados</Code> <Code>gate-origin</Code></>],
+  ["Segurança", "Assinaturas entre funções e dos crons, IP do cliente assinado, domínios aceitos, navegação sempre dentro do site (appPath), barras fixas das telas do cliente paradas quando uma lista abre, uma entrada por função no config.toml, payload do navegador só com chaves permitidas", <><Code>seguranca-assinaturas</Code> <Code>navegacao-e-formatos</Code> <Code>parceiros-dados</Code> <Code>gate-origin</Code></>],
   ["Jornada", "Dono do lote, simulação x visita x cliente, rota mais específica vale (evento > vendedor > produto > subcategoria > categoria), evento privado", <Code>jornada-regras</Code>],
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code></>],
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
@@ -1486,7 +1487,7 @@ $$);`} />,
                     q: "Onde ficam os componentes e a lógica das jornadas?",
                     a: <>Em <Code>src/features/financial-hub/</Code>:</>,
                     bullets: [
-                      <><b>Layout:</b> <Code>PanelHeader.tsx</Code> (cabeçalho: logo que leva à home, "Voltar" opcional, sol/lua, avatar com Início, Backoffice e Sair; sem login, "Entrar" e "ou abrir conta"), <Code>PanelFAQ.tsx</Code>, <Code>PanelFooter.tsx</Code>, <Code>DynamicConsents.tsx</Code>, <Code>ButtonWhatsApp.tsx</Code>.</>,
+                      <><b>Layout:</b> <Code>PanelHeader.tsx</Code> (cabeçalho: logo que leva à home, "Voltar" opcional, sol/lua, avatar com Início, Backoffice e Sair; sem login, "Entrar" e "ou abrir conta"; fica parado quando uma lista ou um painel abre, com <Code>inset-x-0 width-before-scroll-bar</Code>, que toda barra fixa de tela do cliente precisa ter), <Code>PanelFAQ.tsx</Code>, <Code>PanelFooter.tsx</Code>, <Code>DynamicConsents.tsx</Code>, <Code>ButtonWhatsApp.tsx</Code>.</>,
                       <><b>Cabeçalho no celular (abaixo de 768px):</b> como no app da Superbid. No alto, só a logo da Wallet, fixa: some ao rolar para baixo e volta ao rolar para cima. O estado vai para <Code>{'<html data-mobile-logo="shown|hidden">'}</Code>, para barras fixas das páginas acompanharem (ex.: Filtrar/Ordenar nas ofertas). Embaixo, barra fixa: Início (casa), Voltar (com <Code>backTo</Code>) ou a lista das seções (com <Code>links</Code>, rótulo <Code>linksLabel</Code>; na home, "Produtos"), Tema e Entrar ou Conta (menu do avatar). O 2º espaço fica reservado para os itens não mudarem de lugar quando os links chegam depois.</>,
                       <><b>Clique antes da visita:</b> logo, Início, Voltar e Entrar esperam a visita da página (<Code>visit_id</Code> na URL) por até 5s (<Code>waitForPageVisit</Code>), com os cliques bloqueados. Um toque logo ao abrir a página não cria uma segunda visita, solta.</>,
                       <><b>Passos das jornadas:</b> cada produto tem seus passos (ex.: Car Equity, <Code>Step1Vehicle.tsx</Code> a <Code>Step6Confirm.tsx</Code>), montados pelo <Code>WizardEngine.tsx</Code>, que na troca de passo volta ao topo e foca o primeiro campo.</>,
@@ -2778,7 +2779,7 @@ $$);`} />,
                       <>1.8. Primeiros administradores: o seed já cria <b>Cesar Costa</b> e <b>João Pedro de Freitas Viana</b> como administradores do backoffice, com todos os parceiros e produtos, e do Screening. Os dois também já recebem os alertas do sistema (os quatro grupos) e o e-mail diário do Screening. São eles que cadastram as demais pessoas. O login deles também depende do grupo <b>Wallet Produtos</b> e do domínio ativo em <Code>allowed_email_domains</Code>.</>,
                       <>1.9. Cadastrar à mão, pelas telas: os demais usuários (Usuários e Screening → Usuários), os demais destinatários dos alertas (Alertas), os logos que faltam (Bancos) e, no Screening, buscas, gestores, demais destinatários do e-mail diário (Alertas) e vendedores bloqueados.</>,
                       <>Chaves do Supabase: não criar nada. Todo projeto já traz <Code>SUPABASE_SECRET_KEYS</Code> e <Code>SUPABASE_PUBLISHABLE_KEYS</Code> (chaves novas, que as funções usam). Conferir: painel → Project Settings → API Keys mostra uma chave publishable e uma secret chamadas <Code>default</Code>, e <Code>{"supabase secrets list --project-ref <ref>"}</Code> mostra os dois nomes. Sem elas as funções param com erro claro (não voltam para as chaves antigas).</>,
-                      <>Conferir no <Code>supabase/config.toml</Code> o <Code>verify_jwt = false</Code> de <Code>financial-gateway-gate</Code>, <Code>financial-gateway-webhook</Code>, <Code>manage-backoffice-users</Code> e <Code>screening-daily</Code>.</>,
+                      <>Conferir no <Code>supabase/config.toml</Code> uma entrada <Code>[functions.nome]</Code> com <Code>verify_jwt = false</Code> para cada Edge Function. Sem a entrada, publicar sem <Code>--no-verify-jwt</Code> faz o Supabase recusar as chamadas do site. O teste <Code>seguranca-assinaturas</Code> confere.</>,
                     ],
                     extra: <CodeBlock title="Conferir o bucket logos (item 1.7)" code={LOGOS_CHECK_SQL} />,
                   },

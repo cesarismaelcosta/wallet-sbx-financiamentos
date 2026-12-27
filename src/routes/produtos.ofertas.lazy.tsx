@@ -44,6 +44,8 @@
  *    (`signinUrlWithoutExpiredNotice`).
  *
  * Histórico:
+ * - 27/12/2026: a barra de Filtrar e Ordenar do celular não se desloca quando o painel da oferta abre (mesma classe das
+ *   barras do PanelHeader, mecânica 11).
  * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  *
  * @author César Ismael Pereira da Costa
@@ -150,6 +152,7 @@ type VehicleKey = "Carros" | "Caminhões";
 const VEHICLE_KEYS: VehicleKey[] = ["Carros", "Caminhões"];
 const NO_LOTS_HINT = "Aguarde novos lotes";
 
+/** Página /produtos/ofertas: lê o fluxo (`flow`) do endereço; sem ele, abre em Carros. */
 function OfferDetailsSBXPage() {
   const params = new URLSearchParams(window.location.search);
   const flow = params.get("flow") || "Carros";
@@ -164,6 +167,7 @@ export const Route = createLazyFileRoute("/produtos/ofertas")({
 // =========================================================================
 // [ESQUELETO ESTRUTURAL DA PRATELEIRA: NEUTRAL BYPASS]
 // =========================================================================
+/** Lista em carregamento: blocos cinza no lugar do título e dos cards. */
 function OfferSkeletonLoader() {
   // Usa o MESMO tema global do resto do app (useTheme/ThemeProvider) --
   // a offer não tem mais uma preferência própria, então nunca diverge da
@@ -190,6 +194,7 @@ function OfferSkeletonLoader() {
 // =========================================================================
 // [COMPONENTE PRINCIPAL]: OfferDetailsProdutos
 // =========================================================================
+/** Lista de lotes do fluxo `flowKey`: filtros, ordenação, páginas, painel do lote e o botão de simular. */
 export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   const { userId, sessionToken, userProfile, logout } = useFinancialAuth();
   const navigate = useNavigate();
@@ -305,24 +310,28 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
 
   const mainPaddingTop = isMobile && (isCartao || isImoveis || isVehicles) ? "pt-[136px]" : "pt-[80px]";
 
+  /** Troca a ordenação e volta para a primeira página. */
   const handleSortChange = (value: string) => {
     setCurrentSort(value);
     setOffersList([]);
     setPageNumber(1);
   };
 
+  /** Troca a categoria (cartão) e volta para a primeira página. */
   const handleCategoryChange = (value: string) => {
     setSelectedCategory(value);
     setOffersList([]);
     setPageNumber(1);
   };
 
+  /** Troca o tipo do imóvel e volta para a primeira página. */
   const handlePropertyCategoryChange = (value: string) => {
     setSelectedPropertyCategory(value);
     setOffersList([]);
     setPageNumber(1);
   };
 
+  /** Troca o estado do imóvel e volta para a primeira página. */
   const handleStateChange = (value: string) => {
     setSelectedState(value);
     setOffersList([]);
@@ -603,7 +612,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
       {/* 2. BARRA FLUTUANTE MOBILE FIXA: logo abaixo da logo do celular (60px); quando a logo some
           ao rolar para baixo (`html[data-mobile-logo=hidden]`, ver PanelHeader), cola no alto */}
       <div
-        className="md:hidden fixed top-[60px] [html[data-mobile-logo=hidden]_&]:top-0 transition-[top,background-color] duration-300 left-0 w-full h-[48px] bg-white dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-700 shadow-xs z-40 rounded-none"
+        className="md:hidden fixed top-[60px] [html[data-mobile-logo=hidden]_&]:top-0 transition-[top,background-color] duration-300 inset-x-0 width-before-scroll-bar h-[48px] bg-white dark:bg-neutral-900 border-b border-neutral-200 dark:border-neutral-700 shadow-xs z-40 rounded-none"
         ref={mobileMenuRef}
       >
         <div className="flex items-center w-full h-full divide-x divide-neutral-200 dark:divide-neutral-700">

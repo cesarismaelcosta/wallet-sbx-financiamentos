@@ -1,15 +1,19 @@
 // @vitest-environment node
 /**
- * @fileoverview Testes do destino da navegação (nunca sai do site) e dos formatos de valor, documento e data
+ * @fileoverview Testes do destino da navegação (nunca sai do site), das barras fixas das telas e dos formatos de valor, documento e data
  * @path src/test/navegacao-e-formatos.test.ts
  *
  * Cobre `src/config/routes.ts` (`appPath`, `buildSigninRedirect`) e
  * `src/features/financial-hub/components/shared/formatters.ts` (`BRL`, `formatPercent`, `formatDocument`,
- * `formatDate`). O endereço do site é simulado; não abre tela.
+ * `formatDate`). O endereço do site é simulado; não abre tela. Lê também os arquivos das telas do cliente e
+ * confere as classes das barras fixas, que não podem andar quando uma lista abre. Barra fixa nova: incluir na lista do teste.
  *
  * Histórico:
+ * - 27/12/2026: barras fixas das telas do cliente.
  * - 25/12/2026: criado (estratégia de testes, camadas de segurança e de formatos).
  */
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appPath, buildSigninRedirect, SIGNIN_ROUTE } from "@/config/routes";
 import { BRL, formatDate, formatDocument, formatPercent } from "@/features/financial-hub/components/shared/formatters";
@@ -93,5 +97,38 @@ describe("formatDate", () => {
   it("data vazia ou inválida vira travessão", () => {
     expect(formatDate(null)).toEqual({ d: "—", h: "" });
     expect(formatDate("não é data")).toEqual({ d: "—", h: "" });
+  });
+});
+
+/** Arquivos .tsx de uma pasta e das pastas dentro dela. */
+const tsxFiles = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = resolve(dir, entry.name);
+    return entry.isDirectory() ? tsxFiles(path) : entry.name.endsWith(".tsx") ? [path] : [];
+  });
+
+describe("telas do cliente: barras fixas paradas com lista ou painel aberto", () => {
+  const src = resolve(__dirname, "..");
+  const screens = [
+    ...tsxFiles(resolve(src, "features/financial-hub")),
+    ...tsxFiles(resolve(src, "routes")).filter((path) => !basename(path).startsWith("backoffice")),
+  ];
+  // Barra: presa no alto ou embaixo, de ponta a ponta. Fundo de tela inteira (`inset-0`) não entra
+  const bars = screens.flatMap((path) =>
+    [...readFileSync(path, "utf8").matchAll(/className=(?:"|\{`)([^"`]*)/g)]
+      .map((m) => ({ file: basename(path), classes: m[1].split(/\s+/) }))
+      .filter(({ classes }) => classes.includes("fixed") && (classes.includes("w-full") || classes.includes("inset-x-0"))),
+  );
+
+  it("encontra as barras do cabeçalho e a da lista de lotes", () => {
+    expect(bars.map((bar) => bar.file).sort()).toEqual(["PanelHeader.tsx", "PanelHeader.tsx", "PanelHeader.tsx", "produtos.ofertas.lazy.tsx"]);
+  });
+
+  it("toda barra desconta a barra de rolagem e nenhuma usa a largura inteira", () => {
+    for (const { file, classes } of bars) {
+      expect(classes, file).toContain("inset-x-0");
+      expect(classes, file).toContain("width-before-scroll-bar");
+      expect(classes, file).not.toContain("w-full");
+    }
   });
 });
