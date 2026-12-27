@@ -72,7 +72,6 @@ export function HomeEquitySimulationCard({
       bankLogoUrl={simulation.financial_institution?.logo_url}
       bankName={simulation.financial_institution?.name}
       whatsappContact={simulation.whatsapp}
-      partnership={simulation.partnership}
       onSimulateAgain={expired || noOffer ? onSimulateAgain : undefined}
       simulating={simulating}
       error={error}

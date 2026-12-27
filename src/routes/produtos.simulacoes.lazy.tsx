@@ -205,6 +205,11 @@ function SimulationsPage() {
     () => (data && selectedSection ? data.partner_redirects.filter((r) => selectedSection.products.includes(r.product_id)) : []),
     [data, selectedSection],
   );
+  // Selo "Parceria com:" do produto (uma vez, na linha das abas): vem do config, igual em todas as simulações do produto.
+  const partnership = useMemo(
+    () => sectionSimulations.find((s) => s.partnership?.name)?.partnership ?? null,
+    [sectionSimulations],
+  );
 
   /** Quantidade de cada aba da seção aberta. */
   const tabCounts = useMemo(() => {
@@ -391,22 +396,35 @@ function SimulationsPage() {
               </div>
             )}
             {!loadError && data && sections.length > 0 && (
-              <div className="mb-4 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-neutral-200 dark:border-neutral-800 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {tabs.map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setTab(t.key)}
-                    className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors ${
-                      currentTab === t.key ? "border-[#2246A7] font-semibold text-neutral-900 dark:text-neutral-100" : "border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
-                    }`}
-                  >
-                    <span>{t.label}</span>
-                    <Badge variant={currentTab === t.key ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
-                      {(tabCounts[t.key] ?? 0).toLocaleString("pt-BR")}
-                    </Badge>
-                  </button>
-                ))}
+              <div className="mb-4 flex items-center justify-between gap-4 border-b border-neutral-200 dark:border-neutral-800">
+                <div className="flex gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {tabs.map((t) => (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => setTab(t.key)}
+                      className={`-mb-px flex cursor-pointer items-center gap-2 border-b-2 px-3 py-3 text-xs transition-colors ${
+                        currentTab === t.key ? "border-[#2246A7] font-semibold text-neutral-900 dark:text-neutral-100" : "border-transparent text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+                      }`}
+                    >
+                      <span>{t.label}</span>
+                      <Badge variant={currentTab === t.key ? "default" : "secondary"} className="min-w-6 justify-center px-2 text-[10px]">
+                        {(tabCounts[t.key] ?? 0).toLocaleString("pt-BR")}
+                      </Badge>
+                    </button>
+                  ))}
+                </div>
+                {/* Selo de parceria do produto (uma vez, à direita, alinhado com as abas, acima da linha cinza). */}
+                {partnership?.name && (
+                  <div className="mb-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-none border border-neutral-200 bg-neutral-50 px-3 py-1.5 shadow-xs dark:border-neutral-800 dark:bg-neutral-800">
+                    {partnership.label && (
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                        {partnership.label}
+                      </span>
+                    )}
+                    <strong className="text-xs font-medium text-neutral-900 dark:text-neutral-100">{partnership.name}</strong>
+                  </div>
+                )}
               </div>
             )}
           </div>

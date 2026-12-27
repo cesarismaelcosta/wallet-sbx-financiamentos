@@ -64,7 +64,6 @@ export function VeiculosSimulationCard({
       }
       noValues={noOffer}
       whatsappContact={simulation.whatsapp}
-      partnership={simulation.partnership}
       onOpenDetail={onOpenDetail}
       onSimulateAgain={!closed ? onSimulateAgain : undefined}
       simulating={simulating}
