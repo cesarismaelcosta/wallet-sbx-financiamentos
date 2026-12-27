@@ -62,13 +62,20 @@ export function ImoveisSimulationCard({
   const hasOfferFound = !!inst && instVal != null;
   // SAC: a parcela cai ao longo do contrato; o destaque é a 1ª e mostra a última quando difere.
   const isSac = lastVal != null && instVal != null && Math.round(lastVal) !== Math.round(instVal);
-  // Taxa como no step: "SAC · 9,99% a.a. + IPCA" (ao ano). TEMPORÁRIO: o financiamento imobiliário é sempre
-  // pós-fixado (IPCA), mas o dado gravado não marca isso e a regra `isPosIPCA` não pega (produto "Taxa"/"Balcao").
-  // Por isso o "+ IPCA" está chumbado aqui; a lógica correta (de onde vem o pós-fixado) fica para depois.
+  // Taxa como no step: tabela no rótulo ("Taxa de juros (SAC)") e o valor "9,99% a.a." com "+ IPCA" menor/fino.
+  // TEMPORÁRIO: o financiamento imobiliário é sempre pós-fixado (IPCA), mas o dado gravado não marca isso e a
+  // regra `isPosIPCA` não pega (produto "Taxa"/"Balcao"); o "+ IPCA" está chumbado, a lógica certa fica para depois.
+  const rateLabel = bank?.tabela ? `Taxa de juros (${bank.tabela})` : undefined;
   const rateText =
-    bank && bank.taxa_anual != null
-      ? `${bank.tabela ? `${bank.tabela} · ` : ""}${pct(bank.taxa_anual)} a.a. + IPCA`
-      : null;
+    bank && bank.taxa_anual != null ? (
+      <>
+        {pct(bank.taxa_anual)} a.a.
+        <span className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
+          {" "}
+          + IPCA
+        </span>
+      </>
+    ) : null;
 
   return (
     <SimulationCard
@@ -91,7 +98,9 @@ export function ImoveisSimulationCard({
               lastInstallment={isSac ? lastVal : null}
               financed={financed}
               rate={rate}
+              rateLabel={rateLabel}
               rateText={rateText}
+              onDetail={onOpenDetail}
             />
           </div>
         ) : null

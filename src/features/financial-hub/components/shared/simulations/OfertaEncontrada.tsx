@@ -14,6 +14,7 @@
  * - 26/12/2026: criação (padrão do box do e-mail/passo de ofertas, centralizado).
  */
 
+import type { ReactNode } from "react";
 import { BRL, formatPercent } from "@/features/financial-hub/components/shared/formatters";
 
 export function OfertaEncontrada({
@@ -22,7 +23,9 @@ export function OfertaEncontrada({
   installmentSuffix = "mês",
   financed,
   rate,
+  rateLabel,
   rateText,
+  onDetail,
   lastInstallment,
   bankLogoUrl,
   bankName,
@@ -33,8 +36,12 @@ export function OfertaEncontrada({
   installmentSuffix?: string;
   financed: number | null;
   rate: number | null;
-  /** Taxa já formatada (ex.: "SAC · 9,99% a.a."), como no step. Quando presente, substitui a taxa ao mês. */
-  rateText?: string | null;
+  /** Rótulo da taxa (ex.: "Taxa de juros (SAC)"). Padrão "Taxa de juros". */
+  rateLabel?: string;
+  /** Valor da taxa já formatado (ex.: "9,99% a.a. + IPCA"), como no step. Quando presente, substitui a taxa ao mês. */
+  rateText?: ReactNode;
+  /** "Ver detalhes" (abre o painel de condições, como no step). Sem ele, o link não aparece. */
+  onDetail?: () => void;
   /** Última parcela (SAC): some quando igual à primeira. */
   lastInstallment?: number | null;
   bankLogoUrl?: string | null;
@@ -95,23 +102,33 @@ export function OfertaEncontrada({
       )}
       {/* Linha horizontal + duas colunas com a vertical encostando nela (como a grade do cartão). */}
       <div className="mt-2 grid grid-cols-2 divide-x divide-neutral-200 border-t border-neutral-200 pt-2 dark:divide-neutral-800 dark:border-neutral-800">
-        <div className="px-3">
+        <div className="px-2">
           <div className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
             Valor financiado
           </div>
-          <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+          <div className="whitespace-nowrap text-sm font-bold text-neutral-900 dark:text-neutral-100">
             {financed != null ? BRL(financed) : "—"}
           </div>
         </div>
-        <div className="px-3">
+        <div className="px-2">
           <div className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">
-            Taxa de juros
+            {rateLabel ?? "Taxa de juros"}
           </div>
-          <div className="text-sm font-bold text-neutral-900 dark:text-neutral-100">
+          <div className="whitespace-nowrap text-sm font-bold text-neutral-900 dark:text-neutral-100">
             {rateText ?? (rate != null ? `${formatPercent(rate)} a.m.` : "—")}
           </div>
         </div>
       </div>
+      {/* Ver detalhes: abre o painel de condições (como no step), logo abaixo da linha da taxa. */}
+      {onDetail && (
+        <button
+          type="button"
+          onClick={onDetail}
+          className="mt-2 text-xs font-semibold text-[#2246A7] hover:underline dark:text-blue-400"
+        >
+          Ver detalhes →
+        </button>
+      )}
     </div>
   );
 }
