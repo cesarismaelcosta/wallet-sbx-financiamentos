@@ -13,6 +13,7 @@
  *   início, com o detalhe entre parênteses para o chamado.
  *
  * Histórico:
+ * - 28/12/2026: `ErrorCountdown` vem do arquivo próprio. Nada muda na tela.
  * - 27/12/2026: passo inexistente mostra a tela padrão de erro no lugar do texto técnico em vermelho.
  */
 
@@ -20,7 +21,7 @@ import { useEffect, useRef } from "react";
 import { useWizard } from "./WizardProvider";
 import { WizardHeader } from "./WizardHeader";
 import type { WizardManifest } from "./manifest.types";
-import { ErrorCountdown } from "@/features/financial-hub/components/layout/FinancialHubLayout";
+import { ErrorCountdown } from "@/features/financial-hub/components/shared/ErrorCountdown";
 import { ROOT_ROUTE } from "@/config/routes";
 
 // Campos que recebem o foco. Botões só contam dentro de grids (ex.: Sim/Não), para não focar

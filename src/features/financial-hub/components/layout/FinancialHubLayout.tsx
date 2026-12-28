@@ -30,6 +30,8 @@
  *    validada de novo na hidratação do orquestrador. Se a chamada falhar, login simples.
  * 
  * Histórico:
+ * - 28/12/2026: `ErrorCountdown` foi para arquivo próprio (`shared/ErrorCountdown.tsx`); o que cada erro mostra vem de
+ *   `shared/error-view.ts` (código entre parênteses e nunca o texto técnico do navegador).
  * - 27/12/2026: `ErrorCountdown` exportado e com `detail` opcional (o erro técnico entre parênteses, em letra menor),
  *   para Minhas simulações e o passo inexistente da jornada usarem a mesma tela. Nas jornadas nada muda.
  * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
@@ -43,8 +45,9 @@
 
 import React, { useState, useEffect } from "react";
 import { useSearch, useNavigate, useLocation } from "@tanstack/react-router"; 
-import { ArrowLeft } from "lucide-react";
 import { appPath, HOME_ROUTE, ROOT_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
+import { ErrorCountdown } from "@/features/financial-hub/components/shared/ErrorCountdown";
+import { errorView, type JourneyError } from "@/features/financial-hub/components/shared/error-view";
 import { OrchestratorWrapper } from "@/features/financial-hub/components/shared/OrchestratorWrapper";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext"; 
 import { USE_COOKIE, getTokenForPayload } from "@/services/session";
@@ -74,88 +77,6 @@ const HUB_NAV_LINKS: HeaderLink[] = [
 // =========================================================================
 interface FinancialHubLayoutProps {
   children: React.ReactNode;
-}
-
-interface ErrorCountdownProps {
-  // Agora opcional, pois nem todo erro precisa te chutar para outra página
-  fallbackUrl?: string; 
-  message?: string;
-  /** Erro técnico, entre parênteses e em letra menor depois da mensagem (ajuda a abrir o chamado). */
-  detail?: string;
-  title?: string;
-  
-  // Gatilho de resgate: Se existir, o componente executa essa função em vez de mudar de URL
-  onRetry?: () => void;
-}
-
-/**
- * @component ErrorCountdown
- * @description Componente interno de fallback para erros críticos da jornada (401, 403, 404).
- * Mostra a mensagem e conta 5 segundos. No fim, chama `onRetry`, se houver (tira o erro sem mudar de página); senão,
- * vai para `fallbackUrl`.
- */
-export function ErrorCountdown({ fallbackUrl, message, detail, title, onRetry }: ErrorCountdownProps) {
-  const [countdown, setCountdown] = useState(5);
-  // 🌙 [DARK MODE FIX]: antes essa tela era sempre bg-white/text-neutral-900 fixos,
-  // ficando "queimada" em dark mode. Segue o mesmo padrão do resto do app
-  // (DefaultErrorComponent, accounts.signin.lazy.tsx): fundo casando com a imagem
-  // (branco/error.webp vs preto/error-dark.webp) via useTheme().
-  const { resolvedTheme } = useTheme();
-  const nightMode = resolvedTheme === "dark";
-
-  useEffect(() => {
-    // DECISÃO AUTOMÁTICA: O que fazer quando o relógio zerar
-    if (countdown === 0) {
-      if (onRetry) {
-        // Cenário Timeout: Executa a limpeza do erro. 
-        // O usuário NÃO muda de página. O React apenas destrói essa tela de erro e exibe o form novamente.
-        onRetry();
-      } else if (fallbackUrl) {
-        // Cenário Erro Grave (ex: Token vencido): Joga o usuário para o link definido (ex: Login ou Home).
-        window.location.href = fallbackUrl;
-      }
-      return;
-    }
-
-    // Mantém o relógio rodando a cada segundo
-    const timer = setInterval(() => setCountdown((prev) => prev - 1), 1000);
-    return () => clearInterval(timer);
-  }, [countdown, fallbackUrl, onRetry]);
-
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-white dark:bg-black font-sans p-6 text-center text-neutral-900 dark:text-neutral-100">
-      <img
-        src={nightMode ? "/assets/error/error-dark-320.webp" : "/assets/error/error-320.webp"}
-        alt="Erro na simulação"
-        className="w-32 h-32 object-contain mb-6 saturate-[10%]"
-      />
-      
-      <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100 mb-2">{title || "Ops! Tivemos um problema"}</h2>
-      <p className="text-neutral-600 dark:text-neutral-400 font-normal text-sm mb-2 max-w-md px-4">
-        {message || "Não foi possível carregar a simulação desta oferta."}
-        {detail && <span className="text-xs text-neutral-400 dark:text-neutral-500"> ({detail})</span>}
-      </p>
-      
-      {/* MENSAGEM DINÂMICA: O texto muda para deixar claro para o usuário o que o sistema fará sozinho */}
-      <p className="text-neutral-400 dark:text-neutral-500 font-normal text-xs mt-4 mb-6 tabular-nums">
-        {onRetry ? `Tentando novamente em ${countdown}s...` : `Retornando em ${countdown}s...`}
-      </p>
-
-      {/* AÇÃO MANUAL: Se o usuário não quiser esperar os 5 segundos, ele força a mesma lógica do useEffect */}
-      <button
-        onClick={() => {
-          if (onRetry) onRetry();
-          else if (fallbackUrl) window.location.href = fallbackUrl;
-        }}
-        className="flex items-center justify-center gap-2 px-5 py-2 font-normal rounded-none transition-colors text-sm w-full md:w-auto border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-50 dark:hover:bg-neutral-800 shadow-xs"
-      >
-        <ArrowLeft className="w-4 h-4" strokeWidth={1.25} />
-        <span className="font-jakarta tracking-tight text-center">
-          {onRetry ? "Tentar Novamente Agora" : "Retornar agora"}
-        </span>
-      </button>
-    </div>
-  );
 }
 
 // =========================================================================
@@ -240,9 +161,6 @@ function TargetUrlRedirect({ targetUrl }: { targetUrl?: string }) {
   return null;
 }
 
-/** Erro disparado pelos passos via evento "app-error" (erro do gateway ou Error comum). */
-type RuntimeError = { code?: string; message?: string; fallback_url?: string };
-
 // =========================================================================
 // [ORQUESTRADOR INTERNO]: Assume que a sessão já foi confirmada pelo
 // FinancialHubLayout (guarda, abaixo). Cuida de OrchestratorWrapper,
@@ -257,7 +175,7 @@ function FinancialHubOrchestrator({ children }: FinancialHubLayoutProps) {
   const nightMode = resolvedTheme === "dark";
 
   const [isOrchestratorHydrating, setIsOrchestratorHydrating] = useState(true);
-  const [runtimeError, setRuntimeError] = useState<RuntimeError | null>(null);
+  const [runtimeError, setRuntimeError] = useState<JourneyError | null>(null);
 
   // 1. FAILSAFE DE SEGURANÇA (10s Hard Timeout)
   useEffect(() => {
@@ -276,7 +194,7 @@ function FinancialHubOrchestrator({ children }: FinancialHubLayoutProps) {
   useEffect(() => {
     // Listener global: qualquer componente pode disparar o erro (evento "app-error"); a tela troca pelo ErrorCountdown
     const handleError = (e: Event) => {
-      setRuntimeError((e as CustomEvent<RuntimeError>).detail);
+      setRuntimeError((e as CustomEvent<JourneyError>).detail);
     };
 
     window.addEventListener("app-error", handleError);
@@ -291,34 +209,12 @@ function FinancialHubOrchestrator({ children }: FinancialHubLayoutProps) {
   const renderHub = (simData: HubData) => {
     // Tratamento de Erros de Runtime disparados por eventos globais
     if (runtimeError) {
-      let uiTitle = "Ops! Tivemos um problema";
-      if (runtimeError.code === "SESSION_EXPIRED") uiTitle = "Sessão Expirada";
-      else if (runtimeError.code === "INVALID_RELATIONSHIP") uiTitle = "Acesso Restrito";
-      else if (runtimeError.code === "OFFER_NOT_FOUND") uiTitle = "Oferta Indisponível";
-
-      return (
-        <ErrorCountdown
-          title={uiTitle}
-          message={runtimeError.message}
-          fallbackUrl={runtimeError.fallback_url || ROOT_ROUTE}
-        />
-      );
+      return <ErrorCountdown {...errorView(runtimeError)} fallbackUrl={runtimeError.fallback_url || ROOT_ROUTE} />;
     }
 
     // Tratamento de Respostas Negativas da API do Orquestrador
     if (simData?.success === false) {
-      let uiTitle = "Ops! Tivemos um problema";
-      if (simData.code === "SESSION_EXPIRED") uiTitle = "Sessão Expirada";
-      else if (simData.code === "INVALID_RELATIONSHIP") uiTitle = "Acesso Restrito";
-      else if (simData.code === "OFFER_NOT_FOUND") uiTitle = "Oferta Indisponível";
-
-      return (
-        <ErrorCountdown
-          title={uiTitle}
-          message={simData.message}
-          fallbackUrl={simData.fallback_url || ROOT_ROUTE}
-        />
-      );
+      return <ErrorCountdown {...errorView(simData)} fallbackUrl={simData.fallback_url || ROOT_ROUTE} />;
     }
 
     const contextPayload = {

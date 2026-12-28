@@ -57,6 +57,7 @@
  *    fixa de tela do cliente segue isto (teste `navegacao-e-formatos`).
  * 
  * Histórico:
+ * - 28/12/2026: logo e Voltar abrem a página pedida quando a gravação da visita falha; só erro de sessão leva ao login.
  * - 27/12/2026: cabeçalho não se desloca mais quando uma lista ou um painel abre (mecânica 11).
  * - 27/12/2026: o item "Minhas simulações" recebe só as quantidades (`fetchSimulationCounts`).
  * - 27/12/2026: o item "Minhas simulações" usa o mesmo resumo da home (`fetchSimulationsSummary`), numa chamada só.
@@ -77,7 +78,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { WalletLogo } from "@/components/brand/WalletLogo";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { LogOut, AppWindow, Home, Sun, Moon, ArrowLeft, User, LayoutGrid, ClipboardList } from "lucide-react";
-import { callOrchestrator, callPublicSignin, callPublicVisit } from "@/features/financial-hub/core/services/gateway";
+import { callOrchestrator, callPublicSignin, callPublicVisit, needsLogin } from "@/features/financial-hub/core/services/gateway";
 import { HOME_ROUTE, SIGNIN_ROUTE, SUPERBID_SIGNUP_URL } from "@/config/routes";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -375,10 +376,10 @@ export function PanelHeader({
       // Só o código: o erro traz o `fallback_url` com o destino assinado (`handoff_token`)
       console.error("[PanelHeader] Erro na orquestração ao clicar na Logo:", error?.code || "sem código");
       
-      const fallbackUrl = 
-        error?.fallback_url || 
-        error?.response?.data?.fallback_url || 
-        error?.data?.fallback_url;
+      // Só erro de sessão vai para o endereço do servidor (login); nos demais, abre a página pedida no clique
+      const fallbackUrl = needsLogin(error)
+        ? error?.fallback_url || error?.response?.data?.fallback_url || error?.data?.fallback_url
+        : undefined;
 
       if (fallbackUrl) {
         const urlObj = new URL(fallbackUrl, window.location.origin);

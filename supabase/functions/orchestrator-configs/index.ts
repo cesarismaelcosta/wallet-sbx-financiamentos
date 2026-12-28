@@ -45,6 +45,9 @@
  *   - O cálculo fica em `_shared/home-products.ts`, o mesmo usado pela `public-gateway`
  *     (home sem login).
  * 
+ * Histórico:
+ * - 28/12/2026: erro interno responde como indisponibilidade; o texto original fica só no log.
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  * @description Single Source of Truth para metadados e regras de páginas do ecossistema sbX.
@@ -53,7 +56,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
-import { debugLog } from "../_shared/logger.ts";
+import { UNAVAILABLE_MESSAGE } from "../_shared/customer-error.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
 import { resolveHomeProducts } from "../_shared/home-products.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
@@ -253,7 +257,7 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
 
   } catch (caught: unknown) {
     const err = caught as Error;
-    debugLog(`[orchestrator-configs Fatal Error]: ${err.message}`);
+    logError("orchestrator-configs", err);
     
     // Failsafe de Erro Crítico
     return {
@@ -261,7 +265,7 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
       data: { 
         success: false, 
         code: "INTERNAL_SERVER_ERROR", 
-        message: err.message || "Erro interno ao buscar configuração da rota.",
+        message: UNAVAILABLE_MESSAGE, // o texto original (banco, configuração) fica só no log
         fallback_url: originPath
       }
     };

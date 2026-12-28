@@ -8,6 +8,9 @@
  * Processos exige `renda_mensal`: sem renda na simulação, ela é pedida aqui. Aqui o cliente revisa, marca os aceites da FlowCredi
  * (consent_configs) e envia a proposta (step SUBMIT_LEAD). O gateway recalcula
  * a condição escolhida e confere os aceites obrigatórios antes de enviar.
+ *
+ * Histórico:
+ * - 28/12/2026: envio não concluído leva o código `BUSINESS_ERROR`, para a tela de erro mostrar a mensagem do servidor.
  */
 
 import { useMemo, useRef, useState } from "react";
@@ -148,7 +151,7 @@ export function FlowLeadStep() {
       } else {
         window.dispatchEvent(
           new CustomEvent("app-error", {
-            detail: new Error(result?.mensagem || "Não foi possível enviar a solicitação."),
+            detail: { code: "BUSINESS_ERROR", message: result?.mensagem || "Não foi possível enviar a solicitação." },
           }),
         );
       }

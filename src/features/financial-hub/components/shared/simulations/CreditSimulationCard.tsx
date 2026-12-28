@@ -15,13 +15,14 @@
  * Empréstimo expirado não chega aqui: a RPC `get_customer_simulations` já o deixa de fora.
  *
  * Histórico:
+ * - 28/12/2026: aviso de erro no padrão do painel da oferta (ícone e texto neutro), sem caixa vermelha.
  * - 27/12/2026: opções simuladas em carrossel e logos dos bancos que responderam; antes, só a opção de menor parcela e uma
  *   lista com o status de cada banco.
  * - 27/12/2026: criação, com o desenho aprovado. Antes o crédito usava o `SimulationCard`.
  */
 
 import { useState } from "react";
-import type { LucideIcon } from "lucide-react";
+import { TriangleAlert, type LucideIcon } from "lucide-react";
 import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
 import type { FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import { AnsweredBanks } from "@/features/financial-hub/components/shared/simulations/AnsweredBanks";
@@ -125,8 +126,8 @@ export function CreditSimulationCard({
             </div>
           )}
           {error && (
-            <p className="mt-3 border border-red-200 bg-red-50 p-2 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-              {error}
+            <p role="alert" className="mt-3 flex items-center gap-1.5 text-[12px] text-neutral-600 dark:text-neutral-300">
+              <TriangleAlert size={14} strokeWidth={1.5} className="shrink-0" /> {error}
             </p>
           )}
 

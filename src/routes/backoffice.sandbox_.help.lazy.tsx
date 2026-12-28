@@ -60,6 +60,9 @@
  *   Aba Rate limit: como funciona, o que a API responde (como indisponibilidade, sem dizer que é limite), o que as telas
  *   mostram (tela padrão de erro com o código entre parênteses) e teste erro-padrao-e-limite. Aba Simulações do cliente:
  *   resumo por produto, ambiente da consulta dos lotes, horário do Screening e erro ao carregar.
+ *   Em 28/12/2026: aba Testes automáticos com a linha Erros e indisponibilidade (testes erro-padrao-e-limite,
+ *   erro-nas-jornadas e erro-no-servidor) e a regra de o teste não depender do .env; aba Rate limit com o que cada tela
+ *   mostra e para onde volta.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -641,7 +644,7 @@ function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void })
 }
 
 /** Data da última revisão, mostrada no rodapé. Atualizar sempre que o texto da Ajuda mudar. */
-const REVIEWED_AT = "27/12/2026";
+const REVIEWED_AT = "28/12/2026";
 
 /** Classe do conteúdo de cada aba. */
 const tabContentClass = "space-y-6 animate-in fade-in duration-300";
@@ -816,6 +819,7 @@ const TEST_PRODUCT_ROWS: ReactNode[][] = [
 const TEST_AREA_ROWS: ReactNode[][] = [
   ["Segurança", "Assinaturas entre funções e dos crons, IP do cliente assinado, domínios aceitos, navegação sempre dentro do site (appPath), barras fixas das telas do cliente paradas quando uma lista abre, uma entrada por função no config.toml, payload do navegador só com chaves permitidas", <><Code>seguranca-assinaturas</Code> <Code>navegacao-e-formatos</Code> <Code>parceiros-dados</Code> <Code>gate-origin</Code></>],
   ["Jornada", "Dono do lote, simulação x visita x cliente, rota mais específica vale (evento > vendedor > produto > subcategoria > categoria), evento privado", <Code>jornada-regras</Code>],
+  ["Erros e indisponibilidade", "Tela padrão de erro (texto, código entre parênteses, contagem que para com a aba escondida); limite de uso com a mesma resposta da indisponibilidade; rede, limite e servidor fora voltam para a mesma página e só sessão vencida leva ao login; texto do banco, do parceiro ou do navegador nunca chega ao cliente; passo que não existe na jornada; termo sem o nome do parceiro", <><Code>erro-padrao-e-limite</Code> <Code>erro-nas-jornadas</Code> <Code>erro-no-servidor</Code></>],
   ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"; o botão Simulações trava junto com os de produto", <Code>botao-aguarde</Code>],
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita; login certo no \"Voltar\" do navegador e mantido em falha de rede", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code> <Code>voltar-do-navegador</Code></>],
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
@@ -1911,6 +1915,7 @@ $$);`} />,
                     bullets: [
                       <>Nenhuma resposta, tela ou e-mail para o cliente fala em limite, requisições ou tentativas (AGENTS.md, seção 8).</>,
                       <>O detalhe (função, IP, limite) só aparece no alerta interno e na tela Rate limit do backoffice.</>,
+                      <>Erro técnico nas jornadas (banco, parceiro, configuração) sai com a mesma mensagem; o original fica só no log (<Code>_shared/customer-error.ts</Code>). O texto que é para o cliente vem com <Code>BUSINESS_ERROR:</Code> na frente, no código, e chega sem o prefixo.</>,
                     ],
                   },
                   {
@@ -1918,7 +1923,9 @@ $$);`} />,
                     a: <>A mensagem de indisponibilidade, sem nada que indique o limite:</>,
                     bullets: [
                       <><b>Minhas simulações</b>: tela padrão de erro (<Code>ErrorCountdown</Code>) com "Não foi possível carregar as suas simulações." e o código entre parênteses, em letra menor: <Code>(SERVICE_UNAVAILABLE)</Code>. Tenta de novo sozinha em 5 segundos ou no botão "Tentar novamente agora".</>,
-                      <><b>Jornadas</b>: a mesma tela padrão, com a mensagem de indisponibilidade e "Retornar agora".</>,
+                      <><b>Jornadas</b>: a mesma tela padrão, com a mensagem de indisponibilidade e o código entre parênteses. Em 5 segundos, ou em "Retornar agora", reabre a mesma página; só sessão vencida leva ao login (<Code>gateway.ts</Code>).</>,
+                      <><b>Lista de ofertas</b>: a tela padrão, com "Não foi possível carregar as ofertas." e o código; volta para a página de onde o cliente veio.</>,
+                      <><b>Logo e Voltar do cabeçalho</b>: abrem a página pedida mesmo sem gravar a visita.</>,
                       <><b>Painel de parcelas, termos e o resto</b>: a mensagem de indisponibilidade no lugar do texto.</>,
                       <><b>Login</b>: o nosso limite na <Code>sbx-auth</Code> responde como indisponibilidade. O limite de tentativas de login da própria Superbid segue a mensagem dela ("Identificamos muitas tentativas de login…").</>,
                     ],
@@ -3072,6 +3079,8 @@ $$);`} />,
                       <><b>Arquivo:</b> <Code>{"src/test/<tema>.test.ts"}</Code>, com cabeçalho (<Code>@fileoverview</Code>, <Code>@path</Code>, o que cobre e histórico com data) e comentário <Code>{"/** … */"}</Code> em toda função auxiliar.</>,
                       <><b>Nome do teste:</b> em português, dizendo a regra: "recusa assinatura com mais de 60 s".</>,
                       <><b>Sem nada real:</b> banco, <Code>fetch</Code>, e-mail, relógio e <Code>Deno.env</Code> simulados (<Code>vi.mock</Code>, <Code>vi.stubGlobal</Code>, <Code>vi.useFakeTimers</Code>); segredos e documentos falsos.</>,
+                      <><b>Sem <Code>.env</Code>:</b> o teste tem de passar numa cópia limpa do projeto. Se a tela importa o cliente da Supabase, simule o módulo ou importe só o componente testado.</>,
+                      <><b>Teste o comportamento, não o texto do código:</b> chame a função ou desenhe a tela e confira o resultado. Ler o arquivo-fonte só para garantir que algo não voltou.</>,
                       <><b>Edge Functions:</b> importe com o caminho numa variável (<Code>{"import(/* @vite-ignore */ String(caminho))"}</Code>), para o <Code>tsc</Code> do app não ler os arquivos do Deno. Sem tela, a primeira linha é <Code>// @vitest-environment node</Code>.</>,
                       <><b>Nunca</b> apagar nem pular um teste (<Code>.skip</Code>, <Code>.only</Code>) por conta própria.</>,
                     ],

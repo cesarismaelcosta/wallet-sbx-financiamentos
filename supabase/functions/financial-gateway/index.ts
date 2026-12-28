@@ -31,6 +31,7 @@
  *    corpo bruto — evita persistir PII/valores injetados pelo cliente.
  *
  * Histórico:
+ * - 28/12/2026: erro técnico responde como indisponibilidade (`_shared/customer-error.ts`); o original vai só para o log.
  * - 27/12/2026: step `CHOOSE_CONDITION`: grava a condição que o cliente marcou no passo de ofertas (`chosen-condition.ts`).
  *
  * @author Cesar Ismael Pereira da Costa
@@ -46,7 +47,8 @@ import { readChosenCondition, saveChosenCondition } from "./chosen-condition.ts"
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { SIGNIN_ROUTE } from "../_shared/app-routes.ts";
 import { validateOfferAccess, validateSimulationIntegrity } from "../_shared/gateKeeper.ts";
-import { debugLog } from "../_shared/logger.ts";
+import { customerError } from "../_shared/customer-error.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
 
 // 🔥 NOVA ARQUITETURA: Fonte Única da Verdade Server-Side
 import { hydrateVisitContext, pickThin } from "../_shared/hydrate-data.ts";
@@ -272,6 +274,12 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
       } else if (err.message.includes("FORBIDDEN") || err.message.includes("FORBIDDEN_ACCESS") || err.message.includes("INVALID_PAYLOAD")) {
           userMessage = "Inconsistência severa nos dados de segurança (Gatekeeper bloqueou a transação).";
           errorCode = "FORBIDDEN";
+      } else {
+          // Regra de negócio: o texto é para o cliente. Erro técnico: indisponibilidade na resposta, original só no log.
+          const forCustomer = customerError(err);
+          errorCode = forCustomer.code;
+          userMessage = forCustomer.message;
+          if (forCustomer.technical) logError("financial-gateway", err);
       }
 
       return {
@@ -280,7 +288,7 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
           success: false,
           code: errorCode,
           message: userMessage,
-          details: errorCode === "BUSINESS_ERROR" ? "Consulte os logs." : "Bloqueio de segurança (BFF/Gatekeeper).",
+          details: ["BUSINESS_ERROR", "SERVICE_UNAVAILABLE"].includes(errorCode) ? "Consulte os logs." : "Bloqueio de segurança (BFF/Gatekeeper).",
           fallback_url: finalFallback
         }
       };

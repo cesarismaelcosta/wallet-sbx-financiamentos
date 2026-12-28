@@ -38,6 +38,8 @@
  *    servidor não são: a tela mantém o login.
  *
  * Histórico:
+ * - 28/12/2026: limite de uso e servidor fora voltam para a mesma página, não mais para o login; resposta que não é nossa
+ *   mostra a mensagem de indisponibilidade.
  * - 27/12/2026: `saveChosenCondition`: grava a condição marcada no passo de ofertas de Home e Car Equity.
  * - 27/12/2026: `needsLogin`, usada na abertura de /produtos e da /sbxpay.
  * - 25/12/2026: `signinUrlWithoutExpiredNotice` usa `appPath`: nunca sai do nosso site (v118).
@@ -50,6 +52,7 @@
 import { authHeaders, fetchOptions, getDefaultSbxEnvironment } from "@/services/session";
 import { appPath, buildSigninRedirect } from "@/config/routes";
 import { GatewayResult, HubData, InteractionContext, OrchestratorConfigsResult, OrchestratorPayload, OrchestratorPostResponse } from "@/features/financial-hub/components/shared/types";
+import { UNAVAILABLE_MESSAGE } from "@/features/financial-hub/components/shared/error-view";
 import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
 /** Contrato único de erro do Gateway consumido por hooks, steps e wrappers. */
@@ -173,11 +176,17 @@ interface RawGatewayError {
   [key: string]: unknown;
 }
 
-/** Fábrica centralizada de erros: qualquer falha vira contrato previsível. */
+/**
+ * Fábrica centralizada de erros: qualquer falha vira contrato previsível.
+ * Sem mensagem do servidor, usa a da indisponibilidade; o status fica em `status` e o corpo em `details`.
+ */
 function buildGatewayError(errorData: RawGatewayError | null | undefined, status: number, currentPath: string): GatewayErrorResponse {
-  const message = errorData?.message || errorData?.error || `Erro de rede ou servidor (Status: ${status})`;
+  const message = errorData?.message || UNAVAILABLE_MESSAGE;
   const code = errorData?.code || "GATEWAY_ERROR";
-  const defaultFallback = buildSigninRedirect(currentPath);
+  // Falha passageira (rede, limite de uso, servidor fora): volta para a mesma página. Mandar para o login quem está
+  // logado não resolve e faz perder o caminho. Os demais erros sem endereço do servidor seguem para o login.
+  const isTemporary = status === 0 || status === 429 || status >= 500;
+  const defaultFallback = isTemporary ? currentPath : buildSigninRedirect(currentPath);
 
   return {
     success: false,
@@ -248,13 +257,17 @@ async function fetchWithTimeout(
   }
 }
 
-/** Lê o corpo de erro (JSON ou não) e lança sempre o contrato unificado. */
+/**
+ * Lê o corpo de erro (JSON ou não) e lança sempre o contrato unificado.
+ * Corpo sem `success: false` não é nosso (ex.: a plataforma derrubou a função e respondeu em inglês): só o código segue.
+ */
 async function throwFromResponse(response: Response, currentPath: string, code: string): Promise<never> {
   const errorData = await response.json().catch(() => ({
     error: "Resposta não estruturada do servidor",
     code,
   }));
-  throw buildGatewayError(errorData, response.status, currentPath);
+  const isOurs = errorData?.success === false;
+  throw buildGatewayError(isOurs ? errorData : { ...errorData, message: undefined }, response.status, currentPath);
 }
 
 // =========================================================================

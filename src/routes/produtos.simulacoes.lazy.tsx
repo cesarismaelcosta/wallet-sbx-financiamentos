@@ -23,6 +23,7 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 28/12/2026: a tela de erro usa o fundo da página (`inline`) e não tenta de novo com a aba escondida.
  * - 27/12/2026: falha ao carregar (ao abrir ou ao trocar de página, aba ou produto) mostra a tela padrão de erro
  *   (`ErrorCountdown`), com "Tentar novamente" e o código técnico entre parênteses, no lugar da caixa vermelha.
  * - 27/12/2026: empréstimos com uma aba por produto, no lugar de "Em andamento".
@@ -51,7 +52,7 @@ import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
 import { Badge } from "@/design-system/sbx-design-system-9f1c03/components/ui/badge";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
-import { ErrorCountdown } from "@/features/financial-hub/components/layout/FinancialHubLayout";
+import { ErrorCountdown } from "@/features/financial-hub/components/shared/ErrorCountdown";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { callOrchestrator } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
@@ -382,6 +383,7 @@ function SimulationsPage() {
    *  em 5 segundos (ou no botão) com o mesmo pedido. No celular cobre a lista; os cards já carregados voltam depois. */
   const pageError = loadError && (
     <ErrorCountdown
+      inline
       message="Não foi possível carregar as suas simulações."
       detail={loadError}
       onRetry={() => setRequest((current) => ({ ...current }))}

@@ -49,6 +49,7 @@
  * (ausente = production). O token da secret FLOWCREDI_API_KEY precisa ser do mesmo ambiente.
  *
  * --- HISTÓRICO ---
+ * - 28/12/2026: aviso dos termos sem o nome do parceiro; falha do envio marcada como mensagem para o cliente.
  * - 27/12/2026: CET de cada condição e a resposta inteira da FlowCredi gravada (antes o CET era descartado).
  * - 27/12/2026: regime de juros e índice de cada condição, do catálogo da FlowCredi.
  * - 25/12/2026: `loadInstitutions` chama `resolveInstitutions` sem o cliente (o módulo cria o seu); `flowAlert` usa
@@ -920,7 +921,8 @@ export async function sendLead(
     if (isFlowBusinessError(caught)) throw caught; // validação: a mensagem já é para o cliente
     const original = caught as Error & { detail?: Record<string, unknown> };
     debugLog("⚠️ [FlowCredi Lead] Envio não concluído:", original?.message);
-    const err = new Error(LEAD_ERROR_MESSAGE) as Error & { detail?: unknown };
+    const err = new Error(LEAD_ERROR_MESSAGE) as Error & { detail?: unknown; customerMessage?: boolean };
+    err.customerMessage = true; // a mensagem já é para o cliente (`_shared/customer-error.ts`)
     err.detail = { message: original?.message ?? String(caught), ...(original?.detail ?? {}) };
     throw err;
   }
@@ -937,7 +939,7 @@ async function createLead(
 
   // Versão é obrigatória na API de Termos: sem a versão exibida (texto não carregou), não envia
   if (acceptedTerms(payload).some((t) => !t.version)) {
-    throw businessError("Os termos da FlowCredi não carregaram na tela. Recarregue a página e aceite de novo.");
+    throw businessError("Os termos não carregaram na tela. Recarregue a página e aceite de novo.");
   }
 
   // Aceites antes do processo: sem a autorização registrada na FlowCredi, o processo não é criado

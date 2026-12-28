@@ -24,6 +24,7 @@
  * valor simulado, só quando os dois são diferentes; sem ela, o espaço fica reservado e a altura não muda. O clique abre o painel do lote, com o aviso acima.
  *
  * Histórico:
+ * - 28/12/2026: aviso de erro no padrão do painel da oferta (ícone e texto neutro), sem caixa vermelha.
  * - 27/12/2026: `showClosedValues` vale também para o cartão e traz o WhatsApp do parceiro na encerrada; `sideBySideActions`:
  *   os dois botões lado a lado no horizontal (imóveis).
  * - 27/12/2026: `showClosedValues`: lote encerrado com a simulação ainda na validade mostra os valores (imóveis e veículos).
@@ -45,7 +46,7 @@
  * - 26/12/2026: criação.
  */
 
-import { ArrowLeft, ArrowRight, MapPin } from "lucide-react";
+import { ArrowLeft, ArrowRight, MapPin, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
 import {
@@ -388,8 +389,8 @@ export function SimulationCard({
           )}
 
           {error && (
-            <p className="border border-red-200 bg-red-50 p-2 text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-              {error}
+            <p role="alert" className="flex items-center gap-1.5 text-[12px] text-neutral-600 dark:text-neutral-300">
+              <TriangleAlert size={14} strokeWidth={1.5} className="shrink-0" /> {error}
             </p>
           )}
 

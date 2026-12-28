@@ -44,6 +44,7 @@
  *    (`signinUrlWithoutExpiredNotice`).
  *
  * Histórico:
+ * - 28/12/2026: falha ao carregar usa a tela padrão de erro (`ErrorCountdown`), com o código entre parênteses.
  * - 27/12/2026: a barra de Filtrar e Ordenar do celular não se desloca quando o painel da oferta abre (mesma classe das
  *   barras do PanelHeader, mecânica 11).
  * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
@@ -56,7 +57,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, createLazyFileRoute } from "@tanstack/react-router";
-import { ArrowLeft, SlidersHorizontal, ArrowUpDown, Building2, MapPin, Car } from "lucide-react";
+import { SlidersHorizontal, ArrowUpDown, Building2, MapPin, Car } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
@@ -68,6 +69,7 @@ import { logSystemError } from "@/services/systemNotification";
 import { clearSession } from "@/services/session";
 import { callOrchestrator, callOrchestratorConfigs, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
+import { ErrorCountdown } from "@/features/financial-hub/components/shared/ErrorCountdown";
 import { CardOfferV } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { OfferPreviewSheet } from "@/features/financial-hub/components/shared/renderes/OfferPreviewSheet";
 import { DesktopDropdown, type FilterOption } from "@/features/financial-hub/components/shared/DesktopDropdown";
@@ -248,8 +250,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   const openDetail = useCallback((item: CardOfferItem, idx: number) => setDetail({ item, idx }), []);
   const [offersList, setOffersList] = useState<CardOfferItem[]>([]);
   const [totalElements, setTotalElements] = useState<number>(0);
-  const [fetchError, setFetchError] = useState<"TECHNICAL_INSTABILITY" | null>(null);
-  const [countdown, setCountdown] = useState(5);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
   const [pageNumber, setPageNumber] = useState<number>(1);
   const pageSize = 24;
@@ -447,7 +448,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
           message: error?.message || "Erro desconhecido",
           raw_payload: { user_id: userId || "UNAUTHENTICATED", flow_key: flowKey },
         });
-        setFetchError("TECHNICAL_INSTABILITY");
+        setFetchError(error?.code ? String(error.code) : "TECHNICAL_INSTABILITY");
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -457,18 +458,6 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
     return () => controller.abort();
   // eslint-disable-next-line react-hooks/exhaustive-deps -- recarrega só quando os filtros/página mudam
   }, [currentFlow.product_id, currentSort, pageNumber, sessionToken, flowKey, selectedCategory, selectedPropertyCategory, selectedState, vehicleCounts]);
-
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    if (fetchError) {
-      if (countdown > 0) {
-        timer = setTimeout(() => setCountdown((c) => c - 1), 1000);
-      } else {
-        navigate({ to: dynamicReturnUri as never });
-      }
-    }
-    return () => clearTimeout(timer);
-  }, [fetchError, countdown, dynamicReturnUri, navigate]);
 
   useEffect(() => {
     if (!isMobile) return;
@@ -568,27 +557,12 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   // RENDERIZAÇÃO: Estado Crítico (Catastrófico)
   // =========================================================================
   if (fetchError) {
-    // 🌙 [DARK MODE FIX]: antes essa tela era sempre bg-white/text-neutral-900
-    // fixos, mesmo com `nightMode` já disponível no componente (usado no toggle
-    // do header). Segue o mesmo padrão do resto do app: fundo casando com a
-    // imagem (branco/error.webp vs preto/error-dark.webp).
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-white dark:bg-black p-6 text-center text-neutral-900 dark:text-neutral-100 rounded-none">
-        <img
-          src={nightMode ? "/assets/error/error-dark-320.webp" : "/assets/error/error-320.webp"}
-          alt="Erro"
-          className="w-34 h-34 object-contain mb-6 saturate-[10%]"
-        />
-        <p className="text-neutral-900 dark:text-neutral-100 font-semibold text-lg mb-2">Ops! Falha ao carregar ofertas.</p>
-        <p className="text-neutral-500 dark:text-neutral-400 font-normal text-sm mb-4">Redirecionando em {countdown}s...</p>
-        <Button
-          variant="outline"
-          onClick={() => navigate({ to: dynamicReturnUri as never })}
-          className="border-neutral-200 dark:border-neutral-700 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-none"
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" /> Retornar agora
-        </Button>
-      </div>
+      <ErrorCountdown
+        message="Não foi possível carregar as ofertas."
+        detail={fetchError}
+        fallbackUrl={appPath(dynamicReturnUri)}
+      />
     );
   }
 

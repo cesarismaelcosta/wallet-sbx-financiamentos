@@ -15,6 +15,7 @@
  * 3. {Image Filtering}: Tratamento de imagem de erro em escala de cinza limpa.
  *
  * Histórico:
+ * - 28/12/2026: a tela é a padrão de erro (`ErrorCountdown`), agora também no tema escuro. Textos e retorno não mudam.
  * - 25/12/2026: expressão de barra invertida e controle reescrita com o mesmo resultado; comentário na tela e nos
  *   parâmetros (v120). Nada muda na tela.
  * - 25/12/2026: bloco de segurança de volta para cima de sanitizeReturnUri, com a regra atual (v110). Nada muda na tela.
@@ -24,8 +25,7 @@
  */
 
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ErrorCountdown } from "@/features/financial-hub/components/shared/ErrorCountdown";
 import { isAllowedUrl, isProductionHost } from "../../supabase/functions/_shared/allowed-domains";
 
 /** Parâmetros que chegam na URL. A tela usa só `code` e `return_uri`. */
@@ -106,7 +106,6 @@ export const Route = createFileRoute("/financialGatewayGate")({
   /** Tela de erro: mensagem pelo código, contagem de 5 segundos e volta ao endereço de retorno (sem ele, a home). */
   component: function FinancialGatewayErrorScreen() {
     const { code, return_uri } = Route.useSearch();
-    const [countdown, setCountdown] = useState(5);
 
     // return_uri já chega sanitizado (relativo ou undefined) via sanitizeReturnUri em validateSearch.
     const targetReturnUrl = return_uri && return_uri !== "/" ? return_uri : "/";
@@ -114,22 +113,9 @@ export const Route = createFileRoute("/financialGatewayGate")({
     // [ALERTAS]: o alerta do erro sai no servidor, pelo próprio financial-gateway-gate
     // (sendSystemAlert). Esta tela não envia: sem sessão ainda, a chamada voltava 401.
 
-    // =====================================================================
-    // [CONTROLE DE FLUXO]: Temporizador regressivo para redirecionamento automático
-    // =====================================================================
     // [SESSION_EXPIRED]: token da Superbid expirado segue o mesmo fluxo dos
     // demais erros -- tela de erro + contagem + retorno para a página que
     // chamou (return_uri). Quem renova o token é a Superbid, não o nosso login.
-    useEffect(() => {
-      if (countdown > 0) {
-        const timer = setTimeout(() => setCountdown((prev) => prev - 1), 1000);
-        return () => clearTimeout(timer);
-      }
-
-      if (countdown === 0) {
-        window.location.replace(targetReturnUrl);
-      }
-    }, [countdown, targetReturnUrl]);
 
     // =====================================================================
     // [TRATAMENTO DE MENSAGEM]: [F17] mensagem amigável derivada do CÓDIGO.
@@ -141,27 +127,6 @@ export const Route = createFileRoute("/financialGatewayGate")({
     // =====================================================================
     // [RENDERIZAÇÃO DE INTERFACE]: UI Padrão de Falha e Recuperação (Neutral Purity)
     // =====================================================================
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-white font-['Plus_Jakarta_Sans'] p-4">
-        {/* Imagem de erro tratada em escala de cinza */}
-        <img 
-          src="/assets/error/error-320.webp" 
-          alt="Erro" 
-          className="w-34 h-34 object-contain relative saturate-[10%]" 
-        />
-        
-        <p className="text-neutral-900 font-bold text-lg mb-2 tracking-tight">Ops! Algo deu errado.</p>
-        <p className="text-neutral-600 font-medium text-sm text-center max-w-md px-4 leading-relaxed">{cleanMessage}</p>
-        <p className="text-neutral-400 font-medium text-xs mt-4 mb-6">Retornando em {countdown}s...</p>
-
-        <button
-          onClick={() => window.location.replace(targetReturnUrl)}
-          className="flex items-center text-neutral-900 font-bold text-sm hover:text-neutral-600 transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Retornar agora
-        </button>
-      </div>
-    );
+    return <ErrorCountdown message={cleanMessage} fallbackUrl={targetReturnUrl} replace />;
   },
 });

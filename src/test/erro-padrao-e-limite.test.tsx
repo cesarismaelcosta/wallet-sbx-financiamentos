@@ -7,6 +7,7 @@
  * limite por IP respondendo como indisponibilidade, sem dizer que é limite, em `_shared/server.ts`.
  *
  * Histórico:
+ * - 28/12/2026: `ErrorCountdown` importado do arquivo próprio: o teste roda sem `.env`.
  * - 27/12/2026: criação.
  */
 import { readFileSync } from "node:fs";
@@ -16,7 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/design-system/sbx-design-system-9f1c03/components/ThemeProvider", () => ({ useTheme: () => ({ resolvedTheme: "light" }) }));
 
-import { ErrorCountdown } from "@/features/financial-hub/components/layout/FinancialHubLayout";
+import { ErrorCountdown } from "@/features/financial-hub/components/shared/ErrorCountdown";
 
 /** Código do arquivo, sem os comentários. */
 const source = (path: string) =>
@@ -81,6 +82,7 @@ describe("limite de uso por IP (_shared/server.ts)", () => {
     for (const file of [
       "../routes/produtos.simulacoes.lazy.tsx",
       "../features/financial-hub/components/layout/FinancialHubLayout.tsx",
+      "../features/financial-hub/components/shared/ErrorCountdown.tsx",
       "../features/financial-hub/components/shared/flowcredi/DetailSheet.tsx",
     ]) {
       expect(source(file)).not.toMatch(/Muitas requisi|RATE_LIMITED/);

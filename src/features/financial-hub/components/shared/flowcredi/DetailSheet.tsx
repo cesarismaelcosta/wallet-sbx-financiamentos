@@ -11,6 +11,7 @@
  * mostra o resumo, sem chamar o gateway.
  *
  * Histórico:
+ * - 28/12/2026: erro do navegador ao buscar as parcelas não mostra mais o texto técnico.
  * - 27/12/2026: a faixa das condições (`DragStrip`) foi para `simulations/OptionCarousel.tsx`; a condição aberta fica à vista.
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros.
  * - 27/12/2026: `savedOnly` e taxa de imóveis com o índice do pós-fixado (+ IPCA, + TR…).
@@ -26,6 +27,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
+import type { JourneyError } from "@/features/financial-hub/components/shared/error-view";
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 import { DragStrip } from "@/features/financial-hub/components/shared/simulations/OptionCarousel";
@@ -158,7 +160,11 @@ export function DetailSheet({
         if (res?.success && sch?.length) setSchedules((prev) => ({ ...prev, [keyOf(o)]: sch }));
         else setError(res?.mensagem || "Não foi possível carregar as parcelas desta condição.");
       })
-      .catch((err: unknown) => setError((err as { message?: string } | null)?.message || "Não foi possível carregar as parcelas desta condição."))
+      .catch((caught: unknown) => {
+        const err = caught as JourneyError | null;
+        // Sem código é erro do navegador (texto técnico): mostra o padrão
+        setError((err?.code && err.message) || "Não foi possível carregar as parcelas desta condição.");
+      })
       .finally(() => setLoading(false));
   };
 

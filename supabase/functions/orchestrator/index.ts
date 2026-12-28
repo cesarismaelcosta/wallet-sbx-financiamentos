@@ -28,6 +28,8 @@
  *    em comunicações Server-to-Server seguras.
  *
  * Histórico:
+ * - 28/12/2026: erro técnico responde como indisponibilidade, com o original só no log; erro já tratado mantém o código;
+ *   mensagens ao cliente com acento.
  * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v112). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -45,7 +47,8 @@ import { validateOfferAccess } from "../_shared/gateKeeper.ts";
 import { hydrateVisitContext, pickThin } from "../_shared/hydrate-data.ts";
 import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { persistVisitData, syncHydratedOffer } from "./persist-data.ts";
-import { debugLog } from "../_shared/logger.ts";
+import { UNAVAILABLE_MESSAGE } from "../_shared/customer-error.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
 
 // ✨ [INJEÇÃO ZERO-TRUST]: Ferramentas do Cartório Criptográfico S2S
@@ -108,27 +111,30 @@ function validateThinPayload(payload: ThinPayload, isS2S: boolean = false): { ac
 type UiError = Error & { errorCode?: string; fallback_url?: string };
 
 function toUiError(err: unknown, fallbacks: { origin: string; auth: string }, method: string): UiError {
-  let message = "Ocorreu um erro ao processar sua requisicao.";
+  let message = "Ocorreu um erro ao processar sua requisição.";
   let code = "UNKNOWN_ERROR";
   
   // O padrão é ejetar pro "/" no GET (evita loop) e manter na origem no POST
   let fallback_url = method === "GET" ? "/" : fallbacks.origin;
 
+  // Já tratado antes (ex.: a validação da oferta no POST): mantém o código e a mensagem
+  if ((err as UiError | null | undefined)?.errorCode) return err as UiError;
+
   const raw = String((err as Error | null | undefined)?.message || "");
 
   // OFFER_NOT_AVAILABLE (lote vendido ou fora da API, `gateKeeper`/hidratação): mesma mensagem
   if (raw.includes("OFFER_NOT_FOUND") || raw.includes("OFFER_NOT_AVAILABLE")) {
-    message = "Esta oferta nao esta mais disponivel ou nao foi encontrada.";
+    message = "Esta oferta não está mais disponível ou não foi encontrada.";
     code = raw.includes("OFFER_NOT_AVAILABLE") ? "OFFER_NOT_AVAILABLE" : "OFFER_NOT_FOUND";
     // Usa o fallback padrão definido acima (GET = "/", POST = origin)
     
   } else if (raw.includes("INVALID_RELATIONSHIP")) {
-    message = "Voce nao tem permissao para acessar esta oferta ou visita.";
+    message = "Você não tem permissão para acessar esta oferta ou visita.";
     code = "INVALID_RELATIONSHIP";
     // Usa o fallback padrão definido acima (GET = "/", POST = origin)
     
   } else if (raw.includes("SESSION_EXPIRED")) {
-    message = "Sua sessao expirou. Por favor, faca login novamente.";
+    message = "Sua sessão expirou. Por favor, faça login novamente.";
     code = "SESSION_EXPIRED";
     // SOBRESCREVE a regra de ouro: Sempre joga pro Login, independente se for GET ou POST
     fallback_url = fallbacks.auth; 
@@ -140,17 +146,23 @@ function toUiError(err: unknown, fallbacks: { origin: string; auth: string }, me
     fallback_url = fallbacks.auth;
     
   } else if (raw.includes("UPSTREAM_CONNECTION_ERROR")) {
-    message = "Estamos com instabilidade no servico de ofertas. Tente novamente em instantes.";
+    message = "Estamos com instabilidade no serviço de ofertas. Tente novamente em instantes.";
     code = "UPSTREAM_CONNECTION_ERROR";
     // Usa o fallback padrão
     
   } else if (raw.includes("FORBIDDEN") || raw.includes("INVALID_PAYLOAD")) {
-    message = "Inconsistencia nos dados de seguranca (Bloqueio).";
+    message = "Inconsistência nos dados de segurança (Bloqueio).";
     code = "FORBIDDEN";
     // Usa o fallback padrão (ejetando pra raiz no GET por segurança)
     
-  } else if (raw) {
-    message = raw;
+  } else if (raw.includes("Visita nao encontrada")) {
+    message = "Visita não encontrada ou expirada.";
+    code = "VISIT_NOT_FOUND";
+
+  } else {
+    // Erro técnico (banco, configuração): o texto original fica só no log
+    message = UNAVAILABLE_MESSAGE;
+    logError("orchestrator", err);
   }
 
   const uiError: UiError = new Error(message);

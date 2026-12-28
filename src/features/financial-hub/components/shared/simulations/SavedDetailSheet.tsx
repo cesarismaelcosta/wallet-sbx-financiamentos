@@ -9,12 +9,14 @@
  * aberto na opção marcada no card.
  *
  * Histórico:
+ * - 28/12/2026: aviso de erro no padrão do painel da oferta (ícone e texto neutro), sem texto vermelho.
  * - 27/12/2026: opções do painel na mesma ordem das caixas do card.
  * - 27/12/2026: Home e Car Equity abrem na opção marcada no card.
  * - 27/12/2026: "Ver detalhes" carregando com a linha azul girando em volta (mesmo efeito do DetailSheet).
  * - 27/12/2026: criação. Antes o "Ver detalhes" refazia a simulação no parceiro.
  */
 
+import { TriangleAlert } from "lucide-react";
 import { DetailSheet } from "@/features/financial-hub/components/shared/flowcredi/DetailSheet";
 import type { FlowProduct, FlowWizardData } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import type { CustomerSimulation } from "@/features/financial-hub/simulations/simulation-rules";
@@ -83,7 +85,11 @@ export function SavedDetailLink({ detail }: { detail: SavedDetailState }) {
         )}
         <span className="relative">{detail.loading ? "Carregando…" : "Ver detalhes →"}</span>
       </button>
-      {detail.error && <p className="mt-1 text-[11px] text-red-700 dark:text-red-300">{detail.error}</p>}
+      {detail.error && (
+        <p role="alert" className="mt-1 flex items-center gap-1.5 text-[12px] text-neutral-600 dark:text-neutral-300">
+          <TriangleAlert size={14} strokeWidth={1.5} className="shrink-0" /> {detail.error}
+        </p>
+      )}
     </div>
   );
 }

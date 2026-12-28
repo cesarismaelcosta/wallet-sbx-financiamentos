@@ -19,6 +19,7 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 28/12/2026: na falha do parceiro, o texto técnico fica só no banco; ao navegador vai a indisponibilidade.
  * - 27/12/2026: a resposta do parceiro gravada em cada condição (`partner_response`) não vai ao navegador.
  * - 25/12/2026: lint sem erro: chaves nos `case` do Cartão e da Fandi (v124). Nada muda no funcionamento.
  * - 25/12/2026: `processSimulationFandi` não recebe mais o cliente do banco (os alertas saíram de lá).
@@ -30,6 +31,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { insertSimulationData, updateSimulationData } from "./persist-data.ts";
 import { sql } from '../_shared/db.ts';
 import { validateSimulationIntegrity } from "../_shared/gateKeeper.ts"
+import { UNAVAILABLE_MESSAGE } from "../_shared/customer-error.ts";
 import { debugLog } from "../_shared/logger.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
 
@@ -305,7 +307,7 @@ export async function processSimulation(
           7: processFlowcrediAutoEquity,
         };
         const processFlow = FLOW_BY_PRODUCT[Number(payload.product_id)];
-        if (!processFlow) throw new Error("Produto temporariamente indisponível.");
+        if (!processFlow) throw new Error("BUSINESS_ERROR: Produto temporariamente indisponível.");
         const isNewSimulation = !payload.simulation_id;
         if (isNewSimulation) payload.simulation_id = crypto.randomUUID();
         let flow: Awaited<ReturnType<typeof processFlowcrediMortgage>>;
@@ -353,7 +355,7 @@ export async function processSimulation(
     // -----------------------------------------------------------------------
     default:
       throw new Error(
-        `BUSINESS_ERROR: Parceiro (ID: ${payload.partner_id}) não configurado no Motor. ` +
+        `PARTNER_NOT_CONFIGURED: Parceiro (ID: ${payload.partner_id}) não configurado no Motor. ` +
         `Config resolvida via ${payload.config_matched_by ?? "nenhum eixo"}.`
       );
   }
@@ -366,7 +368,10 @@ export async function processSimulation(
   const finalConsult = gatewayResult?.consults?.find(c => c.is_selected === true) || gatewayResult?.consults?.[0];
 
   // A resposta inteira do parceiro (`partner_response`) fica só no banco
-  const consults = (gatewayResult?.consults || []).map(({ partner_response: _response, ...consult }) => consult);
+  // e, na falha, o texto técnico dela também (HTTP, nome do parceiro): ao navegador vai a indisponibilidade
+  const consults = (gatewayResult?.consults || []).map(({ partner_response: _response, ...consult }) =>
+    consult.status_id === STATUS.FALHA ? { ...consult, message: UNAVAILABLE_MESSAGE } : consult,
+  );
 
   const payloadFinal = {
     success: gatewayResult?.success || false,
