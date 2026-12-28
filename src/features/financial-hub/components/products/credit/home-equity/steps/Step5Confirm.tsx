@@ -6,6 +6,7 @@
  * o e-mail do cadastro e ações (Voltar ao início + WhatsApp, quando configurado).
  *
  * Histórico:
+ * - 28/12/2026: WhatsApp só com o protocolo do envio, que vai na mensagem com o produto (v165).
  * - 27/12/2026: mensagem do WhatsApp só com o nome do cliente e sem o CPF (`whatsapp-message.ts`) (v150).
  *
  * @author César Ismael Pereira da Costa
@@ -26,6 +27,7 @@ export function Step5Confirm() {
   const { resolvedTheme } = useTheme();
   const nightMode = resolvedTheme === "dark";
   const data = state.data ?? {};
+  const whatsappMessage = flowWhatsappMessage("home_equity", data);
   const saved: Partial<FlowInputs> = data.flowInputs ?? {};
   const propertyValue = Number(saved.property_value ?? 0);
   const balance = saved.property_paid ? 0 : Number(saved.outstanding_balance ?? 0);
@@ -77,14 +79,16 @@ export function Step5Confirm() {
           </Button>
 
           <div className="w-full sm:w-auto flex-1 flex justify-end">
-            <ButtonWhatsApp
-              productName="Home Equity"
-              message={flowWhatsappMessage("home_equity", data)}
-              variant="button"
-              config={data.integration_details}
-              data={data}
-              className="border-[#2246A7] text-[#2246A7] hover:bg-[#2246A7] hover:text-white"
-            />
+            {whatsappMessage && (
+              <ButtonWhatsApp
+                productName="Home Equity"
+                message={whatsappMessage}
+                variant="button"
+                config={data.integration_details}
+                data={data}
+                className="border-[#2246A7] text-[#2246A7] hover:bg-[#2246A7] hover:text-white"
+              />
+            )}
           </div>
         </div>
       </div>

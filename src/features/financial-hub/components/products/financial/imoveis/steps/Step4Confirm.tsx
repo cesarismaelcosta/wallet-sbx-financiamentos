@@ -7,6 +7,7 @@
  * como no Step2Confirm de Veículos. Ações: Voltar + WhatsApp (quando configurado).
  *
  * Histórico:
+ * - 28/12/2026: WhatsApp só com o protocolo do envio, que vai na mensagem com o produto (v165).
  * - 27/12/2026: mensagem do WhatsApp com a entrada e o valor financiado devolvidos pela FlowCredi e sem o CPF (`whatsapp-message.ts`) (v150).
  *
  * @author César Ismael Pereira da Costa
@@ -40,6 +41,7 @@ export function Step4Confirm() {
   const { resolvedTheme } = useTheme();
   const nightMode = resolvedTheme === "dark";
   const data = state.data ?? {};
+  const whatsappMessage = flowWhatsappMessage("mortgage", data);
   const offer = data.offer;
   const offerDescText = offer?.offer_description ? offer.offer_description.replace(/[.,]+$/, "") : "";
   const loteSubIndex = offer?.lote_index || offer?.lote_numero || offer?.lot_number || "1";
@@ -107,14 +109,16 @@ export function Step4Confirm() {
           </Button>
 
           <div className="w-full sm:w-auto flex-1 flex justify-end">
-            <ButtonWhatsApp
-              productName="Financiamento Imobiliário"
-              message={flowWhatsappMessage("mortgage", data)}
-              variant="button"
-              config={data.integration_details}
-              data={data}
-              className="border-[#2246A7] text-[#2246A7] hover:bg-[#2246A7] hover:text-white"
-            />
+            {whatsappMessage && (
+              <ButtonWhatsApp
+                productName="Financiamento Imobiliário"
+                message={whatsappMessage}
+                variant="button"
+                config={data.integration_details}
+                data={data}
+                className="border-[#2246A7] text-[#2246A7] hover:bg-[#2246A7] hover:text-white"
+              />
+            )}
           </div>
         </div>
       </div>

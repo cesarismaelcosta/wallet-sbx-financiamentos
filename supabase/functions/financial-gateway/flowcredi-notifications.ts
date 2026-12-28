@@ -1,15 +1,17 @@
 /**
- * @fileoverview E-mails das simulações da FlowCredi (um módulo por parceiro, como fandi-notifications.ts).
+ * @fileoverview E-mails das solicitações enviadas à FlowCredi (um módulo por parceiro, como fandi-notifications.ts).
  * @path supabase/functions/financial-gateway/flowcredi-notifications.ts
  *
  * Produtos: "mortgage" (Financiamento Imobiliário), "home_equity" (Crédito com garantia de imóvel) e
  * "auto_equity" (Crédito com garantia de veículo, desde 21/12/2026: mesmo layout do home equity).
- * Enviados a cada simulação com condições. Mostram os mesmos cards do site (um por banco: logo,
+ * Um e-mail só, no "Enviar solicitação" (`flowcredi-lead-email.ts`): quem só simulou não recebe e-mail. Traz o protocolo, os
+ * valores enviados e, quando houve simulação, os mesmos cards do site (um por banco: logo,
  * tabela e taxa, 1ª e última parcela). Imóveis traz o botão "Consultar oferta" (oferta da Superbid);
  * home equity não tem oferta. Logos via CID (anexos do bucket `logos`).
- * Os três mostram "Ver minhas simulações" e, com WhatsApp na rota, "Continuar pelo WhatsApp" (`flowcredi-whatsapp.ts`).
+ * Os três mostram "Ver minhas simulações" e, com WhatsApp na rota e protocolo, "Continuar pelo WhatsApp" (`flowcredi-whatsapp.ts`).
  *
  * Histórico:
+ * - 28/12/2026: sai só no envio da solicitação, com o protocolo; antes saía a cada simulação (v165).
  * - 28/12/2026: botão "Ver minhas simulações" nos três (v161).
  * - 27/12/2026: botão "Continuar pelo WhatsApp" quando a rota tem o contato, como no e-mail da Fandi (v150).
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros (sem o CET, continua a taxa).
@@ -44,16 +46,16 @@ function storagePathOf(url?: string | null): string | null {
 export type FlowEmailProduct = "mortgage" | "home_equity" | "auto_equity";
 
 /**
- * Monta o e-mail da simulação (HTML e logos anexadas) de um dos três produtos.
- * @param consults condições exibidas (uma por banco, `is_selected`)
+ * Monta o e-mail da solicitação enviada (HTML e logos anexadas) de um dos três produtos.
+ * @param consults condições exibidas na simulação (uma por banco, `is_selected`); vazio = sem os cards
  * @param payload payload hidratado (entity, offer, event, page_configs)
- * @param values valores da simulação (imóvel, financiado, prazo)
+ * @param values o que foi enviado (protocolo, valor do bem, financiado, prazo)
  */
 export function generateUserEmailNotificationHtml(
   product: FlowEmailProduct,
   consults: Consultation[],
   payload: SimulationPayload,
-  values: { valorImovel: number; valorFinanciado: number; prazo: number; imovelTexto?: string },
+  values: { valorImovel: number; valorFinanciado: number; prazo: number; protocolo?: string | null; imovelTexto?: string },
 ): EmailTemplateResult {
   const isMortgage = product === "mortgage";
   const isAuto = product === "auto_equity";
@@ -150,7 +152,7 @@ export function generateUserEmailNotificationHtml(
 
   const tabelas = [...new Set(items.map((x) => x.d.tabela))].join(" e ");
 
-  const htmlBotoes = renderFlowButtons(product, payload, flowWhatsappMessage(product, consults, payload, values.valorFinanciado), fontStack);
+  const htmlBotoes = renderFlowButtons(product, payload, flowWhatsappMessage(product, consults, payload, values), fontStack);
 
   const partner = payload.page_configs?.offer_panel?.partner;
   const htmlParceria = partner?.name
@@ -199,18 +201,16 @@ export function generateUserEmailNotificationHtml(
         <img src="cid:logo-wallet" alt="Wallet SBX" width="640" height="76" style="display: block; border: 0; width: 100%; max-width: 640px; height: auto; font-family: Arial, Helvetica, sans-serif; font-size: 20px; font-weight: 700; line-height: 76px; color: #1d1d1b;" />
       </td></tr>
       <tr><td style="padding:36px 32px;">
-        <h3 style="font-size:16px; font-weight:700; color:${ink}; text-transform:uppercase; letter-spacing:-0.3px; margin:0 0 8px 0;">${isMortgage ? "Simulação de financiamento imobiliário" : `Simulação de crédito com garantia de ${bem}`}</h3>
+        <h3 style="font-size:16px; font-weight:700; color:${ink}; text-transform:uppercase; letter-spacing:-0.3px; margin:0 0 8px 0;">${isMortgage ? "Solicitação de financiamento imobiliário enviada" : `Solicitação de crédito com garantia de ${bem} enviada`}</h3>
         <p style="font-size:13px; line-height:1.6; margin:0 0 20px 0; color:${slate};">
           Olá <b style="color:${ink}; font-weight:600;">${nomeCliente}</b>,<br>
-          ${isMortgage
-            ? `Aqui estão as condições dos principais bancos para o imóvel que você simulou na Superbid.<br>
-          <span style="color:${ink}; font-weight:600;">Confira o imóvel e prepare seu lance.</span>`
-            : `Aqui estão as condições dos principais bancos para o crédito com garantia do seu ${bem}.<br>
-          <span style="color:${ink}; font-weight:600;">Vamos seguir com a análise de crédito?</span>`}
+          Sua solicitação foi enviada para a FlowCredi.<br>
+          <span style="color:${ink}; font-weight:600;">Um especialista vai falar com você pelo e-mail ou pelo celular.</span>
         </p>
 
         <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background:${surfaceAlt}; border:1px solid ${line}; margin-bottom:20px;">
           <tr><td style="padding:16px 20px;">
+            ${values.protocolo ? `<div style="font-size:13px; color:${slate}; margin-bottom:4px;"><b style="color:${ink}; font-weight:600;">Protocolo:</b> <span style="color:${ink}; word-break:break-all;">${esc(values.protocolo)}</span></div>` : ""}
             ${isMortgage && eventoTexto ? `<div style="font-size:13px; color:${slate}; margin-bottom:4px;"><b style="color:${ink}; font-weight:600;">Evento:</b> ${eventoTexto}</div>` : ""}
             ${isMortgage ? `<div style="font-size:13px; color:${slate}; margin-bottom:4px;"><b style="color:${ink}; font-weight:600;">Lote:</b> ${loteTexto}</div>` : ""}
             ${!isMortgage && values.imovelTexto ? `<div style="font-size:13px; color:${slate}; margin-bottom:4px;"><b style="color:${ink}; font-weight:600;">${isAuto ? "Veículo" : "Imóvel"}:</b> ${esc(values.imovelTexto)}</div>` : ""}
@@ -230,7 +230,9 @@ export function generateUserEmailNotificationHtml(
         ${htmlParceria}
 
         <p style="margin-top:24px; font-size:12px; color:${muted}; line-height:1.6; text-align:left;">
-          ${isAuto
+          ${items.length === 0
+            ? `* Valores informados na solicitação, sujeitos à análise de crédito e do ${bem}. O envio não é garantia de aprovação.`
+            : isAuto
             ? "* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do veículo. Não são garantia de aprovação. As taxas podem mudar na análise."
             : `* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do imóvel pelo banco. Não são garantia de aprovação. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos as condições de cada banco. As taxas podem mudar na análise do banco. ${isMortgage ? `${items.some((x) => x.d.cet) ? "O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. " : ""}ITBI, registro e avaliação do imóvel não estão incluídos.` : "No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."}`}
         </p>

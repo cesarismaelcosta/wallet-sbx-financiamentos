@@ -8,6 +8,7 @@
  * expirou, sem "Simular novamente". Botões lado a lado só em imóveis. O serviço é simulado, sem rede.
  *
  * Histórico:
+ * - 28/12/2026: em imóveis, o WhatsApp só depois do envio da solicitação (v165).
  * - 27/12/2026: cartão e WhatsApp no lote encerrado; botões lado a lado.
  * - 27/12/2026: lote encerrado, dentro e fora da validade.
  * - 27/12/2026: criação.
@@ -55,6 +56,8 @@ async function show(Card: (typeof CARDS)[number][2], product: number, lot: Custo
     root.render(<Card simulation={simulation(product, lot, overrides)} onSimulateAgain={vi.fn()} simulating={false} error={null} onOpenDetail={openDetail} now={NOW} />);
   });
 }
+/** Imóveis já enviado à FlowCredi: só assim há WhatsApp. Nos outros produtos não muda nada. */
+const sentTo = (product: number): Partial<CustomerSimulation> => (product === 1 ? { status_id: 11, status_name: "Enviado", protocol: "p-1" } : {});
 /** Botão com o valor atual. */
 const line = () => [...box.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Valor atual"));
 /** Texto da linha, com espaço comum no lugar do que o Intl usa no R$. */
@@ -108,7 +111,7 @@ describe("lote encerrado", () => {
   const body = () => (box.textContent ?? "").replace(/\u00a0/g, " ");
 
   it.each(CARDS.slice(0, 2))("%s: na validade mostra a parcela e o valor financiado, com o selo, o WhatsApp e sem simular de novo", async (_name, product, Card) => {
-    await show(Card, product, CLOSED, { whatsapp: "5500000000000" });
+    await show(Card, product, CLOSED, { whatsapp: "5500000000000", ...sentTo(product) });
     expect(body()).toContain("Encerrada");
     expect(body()).toContain("R$ 8.000,00");
     expect(body()).toContain("R$ 254.400,00");
@@ -120,7 +123,7 @@ describe("lote encerrado", () => {
   });
 
   it.each(CARDS.slice(0, 2))("%s: fora da validade não mostra o WhatsApp nem a coluna da direita, mesmo com contato", async (_name, product, Card) => {
-    await show(Card, product, CLOSED, { ...OLD, whatsapp: "5500000000000" });
+    await show(Card, product, CLOSED, { ...OLD, whatsapp: "5500000000000", ...sentTo(product) });
     expect(body()).toContain("Encerrada");
     expect(body()).not.toContain("WhatsApp");
     expect(box.querySelector("article")?.children).toHaveLength(2);
@@ -173,6 +176,7 @@ describe("lote encerrado", () => {
 
 describe("botões lado a lado", () => {
   const CONTACT = { whatsapp: "5500000000000" };
+  const SENT = { ...CONTACT, ...sentTo(1) };
   /** Linha dos botões e os textos que somem no card horizontal. */
   const actions = () => {
     const row = box.querySelector('a[href*="wa.me"]')?.parentElement;
@@ -180,12 +184,13 @@ describe("botões lado a lado", () => {
   };
 
   it("imóveis com os dois botões: em linha no horizontal, com \"Simular\" e \"WhatsApp\"", async () => {
-    await show(ImoveisSimulationCard, 1, offer(), CONTACT);
+    await show(ImoveisSimulationCard, 1, offer(), SENT);
     expect(actions()).toEqual({ inRow: true, hidden: [" novamente", "Continuar pelo "] });
   });
 
   it("imóveis encerrada, só com o WhatsApp: texto inteiro", async () => {
-    await show(ImoveisSimulationCard, 1, offer({ offer_available: false }), CONTACT);
+    await show(ImoveisSimulationCard, 1, offer({ offer_available: false }), SENT);
+    expect(box.textContent).toContain("Continuar pelo WhatsApp");
     expect(actions()).toEqual({ inRow: false, hidden: [] });
   });
 

@@ -20,6 +20,7 @@
  * `isExpired` e `isFeeTableOutdated` são as mesmas contas da RPC, para o aviso do card: mudou lá, muda aqui.
  *
  * Histórico:
+ * - 28/12/2026: `CustomerSimulation.protocol`, o número da solicitação enviada à FlowCredi (v165).
  * - 28/12/2026: rótulo do valor simulado por modalidade do lote (`simulatedValueLabel`).
  * - 28/12/2026: comentário da `SIMULATION_FLOWS`: os e-mails usam os mesmos nomes. Nada muda no funcionamento.
  * - 28/12/2026: seguro com uma aba por produto, como nos empréstimos (`isTabPerProduct`); `PartnerRedirect` é a consulta de seguro,
@@ -136,6 +137,8 @@ export interface CustomerSimulation {
   amortization_type: string | null;
   /** Contato de WhatsApp do parceiro gravado na simulação (integration_details): número ou URL pronta. */
   whatsapp: string | null;
+  /** Protocolo (`processoId`) da solicitação enviada à FlowCredi; nulo sem envio e nos outros parceiros. */
+  protocol?: string | null;
   /** Selo "Parceria com:" gravado na simulação (page_configs.offer_panel.partner). Cartão não tem (vem nulo). */
   partnership?: Partnership | null;
   /** Bancos da consulta (carrossel do financiamento): a condição exibida de cada banco na última simulação. */

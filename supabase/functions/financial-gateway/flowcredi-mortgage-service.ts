@@ -8,11 +8,11 @@
  *
  *  1. SIMULATE  (step EXECUTE_SIMULATION; tela 1, sem aceites): simulador multibanco
  *               (tipoCredito "Financiamento"); a Taxa Balcão de cada banco (sem Balcão → menor taxa) vem com as
- *               parcelas e `is_selected`. Persiste a simulação e envia o e-mail ao cliente.
+ *               parcelas e `is_selected`. Persiste a simulação, sem e-mail.
  *  2. DETAIL    (step EXECUTE_SIMULATION com `simulation_details.selected`): parcelas de outra
  *               condição do mesmo banco, escolhida na gaveta de detalhe. Somente leitura (NÃO grava).
  *  3. LEAD      (step SUBMIT_LEAD; tela de dados, com aceites): confere os aceites
- *               e cria o processo FINANCIAMENTO (POST /processos). Sem banco.
+ *               e cria o processo FINANCIAMENTO (POST /processos). Sem banco. O e-mail ao cliente sai aqui.
  *
  * --- ZERO-TRUST ---
  * Do front vêm apenas: valor a financiar, prazo, renda e os aceites. Valor do imóvel e UF vêm da
@@ -25,18 +25,18 @@
  * traz CEP). Banco escolhido não é enviado (a FlowCredi escolhe na análise).
  *
  * Histórico:
+ * - 28/12/2026: a simulação não envia mais e-mail; ele sai no envio da solicitação (`flowcredi-lead-email.ts`) (v165).
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
 
 import { SimulationResponse, SimulationPayload, SimulationFinancials, Entity, Offer } from "../_shared/types.ts";
 import { debugLog } from "../_shared/logger.ts";
 import {
-  FlowAction, FlowSimRequest, FlowRules, FlowNotification, FlowClient,
+  FlowAction, FlowSimRequest, FlowRules, FlowClient,
   businessError, num, optionalIncome, assertTermByAge, resolveFlowAction, birthDateOf, assertPF, assertRequiredConsents,
   flowEnv, flowPrincipal, flowRefId, consentFlags, compact,
   simulateConditions, detailCondition, sendLead, leadConsult, maskLead,
 } from "./flowcredi-service.ts";
-import { generateUserEmailNotificationHtml } from "./flowcredi-notifications.ts";
 
 const PRODUCT_LABEL = "O financiamento imobiliário";
 
@@ -174,26 +174,6 @@ export async function processFlowcrediMortgage(
       };
     }
 
-    // E-mail ao cliente a cada simulação com condições (mesmo padrão de veículos e cartão)
-    const notifications: FlowNotification[] = [];
-    const recipient = (payload.entity as Entity)?.email;
-    if (recipient) {
-      const email = generateUserEmailNotificationHtml("mortgage", consults.filter((c) => c.is_selected), payload, {
-        valorImovel: req.valorImovel,
-        valorFinanciado: req.valorFinanciado,
-        prazo: req.prazo,
-      });
-      notifications.push({
-        channel: "email",
-        template_slug: "flowcredi-mortgage-simulation-result",
-        recipient_type: "ENTITY",
-        recipient,
-        subject: "Sua simulação de financiamento imobiliário na Superbid",
-        email_body: email.html,
-        attachments: email.attachments,
-      });
-    }
-
     return {
       action,
       persist: true,
@@ -201,7 +181,7 @@ export async function processFlowcrediMortgage(
         success: true,
         message: `${count} condição(ões) encontrada(s).`,
         consults,
-        raw: { action, request: { ...req, dataNascimento: "***" }, count, notifications },
+        raw: { action, request: { ...req, dataNascimento: "***" }, count },
       },
     };
   }

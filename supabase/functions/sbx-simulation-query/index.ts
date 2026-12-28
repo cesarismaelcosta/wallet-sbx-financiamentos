@@ -179,6 +179,9 @@
  *              'amortization_type', s.amortization_type,
  *              'whatsapp', coalesce(nullif(s.raw_payload->'integration_details'->>'urlWhatsApp', ''),
  *                                   nullif(s.raw_payload->'integration_details'->>'whatsapp_number', '')),
+ *              -- Protocolo da FlowCredi (processoId), só do que foi enviado: vai na mensagem do WhatsApp. Outro parceiro: nulo
+ *              'protocol', case when s.product_id in (1, 6, 7) and coalesce(s.status_id, 0) not in (0, 8, 9, 10)
+ *                then nullif(s.external_operation_id, '') end,
  *              'partnership', case when i.partner_name is not null
  *                then jsonb_build_object('label', i.partner_label, 'name', i.partner_name) end,
  *              'has_detail', coalesce(jsonb_array_length(cond.banks), 0) > 0,
@@ -411,6 +414,8 @@
  * grant execute on function public.get_customer_simulations(text, integer[], text, integer, integer) to db_edge_worker;
  *
  * Histórico:
+ * - 28/12/2026: `get_customer_simulations` devolve o protocolo da solicitação enviada à FlowCredi (`protocol`); esta função só
+ *   repassa (v165).
  * - 28/12/2026: `get_customer_simulations` devolve cada consulta de seguro (antes, só a ida ao site do parceiro), com o WhatsApp e o
  *   selo gravados nela, e deixa de fora a expirada; esta função só repassa.
  * - 28/12/2026: `get_customer_simulations`: o selo do alto olha só a aba pedida, e não todas as abas dos produtos.

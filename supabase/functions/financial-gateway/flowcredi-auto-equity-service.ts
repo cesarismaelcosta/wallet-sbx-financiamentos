@@ -7,9 +7,10 @@
  * ofertas ligada (rules.show_offers_step = true); desligada (padrão), só o LEAD:
  *
  *  1. SIMULATE  (EXECUTE_SIMULATION): simulador com tipoCredito "CGA" (valorImovel = valor do veículo,
- *               como no exemplo da doc); todas as condições exibidas, com as parcelas. Persiste e envia e-mail.
+ *               como no exemplo da doc); todas as condições exibidas, com as parcelas. Persiste, sem e-mail.
  *  2. DETAIL    (EXECUTE_SIMULATION com `simulation_details.selected`): parcelas de outra condição (só leitura).
  *  3. LEAD      (SUBMIT_LEAD): valida as entradas, confere os aceites e cria o processo CGA (POST /processos).
+ *               O e-mail ao cliente sai aqui.
  *
  * --- ENTRADAS (simulation_details, digitadas pelo cliente; como no site da FlowCredi + mínimo do PDF) ---
  * vehicle_plate, vehicle_state (UF), vehicle_year (fabricação), vehicle_value, vehicle_owner (bool),
@@ -34,18 +35,18 @@
  * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
  *
  * Histórico:
+ * - 28/12/2026: a simulação não envia mais e-mail; ele sai no envio da solicitação (`flowcredi-lead-email.ts`) (v165).
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
 
 import { SimulationResponse, SimulationPayload, SimulationFinancials, Entity } from "../_shared/types.ts";
 import { debugLog } from "../_shared/logger.ts";
 import {
-  FlowAction, FlowSimRequest, FlowRules, FlowClient, FlowNotification,
+  FlowAction, FlowSimRequest, FlowRules, FlowClient,
   businessError, num, optionalIncome, assertTermByAge, resolveFlowAction, birthDateOf, assertPF, assertRequiredConsents,
   flowEnv, flowPrincipal, flowRefId, consentFlags, entityAddress, fmtCep, compact,
   simulateConditions, detailCondition, sendLead, leadConsult, maskLead,
 } from "./flowcredi-service.ts";
-import { generateUserEmailNotificationHtml } from "./flowcredi-notifications.ts";
 
 const PRODUCT_LABEL = "O crédito com garantia de veículo";
 
@@ -220,25 +221,6 @@ export async function processFlowcrediAutoEquity(
       };
     }
 
-    const notifications: FlowNotification[] = [];
-    const recipient = (payload.entity as Entity)?.email;
-    if (recipient) {
-      const email = generateUserEmailNotificationHtml("auto_equity", consults.filter((c) => c.is_selected), payload, {
-        valorImovel: req.valorImovel,
-        valorFinanciado: req.valorFinanciado,
-        prazo: req.prazo,
-        imovelTexto: `${inp.placa} · ${inp.anoVeiculo} · ${inp.uf}`,
-      });
-      notifications.push({
-        channel: "email",
-        template_slug: "flowcredi-auto-equity-simulation-result",
-        recipient_type: "ENTITY",
-        recipient,
-        subject: "Sua simulação de crédito com garantia de veículo",
-        email_body: email.html,
-        attachments: email.attachments,
-      });
-    }
     return {
       action,
       persist: true,
@@ -246,7 +228,7 @@ export async function processFlowcrediAutoEquity(
         success: true,
         message: `${count} condição(ões) encontrada(s).`,
         consults,
-        raw: { action, request: { ...req, dataNascimento: "***" }, count, notifications },
+        raw: { action, request: { ...req, dataNascimento: "***" }, count },
       },
     };
   }

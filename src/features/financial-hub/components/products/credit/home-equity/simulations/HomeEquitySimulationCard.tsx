@@ -9,6 +9,7 @@
  * depois, os logos dos bancos que aprovaram ou dos que negaram (`AnsweredBanks`).
  *
  * Histórico:
+ * - 28/12/2026: repassa o nome do cliente (`customerName`), para a mensagem do WhatsApp (v165).
  * - 28/12/2026: repassa o selo de parceria (`partnership`) ao card de empréstimo.
  * - 27/12/2026: comentário do card com as opções em carrossel e os logos dos bancos. O código deste arquivo não mudou.
  * - 27/12/2026: card vertical com a faixa azul e o valor solicitado (`CreditSimulationCard`); dados do imóvel; "Simular
@@ -24,13 +25,14 @@ import { CreditSimulationCard } from "@/features/financial-hub/components/shared
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 
 /** Card de uma simulação de crédito com garantia de imóvel. */
-export function HomeEquitySimulationCard({ simulation, onSimulateAgain, simulating, error, partnership }: ProductSimulationCardProps) {
+export function HomeEquitySimulationCard({ simulation, onSimulateAgain, simulating, error, partnership, customerName }: ProductSimulationCardProps) {
   const credit = simulation.credit;
   const place = [credit?.property_city, credit?.property_state].filter(Boolean).join("/");
   return (
     <CreditSimulationCard
       simulation={simulation}
       partnership={partnership}
+      customerName={customerName}
       product="home_equity"
       title={simulation.product_name || "crédito com garantia de imóvel"}
       icon={House}

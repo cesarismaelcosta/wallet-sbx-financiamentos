@@ -8,6 +8,7 @@
  * simulado, sem rede; quem deixa de fora o empréstimo expirado e mascara a placa é a RPC, que não é testada aqui.
  *
  * Histórico:
+ * - 28/12/2026: WhatsApp só depois do envio, com o produto e o protocolo (v165).
  * - 27/12/2026: opções em carrossel e logos dos bancos que responderam.
  * - 27/12/2026: criação, com o card vertical.
  */
@@ -64,7 +65,7 @@ const again = vi.fn();
 /** Desenha o card do produto da simulação. */
 async function show(item: CustomerSimulation) {
   const Card = item.product_id === 7 ? AutoEquitySimulationCard : HomeEquitySimulationCard;
-  await act(async () => { root.render(<Card simulation={item} onSimulateAgain={again} simulating={false} error={null} />); });
+  await act(async () => { root.render(<Card simulation={item} onSimulateAgain={again} simulating={false} error={null} customerName="Cliente Teste" />); });
 }
 /** Linhas do card: rótulo e valor (espaço comum no lugar do que o Intl usa no R$). */
 const rows = () => Object.fromEntries([...box.querySelectorAll("dl > div")].map((e) => [e.children[0].textContent, e.children[1].textContent?.replace(/\u00a0/g, " ")]));
@@ -72,6 +73,11 @@ const rows = () => Object.fromEntries([...box.querySelectorAll("dl > div")].map(
 const text = () => (box.textContent ?? "").replace(/\u00a0/g, " ");
 /** Opção marcada no carrossel. */
 const marked = () => box.querySelector('[data-option][aria-pressed="true"]')?.getAttribute("aria-label");
+/** Mensagem do botão do WhatsApp, com espaço comum; sem botão → `null`. */
+const whatsapp = () => {
+  const href = box.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]')?.href;
+  return href ? (new URL(href).searchParams.get("text") ?? "").replace(/\u00a0/g, " ") : null;
+};
 /** Bancos que aparecem com o logo. */
 const logos = () => [...box.querySelectorAll("figure")].map((e) => `${e.textContent}${e.querySelector("img")?.className.includes("grayscale") ? " (cinza)" : ""}`);
 /** Botão com o texto. */
@@ -200,5 +206,33 @@ describe("card de empréstimo: ações", () => {
     await show(simulation({}));
     await act(async () => { button("Simular novamente")?.click(); });
     expect(again).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("card de empréstimo: WhatsApp", () => {
+  const contact = "https://wa.me/550000000000";
+
+  it.each([[6, "Home Equity", "600.000,00", HOUSE], [7, "Car Equity", "50.000,00", VEHICLE]] as const)("produto %i: enviada, leva o produto, o protocolo, o valor pedido e o nome", async (product_id, name, value, credit) => {
+    await show(simulation({ product_id, status_id: 11, whatsapp: contact, protocol: "p-1", credit }));
+    expect(whatsapp()).toBe(`Olá! Enviei uma solicitação de ${name} pela Superbid. Protocolo: p-1. Crédito de R$ ${value} em 120 meses. Gostaria de acompanhar o andamento. Pode me ajudar? (Cliente Teste)`);
+  });
+
+  it("só simulou, não enviou ou ficou sem protocolo: sem WhatsApp, mesmo com o contato gravado", async () => {
+    for (const status_id of [null, 0, 8, 9, 10]) {
+      await show(simulation({ status_id, whatsapp: contact, protocol: "p-1" }));
+      expect(whatsapp()).toBeNull();
+    }
+    await show(simulation({ status_id: 11, whatsapp: contact, protocol: null }));
+    expect(whatsapp()).toBeNull();
+    expect(button("Simular novamente")).toBeDefined();
+  });
+
+  it("depois da resposta dos bancos continua; sem contato na rota, não aparece", async () => {
+    for (const status_id of [1, 2, 3, 12]) {
+      await show(simulation({ status_id, whatsapp: contact, protocol: "p-1" }));
+      expect(whatsapp()).toContain("Protocolo: p-1.");
+    }
+    await show(simulation({ status_id: 11, whatsapp: null, protocol: "p-1" }));
+    expect(whatsapp()).toBeNull();
   });
 });

@@ -26,6 +26,7 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 28/12/2026: passa o nome do cliente aos cards (`customerName`), para a mensagem do WhatsApp da FlowCredi (v165).
  * - 28/12/2026: o painel do lote diz que o valor é o simulado, com o rótulo da modalidade (`simulated`).
  * - 28/12/2026: seguros em cards verticais, com uma aba por produto; seção sem simulação fica apagada em vez de sumir; aviso com
  *   ilustração e "Ver produtos" para quem não tem nenhuma.
@@ -370,6 +371,7 @@ function SimulationsPage() {
         partnership={tabPartnership ? null : simulation.partnership}
         simulating={simulatingId === simulation.id}
         error={errorId === simulation.id ? SIMULATE_ERROR : null}
+        customerName={userProfile?.name}
         onSimulateAgain={() => handleSimulateAgain(simulation.id, simulation.product_id, simulation.offer?.offer_id ?? null)}
         onOpenDetail={published && simulation.offer ? () => setDetail({ item: toOfferItem(simulation.offer!), simulation }) : undefined}
       />

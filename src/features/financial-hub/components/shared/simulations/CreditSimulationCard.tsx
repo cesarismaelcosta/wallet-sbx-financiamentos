@@ -15,6 +15,7 @@
  * Empréstimo expirado não chega aqui: a RPC `get_customer_simulations` já o deixa de fora.
  *
  * Histórico:
+ * - 28/12/2026: WhatsApp só depois do envio da solicitação, com o produto e o protocolo na mensagem (v165).
  * - 28/12/2026: o selo de parceria só vem com selos diferentes na aba; com um só, fica no alto da tela.
  * - 28/12/2026: o selo de parceria aparece sempre que a simulação tem um, e não só com selos diferentes na aba. Fica em
  *   uma linha abaixo do nome do produto (ao lado dele, saía cortado). As letras da faixa azul diminuem no card estreito.
@@ -29,6 +30,7 @@ import { useState } from "react";
 import { TriangleAlert, type LucideIcon } from "lucide-react";
 import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
 import type { FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { simulationWhatsappMessage } from "@/features/financial-hub/components/shared/flowcredi/whatsapp-message";
 import { AnsweredBanks } from "@/features/financial-hub/components/shared/simulations/AnsweredBanks";
 import { ConditionOffer } from "@/features/financial-hub/components/shared/simulations/ConditionOffer";
 import { optionsFromBanks } from "@/features/financial-hub/components/shared/simulations/condition-options";
@@ -52,7 +54,8 @@ export function CreditSimulationCard({
   simulating,
   error,
   partnership,
-}: Pick<ProductSimulationCardProps, "simulation" | "onSimulateAgain" | "simulating" | "error" | "partnership"> & {
+  customerName,
+}: Pick<ProductSimulationCardProps, "simulation" | "onSimulateAgain" | "simulating" | "error" | "partnership" | "customerName"> & {
   /** Produto da FlowCredi, para o painel do "Ver detalhes". */
   product: FlowProduct;
   title: string;
@@ -75,6 +78,8 @@ export function CreditSimulationCard({
   });
   const requested = credit?.requested_credit ?? simulation.financed_amount;
   const assetValue = credit?.asset_value ?? simulation.requested_value;
+  // Só para quem enviou: a FlowCredi acha o cliente pelo protocolo
+  const whatsappMessage = simulationWhatsappMessage(product, simulation, customerName);
   const rows: SimulationCardRow[] = [
     ...assetRows,
     { label: assetValueLabel, value: assetValue != null ? BRL(assetValue) : null },
@@ -147,7 +152,8 @@ export function CreditSimulationCard({
           <div className="mt-auto pt-3">
             <SimulationActions
               productName={title}
-              whatsappContact={simulation.whatsapp}
+              whatsappContact={whatsappMessage ? simulation.whatsapp : null}
+              message={whatsappMessage}
               onSimulateAgain={onSimulateAgain}
               simulating={simulating}
             />

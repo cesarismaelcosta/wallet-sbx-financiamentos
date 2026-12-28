@@ -3,6 +3,7 @@
  * @path src/features/financial-hub/components/shared/simulations/types.ts
  *
  * Histórico:
+ * - 28/12/2026: `customerName`, para a mensagem do WhatsApp dos produtos da FlowCredi (v165).
  * - 28/12/2026: card do seguro com o selo de parceria (`partnership`) e sem a data de referência, que não usa mais.
  * - 28/12/2026: `partnership` só com selos diferentes na aba; com um só, fica no alto da tela.
  * - 28/12/2026: `partnership` vai sempre para o card.
@@ -22,6 +23,8 @@ export interface ProductSimulationCardProps {
   onOpenDetail?: () => void;
   /** Selo de parceria da simulação. Nulo: a aba tem um selo só, que fica no alto da tela, ou não há parceria (cartão). */
   partnership?: Partnership | null;
+  /** Nome do cliente logado, para a mensagem do WhatsApp (FlowCredi). */
+  customerName?: string | null;
   /** Data de referência das regras (validade, vigência); padrão = agora. */
   now?: Date;
 }

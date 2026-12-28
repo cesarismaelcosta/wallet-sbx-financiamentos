@@ -8,6 +8,7 @@
  * fica em `minhas-simulacoes-paginas.test.tsx`. Não lê o banco: confere o texto do SQL, não o resultado.
  *
  * Histórico:
+ * - 28/12/2026: protocolo da solicitação enviada à FlowCredi na RPC (v165).
  * - 28/12/2026: consulta de seguro: entra com ou sem ida ao parceiro, com WhatsApp e selo da visita, e sai quando expira.
  * - 28/12/2026: o selo do alto conta só as simulações da aba pedida.
  * - 28/12/2026: criado com a regra lida do histórico e o selo de parceria no card.
@@ -54,6 +55,11 @@ describe("get_customer_simulations: regra do histórico", () => {
     expect(today).toContain("oc.rules->>'payment_fees_valid_from' as fees_valid_from");
     expect(today).toContain("where s.product_id = 8");
     expect(sql.match(/today_route\./g)).toHaveLength(1);
+  });
+
+  it("protocolo só dos produtos da FlowCredi e só do que foi enviado", () => {
+    expect(sql).toContain("'protocol', case when s.product_id in (1, 6, 7) and coalesce(s.status_id, 0) not in (0, 8, 9, 10)");
+    expect(sql.match(/external_operation_id/g)).toHaveLength(1);
   });
 
   it("validade, Parcela Padrão, WhatsApp e selo saem do raw_payload da simulação; os do seguro, do raw_payload da visita", () => {

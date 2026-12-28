@@ -19,6 +19,7 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 28/12/2026: FlowCredi: o e-mail ao cliente sai no envio da solicitação, com o protocolo, e não mais na simulação (v165).
  * - 28/12/2026: na falha do parceiro, o texto técnico fica só no banco; ao navegador vai a indisponibilidade.
  * - 27/12/2026: a resposta do parceiro gravada em cada condição (`partner_response`) não vai ao navegador.
  * - 25/12/2026: lint sem erro: chaves nos `case` do Cartão e da Fandi (v124). Nada muda no funcionamento.
@@ -55,6 +56,7 @@ import { processFlowcrediMortgage } from "./flowcredi-mortgage-service.ts";
 import { processFlowcrediHomeEquity } from "./flowcredi-home-equity-service.ts";
 import { processFlowcrediAutoEquity } from "./flowcredi-auto-equity-service.ts";
 import { isFlowBusinessError } from "./flowcredi-service.ts";
+import { leadNotifications } from "./flowcredi-lead-email.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
@@ -336,6 +338,11 @@ export async function processSimulation(
         if (!flow.persist) {
           if (isNewSimulation) payload.simulation_id = undefined as unknown as string;
           break;
+        }
+
+        // Solicitação enviada: único e-mail da FlowCredi ao cliente (quem só simulou não recebe)
+        if (flow.action === 'LEAD') {
+          gatewayResult.raw = { ...gatewayResult.raw, notifications: await leadNotifications(sql, payload, gatewayResult.consults[0]) };
         }
 
         payload.action_description = flow.action === 'LEAD' ? 'SUBMIT_PROPOSAL' : 'SIMULATE_CONDITIONS';

@@ -26,6 +26,7 @@
  * Rótulo do valor simulado: muda com a modalidade do lote (`simulatedValueLabel`), igual ao do painel do lote.
  *
  * Histórico:
+ * - 28/12/2026: `whatsappMessage`: texto pronto do WhatsApp (imóveis) (v165).
  * - 28/12/2026: rótulo do valor simulado por modalidade do lote (antes, "Valor simulado" em todas).
  * - 28/12/2026: comentários: o seguro tem card próprio (`SeguroAutoSimulationCard`) e não usa mais este.
  * - 28/12/2026: o selo de parceria só vem com selos diferentes na aba; com um só, fica no alto da tela.
@@ -113,6 +114,8 @@ export interface SimulationCardProps {
   extra?: ReactNode;
   /** Contato de WhatsApp do parceiro (integration_details). Com ele, aparece o botão; na encerrada, só com `showClosedValues`. */
   whatsappContact?: string | null;
+  /** Mensagem pronta do WhatsApp; sem ela, pede informações do lote. */
+  whatsappMessage?: string | null;
   /** No horizontal, "Simular" e "WhatsApp" lado a lado quando há os dois. */
   sideBySideActions?: boolean;
   /** Esconde o sufixo de métrica (/UN, /PC) no valor em destaque. Usado no financiamento, cujo destaque é a parcela/mês. */
@@ -162,6 +165,7 @@ export function SimulationCard({
   showClosedValues,
   extra,
   whatsappContact,
+  whatsappMessage,
   sideBySideActions,
   hideValueMetric,
   valueAlign = "center",
@@ -418,6 +422,7 @@ export function SimulationCard({
           <SimulationActions
             productName={offerDesc}
             whatsappContact={showWhatsapp ? whatsappContact : null}
+            message={whatsappMessage}
             onSimulateAgain={onSimulateAgain}
             simulating={simulating}
             sideBySide={sideBySideActions}

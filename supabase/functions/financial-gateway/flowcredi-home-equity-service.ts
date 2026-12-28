@@ -6,10 +6,10 @@
  * comuns em flowcredi-service.ts. Mesmas três ações de imóveis:
  *
  *  1. SIMULATE  (EXECUTE_SIMULATION): simulador multibanco com tipoCredito "CGI"; a melhor
- *               condição de cada banco vem com as parcelas e `is_selected`. Persiste e envia e-mail.
+ *               condição de cada banco vem com as parcelas e `is_selected`. Persiste, sem e-mail.
  *  2. DETAIL    (EXECUTE_SIMULATION com `simulation_details.selected`): parcelas de outra condição
  *               do banco (somente leitura).
- *  3. LEAD      (SUBMIT_LEAD): confere os aceites e cria o processo CGI (POST /processos).
+ *  3. LEAD      (SUBMIT_LEAD): confere os aceites e cria o processo CGI (POST /processos). O e-mail ao cliente sai aqui.
  *
  * --- ENTRADAS (simulation_details, informadas pelo cliente: não há oferta da Superbid) ---
  * property_type, property_state (UF), property_city, property_zip (CEP do imóvel, 8 dígitos;
@@ -29,18 +29,18 @@
  * dados_imovel: tipo_imovel (lista da API), cep/cidade/UF do imóvel, imovel_quitado, saldo_devedor.
  *
  * Histórico:
+ * - 28/12/2026: a simulação não envia mais e-mail; ele sai no envio da solicitação (`flowcredi-lead-email.ts`) (v165).
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
 
 import { SimulationResponse, SimulationPayload, SimulationFinancials, Entity } from "../_shared/types.ts";
 import { debugLog } from "../_shared/logger.ts";
 import {
-  FlowAction, FlowSimRequest, FlowRules, FlowNotification, FlowClient,
+  FlowAction, FlowSimRequest, FlowRules, FlowClient,
   businessError, num, optionalIncome, assertTermByAge, resolveFlowAction, birthDateOf, assertPF, assertRequiredConsents,
   flowEnv, flowPrincipal, flowRefId, consentFlags, entityAddress, compact, fmtCep,
   simulateConditions, detailCondition, sendLead, leadConsult, maskLead,
 } from "./flowcredi-service.ts";
-import { generateUserEmailNotificationHtml } from "./flowcredi-notifications.ts";
 
 const PRODUCT_LABEL = "O crédito com garantia de imóvel";
 
@@ -176,26 +176,6 @@ export async function processFlowcrediHomeEquity(
       };
     }
 
-    const notifications: FlowNotification[] = [];
-    const recipient = (payload.entity as Entity)?.email;
-    if (recipient) {
-      const email = generateUserEmailNotificationHtml("home_equity", consults.filter((c) => c.is_selected), payload, {
-        valorImovel: req.valorImovel,
-        valorFinanciado: req.valorFinanciado,
-        prazo: req.prazo,
-        imovelTexto: `${inp.tipo} · ${inp.cidade}/${inp.uf}`,
-      });
-      notifications.push({
-        channel: "email",
-        template_slug: "flowcredi-home-equity-simulation-result",
-        recipient_type: "ENTITY",
-        recipient,
-        subject: "Sua simulação de crédito com garantia de imóvel",
-        email_body: email.html,
-        attachments: email.attachments,
-      });
-    }
-
     return {
       action,
       persist: true,
@@ -203,7 +183,7 @@ export async function processFlowcrediHomeEquity(
         success: true,
         message: `${count} condição(ões) encontrada(s).`,
         consults,
-        raw: { action, request: { ...req, dataNascimento: "***" }, count, notifications },
+        raw: { action, request: { ...req, dataNascimento: "***" }, count },
       },
     };
   }

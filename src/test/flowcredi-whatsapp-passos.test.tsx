@@ -3,11 +3,12 @@
  * @path src/test/flowcredi-whatsapp-passos.test.tsx
  *
  * Cobre Step4Confirm (Imobiliário), Step5Confirm (Home Equity) e Step6Confirm (Car Equity) na tela: botão só com
- * contato na rota e a mensagem que abre (`whatsapp-message.ts`), igual à do e-mail
+ * contato na rota e com o protocolo do envio, e a mensagem que abre (`whatsapp-message.ts`), igual à do e-mail
  * (`financial-gateway/flowcredi-whatsapp.ts`). Confere também que o `ButtonWhatsApp` sem `message` (Fandi e parceiros)
  * continua com o texto de sempre.
  *
  * Histórico:
+ * - 28/12/2026: mensagem de solicitação enviada, com o produto e o protocolo; sem protocolo, sem botão (v165).
  * - 27/12/2026: criado (v150).
  */
 import { act, type ComponentType, type ReactElement } from "react";
@@ -36,6 +37,11 @@ const result = (valorEntrada: number, valorFinanciado: number, is_selected = tru
   status_id: STATUS.COM_CONDICOES, is_selected, details: { banco: "A", valorEntrada, valorFinanciado },
 });
 
+/** Protocolo falso, no formato da FlowCredi. */
+const PROTOCOL = "3f2b8c14-0000-4000-8000-1a2b3c4d5e6f";
+/** Resposta do envio, com ou sem protocolo. */
+const sent = (external_operation_id: string | null = PROTOCOL) => ({ success: true, consults: [{ status_id: STATUS.ENVIADO, is_selected: true, external_operation_id }] });
+
 /** Dados do wizard no último passo; documento falso, para provar que não sai na mensagem. */
 const wizard = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   name: "Cliente Teste", document: "00000000000",
@@ -44,7 +50,9 @@ const wizard = (extra: Record<string, unknown> = {}): Record<string, unknown> =>
   event: { event_description: "Leilão Teste", event_end_date: "2026-12-30T14:00:00" },
   integration_details: { whatsapp_number: "550000000000" },
   flowSimulatedWith: { requested_value: 400000, installments: 360, monthly_income: 0 },
+  flowInputs: { requested_value: 400000, installments: 360, monthly_income: 0 },
   flowResults: [result(120000, 380000)],
+  simulationResult: sent(),
   ...extra,
 });
 
@@ -86,45 +94,62 @@ describe("Último passo da FlowCredi: botão do WhatsApp", () => {
     expect(box.textContent).not.toContain("WhatsApp");
   });
 
-  it.each(STEPS)("%s: a mensagem leva o nome e não leva o documento", async (_name, Step) => {
+  it.each(STEPS)("%s: sem o protocolo do envio, não aparece", async (_name, Step) => {
+    for (const simulationResult of [undefined, sent(null), sent(" "), { success: true, consults: [] }]) {
+      mocks.data = wizard({ simulationResult });
+      await show(<Step />);
+      expect(box.textContent).toContain("Um especialista da FlowCredi");
+      expect(box.textContent).not.toContain("WhatsApp");
+    }
+  });
+
+  it.each(STEPS)("%s: a mensagem leva o protocolo e o nome e não leva o documento", async (_name, Step) => {
     const text = await clickMessage(<Step />);
+    expect(text).toContain(`Protocolo: ${PROTOCOL}.`);
     expect(text).toContain("(Cliente Teste)");
     expect(text).not.toMatch(/000\.000|00000000000/);
   });
 
   it("Imobiliário: entrada e financiado são os da FlowCredi, não o valor do lote inteiro", async () => {
-    expect(await clickMessage(<Step4Confirm />)).toContain("com entrada de R$ 120.000,00 e valor financiado de R$ 380.000,00 do lote");
+    expect(await clickMessage(<Step4Confirm />)).toMatch(
+      /^Olá! Enviei uma solicitação de Financiamento Imobiliário pela Superbid\. Protocolo: \S+\. Entrada de R\$ 120\.000,00 e valor financiado de R\$ 380\.000,00 do lote "Apartamento" \(Lote 123\/ Valor Atual R\$ 500\.000,00\) do evento "Leilão Teste" \(Encerramento 30\/12\/2026, 14:00:00\)\. Gostaria de acompanhar o andamento\. Pode me ajudar\? \(Cliente Teste\)$/,
+    );
   });
 
   it("Imobiliário: condição não exibida não conta; bancos diferentes = sem entrada no texto e o valor pedido", async () => {
     mocks.data = wizard({ flowResults: [result(120000, 380000), result(1, 2, false)] });
-    expect(await clickMessage(<Step4Confirm />)).toContain("com entrada de R$ 120.000,00");
+    expect(await clickMessage(<Step4Confirm />)).toContain("Entrada de R$ 120.000,00");
     mocks.data = wizard({ flowResults: [result(120000, 380000), result(90000, 410000)] });
     const text = await clickMessage(<Step4Confirm />);
-    expect(text).toContain("simulação com valor financiado de R$ 400.000,00");
-    expect(text).not.toContain("entrada");
+    expect(text).toContain(". Valor financiado de R$ 400.000,00 do lote");
+    expect(text).not.toMatch(/entrada/i);
   });
 
-  it("Imobiliário: sem simulação na tela, pede informações do produto e não inventa valores", async () => {
+  it("Imobiliário: entrada zero diz 'Sem entrada'; sem as condições na tela, o valor enviado", async () => {
+    mocks.data = wizard({ flowResults: [result(0, 500000)] });
+    expect(await clickMessage(<Step4Confirm />)).toContain("Sem entrada e valor financiado de R$ 500.000,00 do lote");
     mocks.data = wizard({ flowResults: undefined, flowSimulatedWith: undefined });
-    expect(await clickMessage(<Step4Confirm />)).toBe("Olá! Estou na Superbid e gostaria de mais informações sobre Financiamento Imobiliário. (Cliente Teste)");
+    expect(await clickMessage(<Step4Confirm />)).toContain(". Valor financiado de R$ 400.000,00 do lote");
   });
 
-  it("Home e Car Equity: falam do produto, mesmo com um lote guardado na jornada", async () => {
-    expect(await clickMessage(<Step5Confirm />)).toBe("Olá! Estou na Superbid e gostaria de mais informações sobre Home Equity. (Cliente Teste)");
-    expect(await clickMessage(<Step6Confirm />)).toBe("Olá! Estou na Superbid e gostaria de mais informações sobre Car Equity. (Cliente Teste)");
+  it("Home e Car Equity: o crédito e o prazo enviados, mesmo com um lote guardado na jornada", async () => {
+    const message = (product: string) => `Olá! Enviei uma solicitação de ${product} pela Superbid. Protocolo: ${PROTOCOL}. Crédito de R$ 400.000,00 em 360 meses. Gostaria de acompanhar o andamento. Pode me ajudar? (Cliente Teste)`;
+    expect(await clickMessage(<Step5Confirm />)).toBe(message("Home Equity"));
+    expect(await clickMessage(<Step6Confirm />)).toBe(message("Car Equity"));
   });
 });
 
 describe("Mensagem do site e do e-mail", () => {
   it.each<FlowProduct>(["mortgage", "home_equity", "auto_equity"])("%s: as duas são iguais", async (product) => {
     const path = "../../supabase/functions/financial-gateway/flowcredi-whatsapp.ts";
-    const email = (await import(/* @vite-ignore */ path)) as { flowWhatsappMessage: (p: FlowProduct, c: unknown, d: unknown, v: number) => string };
+    const email = (await import(/* @vite-ignore */ path)) as { flowWhatsappMessage: (p: FlowProduct, c: unknown, d: unknown, v: unknown) => string | null };
     // O navegador usa o próprio fuso; aqui o evento vai sem data, para o teste não depender do fuso da máquina
     for (const flowResults of [[result(120000, 380000)], [result(0, 500000)], [result(120000, 380000), result(90000, 410000)]]) {
       const data = wizard({ flowResults, event: { event_description: "Leilão Teste" } });
-      expect(flowWhatsappMessage(product, data as FlowWizardData)).toBe(email.flowWhatsappMessage(product, flowResults, data, 400000));
+      expect(flowWhatsappMessage(product, data as FlowWizardData)).toBe(email.flowWhatsappMessage(product, flowResults, data, { protocolo: PROTOCOL, valorFinanciado: 400000, prazo: 360 }));
     }
+    expect(flowWhatsappMessage(product, wizard({ simulationResult: sent(null) }) as FlowWizardData)).toBeNull();
+    expect(email.flowWhatsappMessage(product, [], wizard(), { protocolo: null, valorFinanciado: 400000, prazo: 360 })).toBeNull();
   });
 });
 

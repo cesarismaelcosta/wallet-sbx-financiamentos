@@ -8,6 +8,7 @@
  * WhatsApp. Só monta o HTML: não envia e-mail nem confere como cada programa de e-mail desenha.
  *
  * Histórico:
+ * - 28/12/2026: os três da FlowCredi com o protocolo do envio (v165).
  * - 28/12/2026: criado com o botão (v161).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,7 +49,7 @@ async function emailOf(email: Email, whatsapp = false): Promise<string> {
   }
   const { generateUserEmailNotificationHtml } = (await import(/* @vite-ignore */ `${GW}/flowcredi-notifications.ts`)) as { generateUserEmailNotificationHtml: (p: string, c: Data[], d: Data, v: Data) => { html: string } };
   const condition = { status_id: 1, is_selected: true, details: { banco: "Banco A", idProduto: "X", produto: "X", tabela: "SAC", taxaJurosAnual: 11, taxaJurosMensal: 0.9, primeiraParcela: 4000, ultimaParcela: 900 } };
-  return generateUserEmailNotificationHtml(FLOW_PRODUCTS[email], [condition], data, { valorImovel: 50000, valorFinanciado: 40000, prazo: 360 }).html;
+  return generateUserEmailNotificationHtml(FLOW_PRODUCTS[email], [condition], data, { valorImovel: 50000, valorFinanciado: 40000, prazo: 360, protocolo: "protocolo-de-teste" }).html;
 }
 
 /** Endereço do botão; sem botão → `null`. */

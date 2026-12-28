@@ -13,6 +13,7 @@
  * valor financiado, o prazo e os logos dos bancos que aprovaram ou, sem nenhum, dos que negaram (`AnsweredBanks`).
  *
  * Histórico:
+ * - 28/12/2026: WhatsApp só depois do envio da solicitação, com o produto e o protocolo na mensagem (v165).
  * - 28/12/2026: repassa o selo de parceria (`partnership`) ao card base.
  * - 27/12/2026: WhatsApp também na encerrada ainda na validade; com os dois botões, lado a lado no horizontal.
  * - 27/12/2026: lote encerrado mostra os valores enquanto a simulação está na validade, sem botão (antes, nunca mostrava).
@@ -43,6 +44,7 @@ import {
   isExpired,
   proposalStage,
 } from "@/features/financial-hub/simulations/simulation-rules";
+import { simulationWhatsappMessage } from "@/features/financial-hub/components/shared/flowcredi/whatsapp-message";
 import {
   costOf,
   rateIndexSuffix,
@@ -57,6 +59,7 @@ export function ImoveisSimulationCard({
   onOpenDetail,
   now = new Date(),
   partnership,
+  customerName,
 }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
@@ -115,6 +118,8 @@ export function ImoveisSimulationCard({
 
   // Depois da resposta: o que foi pedido e os bancos que responderam, sem as parcelas da simulação
   const { stage, label, banks: answered } = proposalStage(simulation);
+  // Só para quem enviou: a FlowCredi acha o cliente pelo protocolo
+  const whatsappMessage = simulationWhatsappMessage("mortgage", simulation, customerName);
   const requestRows = [
     { label: "Valor financiado", value: financed != null ? BRL(financed) : null },
     { label: "Prazo desejado", value: inst ? `${inst} meses` : null },
@@ -178,7 +183,8 @@ export function ImoveisSimulationCard({
         }
         noValues={noOffer}
         showClosedValues={!outdated}
-        whatsappContact={simulation.whatsapp}
+        whatsappContact={whatsappMessage ? simulation.whatsapp : null}
+        whatsappMessage={whatsappMessage}
         sideBySideActions
         onOpenDetail={onOpenDetail}
         onSimulateAgain={!closed ? onSimulateAgain : undefined}

@@ -8,6 +8,7 @@
  * curto: "Simular" e "WhatsApp".
  *
  * Histórico:
+ * - 28/12/2026: `message`: texto pronto do WhatsApp, usado nos três produtos da FlowCredi (v165).
  * - 28/12/2026: `verb`: "Cotar novamente" no seguro.
  * - 27/12/2026: `sideBySide`: os dois botões lado a lado no card horizontal de imóveis, que ficava alto com um embaixo do outro.
  * - 27/12/2026: criação. Os botões estavam dentro do `SimulationCard`.
@@ -19,18 +20,19 @@ import { Button } from "@/components/ui/button";
 /** Botão lado a lado, só no card horizontal: os dois com a mesma largura (daí a margem interna igual) e a letra menor. */
 const SIDE_BY_SIDE_BUTTON = "lg:w-auto lg:min-w-0 lg:flex-1 lg:px-2 lg:text-xs";
 
-/** Monta o link do WhatsApp a partir do contato (URL pronta ou número) + mensagem institucional. */
-function whatsappUrl(contact: string, productName: string): string {
-  const msg = `Olá! Estou na Superbid e gostaria de mais informações sobre ${productName}.`;
+/** Monta o link do WhatsApp a partir do contato (URL pronta ou número) + a mensagem pronta ou, sem ela, a institucional. */
+function whatsappUrl(contact: string, productName: string, message?: string | null): string {
+  const msg = message ?? `Olá! Estou na Superbid e gostaria de mais informações sobre ${productName}.`;
   if (contact.startsWith("http")) return `${contact}?text=${encodeURIComponent(msg)}`;
   const digits = contact.replace(/[^0-9]/g, "");
   return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
 }
 
-/** Botões do rodapé do card. `productName` entra na mensagem do WhatsApp. */
+/** Botões do rodapé do card. `productName` entra na mensagem do WhatsApp, quando não há `message`. */
 export function SimulationActions({
   productName,
   whatsappContact,
+  message,
   onSimulateAgain,
   simulating,
   sideBySide = false,
@@ -39,6 +41,8 @@ export function SimulationActions({
   productName: string;
   /** Contato do parceiro (integration_details): número ou URL pronta. Sem ele, não há o botão. */
   whatsappContact?: string | null;
+  /** Mensagem pronta do WhatsApp. */
+  message?: string | null;
   /** Sem ela, não há "Simular novamente". */
   onSimulateAgain?: () => void;
   simulating?: boolean;
@@ -78,7 +82,7 @@ export function SimulationActions({
       {/* WhatsApp (simples, 1 linha, mesmo estilo do botão Simular novamente). */}
       {whatsappContact && (
         <a
-          href={whatsappUrl(whatsappContact, productName)}
+          href={whatsappUrl(whatsappContact, productName, message)}
           target="_blank"
           rel="noopener noreferrer"
           className={`flex h-10 w-full items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-colors hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900 ${inRow ? SIDE_BY_SIDE_BUTTON : ""}`}

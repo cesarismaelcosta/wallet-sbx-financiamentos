@@ -44,6 +44,7 @@
 -- 28/12/2026: get_customer_simulations: o selo de parceria do alto olha só a aba pedida
 -- 28/12/2026: seguro: get_customer_simulations traz também quem só consultou, com o WhatsApp e o selo, e deixa de fora as
 -- consultas expiradas; route_simulations_to_update e save_backoffice_orchestrator_config mudam também o WhatsApp delas.
+-- 28/12/2026: get_customer_simulations devolve o protocolo da solicitação enviada à FlowCredi (protocol).
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -2701,6 +2702,9 @@ begin
              'amortization_type', s.amortization_type,
              'whatsapp', coalesce(nullif(s.raw_payload->'integration_details'->>'urlWhatsApp', ''),
                                   nullif(s.raw_payload->'integration_details'->>'whatsapp_number', '')),
+             -- Protocolo da FlowCredi (processoId), só do que foi enviado: vai na mensagem do WhatsApp. Outro parceiro: nulo
+             'protocol', case when s.product_id in (1, 6, 7) and coalesce(s.status_id, 0) not in (0, 8, 9, 10)
+               then nullif(s.external_operation_id, '') end,
              'partnership', case when i.partner_name is not null
                then jsonb_build_object('label', i.partner_label, 'name', i.partner_name) end,
              'has_detail', coalesce(jsonb_array_length(cond.banks), 0) > 0,
@@ -2933,7 +2937,7 @@ $function$;
 ALTER FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e, do histórico da própria simulação (raw_payload), a validade, a Parcela Padrão, o WhatsApp e o selo de parceria, mesmo que a rota tenha mudado ou esteja inativa; da rota de hoje, só a vigência das tarifas do cartão (payment_fees_valid_from). Traz também as consultas de seguro (com ou sem ida ao site do parceiro), com o WhatsApp e o selo gravados na visita, e o selo da aba, só quando é o mesmo em todas as simulações dela. Crédito expirado e não enviado ao banco e seguro expirado não aparecem nem contam. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).';
+COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e, do histórico da própria simulação (raw_payload), a validade, a Parcela Padrão, o WhatsApp e o selo de parceria, mesmo que a rota tenha mudado ou esteja inativa, o protocolo da solicitação enviada à FlowCredi; da rota de hoje, só a vigência das tarifas do cartão (payment_fees_valid_from). Traz também as consultas de seguro (com ou sem ida ao site do parceiro), com o WhatsApp e o selo gravados na visita, e o selo da aba, só quando é o mesmo em todas as simulações dela. Crédito expirado e não enviado ao banco e seguro expirado não aparecem nem contam. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).';
 
 
 
