@@ -125,6 +125,7 @@
  * grant execute on function public.get_backoffice_route_config(text, text, text, text, text) to authenticated;
  *
  * Histórico:
+ * - 28/12/2026: login sem a etiqueta STAGE, que repetia o ambiente já marcado no seletor, e sem o espaço extra acima do box.
  * - 25/12/2026: a RPC get_backoffice_route_config deixa de aceitar service_role (v100).
  */
 
@@ -1740,18 +1741,8 @@ function SandboxPage() {
         )}
 
         {!activeToken ? (
-          <div className="flex items-center justify-center py-10 mt-6">
+          <div className="flex items-center justify-center pb-10">
             <div className="w-full max-w-[440px] bg-white dark:bg-neutral-950 rounded-none shadow-sm border border-neutral-200 dark:border-neutral-800 p-8 sm:p-10">
-              
-              {/* Mantivemos apenas a tag de STAGE alinhada à direita (se estiver em staging) */}
-              {ambienteAtivo === "staging" && (
-                <div className="flex justify-end mb-6">
-                  <span className="text-[10px] uppercase font-bold px-2 py-1 rounded-none border bg-warning/10 text-warning border-warning/30">
-                    STAGE
-                  </span>
-                </div>
-              )}
-
               <div className="mb-4">
                 <p className="text-[11px] uppercase font-bold text-neutral-500 dark:text-neutral-400 mb-2 text-center tracking-wide">
                   Selecione o ambiente de destino:
