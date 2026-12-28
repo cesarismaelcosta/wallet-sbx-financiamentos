@@ -24,6 +24,7 @@
 -- 27/12/2026: orchestrator_configs com simulation_validity_days (30, rotas de financiamento, crédito e seguro) e
 -- payment_factors_valid_from (cartão; em 27/12/2026 virou payment_fees_valid_from).
 -- 27/12/2026: rota do cartão com payment_fees, a tarifa em % de cada prazo (mesma tabela da página /sbxpay), sem payment_factors.
+-- 28/12/2026: bancos C6 (336), CarBank (393), Porto Bank (468) e Kuna (sem COMPE, 9004), com os códigos da Fandi.
 --
 -- CADASTRAR À MÃO num ambiente novo (é de cada ambiente, não entra no seed):
 --  - demais usuários do backoffice e do Screening: telas Usuários, pelos primeiros administradores;
@@ -140,11 +141,14 @@ select * from json_populate_recordset(null::public.financial_institutions, '[{"i
  {"id":104,"name":"Caixa","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/caixa_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:27.070137+00:00"}, 
  {"id":237,"name":"Bradesco","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bradesco_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:30.141965+00:00"}, 
  {"id":330,"name":"Bari","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bari_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
+ {"id":336,"name":"C6","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/c6_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"},
  {"id":341,"name":"Itaú","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/itau_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:35.534473+00:00"}, 
  {"id":342,"name":"Creditas","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/creditas_400_400.png","is_active":true,"created_at":"2026-06-09T21:12:18.792197+00:00","updated_at":"2026-06-25T15:24:39.352122+00:00"}, 
  {"id":378,"name":"BBC","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bbc_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:43.300894+00:00"}, 
+ {"id":393,"name":"CarBank","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/carbank_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"},
  {"id":413,"name":"BV","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bv_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":422,"name":"Safra","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/safra_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:50.311323+00:00"}, 
+ {"id":468,"name":"Porto Bank","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/porto_bank_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"},
  {"id":573,"name":"Oxy","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/oxy_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":613,"name":"Omni","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/omni_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":623,"name":"Pan","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/pan_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
@@ -152,11 +156,16 @@ select * from json_populate_recordset(null::public.financial_institutions, '[{"i
  {"id":707,"name":"Daycoval","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/daycoval_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":9001,"name":"Kavak","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/kavak_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":9002,"name":"Oncar","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/oncar_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
- {"id":9003,"name":"Stellantis","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/stellantis_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}]');
+ {"id":9003,"name":"Stellantis","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/stellantis_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"},
+ {"id":9004,"name":"Kuna","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/kuna_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"}]');
 -- De-para dos bancos: description = o que o parceiro manda (código, ou nome quando só vem o nome)
 insert into public.financial_institution_partners (partner_id, financial_institution_id, description, partner_name)
 values
   (2, 413, '326', 'BV'),
+  (2, 336, '330', 'C6'),
+  (2, 468, '337', 'PORTO SEGURO'),
+  (2, 393, '340', 'CARBANK'),
+  (2, 9004, '385', 'KUNA'),
   (3, 237, 'Bradesco', null),
   (3, 104, 'Caixa', null),
   (3, 77, 'Inter', null),

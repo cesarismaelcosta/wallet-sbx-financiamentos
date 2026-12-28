@@ -72,6 +72,7 @@
  *   Botão Ver minhas simulações nos e-mails (aba Simulações do cliente, FlowCredi, FRONTEND_URL e teste email-minhas-simulacoes).
  *   Rótulo do valor simulado por modalidade do lote (aba Simulações do cliente e teste valor-simulado-modalidade).
  *   Contagem da home e do menu buscada a cada abertura (aba Simulações do cliente e teste contagem-das-simulacoes).
+ *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -863,7 +864,7 @@ const LOGO_FILE_ROWS: ReactNode[][] = [
   [<><Code>sbx_email_96.png</Code> <Code>meresolve_email_96.png</Code> <Code>flowcredi_email_96.png</Code></>, "Logo do parceiro, versão de e-mail", "Sem uso no código", "À mão, no Storage"],
   [<Code>{"<banco>_400_400.png"}</Code>, "Logo do banco", "Tela Bancos, tela Simulações e ofertas da FlowCredi no site", "Tela Bancos"],
   [<Code>{"<banco>_email_96.png"}</Code>, "Logo do banco, versão de e-mail", "E-mail de ofertas da FlowCredi e prévia na tela Bancos", "Tela Bancos"],
-  [<b>{"<banco>"}</b>, "Os 18 nomes na pasta", "banco_do_brasil, bari, bbc, bradesco, bv, caixa, creditas, daycoval, inter, itau, kavak, omni, oncar, oxy, pan, safra, santander, stellantis (o BV e o BV (Votorantim) usam a mesma imagem)", "—"],
+  [<b>{"<banco>"}</b>, "Os 22 nomes na pasta", "banco_do_brasil, bari, bbc, bradesco, bv, c6, caixa, carbank, creditas, daycoval, inter, itau, kavak, kuna, omni, oncar, oxy, pan, porto_bank, safra, santander, stellantis (o BV e o BV (Votorantim) usam a mesma imagem)", "—"],
 ];
 
 /** Conferência do bucket logos, só leitura (abas Imagens e Ambiente novo). */
@@ -2925,7 +2926,7 @@ $$);`} />,
                       <>1.5. Dados das tabelas de parâmetros: rodar <Code>supabase/seed.sql</Code> (só em banco vazio). O arquivo é igual em todos os ambientes: ambiente do parceiro, CNPJ da loja, endereços, logos e domínio do backoffice vêm com valor de exemplo. Preencher os valores reais no banco com o SQL do topo do arquivo.</>,
                       <>1.6. Cidades do Screening: rodar <Code>supabase/seed_municipalities.sql</Code> logo depois (5.571 cidades do IBGE em <Code>screening_municipalities</Code>). Se o SQL Editor recusar pelo tamanho, rode pelo <Code>psql</Code>. Sem elas, a distância até a capital fica vazia.</>,
                       <>1.7. Imagens: o seed cria o bucket <Code>logos</Code> vazio. Conferir com a consulta no fim deste item: <Code>public</Code> = true, <Code>file_size_limit</Code> = 1048576 e <Code>allowed_mime_types</Code> = image/png.</>,
-                      <>Subir as imagens: no painel do Supabase, menu Storage → bucket <Code>logos</Code> → Upload files → selecionar os 45 arquivos da pasta <Code>supabase/storage/logos/</Code> do repositório, sem mudar o nome e sem criar subpasta. Rodar a consulta de novo: <Code>imagens</Code> = 45. Sem elas, nenhum e-mail sai (aba Imagens).</>,
+                      <>Subir as imagens: no painel do Supabase, menu Storage → bucket <Code>logos</Code> → Upload files → selecionar os 53 arquivos da pasta <Code>supabase/storage/logos/</Code> do repositório, sem mudar o nome e sem criar subpasta. Rodar a consulta de novo: <Code>imagens</Code> = 53. Sem elas, nenhum e-mail sai (aba Imagens).</>,
                       <>Trocar <Code>SEU-PROJETO</Code> pelo ref do ambiente nos <Code>logo_url</Code> de <Code>partners</Code> e <Code>financial_institutions</Code>: item 5 do topo do <Code>supabase/seed.sql</Code>, com o SQL pronto logo abaixo dele. Depois, abrir a tela Bancos e ver se as logos aparecem. Banco que ficar sem logo: enviar por essa tela.</>,
                       <>1.8. Primeiros administradores: o seed já cria <b>Cesar Costa</b> e <b>João Pedro de Freitas Viana</b> como administradores do backoffice, com todos os parceiros e produtos, e do Screening. Os dois também já recebem os alertas do sistema (os quatro grupos) e o e-mail diário do Screening. São eles que cadastram as demais pessoas. O login deles também depende do grupo <b>Wallet Produtos</b> e do domínio ativo em <Code>allowed_email_domains</Code>.</>,
                       <>1.9. Cadastrar à mão, pelas telas: os demais usuários (Usuários e Screening → Usuários), os demais destinatários dos alertas (Alertas), os logos que faltam (Bancos) e, no Screening, buscas, gestores, demais destinatários do e-mail diário (Alertas) e vendedores bloqueados.</>,
