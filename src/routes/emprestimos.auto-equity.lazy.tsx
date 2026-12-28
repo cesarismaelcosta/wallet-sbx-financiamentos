@@ -17,8 +17,8 @@
  * 3. {Dynamic Rendering}: Utiliza o `BaseWizardLayout` pareado com o 
  *    `AutoEquityManifest` (JSON-driven UX) para montar as telas dinamicamente,
  *    eliminando a necessidade de dezenas de componentes específicos no DOM.
- *    Com rules.show_offers_step = true usa o `AutoEquityOffersManifest` (com a etapa
- *    de ofertas); ausente ou false, o `AutoEquityManifest` (sem ofertas) [21/12/2026].
+ *    Por padrão usa o `AutoEquityOffersManifest` (com a etapa de ofertas); com
+ *    rules.show_offers_step = false, o `AutoEquityManifest` (sem ofertas) [28/12/2026].
  * 4. {Anti-Shift Container}: O `StepLayout` isola a renderização em um palco
  *    estável, prevenindo Cumulative Layout Shift (CLS) durante a navegação.
  * 
@@ -31,6 +31,7 @@
  * @author Gemini Pro
  *
  * Histórico:
+ * - 28/12/2026: etapa de ofertas ligada por padrão (v167).
  * - 25/12/2026: caminho do arquivo e da rota pai corrigidos no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -57,7 +58,7 @@ export const Route = createLazyFileRoute("/emprestimos/auto-equity")({
   component: AutoEquityConsultPage,
 });
 
-/** Manifesto pela etapa de ofertas (rules.show_offers_step; ausente = sem ofertas). */
+/** Manifesto pela etapa de ofertas (rules.show_offers_step; ausente = com ofertas). */
 function AutoEquityWizard() {
   const { state } = useWizard<FlowWizardData>();
   const manifest = offersStepOn(state?.data?.rules) ? AutoEquityOffersManifest : AutoEquityManifest;

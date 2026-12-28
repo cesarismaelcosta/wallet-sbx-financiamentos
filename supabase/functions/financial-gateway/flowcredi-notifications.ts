@@ -11,6 +11,7 @@
  * Os três mostram "Ver minhas simulações" e, com WhatsApp na rota e protocolo, "Continuar pelo WhatsApp" (`flowcredi-whatsapp.ts`).
  *
  * Histórico:
+ * - 28/12/2026: aviso do Car Equity com taxa, valor e prazo finais, igual ao da tela (v167).
  * - 28/12/2026: sai só no envio da solicitação, com o protocolo; antes saía a cada simulação (v165).
  * - 28/12/2026: botão "Ver minhas simulações" nos três (v161).
  * - 27/12/2026: botão "Continuar pelo WhatsApp" quando a rota tem o contato, como no e-mail da Fandi (v150).
@@ -233,7 +234,7 @@ export function generateUserEmailNotificationHtml(
           ${items.length === 0
             ? `* Valores informados na solicitação, sujeitos à análise de crédito e do ${bem}. O envio não é garantia de aprovação.`
             : isAuto
-            ? "* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do veículo. Não são garantia de aprovação. As taxas podem mudar na análise."
+            ? "* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do veículo. Não são garantia de aprovação. A taxa, o valor e o prazo finais dependem da análise e da política de cada banco."
             : `* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do imóvel pelo banco. Não são garantia de aprovação. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos as condições de cada banco. As taxas podem mudar na análise do banco. ${isMortgage ? `${items.some((x) => x.d.cet) ? "O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. " : ""}ITBI, registro e avaliação do imóvel não estão incluídos.` : "No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."}`}
         </p>
       </td></tr>

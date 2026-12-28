@@ -16,6 +16,7 @@
  *    ícones mutados (neutral-400) e descrições em branco puro para leitura fluida.
  * 
  * Histórico:
+ * - 28/12/2026: comentário da etapa de ofertas, agora ligada por padrão (v167). Nada muda na tela.
  * - 25/12/2026: caminho do arquivo no cabeçalho e comentário na função (v110). Nada muda na tela.
  *
  * @author César Ismael Pereira da Costa
@@ -29,7 +30,7 @@ import { ThumbsUp, Sparkles, Calculator, Hourglass } from "lucide-react";
 // [CONFIGURAÇÃO DOS PASSOS DA JORNADA]
 // =========================================================================
 // Passo 1 sem "veja as condições": a etapa de ofertas é opcional (rules.show_offers_step,
-// desligada por padrão); o texto vale com ela ligada ou desligada.
+// ligada por padrão); o texto vale com ela ligada ou desligada.
 const steps = [
   {
     t: "Informe o veículo",

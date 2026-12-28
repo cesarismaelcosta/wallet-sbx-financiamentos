@@ -8,12 +8,13 @@
  * Home e Car Equity (sem banco): carrossel com uma caixa por condição e os valores da escolhida (`ConditionOffer`, o
  * mesmo do card de Minhas simulações).
  * "Ver detalhes" abre a gaveta "Detalhar"
- * (tabela de parcelas, só consulta). "Solicitar análise" ("Continuar" em Car Equity) leva ao próximo step: o lead da
+ * (tabela de parcelas, só consulta). "Solicitar análise" leva ao próximo step: o lead da
  * FlowCredi não leva banco nem condição, então a escolha não muda a proposta. Em Home e Car Equity, a condição marcada
  * é gravada na simulação ao continuar (`saveChosenCondition`), para o card de Minhas simulações abrir nela.
  * Sem condição: mesmo estado de recusa de Veículos (Step2Confirm).
  *
  * Histórico:
+ * - 28/12/2026: Car Equity também com "Solicitar análise"; aviso com taxa, valor e prazo finais, pedido pela FlowCredi (v167).
  * - 28/12/2026: botão "Solicitar análise" no lugar de "Continuar" em imóveis e Home Equity (v166).
  * - 27/12/2026: opções da gaveta "Detalhar" na mesma ordem das caixas (`sortForPanel`).
  * - 27/12/2026: Home e Car Equity com o carrossel de condições (`ConditionOffer`), no lugar de um bloco por condição; a
@@ -239,13 +240,13 @@ export function FlowOffersStep() {
           onClick={handleContinue}
           className="h-12 w-full sm:w-auto sm:flex-1 rounded-none cta-gradient text-white font-bold shadow-xs transition-all active:scale-[0.98]"
         >
-          {isAuto ? "Continuar" : "Solicitar análise"}
+          Solicitar análise
         </Button>
       </div>
 
       <p className="text-[12px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed">
         {isAuto
-          ? "* Valores de referência, sujeitos à análise de crédito e do veículo. As taxas podem mudar na análise."
+          ? "* Valores de referência, sujeitos à análise de crédito e do veículo. A taxa, o valor e o prazo finais dependem da análise e da política de cada banco."
           : isEquity
           ? "* Valores de referência, sujeitos à análise de crédito e do imóvel. As parcelas já incluem seguros (MIP e DFI) e tarifa. No Price, juros e amortização ficam iguais e só o seguro varia; no SAC, as parcelas diminuem mês a mês. No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."
           : "* Valores de referência, sujeitos à análise de crédito e do imóvel pelo banco. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos a taxa Balcão de cada banco, a taxa base para quem não é cliente; condições especiais dependem do seu relacionamento com o banco. O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. ITBI, registro e avaliação do imóvel não estão incluídos."}

@@ -4,6 +4,9 @@
  *
  * Listas da jornada (parcelas, motivos, tipo de renda) usadas no simulador e no processo CGA
  * (POST /processos, Process API).
+ *
+ * Histórico:
+ * - 28/12/2026: etapa de ofertas ligada por padrão (v167).
  */
 
 export const UF_LIST = [
@@ -45,10 +48,10 @@ export function vehicleEligibility(rules: { max_vehicle_age_years?: number; allo
 }
 
 /**
- * Etapa de ofertas, só pelo `rules`: ligada com show_offers_step = true (ausente = desligada).
+ * Etapa de ofertas, só pelo `rules`: ligada, a não ser com show_offers_step = false.
  * Desligada: sem simulação; os dados do crédito seguem direto no envio do processo.
  */
-export const offersStepOn = (rules: { show_offers_step?: boolean } | null | undefined) => rules?.show_offers_step === true;
+export const offersStepOn = (rules: { show_offers_step?: boolean } | null | undefined) => rules?.show_offers_step !== false;
 
 /** "Outros" na lista: o cliente digita o nome do banco. */
 export const OTHER_BANK = "Outros";

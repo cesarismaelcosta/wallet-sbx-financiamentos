@@ -3,13 +3,14 @@
  * @path src/features/financial-hub/components/products/credit/auto-equity/auto-equity.manifest.ts
  *
  * A rota escolhe o manifesto por rules.show_offers_step (offersStepOn, auto-equity.types.ts):
- * - AutoEquityManifest (padrão, etapa de ofertas desligada): 1. Seu veículo · 2. Seu crédito
+ * - AutoEquityManifest (etapa de ofertas desligada, show_offers_step = false): 1. Seu veículo · 2. Seu crédito
  *   · 3. Sua renda · 4. Seus dados e autorizações (envio do processo CGA) · 5. Solicitação enviada (fora da régua).
- * - AutoEquityOffersManifest (show_offers_step = true): 1. Seu veículo · 2. Seu crédito (simulação CGA)
+ * - AutoEquityOffersManifest (padrão): 1. Seu veículo · 2. Seu crédito (simulação CGA)
  *   · 3. Ofertas (FlowOffersStep) · 4. Sua renda · 5. Seus dados e autorizações · 6. Solicitação enviada.
  * Os passos avançam e voltam de um em um (step + 1 / back), por isso servem nos dois manifestos.
  * [21/12/2026] Etapa de ofertas configurável e desligada por padrão: no teste em homol o simulador CGA
  * devolveu também Crédito Pessoal e Cheque Especial, e nenhuma condição veio com as parcelas.
+ * [28/12/2026] Ligada por padrão, só com o CGA (rules.visible_bank_conditions), como a FlowCredi orientou (v167).
  */
 
 import { WizardManifest } from "@/features/financial-hub/components/shared/manifest.types";
@@ -51,7 +52,7 @@ const DONE = { title: "Solicitação enviada", description: "" };
 
 const layout = { gridTemplate: "lg:grid-cols-[1fr_1.2fr]" };
 
-/** Padrão (rules.show_offers_step ausente ou false): sem a etapa de ofertas. */
+/** Etapa de ofertas desligada (rules.show_offers_step = false). */
 export const AutoEquityManifest: WizardManifest = {
   meta: {
     showProgress: true,
@@ -67,7 +68,7 @@ export const AutoEquityManifest: WizardManifest = {
   },
 };
 
-/** Com a etapa de ofertas (rules.show_offers_step = true). */
+/** Padrão: com a etapa de ofertas. */
 export const AutoEquityOffersManifest: WizardManifest = {
   meta: {
     showProgress: true,

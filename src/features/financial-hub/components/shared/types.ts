@@ -319,9 +319,9 @@ export interface ProductRules {
   min_vehicle_value?: number; // valor mínimo do veículo (R$)
   /** Banco fixo da simulação (ex.: linha SELLER de um vendedor específico). */
   fixed_bank?: string;
-  /** Imóveis: condições exibidas por banco (idProduto da FlowCredi). Banco sem lista → todas. */
+  /** Imóveis: condições exibidas por banco (idProduto da FlowCredi). Banco sem lista → todas. Car equity: produtos simulados. */
   visible_bank_conditions?: Record<string, string[]>;
-  /** Car equity: mostra a etapa de ofertas (simulação no parceiro). Ausente = desligada. */
+  /** Car equity: mostra a etapa de ofertas (simulação no parceiro). Ausente = ligada; false = desligada. */
   show_offers_step?: boolean;
   /** Tela Simulações: dias de validade da simulação (passou, fica Expirado; no crédito, some se não foi enviada ao banco). Ausente = não expira. */
   simulation_validity_days?: number;

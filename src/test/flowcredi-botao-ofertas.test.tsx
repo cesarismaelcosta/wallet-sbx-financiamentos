@@ -2,10 +2,11 @@
  * @fileoverview Testes do botão de seguir no passo de ofertas das jornadas da FlowCredi
  * @path src/test/flowcredi-botao-ofertas.test.tsx
  *
- * Cobre `FlowOffersStep` na tela: "Solicitar análise" em Imobiliário e Home Equity, "Continuar" em Car Equity, e o
- * clique, que leva ao próximo passo sem enviar a solicitação.
+ * Cobre `FlowOffersStep` na tela: "Solicitar análise" nos três produtos; o clique, que leva ao próximo passo sem enviar
+ * a solicitação; e, no Car Equity, o aviso do rodapé e a caixa única no meio do carrossel.
  *
  * Histórico:
+ * - 28/12/2026: Car Equity também com "Solicitar análise", aviso e caixa única (v167).
  * - 28/12/2026: criado (v166).
  */
 import { act } from "react";
@@ -54,7 +55,7 @@ afterEach(async () => {
 });
 
 describe("botão do passo de ofertas", () => {
-  it.each<FlowProduct>(["mortgage", "home_equity"])("%s: \"Solicitar análise\" leva ao próximo passo", async (product) => {
+  it.each<FlowProduct>(["mortgage", "home_equity", "auto_equity"])("%s: \"Solicitar análise\" leva ao próximo passo", async (product) => {
     await show(product);
     expect(button("Continuar")).toBeUndefined();
     const next = button("Solicitar análise");
@@ -64,9 +65,16 @@ describe("botão do passo de ofertas", () => {
     expect(mocks.update.mock.calls[0][0].meta.step).toBe(3);
   });
 
-  it("Car Equity continua com \"Continuar\"", async () => {
+  it("Car Equity: aviso de que taxa, valor e prazo finais dependem da análise", async () => {
     await show("auto_equity");
-    expect(button("Continuar")).toBeDefined();
-    expect(button("Solicitar análise")).toBeUndefined();
+    expect(box.textContent).toContain("A taxa, o valor e o prazo finais dependem da análise e da política de cada banco.");
+  });
+
+  it("uma opção só: a caixa fica no meio, sem ocupar a linha toda", async () => {
+    await show("auto_equity");
+    const options = box.querySelectorAll("[data-option]");
+    expect(options).toHaveLength(1);
+    expect(options[0].parentElement?.className).toContain("mx-auto");
+    expect(options[0].parentElement?.className).not.toContain("min-w-full");
   });
 });

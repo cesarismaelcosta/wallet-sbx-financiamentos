@@ -31,8 +31,8 @@
  *    min/max/default_term_months, term_step_months, min_loan_term_months, max_age_at_term_end_months,
  *    blocked_property_types, allowed_licensing_states, max_vehicle_age_years, fixed_bank,
  *    subcategory_limits, allow_private_events (aceita lote de evento privado; ausente = sim),
- *    visible_bank_conditions (condições exibidas por banco no financiamento imobiliário),
- *    show_offers_step (car equity: etapa de ofertas na jornada; ausente = desligada),
+ *    visible_bank_conditions (condições exibidas por banco no financiamento imobiliário; car equity: produtos simulados),
+ *    show_offers_step (car equity: etapa de ofertas na jornada; ausente = ligada),
  *    simulation_validity_days (tela Simulações: dias até Expirado; no crédito, some se não foi enviada ao
  *    banco; ausente = não expira).
  * 2a. Parcelamento: payment_fees_valid_from (cartão: vigência da tabela de tarifas, AAAA-MM-DD).
@@ -305,6 +305,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role); route_simulations_to_update é interna e ninguém executa direto.
  *
  * Histórico:
+ * - 28/12/2026: Car Equity: Etapa de ofertas ligada por padrão e textos de ajuda dela e das Condições exibidas (v167).
  * - 28/12/2026: seguro: a mudança do WhatsApp e da validade vale também para as consultas já feitas; texto de ajuda da Validade.
  * - 28/12/2026: ao salvar, se o WhatsApp ou a validade mudou, pergunta se as simulações não expiradas também mudam
  *   (UpdateSimulationsPanel); a gravação da rota e das simulações é uma só.
@@ -683,8 +684,8 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Jornada</p>
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">
-        <label className={fieldLabel}>Etapa de ofertas <HelpTip text="Car equity: ligado, o cliente simula no parceiro e vê as ofertas antes de enviar a solicitação. Desligado (padrão): sem simulação; os dados do crédito seguem direto na solicitação." /></label>
-        <Switch checked={rules.show_offers_step === true} onCheckedChange={(c) => set("show_offers_step", c)} />
+        <label className={fieldLabel}>Etapa de ofertas <HelpTip text="Car equity: ligado (padrão), o cliente simula no parceiro e vê as ofertas antes de enviar a solicitação. Desligado: sem simulação; os dados do crédito seguem direto na solicitação." /></label>
+        <Switch checked={rules.show_offers_step !== false} onCheckedChange={(c) => set("show_offers_step", c)} />
       </div>
       <div className="grid grid-cols-3 gap-2">
         {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento) ou deixa de aparecer (seguro e, se não foi enviado ao banco, crédito). Vazio = não expira. Ao salvar uma mudança aqui, o sistema pergunta se as simulações não expiradas também mudam; sem marcar, vale só para as novas.")}
@@ -716,7 +717,7 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
       />
       <RowsBuilder<{ ids?: string }>
         title="Condições exibidas por banco"
-        help="Financiamento imobiliário: códigos das condições da FlowCredi que aparecem para o cliente, separados por vírgula (ex.: Itaú = Balcao, Uniclass_13). Balcao aparece como Padrão. Banco sem linha ou sem códigos = todas. As demais continuam gravadas, só não aparecem."
+        help="Financiamento imobiliário: códigos das condições da FlowCredi que aparecem para o cliente, separados por vírgula (ex.: Itaú = Balcao, Uniclass_13). Balcao aparece como Padrão. Banco sem linha ou sem códigos = todas. As demais continuam gravadas, só não aparecem. Car equity: produtos que o cliente simula (ex.: Flow = CGA_PRICE); os demais não são gravados nem mostrados."
         keyLabel="Banco"
         addLabel="Adicionar banco"
         description={{ field: "ids", label: "Códigos das condições (separados por vírgula)" }}

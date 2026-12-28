@@ -8,6 +8,7 @@
  * As opções vêm prontas de `condition-options.ts`.
  *
  * Histórico:
+ * - 28/12/2026: com uma opção só, a caixa fica no meio, sem ocupar a linha toda (v167).
  * - 27/12/2026: criação.
  */
 
@@ -48,7 +49,7 @@ export function ConditionOffer({
     // @container: numa coluna estreita (tablet), a letra das parcelas diminui para as duas caberem na mesma linha
     <div className="@container">
       <OptionCarousel
-        fill
+        fill={options.length > 1}
         gap="gap-1.5 sm:gap-2"
         height={large ? "h-14" : "h-12"}
         selected={options.indexOf(current)}

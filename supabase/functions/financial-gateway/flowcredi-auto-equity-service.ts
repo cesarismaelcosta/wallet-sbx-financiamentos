@@ -4,10 +4,11 @@
  *
  * @description Jornada de Car Equity com a FlowCredi (parceiro 3, produto 7). Mesmas três ações de
  * imóveis e home equity [21/12/2026: antes só havia o envio]. SIMULATE e DETAIL só com a etapa de
- * ofertas ligada (rules.show_offers_step = true); desligada (padrão), só o LEAD:
+ * ofertas ligada (padrão); desligada (rules.show_offers_step = false), só o LEAD:
  *
  *  1. SIMULATE  (EXECUTE_SIMULATION): simulador com tipoCredito "CGA" (valorImovel = valor do veículo,
- *               como no exemplo da doc); todas as condições exibidas, com as parcelas. Persiste, sem e-mail.
+ *               como no exemplo da doc); condições dos produtos da rota (rules.visible_bank_conditions, hoje só o
+ *               CGA_PRICE), com as parcelas. Persiste, sem e-mail.
  *  2. DETAIL    (EXECUTE_SIMULATION com `simulation_details.selected`): parcelas de outra condição (só leitura).
  *  3. LEAD      (SUBMIT_LEAD): valida as entradas, confere os aceites e cria o processo CGA (POST /processos).
  *               O e-mail ao cliente sai aqui.
@@ -35,6 +36,8 @@
  * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
  *
  * Histórico:
+ * - 28/12/2026: só os produtos da rota na simulação (a FlowCredi devolve também Crédito Pessoal e Cheque Especial, que
+ *   são referência do site dela); etapa de ofertas ligada por padrão (v167).
  * - 28/12/2026: a simulação não envia mais e-mail; ele sai no envio da solicitação (`flowcredi-lead-email.ts`) (v165).
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
@@ -64,6 +67,12 @@ const year = (v: unknown) => {
   const n = Number(y);
   return /^\d{4}$/.test(y) && n >= 1950 && n <= new Date().getFullYear() + 1 ? y : "";
 };
+
+/** Códigos dos produtos da FlowCredi mostrados no Car Equity, de `rules.visible_bank_conditions`. Vazio → todos. */
+export function autoEquityProducts(rules: FlowRules | null | undefined): string[] {
+  const lists = Object.values(rules?.visible_bank_conditions ?? {}).filter(Array.isArray);
+  return [...new Set(lists.flat().map((id) => String(id).trim()).filter(Boolean))];
+}
 
 /** Valida as entradas do cliente e monta o corpo de POST /processos (produto CGA). */
 /**
@@ -201,16 +210,16 @@ export async function processFlowcrediAutoEquity(
 ): Promise<{ action: FlowAction; result: SimulationResponse; persist: boolean }> {
   const action = resolveFlowAction(payload, step);
 
-  // Etapa de ofertas desligada (rules.show_offers_step ausente ou false): só o envio do processo
-  if (action !== "LEAD" && rules.show_offers_step !== true) {
+  // Etapa de ofertas desligada (rules.show_offers_step = false): só o envio do processo
+  if (action !== "LEAD" && rules.show_offers_step === false) {
     throw businessError("A simulação não está disponível para este produto.");
   }
 
-  // 1) SIMULATE — condições do CGA (todas exibidas, como no home equity)
+  // 1) SIMULATE — condições do CGA, só dos produtos da rota
   if (action === "SIMULATE") {
     const inp = buildAutoEquityInputs(payload, rules);
     const req = inp.req;
-    const { consults, count } = await simulateConditions(req, { showAll: true });
+    const { consults, count } = await simulateConditions(req, { showAll: true, onlyProducts: autoEquityProducts(rules) });
     // Crédito com garantia não tem entrada (o simulador devolve valor do veículo − crédito)
     for (const c of consults) { c.down_payment_amount = null; c.down_payment_percentage = null; }
     if (count === 0) {

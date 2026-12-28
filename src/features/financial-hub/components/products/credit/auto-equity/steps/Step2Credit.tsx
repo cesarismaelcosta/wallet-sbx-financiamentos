@@ -7,10 +7,13 @@
  * rules.min_loan_amount), parcelas (até rules.max_term_months e, com rules.max_age_at_term_end_months,
  * pela idade) e motivo. Ficam em `data.flowInputs`.
  * Etapa de ofertas (rules.show_offers_step, offersStepOn) [21/12/2026]:
- * - ligada: "Simular crédito" chama o gateway (step EXECUTE_SIMULATION, simulador CGA da FlowCredi)
+ * - ligada (padrão): "Simular crédito" chama o gateway (step EXECUTE_SIMULATION, simulador CGA da FlowCredi)
  *   e avança para "Ofertas" (FlowOffersStep), como no home equity;
- * - desligada (padrão): "Continuar" guarda os dados e avança para "Sua renda", sem simulação
+ * - desligada: "Continuar" guarda os dados e avança para "Sua renda", sem simulação
  *   (os dados seguem no envio do processo).
+ *
+ * Histórico:
+ * - 28/12/2026: etapa de ofertas ligada por padrão (v167).
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -88,7 +91,7 @@ export function Step2Credit() {
     !!purpose &&
     !loading;
 
-  // Etapa de ofertas: ligada só com rules.show_offers_step = true
+  // Etapa de ofertas: ligada, a não ser com rules.show_offers_step = false
   const withOffers = offersStepOn(data.rules);
 
   /** Sem a etapa de ofertas: guarda os dados e avança (sem simulação). */
