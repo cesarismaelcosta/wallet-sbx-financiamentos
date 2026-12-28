@@ -26,6 +26,7 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 28/12/2026: o painel do lote diz que o valor é o simulado, com o rótulo da modalidade (`simulated`).
  * - 28/12/2026: seguros em cards verticais, com uma aba por produto; seção sem simulação fica apagada em vez de sumir; aviso com
  *   ilustração e "Ver produtos" para quem não tem nenhuma.
  * - 28/12/2026: a tela abre pelo `?flow=` (nome do produto), no lugar do `?produto=<id>`.
@@ -627,6 +628,7 @@ function SimulationsPage() {
       {/* Painel lateral do lote (mesmo das ofertas), aberto ao clicar na foto/título de uma publicada. */}
       <OfferPreviewSheet
         item={detail?.item ?? null}
+        simulated
         idx={-1}
         isCartao={detail?.simulation.product_id === 8}
         loading={detail ? simulatingId === detail.simulation.id : false}

@@ -14,8 +14,11 @@
  * Rodapé: "Voltar" (seta para a esquerda, fecha o painel) e "Simular financiamento" (o mesmo `onSimulate` do card; cadeado sem login). Oferta vendida
  * ou fora da faixa: sem o botão, como no card.
  * Os dados vêm da própria lista (sbx-offer-query já traz a descrição completa): não faz consulta nova.
+ * Também abre em Minhas simulações, com o lote gravado no dia da simulação. Lá (`simulated`) o valor é o simulado, e o rótulo
+ * diz isso (`simulatedValueLabel`); na lista de ofertas, os rótulos são os do card de ofertas.
  *
  * Histórico:
+ * - 28/12/2026: rótulo do valor simulado, por modalidade, quando aberto por Minhas simulações (`simulated`).
  * - 26/12/2026: bloco "Dados da oferta" com a categoria sozinha na 1ª linha e encerramento + evento na linha de baixo.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -36,6 +39,7 @@ import {
   type CardOfferData,
   type CardOfferItem,
 } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
+import { simulatedValueLabel } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Descrição da Superbid (HTML) como texto com quebras de linha. DOMParser não executa nem carrega nada. */
 function descriptionText(html: unknown): string {
@@ -53,7 +57,7 @@ const blockTitleClass =
  * @param item Oferta aberta (null = fechado).
  * @param idx Posição do card na lista (para o `onSimulate` e o carregando do botão).
  */
-export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasError, onSimulate, onClose, valueRange, requiresLogin, currentValueNote }: {
+export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasError, onSimulate, onClose, valueRange, requiresLogin, currentValueNote, simulated = false }: {
   item: CardOfferItem | null;
   idx: number;
   isCartao: boolean;
@@ -66,6 +70,8 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
   requiresLogin?: boolean;
   /** Aviso opcional do valor atual do lote (tela Simulações); não é usado pela lista de ofertas. */
   currentValueNote?: ReactNode;
+  /** Aberto por Minhas simulações: o valor é o do dia da simulação, e o rótulo diz isso. */
+  simulated?: boolean;
 }) {
   const offerData: CardOfferData = item?.offer || {};
   const eventData: CardEventData = item?.event || {};
@@ -85,7 +91,8 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
   const isLeilao = category === "leilao_tradicional";
   const isTomadaDePreco = category === "tomada_de_preco";
   let priceLabel = "Valor de venda";
-  if (isLeilao) priceLabel = "Lance atual";
+  if (simulated) priceLabel = simulatedValueLabel(category);
+  else if (isLeilao) priceLabel = "Lance atual";
   else if (isTomadaDePreco) priceLabel = "Valor de referência";
   else if (offerData.is_shopping === true) priceLabel = "Valor de venda por unidade";
   const price = offerData.price_formatted || `R$ ${(offerData.offer_value || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;

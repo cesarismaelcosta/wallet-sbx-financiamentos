@@ -9,6 +9,7 @@
  * - Expirado: passou `rules.simulation_validity_days` dias desde a simulação;
  * - Cartão: simulação feita antes de `rules.payment_fees_valid_from` não mostra parcelas e pede "Simular novamente";
  * - aviso de valor: só quando `offer_current_value` difere do valor simulado;
+ * - rótulo do valor simulado do lote, por modalidade (`simulatedValueLabel`), igual no card e no painel do lote;
  * - contas sobre as quantidades que o banco devolve (`SimulationCount`): total da seção, de cada aba e vigentes.
  *
  * Em que aba cada simulação fica e quais são as vigentes quem decide é o banco (RPC `get_customer_simulations`):
@@ -19,6 +20,7 @@
  * `isExpired` e `isFeeTableOutdated` são as mesmas contas da RPC, para o aviso do card: mudou lá, muda aqui.
  *
  * Histórico:
+ * - 28/12/2026: rótulo do valor simulado por modalidade do lote (`simulatedValueLabel`).
  * - 28/12/2026: comentário da `SIMULATION_FLOWS`: os e-mails usam os mesmos nomes. Nada muda no funcionamento.
  * - 28/12/2026: seguro com uma aba por produto, como nos empréstimos (`isTabPerProduct`); `PartnerRedirect` é a consulta de seguro,
  *   com ou sem ida ao site do parceiro, com o WhatsApp e o selo gravados nela.
@@ -43,6 +45,7 @@
  */
 
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
+import type { OfferCategory } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 
 /** Grupos da tela, cada um com as suas abas. */
 export type SimulationGroup = "financing" | "card" | "credit" | "insurance";
@@ -436,6 +439,22 @@ export function isFeeTableOutdated(
 export function offerValueChanged(offer: CustomerOffer | null | undefined): boolean {
   if (!offer || offer.offer_current_value == null || offer.offer_value == null) return false;
   return Number(offer.offer_current_value) !== Number(offer.offer_value);
+}
+
+/** Rótulo do valor do lote no momento da simulação, pela modalidade (`getOfferCategory`). A lista de ofertas tem os rótulos dela. */
+export function simulatedValueLabel(category: OfferCategory): string {
+  switch (category) {
+    case "leilao_tradicional":
+      return "Lance simulado";
+    case "tomada_de_preco":
+      return "Valor de referência simulado";
+    case "mercado_balcao":
+    case "compre_ja":
+    case "compre_ja_balcao":
+      return "Valor simulado por unidade";
+    default:
+      return "Valor simulado";
+  }
 }
 
 /** Crédito: a linha da dívida do bem. Quitado = "Situação: Quitado"; com dívida = "Saldo devedor"; sem o dado, sem valor. */

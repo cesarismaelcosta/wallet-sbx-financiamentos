@@ -23,7 +23,10 @@
  * Valor atual no card (texto aprovado em 27/12/2026): "Valor atual: R$ X (em DD/MM/AAAA HH:MM)", numa linha embaixo do
  * valor simulado, só quando os dois são diferentes; sem ela, o espaço fica reservado e a altura não muda. O clique abre o painel do lote, com o aviso acima.
  *
+ * Rótulo do valor simulado: muda com a modalidade do lote (`simulatedValueLabel`), igual ao do painel do lote.
+ *
  * Histórico:
+ * - 28/12/2026: rótulo do valor simulado por modalidade do lote (antes, "Valor simulado" em todas).
  * - 28/12/2026: comentários: o seguro tem card próprio (`SeguroAutoSimulationCard`) e não usa mais este.
  * - 28/12/2026: o selo de parceria só vem com selos diferentes na aba; com um só, fica no alto da tela.
  * - 28/12/2026: o selo de parceria aparece sempre que a simulação tem um, e não só com selos diferentes na seção.
@@ -64,6 +67,7 @@ import { BRL, formatDate } from "@/features/financial-hub/components/shared/form
 import { SimulationActions } from "@/features/financial-hub/components/shared/simulations/SimulationActions";
 import {
   offerValueChanged,
+  simulatedValueLabel,
   type CustomerOffer,
   type Partnership,
 } from "@/features/financial-hub/simulations/simulation-rules";
@@ -325,7 +329,7 @@ export function SimulationCard({
         {hasOffer && offer?.offer_value != null && (
           <div className="mt-auto pt-3">
             <div className="text-[10px] font-normal uppercase text-neutral-500 dark:text-neutral-400">
-              Valor simulado
+              {simulatedValueLabel(offerCategory)}
             </div>
             <div className="text-lg font-bold tracking-tight text-neutral-900 dark:text-neutral-100 md:text-xl">
               {BRL(offer.offer_value)}
