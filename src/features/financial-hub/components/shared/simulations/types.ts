@@ -3,6 +3,7 @@
  * @path src/features/financial-hub/components/shared/simulations/types.ts
  *
  * Histórico:
+ * - 28/12/2026: `partnership` só com selos diferentes na aba; com um só, fica no alto da tela.
  * - 28/12/2026: `partnership` vai sempre para o card.
  * - 28/12/2026: `partnership`, o selo de parceria no card.
  * - 26/12/2026: criação.
@@ -18,7 +19,7 @@ export interface ProductSimulationCardProps {
   error: string | null;
   /** Abre o painel lateral com o detalhe do lote (só nas publicadas, com lote). Sem ela, foto e título não abrem nada. */
   onOpenDetail?: () => void;
-  /** Selo de parceria com que a simulação foi feita. Nulo = sem parceria (cartão). */
+  /** Selo de parceria da simulação. Nulo: a aba tem um selo só, que fica no alto da tela, ou não há parceria (cartão). */
   partnership?: Partnership | null;
   /** Data de referência das regras (validade, vigência); padrão = agora. */
   now?: Date;

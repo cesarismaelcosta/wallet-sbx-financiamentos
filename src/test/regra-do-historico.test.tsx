@@ -8,6 +8,7 @@
  * fica em `minhas-simulacoes-paginas.test.tsx`. Não lê o banco: confere o texto do SQL, não o resultado.
  *
  * Histórico:
+ * - 28/12/2026: o selo do alto conta só as simulações da aba pedida.
  * - 28/12/2026: criado com a regra lida do histórico e o selo de parceria no card.
  */
 import { readFileSync } from "node:fs";
@@ -59,6 +60,12 @@ describe("get_customer_simulations: regra do histórico", () => {
       "s.raw_payload->'rules' as rules", "vu.raw_payload->'rules' as rules", "i.rules->'default_installments'",
       "s.raw_payload->'integration_details'->>'urlWhatsApp'", "s.raw_payload->'page_configs'->'offer_panel'->'partner'->>'name'",
     ]) expect(sql).toContain(part);
+  });
+
+  it("o selo do alto olha todas as simulações da aba pedida, e não as das outras abas nem só as da página", () => {
+    const top = sql.slice(sql.lastIndexOf("'partnership', ("), sql.indexOf("'simulations', (select"));
+    expect(top).toContain("from filtered i");
+    expect(top).not.toMatch(/from (items|paged) i/);
   });
 
   it("o cabeçalho da sbx-simulation-query tem o mesmo código", () => {

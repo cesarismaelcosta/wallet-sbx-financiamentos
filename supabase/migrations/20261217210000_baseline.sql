@@ -41,6 +41,7 @@
 -- 28/12/2026: save_backoffice_orchestrator_config também muda o WhatsApp e a validade das simulações já feitas, quando o admin
 -- pede, e devolve quantas mudaram; 2 funções novas: route_simulations_to_update (quais mudam) e
 -- get_backoffice_route_simulations_impact (as quantidades mostradas antes de salvar).
+-- 28/12/2026: get_customer_simulations: o selo de parceria do alto olha só a aba pedida
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -2899,14 +2900,14 @@ begin
            'page', (select page from pager),
            'page_size', v_size,
            'total', (select total from pager),
-           -- Selo "Parceria com:" do alto da tela: só quando todas as simulações dos produtos pedidos, em todas as abas, têm
-           -- o mesmo. Com selos diferentes (ou alguma sem selo) vem nulo, e cada card mostra o seu
+           -- Selo "Parceria com:" do alto da tela: só quando todas as simulações da aba, em todas as páginas, têm o mesmo.
+           -- Com selos diferentes (ou alguma sem selo) vem nulo, e cada card mostra o seu
            'partnership', (
              select case when count(*) = 1 and max(b.partner_name) is not null
                          then jsonb_build_object('label', max(b.partner_label), 'name', max(b.partner_name)) end
                from (select distinct i.partner_label, i.partner_name
-                       from items i
-                      where not i.is_redirect and i.product_id = any (p_products)) b),
+                       from filtered i
+                      where not i.is_redirect) b),
            'simulations', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc, r.offer_row_id), '[]'::jsonb) from simulation_rows r),
            'partner_redirects', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc), '[]'::jsonb) from redirect_rows r))
     into v_result;
@@ -2921,7 +2922,7 @@ $function$;
 ALTER FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e, do histórico da própria simulação (raw_payload), a validade, a Parcela Padrão, o WhatsApp e o selo de parceria, mesmo que a rota tenha mudado ou esteja inativa; da rota de hoje, só a vigência das tarifas do cartão (payment_fees_valid_from). Traz também as idas ao site do parceiro, com a validade gravada na visita, e o selo da seção, só quando é o mesmo em todas. Crédito expirado e não enviado ao banco não aparece nem conta. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).';
+COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e, do histórico da própria simulação (raw_payload), a validade, a Parcela Padrão, o WhatsApp e o selo de parceria, mesmo que a rota tenha mudado ou esteja inativa; da rota de hoje, só a vigência das tarifas do cartão (payment_fees_valid_from). Traz também as idas ao site do parceiro, com a validade gravada na visita, e o selo da aba, só quando é o mesmo em todas as simulações dela. Crédito expirado e não enviado ao banco não aparece nem conta. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).';
 
 
 

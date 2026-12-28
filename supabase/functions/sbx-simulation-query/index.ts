@@ -380,14 +380,14 @@
  *            'page', (select page from pager),
  *            'page_size', v_size,
  *            'total', (select total from pager),
- *            -- Selo "Parceria com:" do alto da tela: só quando todas as simulações dos produtos pedidos, em todas as abas, têm
- *            -- o mesmo. Com selos diferentes (ou alguma sem selo) vem nulo, e cada card mostra o seu
+ *            -- Selo "Parceria com:" do alto da tela: só quando todas as simulações da aba, em todas as páginas, têm o mesmo.
+ *            -- Com selos diferentes (ou alguma sem selo) vem nulo, e cada card mostra o seu
  *            'partnership', (
  *              select case when count(*) = 1 and max(b.partner_name) is not null
  *                          then jsonb_build_object('label', max(b.partner_label), 'name', max(b.partner_name)) end
  *                from (select distinct i.partner_label, i.partner_name
- *                        from items i
- *                       where not i.is_redirect and i.product_id = any (p_products)) b),
+ *                        from filtered i
+ *                       where not i.is_redirect) b),
  *            'simulations', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc, r.offer_row_id), '[]'::jsonb) from simulation_rows r),
  *            'partner_redirects', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc), '[]'::jsonb) from redirect_rows r))
  *     into v_result;
@@ -402,6 +402,7 @@
  * grant execute on function public.get_customer_simulations(text, integer[], text, integer, integer) to db_edge_worker;
  *
  * Histórico:
+ * - 28/12/2026: `get_customer_simulations`: o selo do alto olha só a aba pedida, e não todas as abas dos produtos.
  * - 28/12/2026: `get_customer_simulations` lê a validade, a Parcela Padrão, o WhatsApp e o selo do histórico da simulação, e não
  *   da rota de hoje (menos a vigência das tarifas do cartão); selo da seção só quando todas têm o mesmo.
  * - 27/12/2026: `offers_refreshed` = false também quando a Superbid não devolve nenhum dos lotes pedidos (antes, true).

@@ -15,6 +15,7 @@
  * Empréstimo expirado não chega aqui: a RPC `get_customer_simulations` já o deixa de fora.
  *
  * Histórico:
+ * - 28/12/2026: o selo de parceria só vem com selos diferentes na aba; com um só, fica no alto da tela.
  * - 28/12/2026: o selo de parceria aparece sempre que a simulação tem um, e não só com selos diferentes na aba. Fica em
  *   uma linha abaixo do nome do produto (ao lado dele, saía cortado). As letras da faixa azul diminuem no card estreito.
  * - 28/12/2026: selo de parceria na faixa azul, à direita do produto, quando a aba tem selos diferentes (`partnership`).
