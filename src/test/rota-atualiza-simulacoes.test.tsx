@@ -8,6 +8,7 @@
  * (`route_simulations_to_update`) e não é testada aqui.
  *
  * Histórico:
+ * - 28/12/2026: a consulta de seguro também muda o WhatsApp, sem perder o resto do que está gravado nela.
  * - 28/12/2026: criado com o painel "Atualizar as simulações já feitas?".
  */
 import { readFileSync } from "node:fs";
@@ -54,7 +55,7 @@ describe("pergunta ao salvar a rota: regras", () => {
     expect(changedInRoute(before, { ...before, rules: {} })).toEqual({ whatsapp: false, validity: true });
   });
 
-  it("não pergunta do que não atinge simulação: cartão sem validade, seguro sem WhatsApp", () => {
+  it("não pergunta do que não atinge simulação: cartão sem validade, rota sem WhatsApp gravado nas simulações", () => {
     expect(optionsToAsk(BOTH, impact({ validity: 0 }))).toEqual({ whatsapp: true, validity: false });
     expect(optionsToAsk(BOTH, impact({ whatsapp: 0 }))).toEqual({ whatsapp: false, validity: true });
     expect(optionsToAsk({ whatsapp: true, validity: false }, impact())).toEqual({ whatsapp: true, validity: false });
@@ -239,5 +240,13 @@ describe("pergunta ao salvar a rota: funções do banco", () => {
     for (const name of ["save_backoffice_orchestrator_config", "get_backoffice_route_simulations_impact"]) {
       expect(source(name)).toContain("public.route_simulations_to_update(p_payload)");
     }
+  });
+
+  it("consulta de seguro entra na conta e muda WhatsApp e validade, cada um só quando marcado", () => {
+    expect(source("route_simulations_to_update")).toContain("vu.product_id in (9, 10) and vu.action in ('CONSULT', 'REDIRECT', 'CONTACT')");
+    const save = source("save_backoffice_orchestrator_config");
+    const visits = save.slice(save.indexOf("visits_done as ("));
+    expect(visits).toContain("case when c.whatsapp then jsonb_build_object('integration_details', coalesce(nullif(vu.raw_payload->'integration_details', 'null'::jsonb), '{}'::jsonb) ||");
+    expect(visits).toContain("case when c.validity then jsonb_build_object('rules'");
   });
 });

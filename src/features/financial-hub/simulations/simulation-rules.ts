@@ -14,11 +14,13 @@
  * Em que aba cada simulação fica e quais são as vigentes quem decide é o banco (RPC `get_customer_simulations`):
  * - Financiamento e Cartão = Publicadas (lote `offer_available` true ou null) · Expiradas (pede nova simulação) ·
  *   Encerradas (false, mesmo que já tenha expirado); Crédito = em andamento, com uma aba por produto na tela (expirado e
- *   não enviado ao banco não aparece); Seguro = uma lista só;
- * - vigentes: Publicadas dentro da validade, Em andamento, e idas ao parceiro dentro da validade.
+ *   não enviado ao banco não aparece); Seguro = as consultas, com uma aba por produto na tela (expirada não aparece);
+ * - vigentes: Publicadas dentro da validade, Em andamento, e consultas de seguro dentro da validade.
  * `isExpired` e `isFeeTableOutdated` são as mesmas contas da RPC, para o aviso do card: mudou lá, muda aqui.
  *
  * Histórico:
+ * - 28/12/2026: seguro com uma aba por produto, como nos empréstimos (`isTabPerProduct`); `PartnerRedirect` é a consulta de seguro,
+ *   com ou sem ida ao site do parceiro, com o WhatsApp e o selo gravados nela.
  * - 28/12/2026: nomes do `flow` da URL (`SIMULATION_FLOWS`, `productsOfFlow`, `flowOfProduct`), no padrão da lista de ofertas.
  * - 28/12/2026: tipo `Partnership`; a validade, a Parcela Padrão, o WhatsApp e o selo vêm do histórico da simulação.
  * - 27/12/2026: empréstimos com uma aba por produto (`tabsOf`), momento do card (`proposalStage`, também em imóveis; saiu `approvedBankIndex`), logo na resposta do banco
@@ -204,7 +206,7 @@ export interface CustomerBank {
   produto: string | null;
 }
 
-/** Uma ida ao site do parceiro (seguro). */
+/** Uma consulta de seguro. O seguro não grava simulação: é a visita à página dele, dentro da validade. */
 export interface PartnerRedirect {
   id: string;
   created_at: string;
@@ -213,7 +215,12 @@ export interface PartnerRedirect {
   partner_id: number | null;
   partner_name: string | null;
   page_url: string | null;
-  rules: SimulationRules | null;
+  /** A pessoa foi ao site do parceiro. Falso: só consultou. */
+  redirected: boolean;
+  /** Contato do parceiro gravado na consulta (URL pronta ou número). */
+  whatsapp: string | null;
+  /** Selo de parceria gravado na consulta. */
+  partnership: Partnership | null;
 }
 
 /**
@@ -318,16 +325,21 @@ export const TABS_BY_GROUP: Record<SimulationGroup, { key: SimulationTab; label:
   credit: [
     { key: "active", label: "Em andamento" },
   ],
-  insurance: [{ key: "all", label: "Idas ao parceiro" }],
+  insurance: [{ key: "all", label: "Seguros" }],
 };
 
-/** Nome da aba de cada empréstimo. Produto de crédito novo ganha a aba dele aqui. */
-const CREDIT_TAB_LABELS: Record<number, string> = {
+/** Nome da aba de cada empréstimo e seguro. Produto novo desses grupos ganha a aba dele aqui. */
+const PRODUCT_TAB_LABELS: Record<number, string> = {
   6: "Home Equity",
   7: "Car Equity",
+  9: "Seguro Auto",
+  10: "Seguro Residencial",
 };
 
-/** Uma aba da tela, com a quantidade. `product`: só nas abas que são de um produto (empréstimos). */
+/** Empréstimos e seguros: uma aba por produto e cards verticais, até três por linha. Os demais: abas por situação. */
+export const isTabPerProduct = (productId: number): boolean => ["credit", "insurance"].includes(groupOf(productId));
+
+/** Uma aba da tela, com a quantidade. `product`: só nas abas que são de um produto (empréstimos e seguros). */
 export interface ScreenTab {
   id: string;
   key: SimulationTab;
@@ -337,25 +349,25 @@ export interface ScreenTab {
 }
 
 /**
- * Abas da seção, na ordem da tela. Financiamento, cartão e seguro: por situação. Empréstimos: uma por produto que o cliente
+ * Abas da seção, na ordem da tela. Financiamento e cartão: por situação. Empréstimos e seguros: uma por produto que o cliente
  * tem, porque os cards de cada um têm alturas diferentes.
  */
 export function tabsOf(counts: SimulationCount[], products: number[]): ScreenTab[] {
   const tabs = TABS_BY_GROUP[groupOf(products[0])];
-  if (groupOf(products[0]) !== "credit") {
+  if (!isTabPerProduct(products[0])) {
     return tabs.map((t) => ({ id: t.key, key: t.key, label: t.label, product: null, total: totalOf(counts, products, t.key) }));
   }
   return products
-    .map((id) => ({ id: String(id), key: tabs[0].key, label: CREDIT_TAB_LABELS[id] ?? tabs[0].label, product: id, total: totalOf(counts, [id], tabs[0].key) }))
+    .map((id) => ({ id: String(id), key: tabs[0].key, label: PRODUCT_TAB_LABELS[id] ?? tabs[0].label, product: id, total: totalOf(counts, [id], tabs[0].key) }))
     .filter((t) => t.total > 0);
 }
 
 /**
- * Seção da tela → como pedir à função: empréstimo vai um produto por vez (`6;7`), o da URL primeiro, e vale o primeiro que o
+ * Seção da tela → como pedir à função: empréstimo e seguro vão um produto por vez (`6;7`), o da URL primeiro, e vale o primeiro que o
  * cliente tem; nas demais, a seção inteira.
  */
 export function requestGroupsOf(products: number[], first: number | null = null): number[][] {
-  if (groupOf(products[0]) !== "credit") return [products];
+  if (!isTabPerProduct(products[0])) return [products];
   return [...products].sort((a, b) => Number(b === first) - Number(a === first)).map((id) => [id]);
 }
 

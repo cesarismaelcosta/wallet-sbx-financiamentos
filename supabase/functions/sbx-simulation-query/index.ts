@@ -2,7 +2,7 @@
  * @fileoverview Edge Function: SBX-SIMULATION-QUERY — simulações do cliente logado (tela /produtos/simulacoes)
  * @path supabase/functions/sbx-simulation-query/index.ts
  *
- * Devolve as simulações do cliente da sessão sbX e as idas ao site do parceiro (seguro), com as regras gravadas
+ * Devolve as simulações do cliente da sessão sbX e as consultas de seguro, com as regras gravadas
  * em cada uma (`raw_payload`): a rota pode mudar ou ficar inativa depois. Da rota de hoje, só a vigência das tarifas
  * do cartão. Mesma segurança da `sbx-offer-query`: GET, sessão validada pelo
  * wrapper (`withSecurity`, `authMode: session`, cabeçalhos obrigatórios e 60 chamadas por minuto por IP no
@@ -76,13 +76,17 @@
  *       ) today_route on true
  *      where s.entity_id = p_entity_id
  *   ),
- *   -- Idas ao site do parceiro (seguro), com a regra gravada na visita
+ *   -- Consultas de seguro (9, 10), que não gravam simulação, com a regra e o selo gravados na visita. A ida ao site do parceiro
+ *   -- (REDIRECT_PARTNER_PAGE) atualiza a mesma linha da consulta: é sempre um item por consulta
  *   redirect_items as (
- *     select vu.id, vu.created_at, vu.product_id, vu.raw_payload->'rules' as rules
+ *     select vu.id, vu.created_at, vu.product_id, vu.raw_payload->'rules' as rules,
+ *            nullif(vu.raw_payload->'page_configs'->'offer_panel'->'partner'->>'label', '') as partner_label,
+ *            nullif(vu.raw_payload->'page_configs'->'offer_panel'->'partner'->>'name', '') as partner_name
  *       from public.visit_updates vu
  *       join public.visit_entities ve on ve.visit_id = vu.visit_id
  *      where ve.entity_id = p_entity_id
- *        and vu.action_description = 'REDIRECT_PARTNER_PAGE'
+ *        and (vu.action_description = 'REDIRECT_PARTNER_PAGE'
+ *             or (vu.product_id in (9, 10) and vu.action in ('CONSULT', 'REDIRECT', 'CONTACT')))
  *   ),
  *   -- expired: passou a validade gravada (sem validade, não expira); outdated: cartão simulado antes da vigência das tarifas de hoje
  *   dated as (
@@ -96,13 +100,14 @@
  *       from (
  *         select false as is_redirect, i.id, i.created_at, i.product_id, i.status_id, i.offer_row_id, i.offer_id, i.offer_available, i.rules, i.partner_label, i.partner_name, i.fees_valid_from from simulation_items i
  *         union all
- *         select true, i.id, i.created_at, i.product_id, null, null, null, null, i.rules, null, null, null from redirect_items i
+ *         select true, i.id, i.created_at, i.product_id, null, null, null, null, i.rules, i.partner_label, i.partner_name, null from redirect_items i
  *       ) x
  *   ),
  *   -- Aba de cada uma, pelo produto: seguro (9, 10); crédito (6, 7); cartão (8) e financiamento (os demais).
  *   -- Encerrada (lote fora de negócio) vem antes de expirada.
  *   -- Crédito expirado não aparece nem conta: sem lote, não há o que mostrar. A validade só vale para o que não foi enviado
- *   -- ao banco: sem status, 0 pendente envio, 8 falha, 9 com ofertas e 10 sem ofertas
+ *   -- ao banco: sem status, 0 pendente envio, 8 falha, 9 com ofertas e 10 sem ofertas.
+ *   -- Seguro expirado também não aparece nem conta: não tem valor nem lote para rever
  *   items as materialized (
  *     select d.*,
  *            case when d.is_redirect or d.product_id in (9, 10) then 'all'
@@ -112,6 +117,7 @@
  *                 else 'published' end as tab
  *       from dated d
  *      where not (d.product_id in (6, 7) and not d.is_redirect and d.expired and coalesce(d.status_id, 0) in (0, 8, 9, 10))
+ *        and not ((d.is_redirect or coalesce(d.product_id, 0) in (9, 10)) and d.expired)
  *   ),
  *   -- Quantidade de cada produto e aba. current: as vigentes, a conta do botão da home
  *   counts as (
@@ -351,7 +357,7 @@
  *       ) credit on true
  *      where not i.is_redirect
  *   ),
- *   -- Dados do card das idas ao parceiro da página
+ *   -- Dados do card das consultas de seguro da página. redirected: a pessoa foi ao site do parceiro
  *   redirect_rows as (
  *     select vu.created_at, vu.id,
  *            jsonb_build_object(
@@ -362,7 +368,11 @@
  *              'partner_id', vu.partner_id,
  *              'partner_name', p.name,
  *              'page_url', split_part(regexp_replace(vu.origin_url, '^https?://[^/]+', ''), '?', 1),
- *              'rules', jsonb_build_object('simulation_validity_days', i.rules->'simulation_validity_days')
+ *              'redirected', coalesce(vu.action_description = 'REDIRECT_PARTNER_PAGE', false),
+ *              'whatsapp', coalesce(nullif(vu.raw_payload->'integration_details'->>'urlWhatsApp', ''),
+ *                                   nullif(vu.raw_payload->'integration_details'->>'whatsapp_number', '')),
+ *              'partnership', case when i.partner_name is not null
+ *                then jsonb_build_object('label', i.partner_label, 'name', i.partner_name) end
  *            ) as row_data
  *       from paged i
  *       join public.visit_updates vu on vu.id = i.id
@@ -386,8 +396,7 @@
  *              select case when count(*) = 1 and max(b.partner_name) is not null
  *                          then jsonb_build_object('label', max(b.partner_label), 'name', max(b.partner_name)) end
  *                from (select distinct i.partner_label, i.partner_name
- *                        from filtered i
- *                       where not i.is_redirect) b),
+ *                        from filtered i) b),
  *            'simulations', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc, r.offer_row_id), '[]'::jsonb) from simulation_rows r),
  *            'partner_redirects', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc), '[]'::jsonb) from redirect_rows r))
  *     into v_result;
@@ -402,6 +411,8 @@
  * grant execute on function public.get_customer_simulations(text, integer[], text, integer, integer) to db_edge_worker;
  *
  * Histórico:
+ * - 28/12/2026: `get_customer_simulations` devolve cada consulta de seguro (antes, só a ida ao site do parceiro), com o WhatsApp e o
+ *   selo gravados nela, e deixa de fora a expirada; esta função só repassa.
  * - 28/12/2026: `get_customer_simulations`: o selo do alto olha só a aba pedida, e não todas as abas dos produtos.
  * - 28/12/2026: `get_customer_simulations` lê a validade, a Parcela Padrão, o WhatsApp e o selo do histórico da simulação, e não
  *   da rota de hoje (menos a vigência das tarifas do cartão); selo da seção só quando todas têm o mesmo.

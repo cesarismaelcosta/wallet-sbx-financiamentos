@@ -8,7 +8,7 @@
  * modalidade + link para o Superbid, linha "Lote # · Oferta", título em maiúscula e o painel de valor.
  * Os ajustes da simulação: "Simulado em", status, aviso de valor alterado e o botão "Simular novamente".
  * Cada produto (`products/<tipo>/<produto>/simulations/`) escolhe as linhas; regras em
- * `simulations/simulation-rules.ts`. Sem lote (seguro), o card não mostra foto nem bloco de oferta.
+ * `simulations/simulation-rules.ts`. Sem lote, o card não mostra foto nem bloco de oferta.
  * Empréstimos (home e car equity) têm card próprio, só vertical: `CreditSimulationCard`.
  *
  * Layout: no desktop o card é horizontal (foto à esquerda, dados no meio, valores/ações à direita, no
@@ -24,6 +24,7 @@
  * valor simulado, só quando os dois são diferentes; sem ela, o espaço fica reservado e a altura não muda. O clique abre o painel do lote, com o aviso acima.
  *
  * Histórico:
+ * - 28/12/2026: comentários: o seguro tem card próprio (`SeguroAutoSimulationCard`) e não usa mais este.
  * - 28/12/2026: o selo de parceria só vem com selos diferentes na aba; com um só, fica no alto da tela.
  * - 28/12/2026: o selo de parceria aparece sempre que a simulação tem um, e não só com selos diferentes na seção.
  * - 28/12/2026: selo de parceria na foto, acima do "Simulado em", quando a seção tem selos diferentes (`partnership`).
@@ -75,9 +76,9 @@ export interface SimulationCardRow {
 
 /** Propriedades do card base. */
 export interface SimulationCardProps {
-  /** Título de reserva (usado quando não há lote, ex.: seguro). Com lote, vale a descrição da oferta. */
+  /** Título de reserva (usado quando não há lote). Com lote, vale a descrição da oferta. */
   title: string;
-  /** Data e hora da simulação ou da ida ao parceiro. */
+  /** Data e hora da simulação. */
   createdAt: string;
   /** Status da simulação (`status_types`). */
   statusName?: string | null;
@@ -86,7 +87,7 @@ export interface SimulationCardProps {
   /** Selo "Expirada" (passou a validade). */
   expired?: boolean;
   rows: SimulationCardRow[];
-  /** Lote da simulação (campos do card de ofertas + situação). Sem ele, card simples (seguro). */
+  /** Lote da simulação (campos do card de ofertas + situação). Sem ele, card simples. */
   offer?: CustomerOffer | null;
   /** Texto curto acima do botão (ex.: tabela de tarifas nova no cartão). */
   note?: string | null;
@@ -306,7 +307,7 @@ export function SimulationCard({
           )}
         </div>
 
-        {/* Sem foto (seguro): a data e o status vão aqui (não há foto para as tags). */}
+        {/* Sem foto: a data e o status vão aqui (não há foto para as tags). */}
         {!hasOffer && (
           <div className="mt-1 flex flex-wrap items-center gap-x-2 pt-1 text-[11px] tabular-nums text-neutral-500 dark:text-neutral-400">
             <span>

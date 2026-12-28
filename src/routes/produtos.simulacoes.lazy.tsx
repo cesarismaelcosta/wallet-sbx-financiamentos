@@ -4,11 +4,12 @@
  *
  * Lista as simulações do cliente da sessão sbX, por produto:
  * - Topo: carrossel de produtos logo abaixo do header (box azul com ícone, nome e a quantidade num retângulo).
- *   Só aparecem as seções que o cliente tem. O carrossel fica no fluxo da página (desktop e celular) e sobe junto
+ *   Aparecem todas as seções; a que o cliente não tem fica apagada, com 0 e sem clique. O carrossel fica no fluxo da página (desktop e celular) e sobe junto
  *   ao rolar, liberando espaço para os cards.
  * - Abas do grupo do produto (desenho da tela Bancos: nome + Badge com a quantidade): Financiamento e Cartão =
  *   Publicadas · Expiradas · Encerradas; Empréstimos = uma aba por produto que o cliente tem (Home Equity, Car Equity);
- *   Seguro = idas ao parceiro.
+ *   Seguros = uma aba por produto, com as consultas (expirada não aparece).
+ * - Sem nenhuma simulação: os boxes apagados, o aviso e "Ver produtos", que leva à home.
  * - Um card por produto, em `products/<tipo>/<produto>/simulations/`.
  * - "Simular novamente": CONSULT no orquestrador com o produto (e o lote, quando houver), como o "Simular" de
  *   produtos.ofertas; o orquestrador decide a rota (AGENTS.md §7).
@@ -21,10 +22,12 @@
  * `?flow=<nome>` abre no produto, como na lista de ofertas (`SIMULATION_FLOWS`: Cartão, Veículos, Imóveis, Empréstimos, Home
  * Equity, Car Equity e Seguros); Home Equity e Car Equity, na aba deles. Sem `flow`, com nome desconhecido ou sem simulação no
  * produto: abre no primeiro que o cliente tem. Sem login, o layout pede o login e volta para cá com o mesmo `flow`.
- * Empréstimos (home e car equity): cards verticais, até três por linha no computador, todos da
+ * Empréstimos (home e car equity) e seguros: cards verticais, até três por linha no computador, todos da
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 28/12/2026: seguros em cards verticais, com uma aba por produto; seção sem simulação fica apagada em vez de sumir; aviso com
+ *   ilustração e "Ver produtos" para quem não tem nenhuma.
  * - 28/12/2026: a tela abre pelo `?flow=` (nome do produto), no lugar do `?produto=<id>`.
  * - 28/12/2026: selo de parceria pela aba aberta: no alto quando é o mesmo em todas as simulações dela; senão, em cada card.
  * - 28/12/2026: selo de parceria sempre em cada card; sai do alto da tela.
@@ -56,6 +59,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
+import { ArrowRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Badge } from "@/design-system/sbx-design-system-9f1c03/components/ui/badge";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
@@ -70,7 +75,7 @@ import { clearSession } from "@/services/session";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import {
   firstTabWithItems,
-  groupOf,
+  isTabPerProduct,
   offerValueChanged,
   productsOfFlow,
   requestGroupsOf,
@@ -148,7 +153,7 @@ const toOfferItem = (offer: CustomerOffer): CardOfferItem => ({
   is_simulated: true,
 });
 
-/** Card de cada produto com simulação (o seguro usa o card de ida ao parceiro). */
+/** Card de cada produto com simulação (o seguro usa o card de consulta, em `renderRedirect`). */
 const SIMULATION_CARDS: Record<number, (props: ProductSimulationCardProps) => ReactElement> = {
   1: ImoveisSimulationCard,
   2: VeiculosSimulationCard,
@@ -264,20 +269,21 @@ function SimulationsPage() {
     return () => controller.abort();
   }, [request, urlProduct]);
 
-  // Seções que o cliente tem (na ordem da /produtos), com a quantidade de cada uma.
+  // Todas as seções (na ordem da /produtos), com a quantidade de cada uma; `owned`: as que o cliente tem.
   const sections = useMemo(() => {
     if (!data) return [];
-    return SECTIONS.map((sec) => ({ ...sec, total: totalOf(data.counts, sec.products) })).filter((sec) => sec.total > 0);
+    return SECTIONS.map((sec) => ({ ...sec, total: totalOf(data.counts, sec.products) }));
   }, [data]);
+  const owned = sections.filter((sec) => sec.total > 0);
 
   // Seção aberta: a escolhida pelo cliente; ao abrir, a que a função devolveu
   const openSection = data ? sectionOfProduct(data.products[0]) : null;
-  const selectedSection = sections.find((sec) => sec.key === (request.sectionKey ?? openSection?.key)) ?? sections[0] ?? null;
+  const selectedSection = owned.find((sec) => sec.key === (request.sectionKey ?? openSection?.key)) ?? owned[0] ?? null;
   const tabs = data && selectedSection ? tabsOf(data.counts, selectedSection.products) : [];
   // Aba aberta: a escolhida pelo cliente; senão a primeira COM conteúdo (não cai numa aba vazia, ex.: "Publicadas" 0
   // com 15 em Expiradas); se tudo zero, a primeira.
   const currentTab = request.tab ?? (data && selectedSection ? firstTabWithItems(data.counts, selectedSection.products) : null);
-  // Empréstimos: produto da aba aberta (o escolhido; senão o que a função devolveu; ao trocar de seção, o primeiro)
+  // Empréstimos e seguros: produto da aba aberta (o escolhido; senão o que a função devolveu; ao trocar de seção, o primeiro)
   const currentProduct =
     tabs.length > 0 && tabs[0].product !== null
       ? request.product ?? (openSection?.key === selectedSection?.key ? data?.products[0] ?? null : tabs[0].product)
@@ -290,10 +296,10 @@ function SimulationsPage() {
   // Celular: a página nova entra embaixo, sem apagar os cards que já estão na tela
   const appending = isMobile && request.page > 1;
   const showSkeleton = !data || (loading && !appending);
-  // Produto da lista (ao abrir, o da URL). Empréstimo tem card vertical: até três por linha, todos da mesma altura
+  // Produto da lista (ao abrir, o da URL). Empréstimo e seguro têm card vertical: até três por linha, todos da mesma altura
   // (auto-rows-fr); no celular, um por linha, cada um com a sua. Os demais produtos, um por linha
   const listProduct = currentProduct ?? selectedSection?.products[0] ?? urlProduct ?? SECTIONS[0].products[0];
-  const listGrid = `grid grid-cols-1 gap-4 ${groupOf(listProduct) === "credit" ? "md:auto-rows-fr md:grid-cols-2 xl:grid-cols-3" : ""}`;
+  const listGrid = `grid grid-cols-1 gap-4 ${isTabPerProduct(listProduct) ? "md:auto-rows-fr md:grid-cols-2 xl:grid-cols-3" : ""}`;
 
   /** Abre uma aba da seção atual, na primeira página. */
   const openTab = (tab: ScreenTab) => setRequest({ sectionKey: selectedSection?.key ?? null, product: tab.product, tab: tab.key, page: 1 });
@@ -302,6 +308,12 @@ function SimulationsPage() {
   const openPage = (page: number) => {
     setRequest({ sectionKey: selectedSection?.key ?? null, product: currentProduct, tab: currentTab, page });
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  /** "Ver produtos" (sem nenhuma simulação): a home, na mesma visita. */
+  const openProducts = () => {
+    const visit = { ...(search.visit_id ? { visit_id: search.visit_id } : {}), ...(search.visit_update_id ? { visit_update_id: search.visit_update_id } : {}) };
+    navigate({ to: HOME_ROUTE as never, search: visit as never });
   };
 
   /** "Simular novamente": CONSULT com o produto e o lote (o orquestrador decide a rota). */
@@ -363,11 +375,12 @@ function SimulationsPage() {
     );
   };
 
-  /** Card de uma ida ao site do parceiro (seguro). */
+  /** Card de uma consulta de seguro. */
   const renderRedirect = (redirect: PartnerRedirect) => (
     <SeguroAutoSimulationCard
       key={redirect.id}
       redirect={redirect}
+      partnership={tabPartnership ? null : redirect.partnership}
       simulating={simulatingId === redirect.id}
       error={errorId === redirect.id ? SIMULATE_ERROR : null}
       onSimulateAgain={() => handleSimulateAgain(redirect.id, redirect.product_id, null)}
@@ -412,8 +425,11 @@ function SimulationsPage() {
             type="button"
             onClick={() => setRequest({ sectionKey: sec.key, product: null, tab: null, page: 1 })}
             aria-pressed={active}
+            disabled={sec.total === 0}
             className={`carousel-box group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
-              active ? "border-2 border-[#64A1E7]" : "border border-neutral-200 hover:border-[#64A1E7]/60 dark:border-neutral-700"
+              active
+                ? "border-2 border-[#64A1E7]"
+                : `border border-neutral-200 dark:border-neutral-700 ${sec.total === 0 ? "cursor-not-allowed opacity-40" : "hover:border-[#64A1E7]/60"}`
             }`}
           >
             <span className={`absolute right-1.5 top-1.5 z-10 min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums transition-colors ${active ? "fill-gradient text-white" : "carousel-pill-idle bg-neutral-200 text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300"}`}>
@@ -424,7 +440,7 @@ function SimulationsPage() {
                 src={nightMode ? `/assets/home/${sec.image}-dark-240.webp` : `/assets/home/${sec.image}-240.webp`}
                 alt=""
                 loading="lazy"
-                className={`max-h-full w-auto object-contain transition-all duration-300 ${active ? "" : "grayscale group-hover/box:grayscale-0"}`}
+                className={`max-h-full w-auto object-contain transition-all duration-300 ${active ? "" : `grayscale ${sec.total === 0 ? "" : "group-hover/box:grayscale-0"}`}`}
               />
             </div>
             <span className={`w-full px-2 pb-2 text-center text-xs font-semibold leading-tight ${active ? "text-[#2246A7] dark:text-neutral-100" : "text-neutral-700 dark:text-neutral-300"}`}>
@@ -455,14 +471,13 @@ function SimulationsPage() {
             Assim as abas ficam SÓ sobre os cards e o carrossel começa alinhado ao primeiro card. */}
         <div className="md:grid md:grid-cols-[9rem_minmax(0,1fr)] md:gap-x-6">
           {/* Carrossel de produtos: horizontal no topo (celular); coluna esquerda, alinhada aos cards (desktop). */}
-          {(sections.length > 0 || !data) && (
-            <aside className="mb-2 md:mb-0 md:col-start-1 md:row-start-2">
+          <aside className="mb-2 md:mb-0 md:col-start-1 md:row-start-2">
               <div className="carousel-scroll-fade">
                 {!data ? (
                   <div className="flex gap-3 overflow-hidden py-3 animate-pulse md:flex-col md:gap-2 md:py-0">
-                    {[0, 1, 2, 3].map((i) => (
+                    {SECTIONS.map((sec) => (
                       <div
-                        key={i}
+                        key={sec.key}
                         className="flex w-32 shrink-0 flex-col items-center gap-2 rounded-none border border-neutral-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-900"
                       >
                         <div className="h-14 w-16 bg-neutral-100 dark:bg-neutral-800" />
@@ -474,8 +489,7 @@ function SimulationsPage() {
                   productBoxes
                 )}
               </div>
-            </aside>
-          )}
+          </aside>
 
           {/* Abas: só sobre os cards (coluna direita, linha de cima). */}
           <div className="md:col-start-2 md:row-start-1">
@@ -485,7 +499,7 @@ function SimulationsPage() {
                 <div className="mb-3 h-5 w-24 bg-neutral-100 dark:bg-neutral-800" />
               </div>
             )}
-            {data && sections.length > 0 && (
+            {data && owned.length > 0 && (
               // Celular: o selo de parceria fica na linha de cima, para não cobrir as abas; desktop: na mesma linha, à direita
               <div className="mb-4 flex flex-col-reverse items-start gap-2 border-b border-neutral-200 dark:border-neutral-800 md:flex-row md:items-center md:justify-between md:gap-4">
                 <div className="flex max-w-full gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -526,9 +540,28 @@ function SimulationsPage() {
           <div className="min-w-0 md:col-start-2 md:row-start-2">
             {loadError ? (
           pageError
-        ) : data && sections.length === 0 ? (
-          <div className="bg-neutral-50 dark:bg-neutral-900 p-12 text-center border border-neutral-200 dark:border-neutral-700 my-12">
-            <p className="text-neutral-500 dark:text-neutral-400 text-sm">Você ainda não tem simulações.</p>
+        ) : data && owned.length === 0 ? (
+          // Mesmo desenho do "Nenhuma oferta disponível" dos passos: ilustração, título, texto e botão
+          <div className="flex flex-col items-center space-y-6 py-8 text-center md:py-16">
+            <div className="flex h-36 w-36 items-center justify-center dark:bg-black">
+              <img
+                src={nightMode ? "/assets/home/financiamentocreditonegada-dark-320.webp" : "/assets/home/financiamentocreditonegada-320.webp"}
+                alt=""
+                className="h-full w-full object-contain"
+              />
+            </div>
+            <div className="mx-auto max-w-xs space-y-2">
+              <h3 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">Você ainda não tem simulações</h3>
+              <p className="text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">Escolha um produto e faça a sua primeira simulação.</p>
+            </div>
+            <Button
+              onClick={openProducts}
+              variant="outline"
+              className="group flex h-10 w-full max-w-xs cursor-pointer items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-all duration-300 ease-out hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900"
+            >
+              <span>Ver produtos</span>
+              <ArrowRight size={15} strokeWidth={1.5} className="transition-transform duration-300 group-hover:translate-x-1" />
+            </Button>
           </div>
         ) : showSkeleton ? (
           <>

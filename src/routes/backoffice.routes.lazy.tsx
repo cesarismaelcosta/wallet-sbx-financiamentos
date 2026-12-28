@@ -190,8 +190,10 @@
  *       visits_done as (
  *         update public.visit_updates vu
  *            set raw_payload = vu.raw_payload
- *              || jsonb_build_object('rules', (coalesce(nullif(vu.raw_payload->'rules', 'null'::jsonb), '{}'::jsonb) - 'simulation_validity_days')
- *                   || case when c.new_validity is null then '{}'::jsonb else jsonb_build_object('simulation_validity_days', c.new_validity) end)
+ *              || case when c.whatsapp then jsonb_build_object('integration_details', coalesce(nullif(vu.raw_payload->'integration_details', 'null'::jsonb), '{}'::jsonb) || jsonb_build_object(
+ *                   'urlWhatsApp', p_payload->'integration_details'->'urlWhatsApp', 'whatsapp_number', p_payload->'integration_details'->'whatsapp_number')) else '{}'::jsonb end
+ *              || case when c.validity then jsonb_build_object('rules', (coalesce(nullif(vu.raw_payload->'rules', 'null'::jsonb), '{}'::jsonb) - 'simulation_validity_days')
+ *                   || case when c.new_validity is null then '{}'::jsonb else jsonb_build_object('simulation_validity_days', c.new_validity) end) else '{}'::jsonb end
  *              || jsonb_build_object('rule_updates', coalesce(vu.raw_payload->'rule_updates', '[]'::jsonb) || c.log)
  *           from chosen c
  *          where c.is_visit and vu.id = c.item_id
@@ -257,10 +259,9 @@
  *                 then (p_payload->'rules'->>'payment_fees_valid_from')::date::timestamp at time zone 'America/Sao_Paulo' end as fees_from
  *   ),
  *   stored as (
- *     -- Seguro (9, 10) não tem botão de WhatsApp. Cartão (8) não usa validade, nem o crédito (6, 7) já enviado ao banco: a
+ *     -- Cartão (8) não usa validade, nem o crédito (6, 7) já enviado ao banco: a
  *     -- validade só vale sem status, 0 pendente envio, 8 falha, 9 com ofertas e 10 sem ofertas (a mesma regra de get_customer_simulations)
  *     select false as is_visit, s.id, s.created_at, s.raw_payload,
- *            s.product_id is distinct from 9 and s.product_id is distinct from 10 as uses_whatsapp,
  *            s.product_id is distinct from 8
  *              and not (coalesce(s.product_id, 0) in (6, 7) and coalesce(s.status_id, 0) not in (0, 8, 9, 10)) as uses_validity,
  *            s.product_id is not distinct from 8 as is_card
@@ -270,10 +271,11 @@
  *        and (not exists (select 1 from public.simulation_offers so where so.simulation_id = s.id)
  *             or exists (select 1 from public.simulation_offers so where so.simulation_id = s.id and so.offer_available is distinct from false))
  *     union all
- *     -- Idas ao site do parceiro (seguro): a regra fica gravada na visita
- *     select true, vu.id, vu.created_at, vu.raw_payload, false, true, false
+ *     -- Consultas de seguro (9, 10), com ou sem ida ao site do parceiro: a regra fica gravada na visita
+ *     select true, vu.id, vu.created_at, vu.raw_payload, true, false
  *       from public.visit_updates vu, route r
- *      where vu.action_description = 'REDIRECT_PARTNER_PAGE'
+ *      where (vu.action_description = 'REDIRECT_PARTNER_PAGE'
+ *             or (vu.product_id in (9, 10) and vu.action in ('CONSULT', 'REDIRECT', 'CONTACT')))
  *        and vu.raw_payload->>'orchestrator_config_id' = r.id
  *   ),
  *   valued as (
@@ -287,7 +289,7 @@
  *   -- Só as não expiradas: pela validade gravada nelas; no cartão, pela vigência das tarifas
  *   compared as (
  *     select v.is_visit, v.id, v.created_at, v.whatsapp, v.validity, r.validity as next_validity,
- *            v.uses_whatsapp and v.whatsapp is distinct from r.whatsapp as change_whatsapp,
+ *            v.whatsapp is distinct from r.whatsapp as change_whatsapp,
  *            v.uses_validity and v.validity is distinct from r.validity as change_validity
  *       from valued v, route r
  *      where not (v.uses_validity and v.validity is not null and v.created_at < now() - v.validity * interval '24 hours')
@@ -303,6 +305,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role); route_simulations_to_update é interna e ninguém executa direto.
  *
  * Histórico:
+ * - 28/12/2026: seguro: a mudança do WhatsApp e da validade vale também para as consultas já feitas; texto de ajuda da Validade.
  * - 28/12/2026: ao salvar, se o WhatsApp ou a validade mudou, pergunta se as simulações não expiradas também mudam
  *   (UpdateSimulationsPanel); a gravação da rota e das simulações é uma só.
  * - 28/12/2026: textos de ajuda dizem o que vale para as simulações já feitas e o que vale só para as novas.
@@ -684,7 +687,7 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         <Switch checked={rules.show_offers_step === true} onCheckedChange={(c) => set("show_offers_step", c)} />
       </div>
       <div className="grid grid-cols-3 gap-2">
-        {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento e seguro) ou deixa de aparecer, se não foi enviada ao banco (crédito). Vazio = não expira. Ao salvar uma mudança aqui, o sistema pergunta se as simulações não expiradas também mudam; sem marcar, vale só para as novas.")}
+        {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento) ou deixa de aparecer (seguro e, se não foi enviado ao banco, crédito). Vazio = não expira. Ao salvar uma mudança aqui, o sistema pergunta se as simulações não expiradas também mudam; sem marcar, vale só para as novas.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Elegibilidade</p>
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">

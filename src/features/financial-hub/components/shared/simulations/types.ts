@@ -3,6 +3,7 @@
  * @path src/features/financial-hub/components/shared/simulations/types.ts
  *
  * Histórico:
+ * - 28/12/2026: card do seguro com o selo de parceria (`partnership`) e sem a data de referência, que não usa mais.
  * - 28/12/2026: `partnership` só com selos diferentes na aba; com um só, fica no alto da tela.
  * - 28/12/2026: `partnership` vai sempre para o card.
  * - 28/12/2026: `partnership`, o selo de parceria no card.
@@ -25,11 +26,12 @@ export interface ProductSimulationCardProps {
   now?: Date;
 }
 
-/** Propriedades do card do seguro (ida ao site do parceiro). */
+/** Propriedades do card do seguro (uma consulta, com ou sem ida ao site do parceiro). */
 export interface InsuranceRedirectCardProps {
   redirect: PartnerRedirect;
   onSimulateAgain: () => void;
   simulating: boolean;
   error: string | null;
-  now?: Date;
+  /** Selo de parceria da consulta. Nulo: a aba tem um selo só, que fica no alto da tela. */
+  partnership?: Partnership | null;
 }

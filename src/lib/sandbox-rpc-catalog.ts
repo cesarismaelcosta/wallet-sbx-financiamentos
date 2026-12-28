@@ -17,6 +17,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 28/12/2026: seguro em `get_customer_simulations` (consultas, WhatsApp e selo; expirada não aparece) e em
+ *   `route_simulations_to_update`.
  * - 28/12/2026: `save_backoffice_orchestrator_config` também muda as simulações não expiradas e devolve quantas mudaram; duas
  *   funções novas, `get_backoffice_route_simulations_impact` e `route_simulations_to_update` (128 no total).
  * - 28/12/2026: `get_customer_simulations` lê a regra do histórico da simulação, e não da rota de hoje.
@@ -437,7 +439,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "route_simulations_to_update",
     group: "Backoffice",
-    objective: "Rotas — simulações não expiradas da rota (e idas ao parceiro, no seguro) em que o WhatsApp ou a validade ficaria diferente. Interna: usada ao contar e ao salvar, para as duas contas serem a mesma.",
+    objective: "Rotas — simulações não expiradas da rota (e consultas, no seguro) em que o WhatsApp ou a validade ficaria diferente. Interna: usada ao contar e ao salvar, para as duas contas serem a mesma.",
     args: "p_payload jsonb",
     returns: "TABLE(is_visit boolean, item_id uuid, change_whatsapp boolean, change_validity boolean, expires_now boolean, old_whatsapp text, old_validity integer, new_validity integer)",
     executors: [],
@@ -1127,7 +1129,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_customer_simulations",
     group: "Jornada",
-    objective: "Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e, do histórico da própria simulação (raw_payload), a validade, a Parcela Padrão, o WhatsApp e o selo de parceria, mesmo que a rota tenha mudado ou esteja inativa; da rota de hoje, só a vigência das tarifas do cartão (payment_fees_valid_from). Traz também as idas ao site do parceiro, com a validade gravada na visita, e o selo da aba, só quando é o mesmo em todas as simulações dela. Crédito expirado e não enviado ao banco não aparece nem conta. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).",
+    objective: "Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e, do histórico da própria simulação (raw_payload), a validade, a Parcela Padrão, o WhatsApp e o selo de parceria, mesmo que a rota tenha mudado ou esteja inativa; da rota de hoje, só a vigência das tarifas do cartão (payment_fees_valid_from). Traz também as consultas de seguro (com ou sem ida ao site do parceiro), com o WhatsApp e o selo gravados na visita, e o selo da aba, só quando é o mesmo em todas as simulações dela. Crédito expirado e não enviado ao banco e seguro expirado não aparecem nem contam. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).",
     args: "p_entity_id text, p_products integer[], p_tab text, p_page integer, p_page_size integer",
     returns: "jsonb",
     executors: ["db_edge_worker"],

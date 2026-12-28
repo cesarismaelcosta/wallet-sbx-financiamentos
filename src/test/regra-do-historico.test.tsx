@@ -8,6 +8,7 @@
  * fica em `minhas-simulacoes-paginas.test.tsx`. Não lê o banco: confere o texto do SQL, não o resultado.
  *
  * Histórico:
+ * - 28/12/2026: consulta de seguro: entra com ou sem ida ao parceiro, com WhatsApp e selo da visita, e sai quando expira.
  * - 28/12/2026: o selo do alto conta só as simulações da aba pedida.
  * - 28/12/2026: criado com a regra lida do histórico e o selo de parceria no card.
  */
@@ -55,11 +56,19 @@ describe("get_customer_simulations: regra do histórico", () => {
     expect(sql.match(/today_route\./g)).toHaveLength(1);
   });
 
-  it("validade, Parcela Padrão, WhatsApp e selo saem do raw_payload; a ida ao parceiro, da visita", () => {
+  it("validade, Parcela Padrão, WhatsApp e selo saem do raw_payload da simulação; os do seguro, do raw_payload da visita", () => {
     for (const part of [
       "s.raw_payload->'rules' as rules", "vu.raw_payload->'rules' as rules", "i.rules->'default_installments'",
       "s.raw_payload->'integration_details'->>'urlWhatsApp'", "s.raw_payload->'page_configs'->'offer_panel'->'partner'->>'name'",
+      "vu.raw_payload->'integration_details'->>'urlWhatsApp'", "vu.raw_payload->'page_configs'->'offer_panel'->'partner'->>'name'",
     ]) expect(sql).toContain(part);
+  });
+
+  it("seguro: uma linha por consulta, com ou sem ida ao parceiro, e a expirada não aparece nem conta", () => {
+    expect(sql).toContain("vu.product_id in (9, 10) and vu.action in ('CONSULT', 'REDIRECT', 'CONTACT')");
+    expect(sql).toContain("'redirected', coalesce(vu.action_description = 'REDIRECT_PARTNER_PAGE', false)");
+    const items = sql.slice(sql.indexOf("items as materialized ("), sql.indexOf("counts as ("));
+    expect(items).toContain("not ((d.is_redirect or coalesce(d.product_id, 0) in (9, 10)) and d.expired)");
   });
 
   it("o selo do alto olha todas as simulações da aba pedida, e não as das outras abas nem só as da página", () => {

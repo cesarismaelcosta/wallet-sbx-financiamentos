@@ -2,12 +2,13 @@
  * @fileoverview SimulationActions — botões do rodapé dos cards da tela Simulações
  * @path src/features/financial-hub/components/shared/simulations/SimulationActions.tsx
  *
- * "Simular novamente" e "Continuar pelo WhatsApp", iguais no card com lote (`SimulationCard`) e no de empréstimo
- * (`CreditSimulationCard`). Cada card decide quando mostrar; sem nenhum dos dois, não desenha nada.
+ * "Simular novamente" e "Continuar pelo WhatsApp", iguais no card com lote (`SimulationCard`), no de empréstimo
+ * (`CreditSimulationCard`) e no de seguro, que diz "Cotar" no lugar de "Simular" (`verb`). Cada card decide quando mostrar; sem nenhum dos dois, não desenha nada.
  * Um embaixo do outro. Com `sideBySide` e os dois na tela, ficam lado a lado a partir de `lg` (card horizontal), com o texto
  * curto: "Simular" e "WhatsApp".
  *
  * Histórico:
+ * - 28/12/2026: `verb`: "Cotar novamente" no seguro.
  * - 27/12/2026: `sideBySide`: os dois botões lado a lado no card horizontal de imóveis, que ficava alto com um embaixo do outro.
  * - 27/12/2026: criação. Os botões estavam dentro do `SimulationCard`.
  */
@@ -33,6 +34,7 @@ export function SimulationActions({
   onSimulateAgain,
   simulating,
   sideBySide = false,
+  verb = "Simular",
 }: {
   productName: string;
   /** Contato do parceiro (integration_details): número ou URL pronta. Sem ele, não há o botão. */
@@ -42,6 +44,8 @@ export function SimulationActions({
   simulating?: boolean;
   /** Com os dois botões, põe um ao lado do outro no card horizontal (`lg`). Com um só, nada muda. */
   sideBySide?: boolean;
+  /** Verbo do botão: "Simular" ou, no seguro, "Cotar". */
+  verb?: string;
 }) {
   if (!onSimulateAgain && !whatsappContact) return null;
   const inRow = sideBySide && Boolean(onSimulateAgain) && Boolean(whatsappContact);
@@ -61,7 +65,7 @@ export function SimulationActions({
             </>
           ) : (
             <>
-              <span>Simular<span className={inRow ? "lg:hidden" : undefined}> novamente</span></span>
+              <span>{verb}<span className={inRow ? "lg:hidden" : undefined}> novamente</span></span>
               <ArrowRight
                 size={15}
                 strokeWidth={1.5}

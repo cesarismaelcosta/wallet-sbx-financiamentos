@@ -7,6 +7,7 @@
  * sem simulações. O serviço e os cards são simulados, sem rede; a conta das abas é da RPC e não é testada aqui.
  *
  * Histórico:
+ * - 28/12/2026: seguros com uma aba por produto; box sem simulação apagado e sem clique; aviso e "Ver produtos" para quem não tem nenhuma.
  * - 28/12/2026: a tela abre pelo `?flow=`: cada nome, sem parâmetro, nome desconhecido e produto sem simulação.
  * - 28/12/2026: selo de parceria pela aba: no alto ou em cada card, inclusive ao trocar de aba.
  * - 28/12/2026: selo de parceria sempre em cada card, nunca no alto.
@@ -22,11 +23,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Route } from "@/routes/produtos.simulacoes.lazy";
 import type { SimulationsPageQuery } from "@/services/simulation";
 
-const state = vi.hoisted(() => ({ fetchPage: vi.fn(), mobile: false, search: {} as Record<string, string> }));
+const state = vi.hoisted(() => ({ fetchPage: vi.fn(), mobile: false, search: {} as Record<string, string>, navigate: vi.fn() }));
 
 vi.mock("@tanstack/react-router", () => ({
   createLazyFileRoute: () => (options: object) => ({ options, useSearch: () => state.search }),
-  useNavigate: () => vi.fn(),
+  useNavigate: () => state.navigate,
 }));
 vi.mock("@/services/simulation", () => ({ fetchSimulationsPage: state.fetchPage }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => state.mobile }));
@@ -98,6 +99,7 @@ beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
   state.mobile = false;
   state.search = {};
+  state.navigate.mockReset();
   state.fetchPage.mockReset().mockImplementation(serve);
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
@@ -112,7 +114,7 @@ describe("Minhas simulações: abrir", () => {
   it("pede todas as seções conferindo os lotes e mostra só a primeira página, com as quantidades do banco", async () => {
     await open();
     expect(state.fetchPage).toHaveBeenCalledTimes(1);
-    expect(lastQuery()).toEqual({ sections: [[8], [2, 3, 4, 5], [1], [6], [7], [9, 10]], tab: null, page: 1, refresh: true });
+    expect(lastQuery()).toEqual({ sections: [[8], [2, 3, 4, 5], [1], [6], [7], [9], [10]], tab: null, page: 1, refresh: true });
     expect(cards()).toHaveLength(24);
     expect(box.textContent).toContain("Publicadas50");
     expect(box.textContent).toContain("Encerradas3");
@@ -125,7 +127,7 @@ describe("Minhas simulações: abrir", () => {
     state.search = { flow: "Car Equity" };
     await open();
     expect(lastQuery().sections.slice(0, 2)).toEqual([[7], [6]]);
-    expect(lastQuery().sections).toHaveLength(6);
+    expect(lastQuery().sections).toHaveLength(7);
     expect(cards()).toHaveLength(24);
     expect(cards()[0]).toBe("car-active-1");
     await click("Próxima");
@@ -134,18 +136,18 @@ describe("Minhas simulações: abrir", () => {
 
   it.each([
     ["Cartão", [8]], ["Veículos", [2, 3, 4, 5]], ["Carros", [2, 3, 4, 5]], ["Caminhões", [2, 3, 4, 5]], ["Imóveis", [1]],
-    ["Empréstimos", [6]], ["Home Equity", [6]], ["Car Equity", [7]], ["Seguros", [9, 10]],
+    ["Empréstimos", [6]], ["Home Equity", [6]], ["Car Equity", [7]], ["Seguros", [9]],
   ])("?flow=%s pede o produto dele na frente", async (flow, first) => {
     state.search = { flow };
     await open();
     expect(lastQuery().sections[0]).toEqual(first);
-    expect(lastQuery().sections).toHaveLength(6);
+    expect(lastQuery().sections).toHaveLength(7);
   });
 
   it.each([[undefined], ["Barcos"], ["constructor"], ["8"]])("flow %s: abre no primeiro produto que o cliente tem", async (flow) => {
     state.search = flow ? { flow } : {};
     await open();
-    expect(lastQuery().sections).toEqual([[8], [2, 3, 4, 5], [1], [6], [7], [9, 10]]);
+    expect(lastQuery().sections).toEqual([[8], [2, 3, 4, 5], [1], [6], [7], [9], [10]]);
     expect(cards()[0]).toBe("published-1");
   });
 
@@ -156,10 +158,53 @@ describe("Minhas simulações: abrir", () => {
     expect(box.querySelector('[aria-pressed="true"]')?.textContent).toContain("Cartão");
   });
 
-  it("cliente sem simulações", async () => {
+  /** Boxes do carrossel: texto e se está desabilitado. */
+  const boxes = () => [...box.querySelectorAll<HTMLButtonElement>(".carousel-box")].map((b) => [b.textContent, b.disabled]);
+
+  it("produto sem simulação: o box fica no lugar, apagado, com 0 e sem clique", async () => {
+    await open();
+    expect(boxes()).toEqual([["53Cartão", false], ["0Veículos", true], ["0Imóveis", true], ["32Empréstimos", false], ["0Seguros", true]]);
+    await click("0Veículos");
+    expect(state.fetchPage).toHaveBeenCalledTimes(1);
+    expect(box.querySelector('[aria-pressed="true"]')?.textContent).toContain("Cartão");
+  });
+
+  it("nenhuma simulação: todos os boxes apagados, sem abas, e \"Ver produtos\" leva à home na mesma visita", async () => {
+    state.search = { flow: "Cartão", visit_id: "visita-1", visit_update_id: "acesso-1" };
     state.fetchPage.mockResolvedValue({ ...(await serve({ sections: [[8]], tab: null, page: 1, refresh: true })), counts: [], simulations: [], total: 0 });
     await open();
-    expect(box.textContent).toContain("Você ainda não tem simulações.");
+    expect(boxes()).toHaveLength(5);
+    expect(boxes().every(([text, disabled]) => String(text).startsWith("0") && disabled)).toBe(true);
+    expect(box.querySelector('[aria-pressed="true"]')).toBeNull();
+    expect(box.textContent).not.toContain("Publicadas");
+    expect(box.textContent).toContain("Você ainda não tem simulações");
+    expect(box.textContent).toContain("Escolha um produto e faça a sua primeira simulação.");
+    await click("Ver produtos");
+    expect(state.navigate).toHaveBeenCalledWith({ to: "/produtos", search: { visit_id: "visita-1", visit_update_id: "acesso-1" } });
+  });
+
+  it("seguros: uma aba por produto, cards verticais, e o selo no alto ou em cada card", async () => {
+    state.search = { flow: "Seguros" };
+    const redirect = (id: string, name: string) => ({
+      id, created_at: "2026-12-20T12:00:00Z", product_id: 9, product_name: "Seguro Auto", partner_id: 1, partner_name: name, page_url: null,
+      redirected: false, whatsapp: null, partnership: { label: "Parceria com:", name },
+    });
+    const answer = {
+      offers_refreshed: true, products: [9], tab: "all", page: 1, page_size: 24, total: 2, simulations: [],
+      counts: [{ product_id: 9, tab: "all", total: 2, current: 2 }, { product_id: 10, tab: "all", total: 1, current: 1 }],
+      partnership: { label: "Parceria com:", name: "Parceiro A" }, partner_redirects: [redirect("a", "Parceiro A"), redirect("b", "Parceiro A")],
+    };
+    state.fetchPage.mockResolvedValue(answer);
+    await open();
+    expect(box.textContent).toContain("Seguro Auto2Seguro Residencial1");
+    expect(cards()).toHaveLength(2);
+    expect(box.querySelector("article")?.parentElement?.className).toContain("md:grid-cols-2 xl:grid-cols-3");
+    expect(box.textContent?.match(/Parceiro A/g)).toHaveLength(1);
+    state.fetchPage.mockResolvedValue({ ...answer, products: [10], partnership: null, partner_redirects: [redirect("c", "Parceiro A"), redirect("d", "Parceiro B")] });
+    await click("Seguro Residencial");
+    expect(lastQuery()).toEqual({ sections: [[10]], tab: "all", page: 1, refresh: false });
+    expect(cards()[0]).toContain("Parceiro A");
+    expect(cards()[1]).toContain("Parceiro B");
   });
 });
 

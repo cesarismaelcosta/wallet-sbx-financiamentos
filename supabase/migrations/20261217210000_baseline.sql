@@ -42,6 +42,8 @@
 -- pede, e devolve quantas mudaram; 2 funções novas: route_simulations_to_update (quais mudam) e
 -- get_backoffice_route_simulations_impact (as quantidades mostradas antes de salvar).
 -- 28/12/2026: get_customer_simulations: o selo de parceria do alto olha só a aba pedida
+-- 28/12/2026: seguro: get_customer_simulations traz também quem só consultou, com o WhatsApp e o selo, e deixa de fora as
+-- consultas expiradas; route_simulations_to_update e save_backoffice_orchestrator_config mudam também o WhatsApp delas.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -2596,13 +2598,17 @@ begin
       ) today_route on true
      where s.entity_id = p_entity_id
   ),
-  -- Idas ao site do parceiro (seguro), com a regra gravada na visita
+  -- Consultas de seguro (9, 10), que não gravam simulação, com a regra e o selo gravados na visita. A ida ao site do parceiro
+  -- (REDIRECT_PARTNER_PAGE) atualiza a mesma linha da consulta: é sempre um item por consulta
   redirect_items as (
-    select vu.id, vu.created_at, vu.product_id, vu.raw_payload->'rules' as rules
+    select vu.id, vu.created_at, vu.product_id, vu.raw_payload->'rules' as rules,
+           nullif(vu.raw_payload->'page_configs'->'offer_panel'->'partner'->>'label', '') as partner_label,
+           nullif(vu.raw_payload->'page_configs'->'offer_panel'->'partner'->>'name', '') as partner_name
       from public.visit_updates vu
       join public.visit_entities ve on ve.visit_id = vu.visit_id
      where ve.entity_id = p_entity_id
-       and vu.action_description = 'REDIRECT_PARTNER_PAGE'
+       and (vu.action_description = 'REDIRECT_PARTNER_PAGE'
+            or (vu.product_id in (9, 10) and vu.action in ('CONSULT', 'REDIRECT', 'CONTACT')))
   ),
   -- expired: passou a validade gravada (sem validade, não expira); outdated: cartão simulado antes da vigência das tarifas de hoje
   dated as (
@@ -2616,13 +2622,14 @@ begin
       from (
         select false as is_redirect, i.id, i.created_at, i.product_id, i.status_id, i.offer_row_id, i.offer_id, i.offer_available, i.rules, i.partner_label, i.partner_name, i.fees_valid_from from simulation_items i
         union all
-        select true, i.id, i.created_at, i.product_id, null, null, null, null, i.rules, null, null, null from redirect_items i
+        select true, i.id, i.created_at, i.product_id, null, null, null, null, i.rules, i.partner_label, i.partner_name, null from redirect_items i
       ) x
   ),
   -- Aba de cada uma, pelo produto: seguro (9, 10); crédito (6, 7); cartão (8) e financiamento (os demais).
   -- Encerrada (lote fora de negócio) vem antes de expirada.
   -- Crédito expirado não aparece nem conta: sem lote, não há o que mostrar. A validade só vale para o que não foi enviado
-  -- ao banco: sem status, 0 pendente envio, 8 falha, 9 com ofertas e 10 sem ofertas
+  -- ao banco: sem status, 0 pendente envio, 8 falha, 9 com ofertas e 10 sem ofertas.
+  -- Seguro expirado também não aparece nem conta: não tem valor nem lote para rever
   items as materialized (
     select d.*,
            case when d.is_redirect or d.product_id in (9, 10) then 'all'
@@ -2632,6 +2639,7 @@ begin
                 else 'published' end as tab
       from dated d
      where not (d.product_id in (6, 7) and not d.is_redirect and d.expired and coalesce(d.status_id, 0) in (0, 8, 9, 10))
+       and not ((d.is_redirect or coalesce(d.product_id, 0) in (9, 10)) and d.expired)
   ),
   -- Quantidade de cada produto e aba. current: as vigentes, a conta do botão da home
   counts as (
@@ -2871,7 +2879,7 @@ begin
       ) credit on true
      where not i.is_redirect
   ),
-  -- Dados do card das idas ao parceiro da página
+  -- Dados do card das consultas de seguro da página. redirected: a pessoa foi ao site do parceiro
   redirect_rows as (
     select vu.created_at, vu.id,
            jsonb_build_object(
@@ -2882,7 +2890,11 @@ begin
              'partner_id', vu.partner_id,
              'partner_name', p.name,
              'page_url', split_part(regexp_replace(vu.origin_url, '^https?://[^/]+', ''), '?', 1),
-             'rules', jsonb_build_object('simulation_validity_days', i.rules->'simulation_validity_days')
+             'redirected', coalesce(vu.action_description = 'REDIRECT_PARTNER_PAGE', false),
+             'whatsapp', coalesce(nullif(vu.raw_payload->'integration_details'->>'urlWhatsApp', ''),
+                                  nullif(vu.raw_payload->'integration_details'->>'whatsapp_number', '')),
+             'partnership', case when i.partner_name is not null
+               then jsonb_build_object('label', i.partner_label, 'name', i.partner_name) end
            ) as row_data
       from paged i
       join public.visit_updates vu on vu.id = i.id
@@ -2906,8 +2918,7 @@ begin
              select case when count(*) = 1 and max(b.partner_name) is not null
                          then jsonb_build_object('label', max(b.partner_label), 'name', max(b.partner_name)) end
                from (select distinct i.partner_label, i.partner_name
-                       from filtered i
-                      where not i.is_redirect) b),
+                       from filtered i) b),
            'simulations', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc, r.offer_row_id), '[]'::jsonb) from simulation_rows r),
            'partner_redirects', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc), '[]'::jsonb) from redirect_rows r))
     into v_result;
@@ -2922,7 +2933,7 @@ $function$;
 ALTER FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e, do histórico da própria simulação (raw_payload), a validade, a Parcela Padrão, o WhatsApp e o selo de parceria, mesmo que a rota tenha mudado ou esteja inativa; da rota de hoje, só a vigência das tarifas do cartão (payment_fees_valid_from). Traz também as idas ao site do parceiro, com a validade gravada na visita, e o selo da aba, só quando é o mesmo em todas as simulações dela. Crédito expirado e não enviado ao banco não aparece nem conta. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).';
+COMMENT ON FUNCTION "public"."get_customer_simulations"("p_entity_id" "text", "p_products" integer[], "p_tab" "text", "p_page" integer, "p_page_size" integer) IS 'Jornada: Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e, do histórico da própria simulação (raw_payload), a validade, a Parcela Padrão, o WhatsApp e o selo de parceria, mesmo que a rota tenha mudado ou esteja inativa; da rota de hoje, só a vigência das tarifas do cartão (payment_fees_valid_from). Traz também as consultas de seguro (com ou sem ida ao site do parceiro), com o WhatsApp e o selo gravados na visita, e o selo da aba, só quando é o mesmo em todas as simulações dela. Crédito expirado e não enviado ao banco e seguro expirado não aparecem nem contam. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).';
 
 
 
@@ -4637,10 +4648,9 @@ CREATE OR REPLACE FUNCTION "public"."route_simulations_to_update"("p_payload" "j
                 then (p_payload->'rules'->>'payment_fees_valid_from')::date::timestamp at time zone 'America/Sao_Paulo' end as fees_from
   ),
   stored as (
-    -- Seguro (9, 10) não tem botão de WhatsApp. Cartão (8) não usa validade, nem o crédito (6, 7) já enviado ao banco: a
+    -- Cartão (8) não usa validade, nem o crédito (6, 7) já enviado ao banco: a
     -- validade só vale sem status, 0 pendente envio, 8 falha, 9 com ofertas e 10 sem ofertas (a mesma regra de get_customer_simulations)
     select false as is_visit, s.id, s.created_at, s.raw_payload,
-           s.product_id is distinct from 9 and s.product_id is distinct from 10 as uses_whatsapp,
            s.product_id is distinct from 8
              and not (coalesce(s.product_id, 0) in (6, 7) and coalesce(s.status_id, 0) not in (0, 8, 9, 10)) as uses_validity,
            s.product_id is not distinct from 8 as is_card
@@ -4650,10 +4660,11 @@ CREATE OR REPLACE FUNCTION "public"."route_simulations_to_update"("p_payload" "j
        and (not exists (select 1 from public.simulation_offers so where so.simulation_id = s.id)
             or exists (select 1 from public.simulation_offers so where so.simulation_id = s.id and so.offer_available is distinct from false))
     union all
-    -- Idas ao site do parceiro (seguro): a regra fica gravada na visita
-    select true, vu.id, vu.created_at, vu.raw_payload, false, true, false
+    -- Consultas de seguro (9, 10), com ou sem ida ao site do parceiro: a regra fica gravada na visita
+    select true, vu.id, vu.created_at, vu.raw_payload, true, false
       from public.visit_updates vu, route r
-     where vu.action_description = 'REDIRECT_PARTNER_PAGE'
+     where (vu.action_description = 'REDIRECT_PARTNER_PAGE'
+            or (vu.product_id in (9, 10) and vu.action in ('CONSULT', 'REDIRECT', 'CONTACT')))
        and vu.raw_payload->>'orchestrator_config_id' = r.id
   ),
   valued as (
@@ -4667,7 +4678,7 @@ CREATE OR REPLACE FUNCTION "public"."route_simulations_to_update"("p_payload" "j
   -- Só as não expiradas: pela validade gravada nelas; no cartão, pela vigência das tarifas
   compared as (
     select v.is_visit, v.id, v.created_at, v.whatsapp, v.validity, r.validity as next_validity,
-           v.uses_whatsapp and v.whatsapp is distinct from r.whatsapp as change_whatsapp,
+           v.whatsapp is distinct from r.whatsapp as change_whatsapp,
            v.uses_validity and v.validity is distinct from r.validity as change_validity
       from valued v, route r
      where not (v.uses_validity and v.validity is not null and v.created_at < now() - v.validity * interval '24 hours')
@@ -4684,7 +4695,7 @@ $_$;
 ALTER FUNCTION "public"."route_simulations_to_update"("p_payload" "jsonb") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."route_simulations_to_update"("p_payload" "jsonb") IS 'Backoffice: Rotas — simulações não expiradas da rota (e idas ao parceiro, no seguro) em que o WhatsApp ou a validade ficaria diferente. Interna: usada ao contar e ao salvar, para as duas contas serem a mesma.';
+COMMENT ON FUNCTION "public"."route_simulations_to_update"("p_payload" "jsonb") IS 'Backoffice: Rotas — simulações não expiradas da rota (e consultas, no seguro) em que o WhatsApp ou a validade ficaria diferente. Interna: usada ao contar e ao salvar, para as duas contas serem a mesma.';
 
 
 CREATE OR REPLACE FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") RETURNS "jsonb"
@@ -4751,8 +4762,10 @@ begin
       visits_done as (
         update public.visit_updates vu
            set raw_payload = vu.raw_payload
-             || jsonb_build_object('rules', (coalesce(nullif(vu.raw_payload->'rules', 'null'::jsonb), '{}'::jsonb) - 'simulation_validity_days')
-                  || case when c.new_validity is null then '{}'::jsonb else jsonb_build_object('simulation_validity_days', c.new_validity) end)
+             || case when c.whatsapp then jsonb_build_object('integration_details', coalesce(nullif(vu.raw_payload->'integration_details', 'null'::jsonb), '{}'::jsonb) || jsonb_build_object(
+                  'urlWhatsApp', p_payload->'integration_details'->'urlWhatsApp', 'whatsapp_number', p_payload->'integration_details'->'whatsapp_number')) else '{}'::jsonb end
+             || case when c.validity then jsonb_build_object('rules', (coalesce(nullif(vu.raw_payload->'rules', 'null'::jsonb), '{}'::jsonb) - 'simulation_validity_days')
+                  || case when c.new_validity is null then '{}'::jsonb else jsonb_build_object('simulation_validity_days', c.new_validity) end) else '{}'::jsonb end
              || jsonb_build_object('rule_updates', coalesce(vu.raw_payload->'rule_updates', '[]'::jsonb) || c.log)
           from chosen c
          where c.is_visit and vu.id = c.item_id

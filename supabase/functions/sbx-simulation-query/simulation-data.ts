@@ -6,6 +6,7 @@
  * `src/test/consulta-simulacoes.test.ts`.
  *
  * Histórico:
+ * - 28/12/2026: comentário da `chooseSection`: o seguro conta por consulta, e não por ida ao parceiro.
  * - 27/12/2026: parâmetros da página (`sections`, `tab`, `page`); saiu o `toSummary`: o resumo agora é só a contagem do banco.
  * - 27/12/2026: resumo com a vigência das tarifas do cartão (`payment_fees_valid_from`), no lugar da dos fatores.
  * - 27/12/2026: criação.
@@ -49,7 +50,7 @@ export function parseSections(value: string | null): number[][] | null {
   return value.split(";").map((section) => section.split(",").map(Number));
 }
 
-/** Primeira seção em que o cliente tem simulação ou ida ao parceiro; sem nenhuma, a primeira da lista. */
+/** Primeira seção em que o cliente tem simulação ou consulta de seguro; sem nenhuma, a primeira da lista. */
 export function chooseSection(sections: number[][], counts: ProductTabCount[]): number[] {
   const owned = new Set(counts.filter((c) => c.total > 0).map((c) => c.product_id));
   return sections.find((products) => products.some((id) => owned.has(id))) ?? sections[0];

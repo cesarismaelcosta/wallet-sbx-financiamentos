@@ -8,6 +8,7 @@
  * aba e vigentes da home). A aba de cada simulação é decidida na RPC. Datas fixas; não abre tela nem chama a rede.
  *
  * Histórico:
+ * - 28/12/2026: seguros com uma aba por produto, pedidos um por vez.
  * - 28/12/2026: nomes do `flow` da URL e o nome usado pelo botão da home em cada produto.
  * - 27/12/2026: abas de empréstimo por produto e detalhe aberto na opção marcada; os testes do banco que aprovou em imóveis
  *   passaram para `card-imoveis.test.tsx`.
@@ -34,6 +35,7 @@ import {
   groupOf,
   isExpired,
   isFeeTableOutdated,
+  isTabPerProduct,
   offerValueChanged,
   productsOfFlow,
   requestGroupsOf,
@@ -111,6 +113,14 @@ describe("simulações do cliente: grupos e abas", () => {
     expect(tabsOf(both, [6, 7]).map((t) => [t.label, t.product, t.total])).toEqual([["Home Equity", 6, 4], ["Car Equity", 7, 2]]);
     expect(tabsOf(COUNTS, [6, 7]).map((t) => t.label)).toEqual(["Home Equity"]);
     expect(tabsOf(COUNTS, [2, 3, 4, 5]).map((t) => [t.label, t.product, t.total])).toEqual([["Publicadas", null, 4], ["Expiradas", null, 0], ["Encerradas", null, 5]]);
+  });
+
+  it("seguros: uma aba por produto que o cliente tem, pedidos um por vez", () => {
+    const both: SimulationCount[] = [...COUNTS, { product_id: 10, tab: "all", total: 1, current: 1 }];
+    expect(tabsOf(both, [9, 10]).map((t) => [t.label, t.product, t.total])).toEqual([["Seguro Auto", 9, 2], ["Seguro Residencial", 10, 1]]);
+    expect(tabsOf(COUNTS, [9, 10]).map((t) => t.label)).toEqual(["Seguro Auto"]);
+    expect(requestGroupsOf([9, 10], 10)).toEqual([[10], [9]]);
+    expect([1, 5, 8, 6, 7, 9, 10].map(isTabPerProduct)).toEqual([false, false, false, true, true, true, true]);
   });
 
   it("empréstimos: pede um produto por vez, o da URL primeiro; os outros, a seção inteira", () => {
