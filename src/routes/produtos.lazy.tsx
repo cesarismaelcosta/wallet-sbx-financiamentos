@@ -40,7 +40,8 @@
  *    A tela pede antes o login com o destino assinado da página atual (`callPublicSignin`, o
  *    mesmo do "Entrar"), apaga a sessão e vai para o login: depois dele, a pessoa volta para a
  *    página que abriu. Se a chamada falhar, segue como antes (`fallback_url` do servidor).
- *    Enquanto vai para o login, a visita anônima da página pública não é gravada.
+ *    Enquanto vai para o login, a visita anônima da página pública não é gravada, e apagar a sessão não
+ *    leva ao login uma segunda vez (`isRedirecting`): a segunda ida não tem o destino e perderia a volta.
  * 10. {Efeito rodando duas vezes}: no modo de desenvolvimento (StrictMode do React, usado no
  *    `preview--` do Lovable e no DEV) o efeito de abertura roda duas vezes; a 1ª rodada pede a
  *    visita e é descartada, a 2ª pula o pedido (trava). Para o 400 do item 9 não se perder, o
@@ -56,6 +57,8 @@
  *    nesta página vai para o login simples, sem volta.
  *
  * Histórico:
+ * - 28/12/2026: logado sem visita na URL, ou com a sessão vencida, volta mesmo para a página depois do login; antes, uma segunda
+ *   ida ao login apagava o destino e a pessoa caía na home (item 9).
  * - 28/12/2026: página que exige login volta para ela depois de entrar (item 12); com a sessão vencida, a visita leva os
  *   parâmetros da página (`flow`), para o login também voltar no mesmo produto.
  * - 27/12/2026: queda de rede ou erro do servidor ao abrir a página não apaga mais o login (item 11).
@@ -289,6 +292,9 @@ export function ProdutosLayOut() {
           });
         return;
       }
+
+      // Já indo para o login com a volta (itens 9 e 11 do topo): apagar a sessão roda o efeito de novo, e uma segunda ida perderia a volta
+      if (isRedirecting.current) return;
 
       // 🛡️ Segurança: Queda limpa. Redirecionamentos parametrizados (Open Redirect)
       // só são válidos mediante assinatura prévia do Orquestrador (Handoff Token).

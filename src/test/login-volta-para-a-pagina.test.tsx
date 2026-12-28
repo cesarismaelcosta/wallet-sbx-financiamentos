@@ -3,9 +3,10 @@
  * @path src/test/login-volta-para-a-pagina.test.tsx
  *
  * Cobre o layout `src/routes/produtos.lazy.tsx` em Minhas simulações: sem sessão, com a sessão que a ponte `/gate` gravou,
- * com sessão e sem visita na URL, e ao sair da conta. Sessão e servidor simulados, sem rede.
+ * com sessão e sem visita na URL (grava ou pede o login de novo), com a sessão vencida, e ao sair da conta. Sessão e servidor simulados, sem rede.
  *
  * Histórico:
+ * - 28/12/2026: logado sem visita e sessão vencida: uma ida só ao login, com a volta.
  * - 28/12/2026: criado com o login que volta para o produto pedido.
  */
 import { act } from "react";
@@ -13,7 +14,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ProdutosLayOut } from "@/routes/produtos.lazy";
 
-const state = vi.hoisted(() => ({ token: null as string | null, navigate: vi.fn(), signin: vi.fn(), orchestrator: vi.fn() }));
+const state = vi.hoisted(() => ({ token: null as string | null, navigate: vi.fn(), signin: vi.fn(), orchestrator: vi.fn(), logout: vi.fn() }));
 
 vi.mock("@tanstack/react-router", () => ({
   createLazyFileRoute: () => (options: object) => options,
@@ -23,7 +24,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 vi.mock("@/integrations/auth/FinancialAuthContext", () => {
   const profile = { name: "Pessoa Teste" };
-  const logout = () => {};
+  const logout = () => state.logout();
   return { useFinancialAuth: () => ({ sessionToken: state.token, userProfile: state.token ? profile : null, isLoading: false, logout }) };
 });
 vi.mock("@/services/session", () => ({ USE_COOKIE: false, getTokenForPayload: () => null, getDefaultSbxEnvironment: () => "staging" }));
@@ -52,6 +53,7 @@ beforeEach(() => {
   state.navigate.mockReset();
   state.signin.mockReset().mockResolvedValue("/accounts/signin?handoff_token=assinado");
   state.orchestrator.mockReset();
+  state.logout.mockReset();
   box = document.createElement("div");
   root = createRoot(box);
 });
@@ -97,6 +99,23 @@ describe("Minhas simulações com sessão", () => {
     expect(state.orchestrator).toHaveBeenCalledTimes(1);
     expect(state.orchestrator.mock.calls[0][0]).toMatchObject({ action: "VISIT", target_url: "/produtos/simulacoes?flow=Seguros", interaction_context: { utm_source: "superbid" } });
     expect(state.navigate.mock.calls[0][0]).toMatchObject({ to: "/produtos/simulacoes", search: { visit_id: "v2", visit_update_id: "u2", flow: "Seguros" } });
+  });
+
+  it.each([
+    ["logado sem visita na URL", { code: "PROFILE_UNAVAILABLE", status: 400 }, "assinado"],
+    ["sessão vencida", { code: "SESSION_EXPIRED", status: 401, fallback_url: "/accounts/signin?handoff_token=do-servidor" }, "do-servidor"],
+  ])("%s: apaga a sessão e vai uma vez só ao login, com a volta", async (_caso, erro, token) => {
+    state.token = "sessao";
+    state.orchestrator.mockRejectedValue(erro);
+    // Como no site: sem a sessão, o layout é desenhado de novo antes de sair da página
+    state.logout.mockImplementation(() => {
+      state.token = null;
+      queueMicrotask(() => root.render(<ProdutosLayOut />));
+    });
+    await open("/produtos/simulacoes?flow=Seguros");
+    await act(async () => { await Promise.resolve(); });
+    expect(state.logout).toHaveBeenCalledTimes(1);
+    expect(state.navigate.mock.calls.map(([to]) => to)).toEqual([{ to: "/accounts/signin", search: { handoff_token: token }, replace: true }]);
   });
 
   it("saiu da conta na página: login simples, sem pedir a volta", async () => {
