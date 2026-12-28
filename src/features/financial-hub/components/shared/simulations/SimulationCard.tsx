@@ -24,6 +24,7 @@
  * valor simulado, só quando os dois são diferentes; sem ela, o espaço fica reservado e a altura não muda. O clique abre o painel do lote, com o aviso acima.
  *
  * Histórico:
+ * - 28/12/2026: selo de parceria na foto, acima do "Simulado em", quando a seção tem selos diferentes (`partnership`).
  * - 28/12/2026: aviso de erro no padrão do painel da oferta (ícone e texto neutro), sem caixa vermelha.
  * - 27/12/2026: `showClosedValues` vale também para o cartão e traz o WhatsApp do parceiro na encerrada; `sideBySideActions`:
  *   os dois botões lado a lado no horizontal (imóveis).
@@ -61,6 +62,7 @@ import { SimulationActions } from "@/features/financial-hub/components/shared/si
 import {
   offerValueChanged,
   type CustomerOffer,
+  type Partnership,
 } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Uma linha do card: rótulo e valor. Linha sem valor não aparece. A primeira vira o valor em destaque. */
@@ -110,6 +112,8 @@ export interface SimulationCardProps {
   hideValueMetric?: boolean;
   /** Alinhamento da coluna de valores à direita: "center" (padrão) ou "left" (ex.: cartão). */
   valueAlign?: "center" | "left";
+  /** Selo de parceria na foto, em cima da data: não muda a altura do card. Nulo: o selo está no alto da tela ou não há. */
+  partnership?: Partnership | null;
 }
 
 /** Placeholder da foto, igual ao card de ofertas. */
@@ -154,6 +158,7 @@ export function SimulationCard({
   sideBySideActions,
   hideValueMetric,
   valueAlign = "center",
+  partnership,
 }: SimulationCardProps) {
   const created = formatDate(createdAt);
   // Quando o valor atual foi lido na Superbid; sem o registro, a linha sai só com o valor
@@ -238,6 +243,13 @@ export function SimulationCard({
             <span className="absolute top-2 left-2 z-10">
               <PhotoBadge>{displayStatus}</PhotoBadge>
             </span>
+          )}
+          {/* Selo de parceria: o nome inteiro, quebrando a linha se não couber na foto */}
+          {partnership?.name && (
+            <div className="absolute bottom-[34px] left-2 z-10 max-w-[calc(100%-1rem)] bg-neutral-900 px-2 py-1 text-white">
+              {partnership.label && <div className="text-[9px] leading-[12px] text-white/75">{partnership.label}</div>}
+              <div className="text-[10px] font-medium leading-[13px]">{partnership.name}</div>
+            </div>
           )}
           {/* Data da simulação na tag preta (hora em fonte menor) */}
           <span className="absolute bottom-2 left-2 z-10 bg-neutral-900 text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none">

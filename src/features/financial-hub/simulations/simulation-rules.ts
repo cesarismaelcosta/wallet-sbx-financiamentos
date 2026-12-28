@@ -18,6 +18,7 @@
  * `isExpired` e `isFeeTableOutdated` são as mesmas contas da RPC, para o aviso do card: mudou lá, muda aqui.
  *
  * Histórico:
+ * - 28/12/2026: tipo `Partnership`; a validade, a Parcela Padrão, o WhatsApp e o selo vêm do histórico da simulação.
  * - 27/12/2026: empréstimos com uma aba por produto (`tabsOf`), momento do card (`proposalStage`, também em imóveis; saiu `approvedBankIndex`), logo na resposta do banco
  *   e a opção marcada pelo cliente (`chosen`).
  * - 27/12/2026: crédito sem a aba Expirados; valor solicitado e garantia (`CreditInfo`) e a linha da dívida (`creditDebtRow`).
@@ -91,6 +92,12 @@ export interface SimulationCount {
   current: number;
 }
 
+/** Selo de parceria da rota: texto (ex.: "Parceria com:") e nome do parceiro. */
+export interface Partnership {
+  label: string | null;
+  name: string | null;
+}
+
 /** Uma simulação do cliente. */
 export interface CustomerSimulation {
   id: string;
@@ -119,10 +126,10 @@ export interface CustomerSimulation {
   produto?: string | null;
   id_produto?: string | null;
   amortization_type: string | null;
-  /** Contato de WhatsApp do parceiro (integration_details do produto): número ou URL pronta. */
+  /** Contato de WhatsApp do parceiro gravado na simulação (integration_details): número ou URL pronta. */
   whatsapp: string | null;
-  /** Selo "Parceria com:" do config (page_configs.offer_panel.partner). Cartão não tem (vem nulo). */
-  partnership?: { label: string | null; name: string | null } | null;
+  /** Selo "Parceria com:" gravado na simulação (page_configs.offer_panel.partner). Cartão não tem (vem nulo). */
+  partnership?: Partnership | null;
   /** Bancos da consulta (carrossel do financiamento): a condição exibida de cada banco na última simulação. */
   banks?: CustomerBank[] | null;
   /** Há condições gravadas para o "Ver detalhes". */

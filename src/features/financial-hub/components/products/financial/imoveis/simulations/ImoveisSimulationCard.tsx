@@ -13,6 +13,7 @@
  * valor financiado, o prazo e os logos dos bancos que aprovaram ou, sem nenhum, dos que negaram (`AnsweredBanks`).
  *
  * Histórico:
+ * - 28/12/2026: repassa o selo de parceria (`partnership`) ao card base.
  * - 27/12/2026: WhatsApp também na encerrada ainda na validade; com os dois botões, lado a lado no horizontal.
  * - 27/12/2026: lote encerrado mostra os valores enquanto a simulação está na validade, sem botão (antes, nunca mostrava).
  * - 27/12/2026: depois da resposta, só os bancos que aprovaram (ou os que negaram); antes, uma lista com o status de cada
@@ -55,6 +56,7 @@ export function ImoveisSimulationCard({
   error,
   onOpenDetail,
   now = new Date(),
+  partnership,
 }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
@@ -146,6 +148,7 @@ export function ImoveisSimulationCard({
       />
       <SimulationCard
         title={offer?.offer_description || simulation.product_name || "financiamento imobiliário"}
+        partnership={partnership}
         createdAt={simulation.created_at}
         statusName={label}
         closed={closed}

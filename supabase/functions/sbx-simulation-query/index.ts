@@ -2,8 +2,9 @@
  * @fileoverview Edge Function: SBX-SIMULATION-QUERY — simulações do cliente logado (tela /produtos/simulacoes)
  * @path supabase/functions/sbx-simulation-query/index.ts
  *
- * Devolve as simulações do cliente da sessão sbX e as idas ao site do parceiro (seguro), com as regras da rota
- * (validade e vigência das tarifas do cartão). Mesma segurança da `sbx-offer-query`: GET, sessão validada pelo
+ * Devolve as simulações do cliente da sessão sbX e as idas ao site do parceiro (seguro), com as regras gravadas
+ * em cada uma (`raw_payload`): a rota pode mudar ou ficar inativa depois. Da rota de hoje, só a vigência das tarifas
+ * do cartão. Mesma segurança da `sbx-offer-query`: GET, sessão validada pelo
  * wrapper (`withSecurity`, `authMode: session`, cabeçalhos obrigatórios e 60 chamadas por minuto por IP no
  * `registry.ts`). O cliente é sempre o `user_id` do token, nunca um parâmetro do navegador.
  *
@@ -47,15 +48,22 @@
  *   end if;
  *
  *   with simulation_items as (
- *     select s.id, s.created_at, s.product_id, s.status_id, so.id as offer_row_id, so.offer_id, so.offer_available, cfg.id as config_id, cfg.rules
+ *     select s.id, s.created_at, s.product_id, s.status_id, so.id as offer_row_id, so.offer_id, so.offer_available,
+ *            -- Regra e selo com que a simulação foi feita, gravados nela: a rota pode mudar ou ficar inativa depois
+ *            s.raw_payload->'rules' as rules,
+ *            nullif(s.raw_payload->'page_configs'->'offer_panel'->'partner'->>'label', '') as partner_label,
+ *            nullif(s.raw_payload->'page_configs'->'offer_panel'->'partner'->>'name', '') as partner_name,
+ *            today_route.fees_valid_from
  *       from public.simulations s
  *       left join public.simulation_offers so on so.simulation_id = s.id
- *       -- Rota: mesma ordem da orchestrator (EVENT > SELLER > PRODUCT > SUBCATEGORY > CATEGORY), só do parceiro
+ *       -- Única leitura da rota de hoje, só do cartão: a vigência das tarifas compara a simulação com a tabela que vale agora.
+ *       -- Mesma ordem da orchestrator (EVENT > SELLER > PRODUCT > SUBCATEGORY > CATEGORY), só do parceiro
  *       -- da simulação e do tipo de pessoa do cliente (PF ou PJ; PF+PJ serve para os dois)
  *       left join lateral (
- *         select oc.id, oc.rules
+ *         select oc.rules->>'payment_fees_valid_from' as fees_valid_from
  *           from public.orchestrator_configs oc
- *          where oc.is_active
+ *          where s.product_id = 8
+ *            and oc.is_active
  *            and oc.partner_id = s.partner_id
  *            and oc.entity_type in ('PF+PJ', case when s.entity_type in ('J', 'PJ') then 'PJ' else 'PF' end)
  *            and ((oc.config_type = 'EVENT' and oc.lookup_id::text = so.event_id)
@@ -65,34 +73,30 @@
  *              or (oc.config_type = 'CATEGORY' and oc.lookup_id = so.category_id))
  *          order by array_position(array['EVENT', 'SELLER', 'PRODUCT', 'SUBCATEGORY', 'CATEGORY'], oc.config_type), oc.id
  *          limit 1
- *       ) cfg on true
+ *       ) today_route on true
  *      where s.entity_id = p_entity_id
  *   ),
- *   -- Idas ao site do parceiro (seguro)
+ *   -- Idas ao site do parceiro (seguro), com a regra gravada na visita
  *   redirect_items as (
- *     select vu.id, vu.created_at, vu.product_id, oc.id as config_id, oc.rules
+ *     select vu.id, vu.created_at, vu.product_id, vu.raw_payload->'rules' as rules
  *       from public.visit_updates vu
  *       join public.visit_entities ve on ve.visit_id = vu.visit_id
- *       join public.orchestrator_configs oc
- *         on oc.is_active and oc.config_type = 'PRODUCT' and oc.lookup_id = vu.product_id
- *        and oc.partner_id = vu.partner_id
- *        and split_part(regexp_replace(vu.origin_url, '^https?://[^/]+', ''), '?', 1) = oc.page_url
  *      where ve.entity_id = p_entity_id
  *        and vu.action_description = 'REDIRECT_PARTNER_PAGE'
  *   ),
- *   -- expired: passou a validade da rota (sem validade, não expira); outdated: cartão simulado antes da vigência das tarifas
+ *   -- expired: passou a validade gravada (sem validade, não expira); outdated: cartão simulado antes da vigência das tarifas de hoje
  *   dated as (
  *     select x.*,
  *            case when x.rules->>'simulation_validity_days' ~ '^[0-9]{1,6}$' and (x.rules->>'simulation_validity_days')::integer > 0
  *                 then x.created_at < now() - (x.rules->>'simulation_validity_days')::integer * interval '24 hours'
  *                 else false end as expired,
- *            case when x.rules->>'payment_fees_valid_from' ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
- *                 then x.created_at < (x.rules->>'payment_fees_valid_from')::date::timestamp at time zone 'America/Sao_Paulo'
+ *            case when x.fees_valid_from ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+ *                 then x.created_at < x.fees_valid_from::date::timestamp at time zone 'America/Sao_Paulo'
  *                 else false end as outdated
  *       from (
- *         select false as is_redirect, i.id, i.created_at, i.product_id, i.status_id, i.offer_row_id, i.offer_id, i.offer_available, i.config_id, i.rules from simulation_items i
+ *         select false as is_redirect, i.id, i.created_at, i.product_id, i.status_id, i.offer_row_id, i.offer_id, i.offer_available, i.rules, i.partner_label, i.partner_name, i.fees_valid_from from simulation_items i
  *         union all
- *         select true, i.id, i.created_at, i.product_id, null, null, null, null, i.config_id, i.rules from redirect_items i
+ *         select true, i.id, i.created_at, i.product_id, null, null, null, null, i.rules, null, null, null from redirect_items i
  *       ) x
  *   ),
  *   -- Aba de cada uma, pelo produto: seguro (9, 10); crédito (6, 7); cartão (8) e financiamento (os demais).
@@ -167,13 +171,10 @@
  *              'produto', main.produto,
  *              'id_produto', main.id_produto,
  *              'amortization_type', s.amortization_type,
- *              'whatsapp', coalesce(cfg.integration_details->>'urlWhatsApp', cfg.integration_details->>'whatsapp_number'),
- *              'partnership', case
- *                when nullif(cfg.page_configs->'offer_panel'->'partner'->>'name', '') is not null
- *                then jsonb_build_object(
- *                  'label', cfg.page_configs->'offer_panel'->'partner'->>'label',
- *                  'name', cfg.page_configs->'offer_panel'->'partner'->>'name'
- *                ) end,
+ *              'whatsapp', coalesce(nullif(s.raw_payload->'integration_details'->>'urlWhatsApp', ''),
+ *                                   nullif(s.raw_payload->'integration_details'->>'whatsapp_number', '')),
+ *              'partnership', case when i.partner_name is not null
+ *                then jsonb_build_object('label', i.partner_label, 'name', i.partner_name) end,
  *              'has_detail', coalesce(jsonb_array_length(cond.banks), 0) > 0,
  *              'banks', coalesce(cond.banks, '[]'::jsonb),
  *              'bank_responses', coalesce(resp.items, '[]'::jsonb),
@@ -207,15 +208,14 @@
  *                'seller', jsonb_build_object('trade_name', coalesce(so.trade_name, so.legal_name))
  *              ) end,
  *              'rules', jsonb_build_object(
- *                'simulation_validity_days', cfg.rules->'simulation_validity_days',
- *                'payment_fees_valid_from', cfg.rules->'payment_fees_valid_from',
- *                'default_installments', cfg.rules->'default_installments'
+ *                'simulation_validity_days', i.rules->'simulation_validity_days',
+ *                'payment_fees_valid_from', i.fees_valid_from,
+ *                'default_installments', i.rules->'default_installments'
  *              )
  *            ) as row_data
  *       from paged i
  *       join public.simulations s on s.id = i.id
  *       left join public.simulation_offers so on so.id = i.offer_row_id
- *       left join public.orchestrator_configs cfg on cfg.id = i.config_id
  *       left join public.product_types pt on pt.id = s.product_id
  *       left join public.partners p on p.id = s.partner_id
  *       left join public.status_types st on st.id = s.status_id
@@ -361,12 +361,11 @@
  *              'product_name', pt.name,
  *              'partner_id', vu.partner_id,
  *              'partner_name', p.name,
- *              'page_url', oc.page_url,
- *              'rules', jsonb_build_object('simulation_validity_days', oc.rules->'simulation_validity_days')
+ *              'page_url', split_part(regexp_replace(vu.origin_url, '^https?://[^/]+', ''), '?', 1),
+ *              'rules', jsonb_build_object('simulation_validity_days', i.rules->'simulation_validity_days')
  *            ) as row_data
  *       from paged i
  *       join public.visit_updates vu on vu.id = i.id
- *       join public.orchestrator_configs oc on oc.id = i.config_id
  *       left join public.product_types pt on pt.id = vu.product_id
  *       left join public.partners p on p.id = vu.partner_id
  *      where i.is_redirect
@@ -381,16 +380,14 @@
  *            'page', (select page from pager),
  *            'page_size', v_size,
  *            'total', (select total from pager),
- *            -- Selo "Parceria com:" dos produtos pedidos: o da simulação mais recente que tem
+ *            -- Selo "Parceria com:" do alto da tela: só quando todas as simulações dos produtos pedidos, em todas as abas, têm
+ *            -- o mesmo. Com selos diferentes (ou alguma sem selo) vem nulo, e cada card mostra o seu
  *            'partnership', (
- *              select jsonb_build_object('label', oc.page_configs->'offer_panel'->'partner'->>'label',
- *                                        'name', oc.page_configs->'offer_panel'->'partner'->>'name')
- *                from items i
- *                join public.orchestrator_configs oc on oc.id = i.config_id
- *               where not i.is_redirect and i.product_id = any (p_products)
- *                 and nullif(oc.page_configs->'offer_panel'->'partner'->>'name', '') is not null
- *               order by i.created_at desc
- *               limit 1),
+ *              select case when count(*) = 1 and max(b.partner_name) is not null
+ *                          then jsonb_build_object('label', max(b.partner_label), 'name', max(b.partner_name)) end
+ *                from (select distinct i.partner_label, i.partner_name
+ *                        from items i
+ *                       where not i.is_redirect and i.product_id = any (p_products)) b),
  *            'simulations', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc, r.offer_row_id), '[]'::jsonb) from simulation_rows r),
  *            'partner_redirects', (select coalesce(jsonb_agg(r.row_data order by r.created_at desc, r.id desc), '[]'::jsonb) from redirect_rows r))
  *     into v_result;
@@ -405,6 +402,8 @@
  * grant execute on function public.get_customer_simulations(text, integer[], text, integer, integer) to db_edge_worker;
  *
  * Histórico:
+ * - 28/12/2026: `get_customer_simulations` lê a validade, a Parcela Padrão, o WhatsApp e o selo do histórico da simulação, e não
+ *   da rota de hoje (menos a vigência das tarifas do cartão); selo da seção só quando todas têm o mesmo.
  * - 27/12/2026: `offers_refreshed` = false também quando a Superbid não devolve nenhum dos lotes pedidos (antes, true).
  * - 27/12/2026: a RPC devolve todas as opções simuladas no crédito, a que o cliente marcou (`chosen`) e o logo dos bancos que
  *   responderam; esta função só repassa.

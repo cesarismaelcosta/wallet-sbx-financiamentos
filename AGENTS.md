@@ -91,6 +91,8 @@ Edge Functions principais:
 - Ambiente do parceiro: `integration_details.partner_environment` (`"staging"` ou `"production"`;
   ausente = produção). O gateway grava o valor usado em `raw_payload.partner_environment` da
   simulação; webhooks leem dali (o `db_edge_worker` não lê `orchestrator_configs`).
+- Minhas simulações lê a rota gravada no histórico da simulação, porque a rota pode ser editada ou ficar inativa; só a
+  vigência das tarifas do cartão compara com a rota de hoje.
 - `supabase/seed.sql`: o bucket `logos` e as tabelas de parâmetros, igual em todos os ambientes. O que muda por
   ambiente (ambiente e CNPJ no parceiro, endereços, domínios) entra com valor de exemplo, listado no
   topo do arquivo; o valor real só no banco. Únicos usuários do seed: os dois primeiros

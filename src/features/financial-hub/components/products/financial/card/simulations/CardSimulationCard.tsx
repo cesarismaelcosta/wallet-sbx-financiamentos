@@ -9,6 +9,7 @@
  * de simular; depois, só o lote.
  *
  * Histórico:
+ * - 28/12/2026: repassa o selo de parceria (`partnership`) ao card base.
  * - 27/12/2026: lote encerrado mostra as parcelas enquanto as tarifas da simulação são as vigentes (antes, nunca mostrava).
  * - 27/12/2026: Expirada pela vigência das tarifas (`payment_fees_valid_from`), no lugar da dos fatores.
  * - 27/12/2026: tarifa = `fee_percent` gravado em cada prazo (vem da RPC em `installment_options`); prazo escolhido no
@@ -38,6 +39,7 @@ export function CardSimulationCard({
   simulating,
   error,
   onOpenDetail,
+  partnership,
 }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
@@ -77,6 +79,7 @@ export function CardSimulationCard({
   return (
     <SimulationCard
       title={offer?.offer_description || simulation.product_name || "Parcelamento no cartão"}
+      partnership={partnership}
       createdAt={simulation.created_at}
       closed={closed}
       expired={expired}

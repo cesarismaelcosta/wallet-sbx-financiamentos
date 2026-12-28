@@ -23,6 +23,8 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 28/12/2026: selo de parceria no alto só quando a seção (nos empréstimos, a aba) tem um só; com selos diferentes, cada card
+ *   mostra o seu.
  * - 28/12/2026: a tela de erro usa o fundo da página (`inline`) e não tenta de novo com a aba escondida.
  * - 27/12/2026: falha ao carregar (ao abrir ou ao trocar de página, aba ou produto) mostra a tela padrão de erro
  *   (`ErrorCountdown`), com "Tentar novamente" e o código técnico entre parênteses, no lugar da caixa vermelha.
@@ -266,7 +268,7 @@ function SimulationsPage() {
   const openSection = data ? sectionOfProduct(data.products[0]) : null;
   const selectedSection = sections.find((sec) => sec.key === (request.sectionKey ?? openSection?.key)) ?? sections[0] ?? null;
   const tabs = data && selectedSection ? tabsOf(data.counts, selectedSection.products) : [];
-  // Selo "Parceria com:" da seção (uma vez, na linha das abas): vem do config
+  // Selo "Parceria com:" da seção (uma vez, na linha das abas), gravado nas simulações. Nulo com selos diferentes: vai em cada card
   const partnership = data && openSection?.key === selectedSection?.key ? data.partnership : null;
   // Aba aberta: a escolhida pelo cliente; senão a primeira COM conteúdo (não cai numa aba vazia, ex.: "Publicadas" 0
   // com 15 em Expiradas); se tudo zero, a primeira.
@@ -344,6 +346,7 @@ function SimulationsPage() {
       <Card
         key={simulation.id}
         simulation={simulation}
+        partnership={partnership ? null : simulation.partnership}
         simulating={simulatingId === simulation.id}
         error={errorId === simulation.id ? SIMULATE_ERROR : null}
         onSimulateAgain={() => handleSimulateAgain(simulation.id, simulation.product_id, simulation.offer?.offer_id ?? null)}

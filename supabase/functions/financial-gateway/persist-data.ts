@@ -52,7 +52,12 @@
  * 12. {Alerta da resposta} [2026-12-25]: resposta marcada com "Avisa a equipe" na tela Resultados manda um e-mail com
  *    os dados da oferta (`alertPartnerResult`), a cada vez que chega. Vale para qualquer parceiro.
  *
+ * 13. {WhatsApp da rota} [2026-12-28]: o audit payload grava `integration_details` só com `urlWhatsApp` e
+ *    `whatsapp_number`, o contato que valia na simulação. Minhas simulações lê daqui (`get_customer_simulations`),
+ *    e não da rota de hoje. O resto do `integration_details` continua fora.
+ *
  * Histórico:
+ * - 28/12/2026: grava o contato de WhatsApp da rota na simulação (item 13).
  * - 27/12/2026: situação do lote (item abaixo) aplicada em homologação; sai a citação da migração, já no baseline.
  * - 26/12/2026: `simulation_offers` grava `offer_current_value` (= valor simulado), `offer_available` e
  *   `offer_checked_at`; `visit_offers` grava `offer_available` e `offer_checked_at`. Linha com `offer_available` =
@@ -99,8 +104,11 @@ import { offerAvailableOf } from "../_shared/offer-status.ts";
  *   - `page_configs`    -> aba de Branding da simulação
  *   - `consent_configs` -> aba de Consentimentos renderizados
  *   - `page_faqs`       -> aba de FAQ
+ * Lido pela tela Minhas simulações (`get_customer_simulations`): `rules`, `page_configs` e `integration_details`.
  */
-function buildAuditPayload(payload: SimulationPayload): Record<string, unknown> {
+export function buildAuditPayload(payload: SimulationPayload): Record<string, unknown> {
+  // Mesma escolha dos e-mails (fandi, partner e flowcredi)
+  const channels = payload.page_configs?.integration_details || payload.integration_details || {};
   const thin = payload.raw_client_payload ?? {
     // Fallback defensivo: se o Gateway não anexou o thin (invocação por job,
     // reprocessamento ou teste), reconstruímos a superfície mínima de IDs.
@@ -137,6 +145,12 @@ function buildAuditPayload(payload: SimulationPayload): Record<string, unknown> 
     partner_environment: typeof payload.integration_details?.partner_environment === "string"
       ? payload.integration_details.partner_environment
       : null,
+
+    // Só o contato de WhatsApp mostrado ao cliente; sem contato na rota, fica nulo.
+    integration_details: {
+      urlWhatsApp: channels.urlWhatsApp ?? null,
+      whatsapp_number: channels.whatsapp_number ?? null,
+    },
 
     // Proveniência forense: de onde veio a oferta e qual config casou.
     hydration_source: payload.hydration_source ?? null,

@@ -7,6 +7,7 @@
  * sem simulações. O serviço e os cards são simulados, sem rede; a conta das abas é da RPC e não é testada aqui.
  *
  * Histórico:
+ * - 28/12/2026: selo de parceria no alto (um só) ou em cada card (selos diferentes).
  * - 27/12/2026: falha ao carregar mostra a tela padrão de erro (código entre parênteses, sem o texto do servidor).
  * - 27/12/2026: empréstimos com uma aba por produto.
  * - 27/12/2026: empréstimos só com a aba Em andamento, em até três cards por linha, da mesma altura.
@@ -35,7 +36,9 @@ vi.mock("@/features/financial-hub/components/products/financial/card/simulations
   CardSimulationCard: ({ simulation }: { simulation: { id: string } }) => <article>{simulation.id}</article>,
 }));
 vi.mock("@/features/financial-hub/components/products/credit/home-equity/simulations/HomeEquitySimulationCard", () => ({
-  HomeEquitySimulationCard: ({ simulation }: { simulation: { id: string } }) => <article>{simulation.id}</article>,
+  HomeEquitySimulationCard: ({ simulation, partnership }: { simulation: { id: string }; partnership?: { name: string } | null }) => (
+    <article data-partner={partnership?.name}>{simulation.id}</article>
+  ),
 }));
 
 vi.mock("@/features/financial-hub/components/products/credit/auto-equity/simulations/AutoEquitySimulationCard", () => ({
@@ -128,6 +131,34 @@ describe("Minhas simulações: abrir", () => {
     state.fetchPage.mockResolvedValue({ ...(await serve({ sections: [[8]], tab: null, page: 1, refresh: true })), counts: [], simulations: [], total: 0 });
     await open();
     expect(box.textContent).toContain("Você ainda não tem simulações.");
+  });
+});
+
+describe("Minhas simulações: selo de parceria", () => {
+  const FLOW = { label: "Parceria com:", name: "FlowCredi" };
+  const CREDITAS = { label: "Crédito oferecido por:", name: "Creditas" };
+  /** Abre Home Equity com duas simulações, cada uma com o seu selo, e o selo da seção que o banco devolveu. */
+  async function openHomeEquity(top: typeof FLOW | null, each: (typeof FLOW | null)[]) {
+    state.search = { produto: "6" };
+    state.fetchPage.mockImplementation(async (query: SimulationsPageQuery) => {
+      const page = await serve(query);
+      return { ...page, partnership: top, simulations: page.simulations.map((s, i) => ({ ...s, partnership: each[i] })) };
+    });
+    await open();
+  }
+  /** Selo que cada card recebeu. */
+  const inCards = () => [...box.querySelectorAll("article")].map((e) => e.getAttribute("data-partner"));
+
+  it("um selo só: fica no alto e nenhum card repete", async () => {
+    await openHomeEquity(FLOW, [FLOW, FLOW]);
+    expect(box.querySelector("strong")?.textContent).toBe("FlowCredi");
+    expect(inCards()).toEqual([null, null]);
+  });
+
+  it("selos diferentes: o do alto sai e cada card mostra o seu; sem selo, nada", async () => {
+    await openHomeEquity(null, [CREDITAS, null]);
+    expect(box.querySelector("strong")).toBeNull();
+    expect(inCards()).toEqual(["Creditas", null]);
   });
 });
 

@@ -181,6 +181,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
  *
  * Histórico:
+ * - 28/12/2026: textos de ajuda dizem o que vale para as simulações já feitas e o que vale só para as novas.
  * - 27/12/2026: texto de ajuda da Validade da simulação: no crédito, a expirada e não enviada deixa de aparecer.
  * - 27/12/2026: cartão: "Tarifas por prazo" e "Vigência das tarifas" no lugar dos fatores (obrigatório para salvar);
  *   fator e o seu construtor só nas rotas de parceiro. Comentário nas funções e tipos que não tinham.
@@ -554,7 +555,7 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         <Switch checked={rules.show_offers_step === true} onCheckedChange={(c) => set("show_offers_step", c)} />
       </div>
       <div className="grid grid-cols-3 gap-2">
-        {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento e seguro) ou deixa de aparecer, se não foi enviada ao banco (crédito). Vazio = não expira.")}
+        {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento e seguro) ou deixa de aparecer, se não foi enviada ao banco (crédito). Vazio = não expira. Mudar aqui vale só para as simulações novas: as já feitas continuam com a validade gravada nelas.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Elegibilidade</p>
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">
@@ -1117,7 +1118,7 @@ function OrchestratorConfigEditor({
                         <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">1. Credenciais & Canais <HelpTip text="Dados de contato e de integração com o parceiro." /></h4>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">CNPJ da Loja <HelpTip text="CNPJ da loja enviado ao parceiro Fandi na proposta de veículos." /></label><Input value={integration.cnpjLoja || ""} onChange={(e) => updateIntegration({ ...integration, cnpjLoja: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">URL do WhatsApp <HelpTip text="Link ou número do WhatsApp do parceiro, mostrado ao cliente no botão de contato e na confirmação." /></label><Input value={integration.urlWhatsApp || ""} onChange={(e) => updateIntegration({ ...integration, urlWhatsApp: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">URL do WhatsApp <HelpTip text="Link ou número do WhatsApp do parceiro, mostrado ao cliente no botão de contato e na confirmação. Em Minhas simulações, mudar aqui vale só para as simulações novas." /></label><Input value={integration.urlWhatsApp || ""} onChange={(e) => updateIntegration({ ...integration, urlWhatsApp: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1">
@@ -1151,13 +1152,13 @@ function OrchestratorConfigEditor({
                               value={Object.fromEntries(Object.entries(rules.payment_fees || {}).map(([term, fee]) => [term, { fee: fee ?? undefined }]))}
                               onChange={(v) => updateRules({ ...rules, payment_fees: v && Object.fromEntries(Object.entries(v).map(([term, { fee }]) => [term, fee ?? null])) })}
                             />
-                            <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Vigência das tarifas <HelpTip text="Cartão: dia em que a tabela de tarifas atual passou a valer. Digite sempre que trocar as tarifas. Na tela Simulações do cliente, simulação feita antes desse dia não mostra as parcelas e pede para simular de novo." /></label><Input type="date" value={rules.payment_fees_valid_from ?? ""} onChange={(e) => updateRules({ ...rules, payment_fees_valid_from: e.target.value || undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                            <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Vigência das tarifas <HelpTip text="Cartão: dia em que a tabela de tarifas atual passou a valer. Digite sempre que trocar as tarifas. Na tela Simulações do cliente, simulação feita antes desse dia não mostra as parcelas e pede para simular de novo. Vale também para as simulações já feitas." /></label><Input type="date" value={rules.payment_fees_valid_from ?? ""} onChange={(e) => updateRules({ ...rules, payment_fees_valid_from: e.target.value || undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                           </>
                         ) : (
                           <PaymentFactorsBuilder factors={rules.payment_factors || {}} onChange={(newFactors) => updateRules({ ...rules, payment_factors: newFactors })} />
                         )}
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Parcela Padrão <HelpTip text="Prazo que já vem escolhido na simulação. No cartão, tem de ser um dos prazos das tarifas; se não for, vale o maior." /></label><Input type="number" value={rules.default_installments ?? ""} onChange={(e) => updateRules({ ...rules, default_installments: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Parcela Padrão <HelpTip text="Prazo que já vem escolhido na simulação. No cartão, tem de ser um dos prazos das tarifas; se não for, vale o maior. Mudar aqui vale só para as simulações novas." /></label><Input type="number" value={rules.default_installments ?? ""} onChange={(e) => updateRules({ ...rules, default_installments: Number(e.target.value) })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                           <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">Máx Financiado <HelpTip text="Cartão: maior valor que pode ser financiado, em R$. Vazio = sem limite." /></label><Input type="number" value={rules.max_financed_amount ?? ""} onChange={(e) => updateRules({ ...rules, max_financed_amount: e.target.value ? Number(e.target.value) : undefined })} className="h-8 text-xs rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         </div>
                         <div className="grid grid-cols-3 gap-2 pt-1">
@@ -1186,7 +1187,7 @@ function OrchestratorConfigEditor({
                   return (
                     <div className="space-y-5">
                       <div className="bg-card p-4 rounded-none border border-border shadow-sm space-y-3">
-                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">1. Oferta Principal <HelpTip text="Título e subtítulo do painel da oferta na página da jornada." /></h4>
+                        <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">1. Oferta Principal <HelpTip text="Título e subtítulo do painel da oferta na página da jornada. O selo de parceria (offer_panel.partner, no page_configs) aparece também em Minhas simulações: mudar vale só para as simulações novas." /></h4>
                         <TextPartsBuilder label="Título (Headline)" parts={offer.headline?.parts || []} onChange={(newParts) => updateConfig({ ...config, offer_panel: { ...offer, headline: { parts: newParts } } })} />
                         <TextPartsBuilder label="Subtítulo (Description)" parts={offer.description?.parts || []} onChange={(newParts) => updateConfig({ ...config, offer_panel: { ...offer, description: { parts: newParts } } })} />
                       </div>

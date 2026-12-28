@@ -62,7 +62,8 @@
  *   resumo por produto, ambiente da consulta dos lotes, horário do Screening e erro ao carregar.
  *   Em 28/12/2026: aba Testes automáticos com a linha Erros e indisponibilidade (testes erro-padrao-e-limite,
  *   erro-nas-jornadas e erro-no-servidor) e a regra de o teste não depender do .env; aba Rate limit com o que cada tela
- *   mostra e para onde volta.
+ *   mostra e para onde volta. Abas Simulações do cliente e Orquestrador e parceiros: a regra de cada simulação vem do
+ *   histórico dela, e não da rota de hoje; selo de parceria no alto ou no card.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -513,10 +514,10 @@ const TABS = [
 
 /** Resumo das regras de Minhas simulações por produto (RPC `get_customer_simulations` e `simulation-rules.ts`). */
 const CUSTOMER_SIMULATION_ROWS: ReactNode[][] = [
-  ["Imóveis e veículos (financiamento)", "Publicadas, Expiradas, Encerradas", <>Validade da rota (<Code>simulation_validity_days</Code>)</>, "Encerrada na validade: valores e WhatsApp; fora dela: só o lote"],
-  ["Cartão", "Publicadas, Expiradas, Encerradas", <>Tarifas novas na rota (<Code>payment_fees_valid_from</Code>)</>, "Encerrada com as mesmas tarifas: parcelas; senão: só o lote"],
-  ["Home Equity e Car Equity (crédito)", "Uma aba por produto", <>Validade da rota; vencida e não enviada ao banco <b>não aparece</b></>, "Não tem lote"],
-  ["Seguros", "Idas ao parceiro", <>Validade da rota</>, "Não tem lote"],
+  ["Imóveis e veículos (financiamento)", "Publicadas, Expiradas, Encerradas", <>Validade gravada na simulação (<Code>simulation_validity_days</Code>)</>, "Encerrada na validade: valores e WhatsApp; fora dela: só o lote"],
+  ["Cartão", "Publicadas, Expiradas, Encerradas", <>Tarifas novas na rota de hoje (<Code>payment_fees_valid_from</Code>)</>, "Encerrada com as mesmas tarifas: parcelas; senão: só o lote"],
+  ["Home Equity e Car Equity (crédito)", "Uma aba por produto", <>Validade gravada na simulação; vencida e não enviada ao banco <b>não aparece</b></>, "Não tem lote"],
+  ["Seguros", "Idas ao parceiro", <>Validade gravada na visita</>, "Não tem lote"],
 ];
 
 /** Limite de chamadas por IP de cada Edge Function (`_shared/registry.ts`, campo `rateLimit`). Mudou lá, mude aqui. */
@@ -825,7 +826,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
   ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção), rótulos e meses dos gráficos, nome das logos dos bancos; relatório Funil: passos e retornos de cada grupo, percentual sobre as consultas, colunas da tabela e do Excel, mensagem de erro", <><Code>backoffice-acesso-e-relatorios</Code> <Code>relatorio-funil</Code></>],
-  ["Simulações do cliente", "Tela em páginas (abrir, trocar de seção, aba e página, carregar mais no celular sem repetir, falha com nova tentativa), quantidades por seção, aba e vigentes, parâmetros inválidos sem chegar ao banco, lotes conferidos só ao abrir; validade, vigência das tarifas do cartão, aviso de valor alterado; cards de empréstimo e de imóveis (valores, opções, resposta dos bancos, Ver detalhes carregando); carrossel de opções (caixas iguais, setas, centro) e a mesma ordem no painel Ver detalhes; opção marcada pelo cliente e recusa de dado inválido; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, telas do cliente sem acesso direto ao banco; valor atual do lote no card; valores e WhatsApp da encerrada ainda na validade; botões lado a lado em imóveis; situação do lote (offer_available), consulta em grupo de 60, falha ou demora da Superbid sem gravar, data de fim no horário de São Paulo e log de lotes não devolvidos", <><Code>minhas-simulacoes-paginas</Code> <Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code> <Code>card-emprestimo</Code> <Code>card-imoveis</Code> <Code>card-valor-atual</Code> <Code>carrossel-de-opcoes</Code> <Code>condicao-marcada</Code></>],
+  ["Simulações do cliente", "Tela em páginas (abrir, trocar de seção, aba e página, carregar mais no celular sem repetir, falha com nova tentativa), quantidades por seção, aba e vigentes, parâmetros inválidos sem chegar ao banco, lotes conferidos só ao abrir; validade, vigência das tarifas do cartão, aviso de valor alterado; cards de empréstimo e de imóveis (valores, opções, resposta dos bancos, Ver detalhes carregando); carrossel de opções (caixas iguais, setas, centro) e a mesma ordem no painel Ver detalhes; opção marcada pelo cliente e recusa de dado inválido; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, telas do cliente sem acesso direto ao banco; valor atual do lote no card; valores e WhatsApp da encerrada ainda na validade; regra lida do histórico da simulação e não da rota de hoje, contato de WhatsApp gravado, selo de parceria no alto ou no card; botões lado a lado em imóveis; situação do lote (offer_available), consulta em grupo de 60, falha ou demora da Superbid sem gravar, data de fim no horário de São Paulo e log de lotes não devolvidos", <><Code>minhas-simulacoes-paginas</Code> <Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code> <Code>card-emprestimo</Code> <Code>card-imoveis</Code> <Code>card-valor-atual</Code> <Code>carrossel-de-opcoes</Code> <Code>condicao-marcada</Code> <Code>regra-do-historico</Code></>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
@@ -2289,6 +2290,7 @@ $$);`} />,
                       <><Code>integration_details</Code>: canais e ambiente (<Code>partner_environment</Code>: <Code>staging</Code> ou <Code>production</Code>; ausente = produção), CNPJ, WhatsApp, URL de redirecionamento, e-mail.</>,
                       <><Code>page_configs</Code>, <Code>page_faqs</Code> e <Code>consent_configs</Code>: textos, FAQs e aceites (links "Termo oficial (API)" com <Code>terms_url</Code> e <Code>terms_type</Code>).</>,
                       <>Ordem de prioridade: EVENTO, VENDEDOR, PRODUTO, SUBCATEGORIA, CATEGORIA. Caso específico é uma linha nova, não uma chave nova.</>,
+                      <><b>Mudar ou inativar uma rota</b> vale só para as visitas e simulações novas: a simulação guarda a regra com que foi feita, e Minhas simulações lê dela. Única exceção: a vigência das tarifas do cartão. Ver a aba Simulações do cliente.</>,
                       <>Botões da home: <Code>home_*</Code> (visível, em breve, sem lotes), calculados em <Code>_shared/home-products.ts</Code>.</>,
                     ],
                   },
@@ -3113,10 +3115,22 @@ $$);`} />,
                     extra: <HelpTable head={["Produto", "Abas", "Quando expira", "Lote encerrado"]} rows={CUSTOMER_SIMULATION_ROWS} />,
                   },
                   {
+                    q: "De onde vem a regra de cada simulação?",
+                    a: <><b>Do histórico da própria simulação, nunca da rota de hoje.</b> A tela lê a rota gravada em <Code>simulations.raw_payload</Code> (<Code>rules</Code>, <Code>page_configs</Code> e <Code>integration_details</Code>). A rota pode ser editada ou ficar inativa, e a simulação continua com a regra com que foi feita.</>,
+                    bullets: [
+                      <><b>Vem do histórico:</b> validade (<Code>simulation_validity_days</Code>), Parcela Padrão (<Code>default_installments</Code>), WhatsApp (<Code>urlWhatsApp</Code> ou <Code>whatsapp_number</Code>) e selo de parceria (<Code>page_configs.offer_panel.partner</Code>).</>,
+                      <><b>Única exceção:</b> a vigência das tarifas do cartão (<Code>payment_fees_valid_from</Code>). Ela compara a data da simulação com a tabela que vale na rota de hoje; lida do histórico, a simulação nunca expiraria.</>,
+                      <><b>Idas ao parceiro (seguro):</b> o mesmo, com a validade gravada em <Code>visit_updates.raw_payload</Code>. Rota inativa não tira a ida da lista.</>,
+                      <><b>Mudar ou inativar a rota</b> vale só para as simulações feitas depois. "Simular novamente" é uma simulação nova e usa a rota de hoje.</>,
+                      <>Do <Code>integration_details</Code>, a simulação guarda só o contato de WhatsApp (<Code>financial-gateway/persist-data.ts</Code>).</>,
+                    ],
+                  },
+                  {
                     q: "O que é a tela?",
                     a: <>O cliente logado na SBX vê as simulações dele por produto. Exige login (fica fora do <Code>isPublicPath</Code> de <Code>produtos.lazy.tsx</Code>) e não entra no Google (<Code>noindex</Code>).</>,
                     bullets: [
                       <><b>Carrossel:</b> um box azul por produto que o cliente tem (ícone, nome e quantidade). No desktop fica fixo (sticky) abaixo do header e os cards passam por baixo ao rolar; no celular fica preso abaixo da logo e sobe quando ela some ao rolar. A tela não tem título (como a de ofertas).</>,
+                      <><b>Selo de parceria:</b> o mesmo que o cliente viu ao simular. Se todas as simulações da seção (nos empréstimos, da aba aberta) têm o mesmo selo, ele fica no alto, na linha das abas. Com selos diferentes, ou com alguma simulação sem selo, o do alto sai e cada card mostra o seu: sobre a foto, acima da data, ou na faixa azul do card de empréstimo. A altura do card não muda.</>,
                       <><b>Abas:</b> Financiamento (imóveis, carros, caminhões) e Cartão = Publicadas (lote aberto ou ainda não conferido), Expiradas (pedem nova simulação) e Encerradas (lote fora de negócio, mesmo que já tenha expirado). Empréstimos = uma aba por produto (Home Equity e Car Equity), só dos produtos que o cliente tem: o que passou da validade sem ser enviado ao banco não aparece, porque não há lote para mostrar; o que já foi enviado continua, com a resposta. Seguro = as idas ao site do parceiro. A quantidade fica num Badge azul na aba aberta e cinza nas outras. Sem escolher, abre a primeira aba com simulação.</>,
                       <><b>Páginas:</b> a tela recebe 24 simulações por vez, só da seção e da aba abertas. No computador, Anterior e Próxima; no celular, mais 24 quando a rolagem chega perto do fim, como na lista de ofertas. As quantidades do carrossel e das abas são sempre do total, contadas no banco. Se uma página falhar, aparece o aviso com "Tentar novamente".</>,
                       <><b>Cards:</b> um por produto, em <Code>products/&lt;tipo&gt;/&lt;produto&gt;/simulations/</Code>, sobre o card base <Code>shared/simulations/SimulationCard.tsx</Code>, no mesmo padrão visual do card de ofertas (<Code>CardOfferV</Code>): horizontal no computador (a partir de 1024 px) e vertical no tablet e no celular, foto com carrossel e placeholder "Foto Indisponível", selos azuis sobre a foto, modalidade, vendedor, local, lote e painel de valor. Cada produto tem também seu skeleton-espelho (<Code>*SimulationCardSkeleton</Code>), como o <Code>CardOfferVSkeleton</Code>. Mostram o que foi gravado na simulação.</>,
@@ -3129,9 +3143,9 @@ $$);`} />,
                       <><b>Ver detalhes (FlowCredi):</b> abre o painel do passo de ofertas com as condições e as parcelas gravadas. Não simula de novo e não chama o parceiro. Condição sem a tabela de parcelas gravada mostra só o resumo. As opções do painel seguem a mesma ordem das caixas do card e do passo (<Code>condition-options.ts</Code>): Home Equity, SAC pós, SAC pré, Price pós e Price pré; Car Equity, da menor taxa para a maior; imóveis, Padrão primeiro e depois da menor taxa para a maior.</>,
                       <><b>Resposta dos bancos (imóveis, Home e Car Equity):</b> regra única, <Code>proposalStage</Code> em <Code>simulation-rules.ts</Code>, a partir do último aviso recebido. Aguardando: as opções simuladas, inclusive quando um banco negou e outro ainda analisa. Algum aprovou ou pré-aprovou: "Aprovada", só com os logos dos bancos que aprovaram. Todos negaram: "Sem ofertas", com os que negaram em cinza. Depois da resposta, as parcelas e o Ver detalhes saem, porque a FlowCredi não devolve o valor, a taxa e o prazo aprovados: ficam o valor e o prazo pedidos. O motivo da recusa não aparece.</>,
                       <><b>Logo do banco que respondeu:</b> vem do cadastro (tela Bancos), pelo de-para <Code>financial_institution_partners</Code>. Banco sem logo ou sem de-para mostra só o nome.</>,
-                      <><b>Cartão:</b> o mesmo carrossel de parcelas do passo, aberto na Parcela Padrão da rota, com total pago e tarifa. As parcelas são as gravadas na simulação, com o valor daquele dia.</>,
-                      <><b>Lote encerrado:</b> o card continua com os valores da simulação enquanto ela não expirou (imóveis e veículos: validade da rota; cartão: as mesmas tarifas vigentes). Não mostra "Simular novamente". Expirou, mostra só o lote.</>,
-                      <><b>WhatsApp:</b> "Continuar pelo WhatsApp" aparece em todos os produtos quando a rota tem <Code>urlWhatsApp</Code> ou <Code>whatsapp_number</Code> no <Code>integration_details</Code> (Backoffice › Rotas › editar › "Regras &amp; Integração"). No lote encerrado, só enquanto a simulação não expirou. No card horizontal de imóveis, com os dois botões, ficam lado a lado: "Simular" e "WhatsApp".</>,
+                      <><b>Cartão:</b> o mesmo carrossel de parcelas do passo, aberto na Parcela Padrão gravada na simulação, com total pago e tarifa. As parcelas são as gravadas na simulação, com o valor daquele dia.</>,
+                      <><b>Lote encerrado:</b> o card continua com os valores da simulação enquanto ela não expirou (imóveis e veículos: validade gravada na simulação; cartão: as mesmas tarifas vigentes). Não mostra "Simular novamente". Expirou, mostra só o lote.</>,
+                      <><b>WhatsApp:</b> "Continuar pelo WhatsApp" aparece em todos os produtos quando a rota tinha, ao simular, <Code>urlWhatsApp</Code> ou <Code>whatsapp_number</Code> no <Code>integration_details</Code> (Backoffice › Rotas › editar › "Regras &amp; Integração"). No lote encerrado, só enquanto a simulação não expirou. No card horizontal de imóveis, com os dois botões, ficam lado a lado: "Simular" e "WhatsApp".</>,
                       <><b>Valor do lote mudou:</b> embaixo do valor simulado, o card mostra &quot;Valor atual: R$ X (em DD/MM/AAAA HH:MM)&quot;, só quando o valor atual é diferente do simulado; sem a linha, o espaço fica reservado e o card tem a mesma altura. A data é a da consulta à Superbid. O clique abre o painel do lote, com &quot;O valor pode mudar até o fim do evento&quot;. Vale para imóveis, veículos e cartão; empréstimo e seguro não têm lote.</>,
                       <><b>Simular novamente:</b> CONSULT no orquestrador com o produto e o lote, como o Simular da lista de ofertas; o orquestrador decide a rota. Aparece no financiamento expirado, no cartão com tarifas novas, em todo card de empréstimo e no seguro.</>,
                       <><b>Home:</b> cada seção de produto ganha o botão Minhas simulações (contorno, com a quantidade de vigentes numa pílula com degradê), só com login e só com simulação vigente. No menu do avatar também há o item Minhas simulações (sempre, com login).</>,
@@ -3139,10 +3153,10 @@ $$);`} />,
                   },
                   {
                     q: "Validade e vigência (tela Rotas)",
-                    a: <>Duas chaves em <Code>orchestrator_configs.rules</Code>, editáveis na tela Rotas:</>,
+                    a: <>Duas chaves em <Code>orchestrator_configs.rules</Code>, editáveis na tela Rotas. A validade vale para as simulações feitas depois da mudança; a vigência das tarifas vale também para as que já existem:</>,
                     bullets: [
-                      <><Code>simulation_validity_days</Code> (Validade da simulação, dias; 30 nas rotas de financiamento, crédito e seguro): passou, fica Expirado. No crédito, some da tela se não foi enviado ao banco (sem status, pendente envio, falha, com ofertas ou sem ofertas). Vazio: não expira.</>,
-                      <><Code>payment_fees_valid_from</Code> (Vigência das tarifas, cartão; sempre digitada): simulação feita antes desse dia não mostra as parcelas e pede para simular de novo.</>,
+                      <><Code>simulation_validity_days</Code> (Validade da simulação, dias; 30 nas rotas de financiamento, crédito e seguro): passou, fica Expirado. No crédito, some da tela se não foi enviado ao banco (sem status, pendente envio, falha, com ofertas ou sem ofertas). Vazio: não expira. Cada simulação usa a que foi gravada nela.</>,
+                      <><Code>payment_fees_valid_from</Code> (Vigência das tarifas, cartão; sempre digitada): simulação feita antes desse dia não mostra as parcelas e pede para simular de novo. É lida da rota de hoje.</>,
                       <>Em que aba cada simulação fica e quais são as vigentes, quem decide é a RPC <Code>get_customer_simulations</Code>. As mesmas contas de validade e de vigência, para o aviso do card, ficam em <Code>src/features/financial-hub/simulations/simulation-rules.ts</Code> (teste <Code>simulacoes-cliente.test.ts</Code>): mudou em um, muda no outro.</>,
                     ],
                   },
@@ -3156,7 +3170,7 @@ $$);`} />,
                       <>Erro ao carregar (rede, servidor fora ou limite de chamadas): tela padrão de erro (<Code>ErrorCountdown</Code>) com "Não foi possível carregar as suas simulações." e o código entre parênteses, em letra menor; tenta de novo sozinha em 5 segundos ou no botão. Ver a aba Rate limit.</>,
                       <><Code>mode=light</Code> (o botão da home e o menu do avatar, numa chamada só, guardada por 1 minuto): só o banco, sem consultar a Superbid, e só as quantidades por produto e aba, com as vigentes. Nenhuma simulação sai.</>,
                       <><Code>mode=detail</Code> com <Code>simulation_id</Code> (Ver detalhes): condições e parcelas de <Code>simulation_consults</Code>, só do dono da simulação. De outro cliente ou inexistente: 404 <Code>not_found</Code>.</>,
-                      <>A rota da simulação é escolhida como na <Code>orchestrator</Code> (evento, vendedor, produto, subcategoria, categoria) e pelo tipo de pessoa do cliente.</>,
+                      <>A RPC não procura a rota ativa: lê a regra gravada na simulação ou na visita (ver "De onde vem a regra de cada simulação?"). Só no cartão ela acha a rota de hoje, para a vigência das tarifas, na ordem da <Code>orchestrator</Code> (evento, vendedor, produto, subcategoria, categoria) e pelo tipo de pessoa do cliente.</>,
                       <>Leitura pela RPC <Code>get_customer_simulations</Code> (só <Code>db_edge_worker</Code>), porque o <Code>db_edge_worker</Code> não lê <Code>status_types</Code>, <Code>product_types</Code>, <Code>partners</Code> nem <Code>orchestrator_configs</Code>. Sem CPF, e-mail nem telefone na resposta. No crédito, a placa sai mascarada (<Code>ABC••23</Code>), e o CEP e o banco do saldo devedor não saem.</>,
                     ],
                   },

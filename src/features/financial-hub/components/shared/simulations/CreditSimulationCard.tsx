@@ -15,6 +15,7 @@
  * Empréstimo expirado não chega aqui: a RPC `get_customer_simulations` já o deixa de fora.
  *
  * Histórico:
+ * - 28/12/2026: selo de parceria na faixa azul, à direita do produto, quando a aba tem selos diferentes (`partnership`).
  * - 28/12/2026: aviso de erro no padrão do painel da oferta (ícone e texto neutro), sem caixa vermelha.
  * - 27/12/2026: opções simuladas em carrossel e logos dos bancos que responderam; antes, só a opção de menor parcela e uma
  *   lista com o status de cada banco.
@@ -47,7 +48,8 @@ export function CreditSimulationCard({
   onSimulateAgain,
   simulating,
   error,
-}: Pick<ProductSimulationCardProps, "simulation" | "onSimulateAgain" | "simulating" | "error"> & {
+  partnership,
+}: Pick<ProductSimulationCardProps, "simulation" | "onSimulateAgain" | "simulating" | "error" | "partnership"> & {
   /** Produto da FlowCredi, para o painel do "Ver detalhes". */
   product: FlowProduct;
   title: string;
@@ -84,7 +86,16 @@ export function CreditSimulationCard({
         {/* Faixa azul: produto, valor solicitado e o desenho atrás do texto */}
         <div className="relative h-[118px] shrink-0 overflow-hidden bg-[linear-gradient(135deg,#64A1E7_0%,#2246A7_100%)] p-4 text-white dark:bg-[linear-gradient(135deg,#3F78BD_0%,#1B3885_100%)]">
           <Icon aria-hidden="true" strokeWidth={1} className={`pointer-events-none absolute h-40 w-40 opacity-[0.28] ${iconClassName}`} />
-          <h3 className="relative truncate text-base font-medium uppercase leading-tight tracking-[0.04em]">{title}</h3>
+          {/* Altura fixa da linha do título: o selo, com duas linhas, não empurra o valor */}
+          <div className="relative flex h-5 items-start gap-3">
+            <h3 className="max-w-full shrink-0 truncate text-base font-medium uppercase leading-tight tracking-[0.04em]">{title}</h3>
+            {partnership?.name && (
+              <div className="ml-auto min-w-0 text-right">
+                {partnership.label && <div className="truncate text-[10px] leading-[13px] text-white/85">{partnership.label}</div>}
+                <div className="truncate text-[12px] font-medium leading-[15px]">{partnership.name}</div>
+              </div>
+            )}
+          </div>
           {requested != null && (
             <div className="relative mt-4">
               <div className="text-[10px] uppercase tracking-[0.04em] text-white/85">Valor solicitado</div>

@@ -8,6 +8,7 @@
  * Veículos NÃO mostra o banco (decisão do produto); o logo só aparece no financiamento imobiliário.
  *
  * Histórico:
+ * - 28/12/2026: repassa o selo de parceria (`partnership`) ao card base.
  * - 27/12/2026: WhatsApp também na encerrada ainda na validade (`showClosedValues`).
  * - 27/12/2026: lote encerrado mostra os valores enquanto a simulação está na validade, sem botão (antes, nunca mostrava).
  * - 27/12/2026: status que faltavam (pendente, contrato, paga, cancelada, falha, sem ofertas) com o nome do cadastro.
@@ -34,6 +35,7 @@ export function VeiculosSimulationCard({
   error,
   onOpenDetail,
   now = new Date(),
+  partnership,
 }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
@@ -53,6 +55,7 @@ export function VeiculosSimulationCard({
   return (
     <SimulationCard
       title={offer?.offer_description || simulation.product_name || "financiamento de veículo"}
+      partnership={partnership}
       createdAt={simulation.created_at}
       statusName={financingStatusLabel(simulation.status_id, simulation.status_name)}
       closed={closed}
