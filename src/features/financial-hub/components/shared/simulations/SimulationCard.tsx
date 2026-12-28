@@ -20,7 +20,12 @@
  * Aviso de valor alterado (texto aprovado em 26/12/2026): "Valor atual: R$ X em DD/MM/AAAA HH:MM. O valor pode
  * mudar até o fim do evento."
  *
+ * Valor atual no card (texto aprovado em 27/12/2026): "Valor atual: R$ X (em DD/MM/AAAA HH:MM)", numa linha embaixo do
+ * valor simulado, só quando os dois são diferentes; sem ela, o espaço fica reservado e a altura não muda. O clique abre o painel do lote, com o aviso acima.
+ *
  * Histórico:
+ * - 27/12/2026: a linha do valor alterado mostra o valor atual e quando foi consultado (antes, "O valor do lote mudou — ver
+ *   atual"); saiu a linha de categoria e subcategoria.
  * - 27/12/2026: vertical também no tablet; antes o horizontal cortava o valor simulado e o botão.
  * - 27/12/2026: os botões viraram o `SimulationActions`; saíram o logo do banco e o meio do crédito, que ganhou o
  *   `CreditSimulationCard`.
@@ -138,6 +143,8 @@ export function SimulationCard({
   valueAlign = "center",
 }: SimulationCardProps) {
   const created = formatDate(createdAt);
+  // Quando o valor atual foi lido na Superbid; sem o registro, a linha sai só com o valor
+  const checked = offer?.offer_checked_at ? formatDate(offer.offer_checked_at) : null;
   const visibleRows = rows.filter(
     (row) => row.value !== null && row.value !== undefined && row.value !== "",
   );
@@ -248,14 +255,9 @@ export function SimulationCard({
           >
             {offerDesc}
           </h3>
-          {/* Infos do lote (como no card do screening): categoria·subcategoria, local, vendedor, evento. */}
+          {/* Infos do lote (como no card do screening): local, vendedor, evento. */}
           {hasOffer && (
             <div className="space-y-0.5 pt-1 text-[11px] text-neutral-500 dark:text-neutral-400">
-              {(offer?.category || offer?.subcategory) && (
-                <div className="truncate">
-                  {[offer?.category, offer?.subcategory].filter(Boolean).join(" · ")}
-                </div>
-              )}
               {(offer?.location?.city || offer?.location?.state) && (
                 <div className="flex items-center gap-1">
                   <MapPin size={12} className="shrink-0" />
@@ -304,16 +306,28 @@ export function SimulationCard({
                 </span>
               )}
             </div>
-            {/* Valor do lote mudou desde a simulação: link sutil que abre o painel com o valor atual. */}
-            {offerValueChanged(offer) && onOpenDetail && (
-              <button
-                type="button"
-                onClick={onOpenDetail}
-                className="mt-1 text-[11px] text-[#2246A7] hover:underline dark:text-[#64A1E7]"
-              >
-                O valor do lote mudou — ver atual
-              </button>
-            )}
+            {/* Valor do lote mudou desde a simulação: o valor atual e quando foi consultado; o clique abre o painel do lote.
+                Sem espaço na linha, o parêntese desce inteiro. O espaço da linha fica sempre reservado: com ou sem ela, o card
+                tem a mesma altura. */}
+            <div className="mt-1 min-h-[1lh] text-[11px]">
+              {offerValueChanged(offer) && offer?.offer_current_value != null && onOpenDetail && (
+                <button
+                  type="button"
+                  onClick={onOpenDetail}
+                  className="block text-left text-[#2246A7] hover:underline dark:text-[#64A1E7]"
+                >
+                  Valor atual: <span className="font-semibold">{BRL(offer.offer_current_value)}</span>
+                  {checked && (
+                    <>
+                      {" "}
+                      <span className="whitespace-nowrap text-[10px]">
+                        (em {checked.d} {checked.h})
+                      </span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         )}
       </div>

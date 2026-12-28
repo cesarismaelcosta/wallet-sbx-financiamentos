@@ -11,6 +11,7 @@
  * Banco e serviços externos simulados.
  *
  * Histórico:
+ * - 27/12/2026: `offers_refreshed` falso quando nenhum lote pedido volta.
  * - 27/12/2026: páginas (seções, aba, página e `refresh`) e resumo só com as quantidades.
  * - 27/12/2026: CET da FlowCredi (gravação, tela e e-mail) e resposta inteira do parceiro.
  * - 27/12/2026: criação.
@@ -129,7 +130,7 @@ describe("sbx-simulation-query: quantidades e páginas", () => {
 
   it("ao abrir: confere os lotes e devolve a primeira seção em que o cliente tem algo", async () => {
     h.answers.push(answer(), answer());
-    h.refresh.mockResolvedValueOnce([]);
+    h.refresh.mockResolvedValueOnce([{ offer_id: "55", offer_available: true, offer_value: 1 }]);
     const res = await call("mode=full&sections=8;2,3,4,5;1&page=1");
     expect(h.refresh.mock.calls[0].slice(1)).toEqual(["https://teste", ["55", "66"]]);
     expect(reads()).toEqual([["cliente-1", null, null, 1, 24], ["cliente-1", "{2,3,4,5}", null, 1, 24]]);
@@ -153,6 +154,12 @@ describe("sbx-simulation-query: quantidades e páginas", () => {
     h.answers.push(answer({ pending_offers: [] }), answer());
     expect((await call("mode=full&sections=1")).data.offers_refreshed).toBe(true);
     expect(h.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("Superbid respondeu sem nenhum dos lotes pedidos: não diz que atualizou", async () => {
+    h.answers.push(answer(), answer());
+    h.refresh.mockResolvedValueOnce([]);
+    expect((await call("mode=full&sections=1")).data).toMatchObject({ offers_refreshed: false, simulations: [{ id: ID }] });
   });
 
   it("seções fora do formato: 400 sem ler o banco; aba e página inválidas viram a primeira", async () => {

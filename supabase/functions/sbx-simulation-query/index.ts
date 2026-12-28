@@ -15,7 +15,8 @@
  *   - `tab` (opcional): sem ela, a primeira aba com simulação. `page` (opcional): 1.
  *   - `refresh=0`: não confere os lotes (troca de página, aba ou seção). Sem ele, consulta na Superbid, de uma vez,
  *     todos os lotes do cliente com `offer_available` true ou null e grava a situação (`_shared/offer-status.ts`),
- *     antes de ler a página. Falha da Superbid: responde com o que está no banco e `offers_refreshed` = false.
+ *     antes de ler a página. Falha da Superbid: responde com o que está no banco e `offers_refreshed` = false; o
+ *     mesmo quando ela responde e não devolve nenhum dos lotes pedidos.
  * - `light` (botão "Minhas simulações" da home e menu do avatar): só o banco, sem consultar a Superbid, e só as
  *   quantidades (`counts`): nenhuma simulação sai.
  * - `detail` + `simulation_id` ("Ver detalhes" das simulações da FlowCredi): condições e parcelas gravadas em
@@ -404,6 +405,7 @@
  * grant execute on function public.get_customer_simulations(text, integer[], text, integer, integer) to db_edge_worker;
  *
  * Histórico:
+ * - 27/12/2026: `offers_refreshed` = false também quando a Superbid não devolve nenhum dos lotes pedidos (antes, true).
  * - 27/12/2026: a RPC devolve todas as opções simuladas no crédito, a que o cliente marcou (`chosen`) e o logo dos bancos que
  *   responderam; esta função só repassa.
  * - 27/12/2026: a RPC devolve o valor pedido e a garantia no crédito (`credit`) e deixa de fora o crédito expirado que não foi
@@ -515,7 +517,9 @@ serve(
         if (refresh) {
           // Só os lotes que ainda podem mudar (true ou null); depois de false, não consulta de novo
           const pending = overview.pending_offers ?? [];
-          offersRefreshed = pending.length === 0 || (await refreshOfferStatuses(sql, OFFER_BASE_URLS[environment], pending)) !== null;
+          const refreshed = pending.length === 0 ? null : await refreshOfferStatuses(sql, OFFER_BASE_URLS[environment], pending);
+          // Sem lote a conferir está em dia; null (falha) ou lista vazia (nenhum voltou) = não conferido
+          offersRefreshed = pending.length === 0 || (refreshed !== null && refreshed.length > 0);
         }
       }
 

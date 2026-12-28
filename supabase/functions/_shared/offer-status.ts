@@ -13,6 +13,8 @@
  *   erro sem volta. No Screening a consulta é sempre em produção e só de lotes dele: o que não volta aberto = false.
  * - Valor: em `visit_offers` vai para `offer_value`; em `simulation_offers`, para `offer_current_value` (o
  *   `offer_value` de lá é o valor simulado e não muda). Só com o lote aberto.
+ * - Log da tela Simulações: `debugLog` com quantos lotes foram pedidos e devolvidos; se nenhum voltou, `logError` (sai sempre).
+ *   Leva o endereço consultado, que diz o ambiente da Superbid, e nenhum dado do cliente.
  * - Falha da Superbid ou do banco só vai para o log: nunca derruba quem chamou (AGENTS.md §7, dado de exibição).
  *
  * -------------------------------------------------------------------------
@@ -85,13 +87,14 @@
  * `(offer_id) where offer_available is not false` nas duas.
  *
  * Histórico:
+ * - 27/12/2026: log de quantos lotes foram pedidos e devolvidos na tela Simulações.
  * - 27/12/2026: `refreshOfferStatuses` não muda lote que a Superbid não devolveu (antes gravava false).
  * - 27/12/2026: corpo completo da função no cabeçalho.
  * - 26/12/2026: criação (tela Simulações e status dos lotes).
  */
 
 import type { sql as Database } from "./db.ts";
-import { logError } from "./logger.ts";
+import { debugLog, logError } from "./logger.ts";
 import { classifyOfferAvailable, fetchOffersByIdsRaw, upstreamOfferValue, type UpstreamOfferWithId } from "./upstream-offer.ts";
 
 /**
@@ -137,7 +140,7 @@ export async function saveOfferStatuses(sql: typeof Database, items: OfferStatus
 /**
  * Consulta na Superbid os lotes pedidos (todos de uma vez, em grupos de 60) e grava a situação. Devolve os itens
  * gravados, ou `null` se a Superbid falhou (aí nada é gravado e a tela mostra o que está no banco). Lote que não voltou
- * pode ser do outro ambiente: não é gravado.
+ * pode ser do outro ambiente: não é gravado. Lista vazia com lotes pedidos = nenhum voltou.
  */
 export async function refreshOfferStatuses(sql: typeof Database, baseUrl: string, offerIds: string[]): Promise<OfferStatusItem[] | null> {
   const ids = [...new Set(offerIds.filter(Boolean))];
@@ -150,6 +153,9 @@ export async function refreshOfferStatuses(sql: typeof Database, baseUrl: string
     return null;
   }
   const returned = new Set(offers.map((offer) => String(offer.id)));
+  const summary = `${ids.length} pedidos, ${ids.filter((id) => returned.has(id)).length} devolvidos (${new URL(baseUrl).hostname})`;
+  if (ids.some((id) => returned.has(id))) debugLog(`[offer-status] ${summary}`);
+  else logError("offer-status.none_returned", new Error(summary));
   const items = buildOfferStatusItems(ids.filter((id) => returned.has(id)), offers);
   await saveOfferStatuses(sql, items);
   return items;

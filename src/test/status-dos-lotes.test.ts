@@ -9,13 +9,15 @@
  * e `giveYourBid` = true; lote vencido com `statusId` 1 e `closed` = false). `fetch` e banco simulados.
  *
  * Histórico:
+ * - 27/12/2026: log dos lotes pedidos e devolvidos.
  * - 27/12/2026: lote que a Superbid não devolve não é gravado pela tela Simulações.
  * - 26/12/2026: criado com a tela Simulações.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
-vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
+const log = vi.hoisted(() => ({ debugLog: vi.fn(), logError: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/logger.ts", () => log);
 
 const SHARED = "../../supabase/functions/_shared";
 const NOW = new Date("2026-12-26T12:00:00Z");
@@ -43,7 +45,10 @@ function lot(id: number, status: Record<string, boolean>, endDate = "2026-12-30T
   return { id, statusId: 1, price, endDate, offerStatus: { closed: false, removed: false, sold: false, available: false, giveYourBid: false, makeYourProposal: false, ...status } };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
 
 describe("classifyOfferAvailable: lote aberto para negócio", () => {
   it("lote em leilão (giveYourBid) está aberto, mesmo com available = false", async () => {
@@ -140,13 +145,18 @@ describe("refreshOfferStatuses: só grava o que a Superbid devolveu", () => {
     ];
     expect(await refreshOfferStatuses(sql, "https://offer-query.example", ["1", "2", "3"])).toEqual(expected);
     expect(sql.mock.calls[0][1]).toEqual(expected);
+    expect(log.debugLog).toHaveBeenCalledWith("[offer-status] 3 pedidos, 2 devolvidos (offer-query.example)");
+    expect(log.logError).not.toHaveBeenCalled();
   });
 
-  it("nenhum lote voltou: não chama o banco", async () => {
+  it("nenhum lote voltou: não chama o banco e registra no log, com o ambiente e sem o número do lote", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ offers: [] }), { status: 200 })));
     const sql = fakeSql();
     const { refreshOfferStatuses } = await loadStatus();
-    expect(await refreshOfferStatuses(sql, "https://offer-query.example", ["3"])).toEqual([]);
+    expect(await refreshOfferStatuses(sql, "https://offer-query.stage.example", ["5083386", "4973280"])).toEqual([]);
     expect(sql).not.toHaveBeenCalled();
+    expect(log.logError).toHaveBeenCalledTimes(1);
+    const [name, error] = log.logError.mock.calls[0] as [string, Error];
+    expect([name, error.message]).toEqual(["offer-status.none_returned", "2 pedidos, 0 devolvidos (offer-query.stage.example)"]);
   });
 });
