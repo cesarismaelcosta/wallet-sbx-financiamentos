@@ -23,6 +23,7 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 28/12/2026: selo de parceria sempre em cada card; sai do alto da tela.
  * - 28/12/2026: selo de parceria no alto só quando a seção (nos empréstimos, a aba) tem um só; com selos diferentes, cada card
  *   mostra o seu.
  * - 28/12/2026: a tela de erro usa o fundo da página (`inline`) e não tenta de novo com a aba escondida.
@@ -268,8 +269,6 @@ function SimulationsPage() {
   const openSection = data ? sectionOfProduct(data.products[0]) : null;
   const selectedSection = sections.find((sec) => sec.key === (request.sectionKey ?? openSection?.key)) ?? sections[0] ?? null;
   const tabs = data && selectedSection ? tabsOf(data.counts, selectedSection.products) : [];
-  // Selo "Parceria com:" da seção (uma vez, na linha das abas), gravado nas simulações. Nulo com selos diferentes: vai em cada card
-  const partnership = data && openSection?.key === selectedSection?.key ? data.partnership : null;
   // Aba aberta: a escolhida pelo cliente; senão a primeira COM conteúdo (não cai numa aba vazia, ex.: "Publicadas" 0
   // com 15 em Expiradas); se tudo zero, a primeira.
   const currentTab = request.tab ?? (data && selectedSection ? firstTabWithItems(data.counts, selectedSection.products) : null);
@@ -346,7 +345,7 @@ function SimulationsPage() {
       <Card
         key={simulation.id}
         simulation={simulation}
-        partnership={partnership ? null : simulation.partnership}
+        partnership={simulation.partnership}
         simulating={simulatingId === simulation.id}
         error={errorId === simulation.id ? SIMULATE_ERROR : null}
         onSimulateAgain={() => handleSimulateAgain(simulation.id, simulation.product_id, simulation.offer?.offer_id ?? null)}
@@ -479,7 +478,7 @@ function SimulationsPage() {
             )}
             {data && sections.length > 0 && (
               // Celular: o selo de parceria fica na linha de cima, para não cobrir as abas; desktop: na mesma linha, à direita
-              <div className="mb-4 flex flex-col-reverse items-start gap-2 border-b border-neutral-200 dark:border-neutral-800 md:flex-row md:items-center md:justify-between md:gap-4">
+              <div className="mb-4 border-b border-neutral-200 dark:border-neutral-800">
                 <div className="flex max-w-full gap-1 overflow-x-auto whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {tabs.map((t) => {
                     const active = t.product !== null ? currentProduct === t.product : currentTab === t.key;
@@ -500,17 +499,6 @@ function SimulationsPage() {
                     );
                   })}
                 </div>
-                {/* Selo de parceria do produto (uma vez; no desktop à direita, alinhado com as abas; no celular acima delas). */}
-                {partnership?.name && (
-                  <div className="mb-1 flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-none border border-neutral-200 bg-neutral-50 px-3 py-1.5 shadow-xs dark:border-neutral-800 dark:bg-neutral-800">
-                    {partnership.label && (
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                        {partnership.label}
-                      </span>
-                    )}
-                    <strong className="text-xs font-medium text-neutral-900 dark:text-neutral-100">{partnership.name}</strong>
-                  </div>
-                )}
               </div>
             )}
           </div>

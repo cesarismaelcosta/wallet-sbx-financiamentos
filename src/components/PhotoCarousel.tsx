@@ -5,6 +5,7 @@
  * Só mostra as fotos recebidas: não busca oferta nem escolhe a ordem. Cores, setas e textos vêm de quem usa.
  *
  * Histórico:
+ * - 28/12/2026: skeleton na área da foto até ela carregar; as fotos vizinhas só baixam depois da que aparece.
  * - 25/12/2026: cabeçalho do arquivo e comentário na função (v110). Nada muda na tela.
  */
 
@@ -23,7 +24,7 @@ import useEmblaCarousel from "embla-carousel-react";
  * Ocupa todo o pai (absolute inset-0): o pai define tamanho, fundo e selos por cima.
  * - setas e teclado (← →) dão a volta no fim da lista
  * - arrastar com o dedo ou o mouse (não abre o card ao arrastar)
- * - carrega só a foto atual e as vizinhas
+ * - carrega a foto atual e, depois dela, as vizinhas; enquanto uma foto não chega, mostra o skeleton no lugar
  */
 type Props = {
   photos: string[];
@@ -53,6 +54,15 @@ const EDGE = {
   md: ["left-2", "right-2"],
 } as const;
 
+/** Skeleton da foto: cobre o fundo escuro do pai até ela carregar. Os selos do card continuam por cima. */
+function PhotoSkeleton() {
+  return (
+    <div aria-hidden="true" data-photo-skeleton="" className="absolute inset-0 bg-neutral-100 dark:bg-neutral-800">
+      <div className="h-full w-full animate-pulse bg-neutral-200 dark:bg-neutral-700" />
+    </div>
+  );
+}
+
 /**
  * Carrossel de fotos. Sem foto, mostra `emptyContent`; foto que falhou ao carregar vira `errorContent`.
  * Quando a lista de fotos muda (outra oferta), volta para a primeira.
@@ -77,6 +87,7 @@ export function PhotoCarousel({
   const [selected, setSelected] = useState(0);
   const [seen, setSeen] = useState<Set<number>>(() => new Set([0]));
   const [failed, setFailed] = useState<Set<number>>(() => new Set());
+  const [loaded, setLoaded] = useState<Set<number>>(() => new Set());
   const count = photos.length;
   const photosKey = photos.join("|");
 
@@ -85,6 +96,7 @@ export function PhotoCarousel({
     setSelected(0);
     setSeen(new Set([0]));
     setFailed(new Set());
+    setLoaded(new Set());
     api?.scrollTo(0, true);
   }, [photosKey, api]);
 
@@ -131,6 +143,15 @@ export function PhotoCarousel({
     const d = Math.abs(i - selected);
     return Math.min(d, count - d) <= 1;
   };
+  // A foto que aparece vem primeiro: as vizinhas só baixam depois que ela carregou (ou falhou)
+  const currentDone = loaded.has(selected) || failed.has(selected);
+  const shouldLoad = (i: number) => i === selected || seen.has(i) || loaded.has(i) || (currentDone && near(i));
+
+  /** Foto carregada: tira o skeleton e, com `noUpscale`, limita a largura à real. */
+  const onPhotoReady = (img: HTMLImageElement, i: number) => {
+    if (noUpscale) img.style.maxWidth = `${img.naturalWidth}px`;
+    setLoaded((prev) => (prev.has(i) ? prev : new Set(prev).add(i)));
+  };
 
   return (
     <div
@@ -153,22 +174,20 @@ export function PhotoCarousel({
             >
               {failed.has(i) ? (
                 errorContent
-              ) : near(i) || seen.has(i) ? (
-                <img
-                  src={src}
-                  alt={alt}
-                  draggable={false}
-                  className={`mx-auto block h-full w-full select-none ${imgClassName}`}
-                  onLoad={
-                    noUpscale
-                      ? (e) => {
-                          const img = e.currentTarget;
-                          img.style.maxWidth = `${img.naturalWidth}px`;
-                        }
-                      : undefined
-                  }
-                  onError={() => setFailed((prev) => new Set(prev).add(i))}
-                />
+              ) : shouldLoad(i) ? (
+                <>
+                  <img
+                    // Foto que já estava pronta (guardada pelo navegador) pode não avisar que carregou
+                    ref={(img) => { if (img?.complete && img.naturalWidth > 0) onPhotoReady(img, i); }}
+                    src={src}
+                    alt={alt}
+                    draggable={false}
+                    className={`mx-auto block h-full w-full select-none ${imgClassName}`}
+                    onLoad={(e) => onPhotoReady(e.currentTarget, i)}
+                    onError={() => setFailed((prev) => new Set(prev).add(i))}
+                  />
+                  {!loaded.has(i) && <PhotoSkeleton />}
+                </>
               ) : null}
             </div>
           ))}

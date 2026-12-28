@@ -4,7 +4,7 @@
  *
  * Cobre: o SQL da `get_customer_simulations` no baseline (a rota de hoje só entra na vigência das tarifas do cartão, e o
  * cabeçalho da `sbx-simulation-query` tem o mesmo código), o contato de WhatsApp gravado na simulação
- * (`financial-gateway/persist-data.ts`) e o selo de parceria nos cards. O selo no alto ou no card, conforme a resposta,
+ * (`financial-gateway/persist-data.ts`) e o selo de parceria nos cards. O selo de cada simulação chegando ao card
  * fica em `minhas-simulacoes-paginas.test.tsx`. Não lê o banco: confere o texto do SQL, não o resultado.
  *
  * Histórico:
@@ -109,7 +109,8 @@ describe("selo de parceria no card", () => {
   it.each(CARDS)("%s: mostra o selo recebido, com o nome inteiro; sem ele, nada", async (_name, product, Card) => {
     const props = { simulation: simulation(product), onSimulateAgain: vi.fn(), simulating: false, error: null };
     await show(<Card {...props} partnership={{ label: "Parceria com:", name: "ME RESOLVE SERVIÇOS FINANCEIROS" }} />);
-    expect(box.textContent).toContain("Parceria com:ME RESOLVE SERVIÇOS FINANCEIROS");
+    // Nos cards com foto, em duas linhas; no de empréstimo, em uma, com espaço entre o texto e o nome
+    expect(box.textContent).toMatch(/Parceria com: ?ME RESOLVE SERVIÇOS FINANCEIROS/);
     await show(<Card {...props} partnership={null} />);
     expect(box.textContent).not.toContain("Parceria com:");
   });

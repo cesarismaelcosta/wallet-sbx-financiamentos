@@ -24,6 +24,7 @@
  * valor simulado, só quando os dois são diferentes; sem ela, o espaço fica reservado e a altura não muda. O clique abre o painel do lote, com o aviso acima.
  *
  * Histórico:
+ * - 28/12/2026: o selo de parceria aparece sempre que a simulação tem um, e não só com selos diferentes na seção.
  * - 28/12/2026: selo de parceria na foto, acima do "Simulado em", quando a seção tem selos diferentes (`partnership`).
  * - 28/12/2026: aviso de erro no padrão do painel da oferta (ícone e texto neutro), sem caixa vermelha.
  * - 27/12/2026: `showClosedValues` vale também para o cartão e traz o WhatsApp do parceiro na encerrada; `sideBySideActions`:
@@ -112,7 +113,7 @@ export interface SimulationCardProps {
   hideValueMetric?: boolean;
   /** Alinhamento da coluna de valores à direita: "center" (padrão) ou "left" (ex.: cartão). */
   valueAlign?: "center" | "left";
-  /** Selo de parceria na foto, em cima da data: não muda a altura do card. Nulo: o selo está no alto da tela ou não há. */
+  /** Selo de parceria na foto, em cima da data: não muda a altura do card. Nulo = sem parceria (cartão). */
   partnership?: Partnership | null;
 }
 

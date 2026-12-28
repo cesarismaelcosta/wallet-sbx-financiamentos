@@ -13,6 +13,7 @@
  * Sessão expirada ou ausente: dispara o evento `session_expired`, como os outros serviços.
  *
  * Histórico:
+ * - 28/12/2026: sem o selo da seção, que a tela não usa mais (o de cada simulação vai no card).
  * - 28/12/2026: selo da seção com o tipo `Partnership`; nulo quando as simulações têm selos diferentes.
  * - 27/12/2026: páginas: `fetchSimulationsPage` no lugar de `fetchSimulationsQuery` e `fetchSimulationCounts` no lugar de
  *   `fetchSimulationsSummary`.
@@ -25,7 +26,7 @@ import { publicKeyHeaders } from "@/lib/supabase-public-key";
 import { ROOT_ROUTE } from "@/config/routes";
 import type { BFFErrorResponse } from "@/features/financial-hub/components/shared/types";
 import type { FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
-import type { CustomerSimulation, PartnerRedirect, Partnership, SimulationCount, SimulationTab } from "@/features/financial-hub/simulations/simulation-rules";
+import type { CustomerSimulation, PartnerRedirect, SimulationCount, SimulationTab } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Página pedida pela tela. */
 export interface SimulationsPageQuery {
@@ -50,8 +51,6 @@ export interface SimulationsPage {
   page_size: number;
   /** Total da seção na aba. */
   total: number;
-  /** Selo "Parceria com:" da seção; nulo quando as simulações têm selos diferentes. */
-  partnership: Partnership | null;
   simulations: CustomerSimulation[];
   partner_redirects: PartnerRedirect[];
 }
@@ -121,7 +120,6 @@ export async function fetchSimulationsPage({ sections, tab, page, refresh }: Sim
     page: data.page ?? 1,
     page_size: data.page_size ?? 24,
     total: data.total ?? 0,
-    partnership: data.partnership ?? null,
     simulations: data.simulations ?? [],
     partner_redirects: data.partner_redirects ?? [],
   };

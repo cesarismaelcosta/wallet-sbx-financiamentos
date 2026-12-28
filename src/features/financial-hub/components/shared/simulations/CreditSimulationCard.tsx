@@ -15,6 +15,8 @@
  * Empréstimo expirado não chega aqui: a RPC `get_customer_simulations` já o deixa de fora.
  *
  * Histórico:
+ * - 28/12/2026: o selo de parceria aparece sempre que a simulação tem um, e não só com selos diferentes na aba. Fica em
+ *   uma linha abaixo do nome do produto (ao lado dele, saía cortado). As letras da faixa azul diminuem no card estreito.
  * - 28/12/2026: selo de parceria na faixa azul, à direita do produto, quando a aba tem selos diferentes (`partnership`).
  * - 28/12/2026: aviso de erro no padrão do painel da oferta (ícone e texto neutro), sem caixa vermelha.
  * - 27/12/2026: opções simuladas em carrossel e logos dos bancos que responderam; antes, só a opção de menor parcela e uma
@@ -83,23 +85,21 @@ export function CreditSimulationCard({
     <>
       <SavedDetailSheet simulation={simulation} product={product} bank={null} conditionId={options[selected]?.id} detail={detail} />
       <article className="flex flex-col overflow-hidden rounded-none border border-neutral-200 bg-white shadow-xs transition-shadow hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900">
-        {/* Faixa azul: produto, valor solicitado e o desenho atrás do texto */}
-        <div className="relative h-[118px] shrink-0 overflow-hidden bg-[linear-gradient(135deg,#64A1E7_0%,#2246A7_100%)] p-4 text-white dark:bg-[linear-gradient(135deg,#3F78BD_0%,#1B3885_100%)]">
+        {/* Faixa azul: produto, parceiro, valor solicitado e o desenho atrás do texto. A letra segue a largura do card (cqw),
+            não a da tela: no tablet, com dois cards por linha, o card é mais estreito que no celular */}
+        <div className="@container relative h-[118px] shrink-0 overflow-hidden bg-[linear-gradient(135deg,#64A1E7_0%,#2246A7_100%)] p-4 text-white dark:bg-[linear-gradient(135deg,#3F78BD_0%,#1B3885_100%)]">
           <Icon aria-hidden="true" strokeWidth={1} className={`pointer-events-none absolute h-40 w-40 opacity-[0.28] ${iconClassName}`} />
-          {/* Altura fixa da linha do título: o selo, com duas linhas, não empurra o valor */}
-          <div className="relative flex h-5 items-start gap-3">
-            <h3 className="max-w-full shrink-0 truncate text-base font-medium uppercase leading-tight tracking-[0.04em]">{title}</h3>
-            {partnership?.name && (
-              <div className="ml-auto min-w-0 text-right">
-                {partnership.label && <div className="truncate text-[10px] leading-[13px] text-white/85">{partnership.label}</div>}
-                <div className="truncate text-[12px] font-medium leading-[15px]">{partnership.name}</div>
-              </div>
-            )}
-          </div>
+          <h3 className="relative truncate text-[clamp(11px,4.9cqw,16px)] font-medium uppercase leading-5 tracking-[0.04em]">{title}</h3>
+          {partnership?.name && (
+            <div className="relative truncate text-[clamp(9px,4cqw,12px)] font-medium leading-[15px]">
+              {partnership.label && <span className="text-[clamp(8px,3.4cqw,10px)] font-normal text-white/85">{partnership.label} </span>}
+              {partnership.name}
+            </div>
+          )}
           {requested != null && (
-            <div className="relative mt-4">
+            <div className={`relative ${partnership?.name ? "mt-3" : "mt-4"}`}>
               <div className="text-[10px] uppercase tracking-[0.04em] text-white/85">Valor solicitado</div>
-              <div className="text-[28px] font-bold leading-tight tracking-tight tabular-nums">{BRL(requested)}</div>
+              <div className="text-[clamp(18px,7.2cqw,22px)] font-bold leading-tight tracking-tight tabular-nums">{BRL(requested)}</div>
             </div>
           )}
         </div>
