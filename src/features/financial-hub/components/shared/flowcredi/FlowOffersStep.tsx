@@ -8,12 +8,13 @@
  * Home e Car Equity (sem banco): carrossel com uma caixa por condição e os valores da escolhida (`ConditionOffer`, o
  * mesmo do card de Minhas simulações).
  * "Ver detalhes" abre a gaveta "Detalhar"
- * (tabela de parcelas, só consulta). "Continuar" leva ao próximo step: o lead da
+ * (tabela de parcelas, só consulta). "Solicitar análise" ("Continuar" em Car Equity) leva ao próximo step: o lead da
  * FlowCredi não leva banco nem condição, então a escolha não muda a proposta. Em Home e Car Equity, a condição marcada
  * é gravada na simulação ao continuar (`saveChosenCondition`), para o card de Minhas simulações abrir nela.
  * Sem condição: mesmo estado de recusa de Veículos (Step2Confirm).
  *
  * Histórico:
+ * - 28/12/2026: botão "Solicitar análise" no lugar de "Continuar" em imóveis e Home Equity (v166).
  * - 27/12/2026: opções da gaveta "Detalhar" na mesma ordem das caixas (`sortForPanel`).
  * - 27/12/2026: Home e Car Equity com o carrossel de condições (`ConditionOffer`), no lugar de um bloco por condição; a
  *   condição marcada é gravada ao continuar.
@@ -238,7 +239,7 @@ export function FlowOffersStep() {
           onClick={handleContinue}
           className="h-12 w-full sm:w-auto sm:flex-1 rounded-none cta-gradient text-white font-bold shadow-xs transition-all active:scale-[0.98]"
         >
-          Continuar
+          {isAuto ? "Continuar" : "Solicitar análise"}
         </Button>
       </div>
 
