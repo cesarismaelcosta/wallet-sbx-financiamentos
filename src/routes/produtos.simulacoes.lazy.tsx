@@ -23,6 +23,8 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 27/12/2026: falha ao carregar (ao abrir ou ao trocar de página, aba ou produto) mostra a tela padrão de erro
+ *   (`ErrorCountdown`), com "Tentar novamente" e o código técnico entre parênteses, no lugar da caixa vermelha.
  * - 27/12/2026: empréstimos com uma aba por produto, no lugar de "Em andamento".
  * - 27/12/2026: empréstimos em cards verticais e sem a aba Expirados.
  * - 27/12/2026: uma página por vez, com as quantidades contadas no banco; no celular, mais 24 ao rolar.
@@ -49,6 +51,7 @@ import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
 import { Badge } from "@/design-system/sbx-design-system-9f1c03/components/ui/badge";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
+import { ErrorCountdown } from "@/features/financial-hub/components/layout/FinancialHubLayout";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { callOrchestrator } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
@@ -245,7 +248,8 @@ function SimulationsPage() {
       })
       .catch((caught: CaughtError) => {
         if (controller.signal.aborted) return;
-        setLoadError(caught?.code ? `${caught.code}${caught.message ? `: ${caught.message}` : ""}` : "Falha ao carregar as simulações.");
+        // Só o código técnico (ex.: NETWORK_ERROR), nunca o texto do servidor: vai entre parênteses na tela padrão
+        setLoadError(caught?.code ? String(caught.code) : "LOAD_FAILED");
         setLoading(false);
       });
     return () => controller.abort();
@@ -374,14 +378,14 @@ function SimulationsPage() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, [isMobile, loading, loadError, loadedPage, totalPages, sectionOpenKey, currentProduct, currentTab]);
 
-  /** Aviso de falha ao carregar uma página, com nova tentativa. */
+  /** Falha ao carregar (ao abrir ou ao trocar de página, aba ou produto): tela padrão de erro, que tenta de novo sozinha
+   *  em 5 segundos (ou no botão) com o mesmo pedido. No celular cobre a lista; os cards já carregados voltam depois. */
   const pageError = loadError && (
-    <div className="mt-4 border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">
-      {loadError}{" "}
-      <button type="button" onClick={() => setRequest((current) => ({ ...current }))} className="cursor-pointer font-semibold underline">
-        Tentar novamente
-      </button>
-    </div>
+    <ErrorCountdown
+      message="Não foi possível carregar as suas simulações."
+      detail={loadError}
+      onRetry={() => setRequest((current) => ({ ...current }))}
+    />
   );
 
   /** Lista de seções: horizontal no celular (topo), coluna vertical no desktop (esquerda). */
@@ -507,14 +511,12 @@ function SimulationsPage() {
           </div>
 
           <div className="min-w-0 md:col-start-2 md:row-start-2">
-            {loadError && !data ? (
-          <p className="border border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950/40 p-3 text-xs text-red-700 dark:text-red-300">{loadError}</p>
+            {loadError ? (
+          pageError
         ) : data && sections.length === 0 ? (
           <div className="bg-neutral-50 dark:bg-neutral-900 p-12 text-center border border-neutral-200 dark:border-neutral-700 my-12">
             <p className="text-neutral-500 dark:text-neutral-400 text-sm">Você ainda não tem simulações.</p>
           </div>
-        ) : loadError && !appending ? (
-          pageError
         ) : showSkeleton ? (
           <>
             {/* Cards fantasma, do produto da seção aberta (ao abrir, o da URL) */}
@@ -566,7 +568,6 @@ function SimulationsPage() {
                 </div>
               </>
             )}
-            {pageError}
 
             {data.total === 0 && (
               <p className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">Nenhuma simulação nesta aba.</p>

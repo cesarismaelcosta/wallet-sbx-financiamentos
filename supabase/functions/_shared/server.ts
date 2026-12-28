@@ -67,6 +67,9 @@
  * JS com um argumento a mais do que ela declara é inofensivo.
  *
  * Histórico:
+ * - 27/12/2026: limite por IP estourado responde com a mesma mensagem e o mesmo código da indisponibilidade
+ *   (SERVICE_UNAVAILABLE), sem dizer que é limite: não contar a quem tenta fraudar. Status 429, contagem, bloqueio
+ *   gravado e alerta não mudam.
  * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
@@ -273,8 +276,9 @@ export const withSecurity = (
         return new Response(
           JSON.stringify({
             success: false,
-            code: "RATE_LIMITED",
-            message: "Muitas requisições. Tente novamente em alguns instantes.",
+            // Mesmo código e mesma mensagem da indisponibilidade: a tela não diz que é limite (ver AGENTS.md, seção 8)
+            code: "SERVICE_UNAVAILABLE",
+            message: "Serviço indisponível no momento. Tente novamente em alguns instantes.",
           }),
           { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } },
         );

@@ -9,12 +9,19 @@
  * - Sincronização entre o passo atual do estado e o componente definido no manifesto.
  * - Renderização condicional do WizardHeader.
  * - Na troca de passo: rola até o topo do wizard e foca o primeiro campo do novo passo.
+ * - Passo que não existe no manifesto (rota mal configurada): tela padrão de erro (`ErrorCountdown`), que volta ao
+ *   início, com o detalhe entre parênteses para o chamado.
+ *
+ * Histórico:
+ * - 27/12/2026: passo inexistente mostra a tela padrão de erro no lugar do texto técnico em vermelho.
  */
 
 import { useEffect, useRef } from "react";
 import { useWizard } from "./WizardProvider";
 import { WizardHeader } from "./WizardHeader";
 import type { WizardManifest } from "./manifest.types";
+import { ErrorCountdown } from "@/features/financial-hub/components/layout/FinancialHubLayout";
+import { ROOT_ROUTE } from "@/config/routes";
 
 // Campos que recebem o foco. Botões só contam dentro de grids (ex.: Sim/Não), para não focar
 // Voltar/Continuar/Enviar.
@@ -92,9 +99,11 @@ export function WizardEngine({ manifest }: WizardEngineProps) {
           <ActiveComponent />
         </div>
       ) : (
-        <div className="p-4 text-destructive">
-          Erro: Componente do passo {currentStep} não encontrado no manifesto.
-        </div>
+        <ErrorCountdown
+          message="Não foi possível abrir esta etapa."
+          detail={`passo ${currentStep} não encontrado`}
+          fallbackUrl={ROOT_ROUTE}
+        />
       )}
     </>
   );

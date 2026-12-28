@@ -480,6 +480,12 @@ Regras:
 - Use os componentes existentes (`Select`, `Input`, `Label`, `SliderCustomizado`, classes
   `inputClass`/`labelClass`) e o design system; nada de estilo novo sem aprovação.
 - Ver o comportamento nos dois temas (claro e escuro) e no celular.
+- **Erro na tela do cliente:** a tela padrão é o `ErrorCountdown` (`FinancialHubLayout.tsx`): ilustração, contagem de 5 s
+  e "Tentar novamente" (refaz o mesmo pedido) ou "Retornar" (volta ao início). Nada de caixa vermelha improvisada.
+  O erro técnico pode aparecer, porque ajuda a abrir o chamado: depois do texto, **entre parênteses e em letra menor**
+  (`detail`). Nunca aparece a mensagem de **limite de uso** (rate limit) nem o **nome de parceiro ou de API**: o limite
+  responde como indisponibilidade (`SERVICE_UNAVAILABLE`, `_shared/server.ts`), para não contar a quem tenta fraudar.
+  O login da Superbid (`sbx-auth`) segue as mensagens dela.
 
 ### Informações para o Google (SEO)
 

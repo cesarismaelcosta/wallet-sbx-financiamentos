@@ -57,6 +57,9 @@
  *   Data de fim do lote lida no horário de São Paulo, limite de 5 segundos na conferência dos lotes, valores e WhatsApp da
  *   simulação encerrada ainda na validade (com o cartão).
  *   Botão do WhatsApp nos e-mails da FlowCredi, mensagem sem o CPF e testes flowcredi-whatsapp-email e flowcredi-whatsapp-passos.
+ *   Aba Rate limit: como funciona, o que a API responde (como indisponibilidade, sem dizer que é limite), o que as telas
+ *   mostram (tela padrão de erro com o código entre parênteses) e teste erro-padrao-e-limite. Aba Simulações do cliente:
+ *   resumo por produto, ambiente da consulta dos lotes, horário do Screening e erro ao carregar.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -89,6 +92,7 @@ import {
   FlaskConical,
   Braces,
   History,
+  Gauge,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components/ThemeToggle";
@@ -496,12 +500,32 @@ const TABS = [
   { value: "auth", label: "Login e sessão", icon: KeyRound },
   { value: "public", label: "Páginas sem login", icon: Globe },
   { value: "edge", label: "Edge Functions", icon: ServerCrash },
+  { value: "rate-limit", label: "Rate limit", icon: Gauge },
   { value: "data", label: "Gravação e proteção dos dados", icon: Lock },
   { value: "secrets", label: "Segredos", icon: ShieldCheck },
   { value: "orchestrator", label: "Orquestrador e parceiros", icon: TerminalSquare },
   { value: "database", label: "Banco de dados", icon: Database },
   { value: "screening", label: "Screening", icon: Filter },
 ] as const;
+
+/** Resumo das regras de Minhas simulações por produto (RPC `get_customer_simulations` e `simulation-rules.ts`). */
+const CUSTOMER_SIMULATION_ROWS: ReactNode[][] = [
+  ["Imóveis e veículos (financiamento)", "Publicadas, Expiradas, Encerradas", <>Validade da rota (<Code>simulation_validity_days</Code>)</>, "Encerrada na validade: valores e WhatsApp; fora dela: só o lote"],
+  ["Cartão", "Publicadas, Expiradas, Encerradas", <>Tarifas novas na rota (<Code>payment_fees_valid_from</Code>)</>, "Encerrada com as mesmas tarifas: parcelas; senão: só o lote"],
+  ["Home Equity e Car Equity (crédito)", "Uma aba por produto", <>Validade da rota; vencida e não enviada ao banco <b>não aparece</b></>, "Não tem lote"],
+  ["Seguros", "Idas ao parceiro", <>Validade da rota</>, "Não tem lote"],
+];
+
+/** Limite de chamadas por IP de cada Edge Function (`_shared/registry.ts`, campo `rateLimit`). Mudou lá, mude aqui. */
+const RATE_LIMIT_ROWS: ReactNode[][] = [
+  [<Code>sbx-simulation-query</Code>, "60 por minuto", "Minhas simulações: cada página, aba e produto é uma chamada"],
+  [<Code>public-gateway</Code>, "30 por minuto", "Home e ofertas sem login"],
+  [<Code>fipe-lookup</Code>, "30 por minuto", "Screening (a FIPE gratuita aceita 500 por dia)"],
+  [<Code>financial-gateway-webhook</Code>, "20 por minuto", "Retornos da FlowCredi"],
+  [<Code>screening-financing</Code>, "20 por minuto", "Screening"],
+  [<Code>screening-run</Code>, "5 por minuto", "Botão de busca do Screening"],
+  [<>As demais (<Code>financial-gateway</Code>, <Code>orchestrator</Code>, <Code>sbx-auth</Code>, <Code>sbx-offer</Code>…)</>, "10 por minuto", "—"],
+];
 
 /** Identificador de uma aba da Ajuda. */
 type TabValue = (typeof TABS)[number]["value"];
@@ -1854,6 +1878,63 @@ $$);`} />,
             {/* ================================================================ */}
             {/* GRAVAÇÃO E PROTEÇÃO DOS DADOS                                    */}
             {/* ================================================================ */}
+            <HelpTab value="rate-limit">
+              <HelpCard
+                title="Como funciona o rate limit"
+                description="Limite de chamadas por IP em cada Edge Function, para segurar robôs e quem tenta fraudar."
+                items={[
+                  {
+                    q: "Como o limite é contado?",
+                    a: <>O <Code>withSecurity</Code> (<Code>_shared/server.ts</Code>) confere o limite antes de a função rodar, em toda chamada:</>,
+                    bullets: [
+                      <>A contagem é por função e por IP: a chave é <Code>{"<função>:<IP>"}</Code>. O IP é o assinado pela função que chamou (<Code>_shared/client-ip.ts</Code>); sem ele, <Code>cf-connecting-ip</Code>, <Code>x-forwarded-for</Code> ou <Code>x-real-ip</Code>.</>,
+                      <>O contador fica no banco: RPC <Code>check_rate_limit</Code> e tabela <Code>edge_rate_limits</Code>, uma linha por função e IP, zerada a cada janela (<Code>_shared/rate-limit.ts</Code>).</>,
+                      <>Passou do limite na janela: a chamada é barrada e a função não roda.</>,
+                      <>Se o contador não responder em 10 segundos ou der erro, a chamada também é recusada (503). Nunca libera sem contar.</>,
+                    ],
+                    extra: <HelpTable head={["Edge Function", "Limite por IP", "Quem chama"]} rows={RATE_LIMIT_ROWS} />,
+                  },
+                  {
+                    q: "O que fica gravado e quem é avisado?",
+                    a: <>Só as chamadas barradas, nunca as liberadas:</>,
+                    bullets: [
+                      <><Code>edge_rate_limit_blocks</Code>: uma linha por função, IP e janela estourada, com quantas vezes bateu. Aparece no menu Segurança → Rate limit (<Code>/backoffice/rate-limit</Code>), só admin.</>,
+                      <>Alerta por e-mail no máximo uma vez por hora para cada função e IP (RPC <Code>claim_rate_limit_alert</Code>), para o grupo de alertas de segurança.</>,
+                      <>O job <Code>edge_rate_limits_cleanup</Code> apaga os contadores com mais de 1 dia e os bloqueios com mais de 90 dias.</>,
+                      <>Os limites ficam em <Code>_shared/registry.ts</Code> (campo <Code>rateLimit</Code> de cada função). Mudou um, atualize a tabela acima.</>,
+                    ],
+                  },
+                  {
+                    q: "O que a API responde quando barra?",
+                    a: <>Status <Code>429</Code> com o <b>mesmo código e a mesma mensagem da indisponibilidade</b>, de propósito: quem tenta fraudar não fica sabendo que bateu num limite.</>,
+                    extra: <CodeBlock title="Resposta" code={`{ "success": false, "code": "SERVICE_UNAVAILABLE", "message": "Serviço indisponível no momento. Tente novamente em alguns instantes." }`} />,
+                    bullets: [
+                      <>Nenhuma resposta, tela ou e-mail para o cliente fala em limite, requisições ou tentativas (AGENTS.md, seção 8).</>,
+                      <>O detalhe (função, IP, limite) só aparece no alerta interno e na tela Rate limit do backoffice.</>,
+                    ],
+                  },
+                  {
+                    q: "O que o cliente vê na tela?",
+                    a: <>A mensagem de indisponibilidade, sem nada que indique o limite:</>,
+                    bullets: [
+                      <><b>Minhas simulações</b>: tela padrão de erro (<Code>ErrorCountdown</Code>) com "Não foi possível carregar as suas simulações." e o código entre parênteses, em letra menor: <Code>(SERVICE_UNAVAILABLE)</Code>. Tenta de novo sozinha em 5 segundos ou no botão "Tentar novamente agora".</>,
+                      <><b>Jornadas</b>: a mesma tela padrão, com a mensagem de indisponibilidade e "Retornar agora".</>,
+                      <><b>Painel de parcelas, termos e o resto</b>: a mensagem de indisponibilidade no lugar do texto.</>,
+                      <><b>Login</b>: o nosso limite na <Code>sbx-auth</Code> responde como indisponibilidade. O limite de tentativas de login da própria Superbid segue a mensagem dela ("Identificamos muitas tentativas de login…").</>,
+                    ],
+                  },
+                  {
+                    q: "E quando o limite é de um parceiro?",
+                    a: <>É outro limite, do lado do parceiro, tratado dentro da Edge Function:</>,
+                    bullets: [
+                      <><b>FlowCredi</b>: 429 tenta de novo até três vezes, com espera de 0,5 s, 1 s e 2 s, ou o <Code>Retry-After</Code> que ela mandar, até 5 s (<Code>flowFetch</Code>, <Code>flowcredi-service.ts</Code>).</>,
+                      <><b>Superbid</b> (Screening): 429, 5xx, tempo esgotado ou falha de rede tentam até três vezes (<Code>_shared/screening-run.ts</Code>).</>,
+                    ],
+                  },
+                ]}
+              />
+            </HelpTab>
+
             <HelpTab value="data">
               <HelpCard
                 title="O que a tela manda e de onde vem a verdade"
@@ -3018,6 +3099,11 @@ $$);`} />,
                 description="Tela /produtos/simulacoes, botão Minhas simulações da home e a situação dos lotes das visitas e simulações."
                 items={[
                   {
+                    q: "Resumo: o que cada produto mostra",
+                    a: <>Quem decide a aba de cada simulação é a RPC <Code>get_customer_simulations</Code>. Em financiamento e cartão, Encerrada (lote fora de negócio) vale mais que Expirada.</>,
+                    extra: <HelpTable head={["Produto", "Abas", "Quando expira", "Lote encerrado"]} rows={CUSTOMER_SIMULATION_ROWS} />,
+                  },
+                  {
                     q: "O que é a tela?",
                     a: <>O cliente logado na SBX vê as simulações dele por produto. Exige login (fica fora do <Code>isPublicPath</Code> de <Code>produtos.lazy.tsx</Code>) e não entra no Google (<Code>noindex</Code>).</>,
                     bullets: [
@@ -3057,6 +3143,8 @@ $$);`} />,
                     bullets: [
                       <><Code>mode=full</Code> (a tela): uma página de 24. <Code>sections</Code> traz os produtos de cada seção, em ordem de preferência (<Code>8;2,3,4,5;1</Code>), e vale a primeira em que o cliente tem algo; <Code>tab</Code> e <Code>page</Code> são opcionais. Seções fora do formato: 400 <Code>invalid_sections</Code>.</>,
                       <><b>Lotes:</b> ao abrir a tela, a função confere na Superbid todos os lotes do cliente que ainda podem mudar e grava a situação, antes de ler a página. Ao trocar de página, aba ou seção (<Code>refresh=0</Code>), não confere de novo. Falha da Superbid, mais de 5 segundos de espera ou resposta sem nenhum dos lotes pedidos: mostra o que está no banco, com o aviso de que os lotes não foram conferidos agora.</>,
+                      <>Ambiente: a conferência usa a Superbid do ambiente do login (<Code>production</Code> ou <Code>staging</Code>, no token da sessão). Os lotes das simulações vêm de produção: entrando por staging, eles não voltam e a tela mostra o aviso (log <Code>offer-status.none_returned</Code>). Em produção o login é sempre de produção (<Code>VITE_SBX_ENVIRONMENT</Code>).</>,
+                      <>Erro ao carregar (rede, servidor fora ou limite de chamadas): tela padrão de erro (<Code>ErrorCountdown</Code>) com "Não foi possível carregar as suas simulações." e o código entre parênteses, em letra menor; tenta de novo sozinha em 5 segundos ou no botão. Ver a aba Rate limit.</>,
                       <><Code>mode=light</Code> (o botão da home e o menu do avatar, numa chamada só, guardada por 1 minuto): só o banco, sem consultar a Superbid, e só as quantidades por produto e aba, com as vigentes. Nenhuma simulação sai.</>,
                       <><Code>mode=detail</Code> com <Code>simulation_id</Code> (Ver detalhes): condições e parcelas de <Code>simulation_consults</Code>, só do dono da simulação. De outro cliente ou inexistente: 404 <Code>not_found</Code>.</>,
                       <>A rota da simulação é escolhida como na <Code>orchestrator</Code> (evento, vendedor, produto, subcategoria, categoria) e pelo tipo de pessoa do cliente.</>,
@@ -3070,7 +3158,7 @@ $$);`} />,
                       <><b>offer_available:</b> true = a Superbid deixa negociar (<Code>available</Code>, <Code>giveYourBid</Code> ou <Code>makeYourProposal</Code>) e a data de fim não passou (a Superbid manda a hora de São Paulo, sem fuso, e ela é lida assim: <Code>upstreamDateMs</Code>); false = vendido, encerrado, removido, data de fim passada ou, no Screening, fora da consulta; vazio = registro antigo, ainda não conferido. Regra em <Code>classifyOfferAvailable</Code> (<Code>_shared/upstream-offer.ts</Code>).</>,
                       <><b>Só muda lote true ou vazio.</b> Depois de false, nada muda: um lote republicado pode ter outro preço e outras características.</>,
                       <><b>Valor:</b> em <Code>visit_offers</Code> o próprio <Code>offer_value</Code>; em <Code>simulation_offers</Code> o <Code>offer_current_value</Code>, porque o <Code>offer_value</Code> de lá é o valor com que o cliente simulou e não muda.</>,
-                      <><b>Quem atualiza:</b> a visita e a simulação (o lote lido na hora pela <Code>hydrate-data</Code>), o Screening (páginas da listagem e conferência pelo id) e a tela de simulações. Todos pela RPC <Code>save_offer_statuses</Code> (só <Code>db_edge_worker</Code>), em <Code>_shared/offer-status.ts</Code>.</>,
+                      <><b>Quem atualiza:</b> a visita e a simulação (o lote lido na hora pela <Code>hydrate-data</Code>), o Screening (páginas da listagem e conferência pelo id; todo dia às 20:00 de Brasília pelo cron <Code>screening-daily</Code>, e na busca manual) e a tela de simulações (ao abrir). Todos pela RPC <Code>save_offer_statuses</Code> (só <Code>db_edge_worker</Code>), em <Code>_shared/offer-status.ts</Code>.</>,
                       <><b>Consulta em grupo:</b> <Code>filter=id:[...]</Code> na API de ofertas, até 60 lotes por chamada (<Code>fetchOffersByIdsRaw</Code>); com mais de 60, um grupo depois do outro. Na tela de simulações, todos os grupos juntos têm no máximo 5 segundos. Lote já encerrado não é consultado de novo. Na tela de simulações, lote que não volta fica como está: o banco não guarda de qual ambiente da Superbid ele veio, e o lote de produção não existe na consulta de homologação. No Screening, que só consulta produção, o lote que não volta aberto é tratado como fora de negócio.</>,
                       <><b>Log:</b> a tela de simulações registra quantos lotes pediu, quantos voltaram e o endereço consultado. Se nenhum voltar, o registro <Code>offer-status.none_returned</Code> sai sempre; nos outros casos, só com <Code>DEBUG_MODE</Code> ligado.</>,
                     ],

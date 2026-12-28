@@ -7,6 +7,7 @@
  * sem simulações. O serviço e os cards são simulados, sem rede; a conta das abas é da RPC e não é testada aqui.
  *
  * Histórico:
+ * - 27/12/2026: falha ao carregar mostra a tela padrão de erro (código entre parênteses, sem o texto do servidor).
  * - 27/12/2026: empréstimos com uma aba por produto.
  * - 27/12/2026: empréstimos só com a aba Em andamento, em até três cards por linha, da mesma altura.
  * - 27/12/2026: criado com a tela em páginas.
@@ -162,14 +163,29 @@ describe("Minhas simulações: computador", () => {
     expect(cards()).toHaveLength(24);
   });
 
-  it("falha ao trocar de página: avisa e deixa tentar novamente", async () => {
+  it("falha ao trocar de página: tela padrão com o código entre parênteses, sem o texto do servidor, e tenta de novo", async () => {
     await open();
     state.fetchPage.mockRejectedValueOnce({ code: "NETWORK_ERROR", message: "Falha de conexão." });
     await click("Próxima");
-    expect(box.textContent).toContain("NETWORK_ERROR: Falha de conexão.");
-    await click("Tentar novamente");
+    expect(box.textContent).toContain("Não foi possível carregar as suas simulações. (NETWORK_ERROR)");
+    expect(box.textContent).not.toContain("Falha de conexão.");
+    expect(box.querySelector(".bg-red-50")).toBeNull();
+    await click("Tentar Novamente Agora");
     expect(lastQuery().page).toBe(2);
     expect(cards()[0]).toBe("published-25");
+  });
+});
+
+describe("Minhas simulações: erro ao abrir", () => {
+  it("sem dados: tela padrão (não caixa vermelha); limite aparece como indisponibilidade, sem falar em limite", async () => {
+    state.fetchPage.mockRejectedValueOnce({ code: "SERVICE_UNAVAILABLE", message: "Serviço indisponível no momento." });
+    await open();
+    expect(box.textContent).toContain("Ops! Tivemos um problema");
+    expect(box.textContent).toContain("(SERVICE_UNAVAILABLE)");
+    expect(box.textContent).not.toMatch(/requisi|limite|RATE/i);
+    expect(box.querySelector(".bg-red-50")).toBeNull();
+    await click("Tentar Novamente Agora");
+    expect(cards().length).toBeGreaterThan(0);
   });
 });
 
@@ -188,15 +204,15 @@ describe("Minhas simulações: celular", () => {
     expect(box.textContent).toContain("Você viu todas as simulações.");
   });
 
-  it("falha ao carregar mais: os cards ficam, e a rolagem não insiste sozinha", async () => {
+  it("falha ao carregar mais: tela padrão, a rolagem não insiste, e ao tentar de novo os cards voltam com os novos", async () => {
     state.mobile = true;
     await open();
     state.fetchPage.mockRejectedValueOnce({ code: "NETWORK_ERROR" });
     await scrollToEnd();
     await scrollToEnd();
     expect(state.fetchPage).toHaveBeenCalledTimes(2);
-    expect(cards()).toHaveLength(24);
-    await click("Tentar novamente");
+    expect(box.textContent).toContain("(NETWORK_ERROR)");
+    await click("Tentar Novamente Agora");
     expect(cards()).toHaveLength(48);
   });
 

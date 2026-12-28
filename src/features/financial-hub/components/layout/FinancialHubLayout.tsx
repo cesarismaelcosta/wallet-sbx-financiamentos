@@ -30,6 +30,8 @@
  *    validada de novo na hidratação do orquestrador. Se a chamada falhar, login simples.
  * 
  * Histórico:
+ * - 27/12/2026: `ErrorCountdown` exportado e com `detail` opcional (o erro técnico entre parênteses, em letra menor),
+ *   para Minhas simulações e o passo inexistente da jornada usarem a mesma tela. Nas jornadas nada muda.
  * - 25/12/2026: destino do login passa por `appPath`: nunca sai do nosso site (v118).
  * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
  *
@@ -78,6 +80,8 @@ interface ErrorCountdownProps {
   // Agora opcional, pois nem todo erro precisa te chutar para outra página
   fallbackUrl?: string; 
   message?: string;
+  /** Erro técnico, entre parênteses e em letra menor depois da mensagem (ajuda a abrir o chamado). */
+  detail?: string;
   title?: string;
   
   // Gatilho de resgate: Se existir, o componente executa essa função em vez de mudar de URL
@@ -90,7 +94,7 @@ interface ErrorCountdownProps {
  * Mostra a mensagem e conta 5 segundos. No fim, chama `onRetry`, se houver (tira o erro sem mudar de página); senão,
  * vai para `fallbackUrl`.
  */
-function ErrorCountdown({ fallbackUrl, message, title, onRetry }: ErrorCountdownProps) {
+export function ErrorCountdown({ fallbackUrl, message, detail, title, onRetry }: ErrorCountdownProps) {
   const [countdown, setCountdown] = useState(5);
   // 🌙 [DARK MODE FIX]: antes essa tela era sempre bg-white/text-neutral-900 fixos,
   // ficando "queimada" em dark mode. Segue o mesmo padrão do resto do app
@@ -129,6 +133,7 @@ function ErrorCountdown({ fallbackUrl, message, title, onRetry }: ErrorCountdown
       <h2 className="text-xl font-semibold text-neutral-900 dark:text-neutral-100 mb-2">{title || "Ops! Tivemos um problema"}</h2>
       <p className="text-neutral-600 dark:text-neutral-400 font-normal text-sm mb-2 max-w-md px-4">
         {message || "Não foi possível carregar a simulação desta oferta."}
+        {detail && <span className="text-xs text-neutral-400 dark:text-neutral-500"> ({detail})</span>}
       </p>
       
       {/* MENSAGEM DINÂMICA: O texto muda para deixar claro para o usuário o que o sistema fará sozinho */}

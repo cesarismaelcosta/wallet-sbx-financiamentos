@@ -31,6 +31,8 @@
  *    linkLabel da API), gravados em orchestrator_configs.consent_configs.
  * 
  * Histórico:
+ * - 27/12/2026: termo que não veio na API do parceiro: "O texto deste termo não está disponível no momento." (sem citar
+ *   o parceiro nem a API). Os erros técnicos ao carregar o texto continuam aparecendo.
  * - 25/12/2026: comentário na função principal e título do bloco de volta ao lugar (v110). Nada muda na tela.
  *
  * @author César Ismael Pereira da Costa
@@ -272,7 +274,7 @@ export function DynamicConsents({ configs, value, onChange }: DynamicConsentsPro
                 {termsError
                   ? `Não foi possível carregar o texto (${termsError}).`
                   : shownTerm === null
-                    ? "Este termo não veio na API de termos da FlowCredi."
+                    ? "O texto deste termo não está disponível no momento."
                     : "Carregando..."}
               </p>
             )}
