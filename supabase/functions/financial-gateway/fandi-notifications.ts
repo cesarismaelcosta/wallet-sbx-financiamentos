@@ -4,10 +4,11 @@
  *
  * Monta só o HTML e a lista de imagens; não envia. fandi-service.ts chama só quando a simulação fica Pré-aprovada, e o
  * e-mail entra na fila (`notification_outbox`), de onde sai pelo dispatcher.
- * Com WhatsApp configurado no produto, mostra os botões do WhatsApp e da oferta; sem ele, só o da oferta.
+ * Botões da oferta e "Ver minhas simulações" (email-offer-button.ts); com WhatsApp configurado no produto, também o do WhatsApp.
  * Os dados do cliente, do evento e do lote passam por `escapeHtml`.
  *
  * Histórico:
+ * - 28/12/2026: botão "Ver minhas simulações"; os botões são montados por `renderEmailButtons` (v161).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
 
@@ -23,7 +24,7 @@ import {
  */
 import { debugLog } from "../_shared/logger.ts";
 import { escapeHtml } from "../_shared/html-escape.ts";
-import { OFFER_BUTTON_CSS, renderOfferButton, renderOfferButtonCell } from "./email-offer-button.ts";
+import { EMAIL_BUTTONS_CSS, OFFER_BUTTON_CSS, renderEmailButtons } from "./email-offer-button.ts";
 
 /**
  * Gera o HTML completo de notificação de e-mail para simulações de Veículos (Fandi).
@@ -159,7 +160,7 @@ export function generateUserEmailNotificationHtml(
   // 5. Lógica do Botão WhatsApp (Zero-Radius)
   const integrationConfig = payload.page_configs?.integration_details || payload.integration_details || {};
   const contact = integrationConfig?.urlWhatsApp || integrationConfig?.whatsapp_number;
-  let htmlWhatsApp = "";
+  let whatsappUrl: string | null = null;
 
   if (contact) {
     const docInfo = payload.entity?.name ? ` (${payload.entity.name} | ${payload.entity.document || ""})` : "";
@@ -170,34 +171,13 @@ export function generateUserEmailNotificationHtml(
     const msg = `Olá! Fiz uma simulação ${entradaStr} e valor financiado de ${formatCurrency(valorFinanciado)} do lote "${payload.offer?.offer_description || ""}" (Lote ${payload.offer?.offer_id || ""}/ Valor Atual ${formatCurrency(valorOferta)}) do evento "${payload.event?.event_description || ""}"${textoEncerramento}. Gostaria de seguir com minha aprovação. Pode me ajudar?${docInfo}`;
 
     const numericContact = String(contact).replace(/[^0-9]/g, "");
-    const whatsappUrl = String(contact).startsWith("http")
+    whatsappUrl = String(contact).startsWith("http")
       ? `${contact}?text=${encodeURIComponent(msg)}`
       : `https://wa.me/${numericContact}?text=${encodeURIComponent(msg)}`;
-
-    // WhatsApp + "Consultar oferta" lado a lado (no celular, um embaixo do outro)
-    const offerCell = renderOfferButtonCell(payload.offer, fontStack);
-    htmlWhatsApp = `
-      <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top: 24px;">
-        <tr>
-          <td align="center">
-            <table border="0" cellspacing="0" cellpadding="0">
-              <tr>
-                ${offerCell ? `${offerCell.replace('<td align="center" class="sbx-offer-btn"', '<td align="center" class="sbx-offer-btn btn-col"')}<td class="btn-gap" width="12" style="font-size:0; line-height:0;">&nbsp;</td>` : ""}
-                <td align="center" class="btn-col" style="background-color: ${ink}; border-radius: 0;">
-                  <a href="${whatsappUrl}" target="_blank" style="font-size: 13px; font-family: ${fontStack}; font-weight: 600; color: #ffffff; text-decoration: none; padding: 12px 24px; display: inline-block; border-radius: 0;">
-                    💬 Continuar pelo WhatsApp
-                  </a>
-                </td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-      </table>
-    `;
   }
 
-  // Sem WhatsApp configurado: só o "Consultar oferta"
-  if (!htmlWhatsApp) htmlWhatsApp = renderOfferButton(payload.offer, 24, fontStack);
+  // "Consultar oferta" e "Ver minhas simulações"; com WhatsApp configurado, também o do WhatsApp
+  const htmlBotoes = renderEmailButtons({ offer: payload.offer, flow: "Veículos", whatsappUrl }, fontStack);
 
   // 6. Montagem Final do Documento HTML
   const html = `
@@ -207,7 +187,7 @@ export function generateUserEmailNotificationHtml(
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
       ${OFFER_BUTTON_CSS}
-      @media only screen and (max-width:480px) { td.btn-col { display:block !important; width:100% !important; } td.btn-gap { display:block !important; height:10px !important; } }
+      ${EMAIL_BUTTONS_CSS}
     </style>
     </head>
     <body style="margin: 0; padding: 0; background-color: ${surface}; font-family: ${fontStack};">
@@ -249,7 +229,7 @@ export function generateUserEmailNotificationHtml(
 
                 ${htmlParceria}
                 ${htmlFinanciamento}
-                ${htmlWhatsApp}
+                ${htmlBotoes}
 
                 <p style="margin-top: 24px; font-size: 11px; color: ${disclaimerText}; font-weight: 500; line-height: 1.5; text-align: center;">
                     *As condições apresentadas não são garantia de aprovação. Fale com nossos especialistas para seguirmos com a análise da sua linha de crédito.

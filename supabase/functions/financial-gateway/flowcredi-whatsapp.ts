@@ -1,27 +1,25 @@
 /**
- * @fileoverview Botão "Continuar pelo WhatsApp" dos e-mails da FlowCredi (Imobiliário, Home Equity e Car Equity).
+ * @fileoverview WhatsApp e botões dos e-mails da FlowCredi (Imobiliário, Home Equity e Car Equity).
  * @path supabase/functions/financial-gateway/flowcredi-whatsapp.ts
  *
  * Mesmo botão do e-mail da Fandi: aparece quando a rota tem `urlWhatsApp` ou `whatsapp_number` no
  * `integration_details` (Backoffice › Rotas). Em imóveis fica ao lado de "Consultar oferta"; no celular (até 480 px),
- * um embaixo do outro. Sem contato na rota, imóveis continua só com "Consultar oferta" e os outros dois ficam sem botão.
+ * um embaixo do outro. "Ver minhas simulações" aparece nos três, com ou sem contato na rota. O desenho dos botões está em
+ * `email-offer-button.ts`.
  *
  * A mensagem leva o nome do cliente e nunca o documento. É a mesma do último passo do site
  * (`src/features/financial-hub/components/shared/flowcredi/whatsapp-message.ts`): mudou aqui, muda lá.
  *
  * Histórico:
+ * - 28/12/2026: botão "Ver minhas simulações"; o desenho dos botões e o CSS do celular passaram para `email-offer-button.ts` (v161).
  * - 27/12/2026: criado (v150).
  */
 
 import type { Consultation, SimulationPayload } from "../_shared/types.ts";
 import { upstreamDateMs } from "../_shared/upstream-offer.ts";
-import { renderOfferButton, renderOfferButtonCell } from "./email-offer-button.ts";
+import { type EmailFlow, renderEmailButtons } from "./email-offer-button.ts";
 import type { FlowEmailProduct } from "./flowcredi-notifications.ts";
 import type { FlowConsultation } from "./flowcredi-service.ts";
-
-/** Botões um embaixo do outro no celular (vai no `<style>` do e-mail). Mesma regra do e-mail da Fandi. */
-export const FLOW_BUTTONS_CSS =
-  "@media only screen and (max-width:480px) { td.btn-col { display:block !important; width:100% !important; } td.btn-gap { display:block !important; height:10px !important; } }";
 
 /** Nome do produto na mensagem. */
 const PRODUCT_NAMES: Record<FlowEmailProduct, string> = {
@@ -30,11 +28,15 @@ const PRODUCT_NAMES: Record<FlowEmailProduct, string> = {
   auto_equity: "Car Equity",
 };
 
+/** Nome do produto em Minhas simulações (`flow`). */
+const PRODUCT_FLOWS: Record<FlowEmailProduct, EmailFlow> = {
+  mortgage: "Imóveis",
+  home_equity: "Home Equity",
+  auto_equity: "Car Equity",
+};
+
 /** Valor em reais ("R$ 1.234,56"). */
 const BRL = (v: number) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-
-/** Texto seguro dentro de um atributo HTML. */
-const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Valor igual em todas as condições do e-mail; se muda de banco para banco, ou algum não veio, `null`. */
 export function commonValue(consults: Consultation[], field: "valorEntrada" | "valorFinanciado"): number | null {
@@ -80,27 +82,14 @@ export function flowWhatsappUrl(payload: SimulationPayload, message: string): st
   return contact.startsWith("http") ? `${contact}?text=${text}` : `https://wa.me/${contact.replace(/[^0-9]/g, "")}?text=${text}`;
 }
 
-/** Botões do e-mail: "Consultar oferta" (só imóveis) e "Continuar pelo WhatsApp" (só com contato na rota). */
+/** Botões do e-mail: "Consultar oferta" (só imóveis), "Ver minhas simulações" e "Continuar pelo WhatsApp" (só com contato na rota). */
 export function renderFlowButtons(product: FlowEmailProduct, payload: SimulationPayload, message: string, fontStack: string): string {
-  const url = flowWhatsappUrl(payload, message);
-  const isMortgage = product === "mortgage";
-  if (!url) return isMortgage ? renderOfferButton(payload.offer, 24, fontStack) : "";
-  const offerCell = isMortgage ? renderOfferButtonCell(payload.offer, fontStack) : "";
-  return `
-      <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top: 24px;">
-        <tr>
-          <td align="center">
-            <table border="0" cellspacing="0" cellpadding="0">
-              <tr>
-                ${offerCell ? `${offerCell.replace('<td align="center" class="sbx-offer-btn"', '<td align="center" class="sbx-offer-btn btn-col"')}<td class="btn-gap" width="12" style="font-size:0; line-height:0;">&nbsp;</td>` : ""}
-                <td align="center" class="btn-col" style="background-color: #171717; border-radius: 0;">
-                  <a href="${escAttr(url)}" target="_blank" style="font-size: 13px; font-family: ${fontStack}; font-weight: 600; color: #ffffff; text-decoration: none; padding: 12px 24px; display: inline-block; border-radius: 0;">
-                    💬 Continuar pelo WhatsApp
-                  </a>
-                </td>
-              </tr>
-            </table>
-          </td>
-        </tr>
-      </table>`;
+  return renderEmailButtons(
+    {
+      offer: product === "mortgage" ? payload.offer : null,
+      flow: PRODUCT_FLOWS[product],
+      whatsappUrl: flowWhatsappUrl(payload, message),
+    },
+    fontStack,
+  );
 }

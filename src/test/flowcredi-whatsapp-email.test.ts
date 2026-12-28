@@ -8,9 +8,10 @@
  * encerramento e texto do lote que não quebra o HTML. A mensagem do site está em `flowcredi-whatsapp-passos`.
  *
  * Histórico:
+ * - 28/12/2026: o e-mail tem também "Ver minhas simulações", testado em `email-minhas-simulacoes.test.ts`.
  * - 27/12/2026: criado (v150).
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
@@ -50,6 +51,9 @@ const hrefOf = (html: string) => /<a href="([^"]*)"[^>]*>\s*💬 Continuar pelo 
 /** Mensagem que o cliente manda, com espaço comum no lugar do espaço fixo dos valores. */
 const messageOf = (html: string) => (new URL(hrefOf(html) ?? "").searchParams.get("text") ?? "").replace(/\u00a0/g, " ");
 
+beforeEach(() => { vi.stubGlobal("Deno", { env: { get: () => "https://wallet.example.invalid" } }); });
+afterEach(() => { vi.unstubAllGlobals(); });
+
 describe("E-mails da FlowCredi: quando o botão aparece", () => {
   it.each<Product>(["mortgage", "home_equity", "auto_equity"])("%s: com contato na rota, mostra o botão; sem contato, não", async (product) => {
     expect(hrefOf(await emailOf(product, payload()))).toMatch(/^https:\/\/wa\.me\/550000000000\?text=/);
@@ -66,7 +70,7 @@ describe("E-mails da FlowCredi: quando o botão aparece", () => {
   it("no celular, os botões ficam um embaixo do outro", async () => {
     const html = await emailOf("mortgage", payload());
     expect(html).toMatch(/max-width:480px\) \{ td\.btn-col \{ display:block/);
-    expect(html.match(/<td[^>]*class="[^"]*btn-col/g)).toHaveLength(2);
+    expect(html.match(/<td[^>]*class="[^"]*btn-col/g)).toHaveLength(3);
   });
 
   it("urlWhatsApp vale antes do número", async () => {

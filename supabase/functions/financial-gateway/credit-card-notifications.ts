@@ -4,9 +4,10 @@
  *
  * Monta só o HTML e a lista de imagens; não envia. credit-card-service.ts chama quando a simulação traz parcelas e o
  * e-mail entra na fila (`notification_outbox`), de onde sai pelo dispatcher.
- * Textos que vêm do cliente e da Superbid passam por `escapeHtml`. O botão da oferta vem de email-offer-button.ts.
+ * Textos que vêm do cliente e da Superbid passam por `escapeHtml`. Os botões (oferta e Minhas simulações) vêm de email-offer-button.ts.
  *
  * Histórico:
+ * - 28/12/2026: botão "Ver minhas simulações" ao lado de "Consultar oferta" (v161).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
 
@@ -22,7 +23,7 @@ import {
  */
 import { debugLog } from "../_shared/logger.ts";
 import { escapeHtml } from "../_shared/html-escape.ts";
-import { OFFER_BUTTON_CSS, renderOfferButton } from "./email-offer-button.ts";
+import { EMAIL_BUTTONS_CSS, OFFER_BUTTON_CSS, renderEmailButtons } from "./email-offer-button.ts";
 
 /**
  * Gera o HTML completo de notificação de e-mail para simulações de parcelamento.
@@ -160,7 +161,8 @@ export function generateUserEmailNotificationHtml(
     <meta name="supported-color-schemes" content="light dark">
     <style>
       ${OFFER_BUTTON_CSS}
-      /* "Consultar oferta" fica branco também no modo escuro */
+      ${EMAIL_BUTTONS_CSS}
+      /* "Consultar oferta" e "Ver minhas simulações" ficam brancos também no modo escuro */
       @media (prefers-color-scheme: dark) { td.sbx-offer-btn { background-color: #ffffff !important; } td.sbx-offer-btn a { color: #171717 !important; } }
       [data-ogsc] td.sbx-offer-btn { background-color: #ffffff !important; }
       [data-ogsc] td.sbx-offer-btn a { color: #171717 !important; }
@@ -217,7 +219,7 @@ export function generateUserEmailNotificationHtml(
                 </table>
                 <table width="100%" border="0" cellspacing="0" cellpadding="0">${htmlParcelas}</table>
                 ${dicasPagamento}
-                ${renderOfferButton(payload.offer, 24, fontStack)}
+                ${renderEmailButtons({ offer: payload.offer, flow: "Cartão" }, fontStack)}
 
                 <p style="margin-top: 24px; font-size: 12px; color: ${disclaimerText}; font-weight: 500; line-height: 1.5;">
                   * Considera o valor de um lance ou proposta para a oferta no momento da simulação, sem adicionar eventuais comissões ou outras taxas que também podem ser parceladas.

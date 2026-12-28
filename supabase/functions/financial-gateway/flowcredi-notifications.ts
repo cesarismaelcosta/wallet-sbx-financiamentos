@@ -7,9 +7,10 @@
  * Enviados a cada simulação com condições. Mostram os mesmos cards do site (um por banco: logo,
  * tabela e taxa, 1ª e última parcela). Imóveis traz o botão "Consultar oferta" (oferta da Superbid);
  * home equity não tem oferta. Logos via CID (anexos do bucket `logos`).
- * Rota com WhatsApp: os três mostram "Continuar pelo WhatsApp" (`flowcredi-whatsapp.ts`).
+ * Os três mostram "Ver minhas simulações" e, com WhatsApp na rota, "Continuar pelo WhatsApp" (`flowcredi-whatsapp.ts`).
  *
  * Histórico:
+ * - 28/12/2026: botão "Ver minhas simulações" nos três (v161).
  * - 27/12/2026: botão "Continuar pelo WhatsApp" quando a rota tem o contato, como no e-mail da Fandi (v150).
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros (sem o CET, continua a taxa).
  * - 27/12/2026: índice do pós-fixado (IPCA, TR…) vem da FlowCredi, também em imóveis; antes era "+ IPCA" pelo nome.
@@ -17,10 +18,10 @@
  */
 
 import { Consultation, SimulationPayload, EmailTemplateResult } from "../_shared/types.ts";
-import { OFFER_BUTTON_CSS } from "./email-offer-button.ts";
+import { EMAIL_BUTTONS_CSS, OFFER_BUTTON_CSS } from "./email-offer-button.ts";
 import type { FlowConsultation, FlowConditionDetails } from "./flowcredi-service.ts";
 import { isPosFixado, rateIndexSuffix } from "./flowcredi-rate.ts";
-import { commonValue, FLOW_BUTTONS_CSS, flowWhatsappMessage, renderFlowButtons } from "./flowcredi-whatsapp.ts";
+import { commonValue, flowWhatsappMessage, renderFlowButtons } from "./flowcredi-whatsapp.ts";
 
 /** Valor em reais ("R$ 1.234,56"). */
 const BRL = (v: number) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -183,7 +184,7 @@ export function generateUserEmailNotificationHtml(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   ${OFFER_BUTTON_CSS}
-  ${FLOW_BUTTONS_CSS}
+  ${EMAIL_BUTTONS_CSS}
   @media only screen and (max-width:480px) { td.col { display:block !important; width:100% !important; padding:0 0 10px 0 !important; } }
 </style>
 </head>

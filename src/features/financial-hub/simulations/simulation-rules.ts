@@ -19,6 +19,7 @@
  * `isExpired` e `isFeeTableOutdated` são as mesmas contas da RPC, para o aviso do card: mudou lá, muda aqui.
  *
  * Histórico:
+ * - 28/12/2026: comentário da `SIMULATION_FLOWS`: os e-mails usam os mesmos nomes. Nada muda no funcionamento.
  * - 28/12/2026: seguro com uma aba por produto, como nos empréstimos (`isTabPerProduct`); `PartnerRedirect` é a consulta de seguro,
  *   com ou sem ida ao site do parceiro, com o WhatsApp e o selo gravados nela.
  * - 28/12/2026: nomes do `flow` da URL (`SIMULATION_FLOWS`, `productsOfFlow`, `flowOfProduct`), no padrão da lista de ofertas.
@@ -373,7 +374,8 @@ export function requestGroupsOf(products: number[], first: number | null = null)
 
 /**
  * Nomes do `?flow=` de Minhas simulações, com os produtos de cada um. Cartão, Veículos e Imóveis são os mesmos da lista de
- * ofertas. É a lista mostrada no Sandbox e na Ajuda.
+ * ofertas. É a lista mostrada no Sandbox e na Ajuda. Os botões dos e-mails usam os mesmos nomes (`EmailFlow`, em
+ * financial-gateway/email-offer-button.ts): mudou aqui, muda lá.
  */
 export const SIMULATION_FLOWS: { flow: string; products: number[] }[] = [
   { flow: "Cartão", products: [8] },
