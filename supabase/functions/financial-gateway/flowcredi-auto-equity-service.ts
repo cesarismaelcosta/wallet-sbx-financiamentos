@@ -36,6 +36,7 @@
  * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
  *
  * Histórico:
+ * - 28/12/2026: a simulação é pedida sem o código do produto; o filtro dos produtos da rota é só nosso (v168).
  * - 28/12/2026: só os produtos da rota na simulação (a FlowCredi devolve também Crédito Pessoal e Cheque Especial, que
  *   são referência do site dela); etapa de ofertas ligada por padrão (v167).
  * - 28/12/2026: a simulação não envia mais e-mail; ele sai no envio da solicitação (`flowcredi-lead-email.ts`) (v165).

@@ -49,6 +49,7 @@
  * (ausente = production). O token da secret FLOWCREDI_API_KEY precisa ser do mesmo ambiente.
  *
  * --- HISTÓRICO ---
+ * - 28/12/2026: `simulateConditions` não manda mais o `idProduto` no pedido; o filtro é só nosso (v168).
  * - 28/12/2026: `simulateConditions` com `onlyProducts`: pede e mostra só os produtos da rota (Car Equity) (v167).
  * - 28/12/2026: aviso dos termos sem o nome do parceiro; falha do envio marcada como mensagem para o cliente.
  * - 27/12/2026: CET de cada condição e a resposta inteira da FlowCredi gravada (antes o CET era descartado).
@@ -218,7 +219,7 @@ export interface FlowRules extends JourneyRules {
   /**
    * Imóveis: condições exibidas por banco (idProduto da FlowCredi), ex.: {"Itaú": ["Balcao", "Uniclass_13"]}.
    * Banco fora da lista → todas. Só muda a tela: todas as condições continuam gravadas.
-   * Car equity: {"Flow": ["CGA_PRICE"]}; só os produtos da lista são pedidos, gravados e mostrados.
+   * Car equity: {"Flow": ["CGA_PRICE"]}; só os produtos da lista são gravados e mostrados.
    */
   visible_bank_conditions?: Record<string, string[]>;
   /** Car equity: mostra a etapa de ofertas (simulação no parceiro). Ausente = ligada; false = desligada. */
@@ -739,8 +740,9 @@ async function loadSchedules(req: FlowSimRequest, picks: FlowSimItem[]): Promise
  * ao cliente vêm com `is_selected` e as parcelas mês a mês (`installment_schedule`):
  *  - padrão (imóveis): uma por banco, a Taxa Balcão (sem Balcão → menor taxa);
  *  - `showAll` (home equity: só produtos da própria FlowCredi): todas.
- * `onlyProducts` (Car Equity): códigos (`idProduto`) aceitos. Com um só, ele vai no pedido, como a FlowCredi orientou; o
- * que vier fora da lista é descartado (não é gravado nem mostrado). Vazio → sem filtro.
+ * `onlyProducts` (Car Equity): códigos (`idProduto`) aceitos; o que vier fora da lista é descartado (não é gravado nem
+ * mostrado). Vazio → sem filtro. O código não vai no pedido: a simulação real de 28/12/2026 com ele, sem o banco, voltou
+ * sem condições. Nas parcelas (`loadSchedules`) ele vai junto com o banco.
  * Sem condição: devolve `consults` com uma linha "Sem condições" e `count = 0`.
  */
 export async function simulateConditions(
@@ -749,7 +751,7 @@ export async function simulateConditions(
 ): Promise<{ consults: Consultation[]; count: number }> {
   // Catálogo pedido junto com a simulação (não soma tempo); loadRateCatalog nunca lança
   const only = opts.onlyProducts ?? [];
-  const [found, rates] = await Promise.all([flowSimulate(only.length === 1 ? { ...req, idProduto: only[0] } : req), loadRateCatalog(req)]);
+  const [found, rates] = await Promise.all([flowSimulate(req), loadRateCatalog(req)]);
   const items = found.filter((it) => only.length === 0 || only.includes(String(it.idProduto ?? "").trim())).sort((a, b) => a.primeiraParcela - b.primeiraParcela);
   if (items.length === 0) {
     return {

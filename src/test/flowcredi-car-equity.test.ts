@@ -6,9 +6,10 @@
  * Cobre `financial-gateway/flowcredi-auto-equity-service.ts` (`buildAutoEquityInputs`) e, de
  * `financial-gateway/flowcredi-service.ts`, `assertRequiredConsents`, `optionalIncome`, `assertTermByAge`,
  * `flowEnv`, `fmtCpf` e `fmtCep`. Cobre também a simulação (`processFlowcrediAutoEquity`) com a FlowCredi simulada no
- * teste: só o produto da rota é pedido, gravado e mostrado, e a etapa de ofertas ligada por padrão.
+ * teste: o pedido vai sem o código do produto, só o produto da rota é gravado e mostrado, e a etapa de ofertas ligada por padrão.
  *
  * Histórico:
+ * - 28/12/2026: pedido sem o código do produto e parcelas com banco e código (v168).
  * - 28/12/2026: produtos da rota e etapa de ofertas por padrão (v167).
  * - 25/12/2026: criado (estratégia de testes, produto Car Equity, que não tinha teste).
  */
@@ -166,43 +167,56 @@ describe("produtos da rota e etapa de ofertas", () => {
   type Process = (p: Payload, rules: Record<string, unknown>, step: string) => Promise<{ action: string; result: { consults: Consult[] } }>;
   let bodies: Record<string, unknown>[] = [];
 
-  /** Simula com a FlowCredi falsa. `filters`: se ela respeita o `idProduto` do pedido. */
-  const simulate = async (rules: Record<string, unknown>, filters: boolean, answer: typeof ALL = ALL) => {
+  /**
+   * Simula com a FlowCredi falsa: código sem banco volta vazio (como na simulação real de 28/12/2026); banco e código
+   * juntos devolvem só aquela condição, com as parcelas.
+   */
+  const simulate = async (rules: Record<string, unknown>, answer: typeof ALL = ALL) => {
     bodies = [];
     vi.stubGlobal("Deno", { env: { get: () => "chave-falsa" } });
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       if (init.method === "GET") return new Response("[]", { status: 200 });
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       bodies.push(body);
-      return new Response(JSON.stringify(filters && body.idProduto ? answer.filter((i) => i.idProduto === body.idProduto) : answer), { status: 200 });
+      if (!body.idProduto) return new Response(JSON.stringify(answer), { status: 200 });
+      if (!body.banco) return new Response("{}", { status: 404 });
+      const one = answer.filter((i) => i.idProduto === body.idProduto && i.banco === body.banco);
+      return new Response(JSON.stringify(one.map((i) => ({ ...i, parcelas: [{ mes: 1, parcelaTotal: i.primeiraParcela }, { mes: 48, parcelaTotal: i.ultimaParcela }] }))), { status: 200 });
     }));
     const { processFlowcrediAutoEquity } = (await import(/* @vite-ignore */ `${GW}/flowcredi-auto-equity-service.ts`)) as { processFlowcrediAutoEquity: Process };
     return processFlowcrediAutoEquity(payload({ requested_value: 40000 }), rules, "EXECUTE_SIMULATION");
   };
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each([true, false])("só o CGA é gravado e mostrado (FlowCredi filtra: %s)", async (filters) => {
-    const r = await simulate(RULES, filters);
-    expect(bodies[0]).toMatchObject({ tipoCredito: "CGA", idProduto: "CGA_PRICE" });
+  it("pede sem o código do produto, e só o CGA é gravado e mostrado", async () => {
+    const r = await simulate(RULES);
+    expect(bodies[0]).toMatchObject({ tipoCredito: "CGA" });
+    expect(bodies[0]).not.toHaveProperty("idProduto");
     expect(r.result.consults.map((c) => c.details?.idProduto)).toEqual(["CGA_PRICE"]);
     expect(r.result.consults[0]).toMatchObject({ is_selected: true, installment_value: 1303.46 });
   });
 
+  it("parcelas mês a mês: pedidas só para o CGA, com banco e código juntos", async () => {
+    await simulate(RULES);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toMatchObject({ banco: "Flow", idProduto: "CGA_PRICE", retornarParcelas: true });
+  });
+
   it("sem o CGA na resposta: sem condições, e não os outros produtos", async () => {
-    const r = await simulate(RULES, false, ALL.slice(1));
+    const r = await simulate(RULES, ALL.slice(1));
     expect(r.result.consults).toHaveLength(1);
     expect(r.result.consults[0].details).toBeUndefined();
   });
 
   it("rota sem a lista: pede sem filtro e mostra todos", async () => {
-    const r = await simulate({}, true);
+    const r = await simulate({});
     expect(bodies[0]).not.toHaveProperty("idProduto");
     expect(r.result.consults).toHaveLength(3);
   });
 
   it("etapa de ofertas: ligada sem a chave; desligada, a simulação é recusada sem chamar a FlowCredi", async () => {
-    expect((await simulate(RULES, true)).action).toBe("SIMULATE");
-    await expect(simulate({ ...RULES, show_offers_step: false }, true)).rejects.toThrow("A simulação não está disponível para este produto.");
+    expect((await simulate(RULES)).action).toBe("SIMULATE");
+    await expect(simulate({ ...RULES, show_offers_step: false })).rejects.toThrow("A simulação não está disponível para este produto.");
     expect(bodies).toHaveLength(0);
   });
 });
