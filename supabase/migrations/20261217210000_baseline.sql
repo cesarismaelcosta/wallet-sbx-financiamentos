@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (43 tabelas, 126 funções, 43 políticas de RLS,
+-- O que tem: tudo do schema public (43 tabelas, 128 funções, 43 políticas de RLS,
 -- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql e supabase/seed_municipalities.sql), senhas, Secrets, Vault,
@@ -38,6 +38,9 @@
 -- que responderam.
 -- 28/12/2026: get_customer_simulations lê a validade, a Parcela Padrão, o WhatsApp e o selo do histórico da simulação
 -- (raw_payload), e não da rota de hoje; só a vigência das tarifas do cartão continua na rota. Selo da seção só quando é um só.
+-- 28/12/2026: save_backoffice_orchestrator_config também muda o WhatsApp e a validade das simulações já feitas, quando o admin
+-- pede, e devolve quantas mudaram; 2 funções novas: route_simulations_to_update (quais mudam) e
+-- get_backoffice_route_simulations_impact (as quantidades mostradas antes de salvar).
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -2120,6 +2123,36 @@ ALTER FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_se
 
 COMMENT ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text", "p_seller_id" "text", "p_product_id" "text", "p_category_id" "text", "p_entity_type" "text") IS 'Backoffice: Sandbox — configuração completa da rota pela mesma cascata da orchestrator-configs (EVENT > SELLER > PRODUCT > CATEGORY, PF/PJ). Só usuário do backoffice.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_route_simulations_impact"("p_payload" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+declare v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then raise exception 'forbidden'; end if;
+  return (
+    select jsonb_build_object(
+      'whatsapp', count(*) filter (where c.change_whatsapp),
+      'validity', count(*) filter (where c.change_validity),
+      'total', count(*),
+      'expires_now', count(*) filter (where c.expires_now),
+      -- O que está gravado nelas hoje; '' = sem contato e 0 = não expira
+      'whatsapp_from', coalesce(jsonb_agg(distinct coalesce(c.old_whatsapp, '')) filter (where c.change_whatsapp), '[]'::jsonb),
+      'validity_from', coalesce(jsonb_agg(distinct coalesce(c.old_validity, 0)) filter (where c.change_validity), '[]'::jsonb)
+    )
+    from public.route_simulations_to_update(p_payload) c
+  );
+end;
+$$;
+
+
+ALTER FUNCTION "public"."get_backoffice_route_simulations_impact"("p_payload" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_route_simulations_impact"("p_payload" "jsonb") IS 'Backoffice: Rotas — antes de salvar, conta as simulações não expiradas da rota que mudariam com o WhatsApp e a validade novos, e quantas expirariam na hora. Só leitura e só admin.';
 
 
 create or replace function public.get_backoffice_rpc_catalog()
@@ -4588,11 +4621,81 @@ COMMENT ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "te
 
 
 
-CREATE OR REPLACE FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") RETURNS "void"
+CREATE OR REPLACE FUNCTION "public"."route_simulations_to_update"("p_payload" "jsonb") RETURNS TABLE("is_visit" boolean, "item_id" "uuid", "change_whatsapp" boolean, "change_validity" boolean, "expires_now" boolean, "old_whatsapp" "text", "old_validity" integer, "new_validity" integer)
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $_$
+  with route as (
+    -- A rota como vai ser salva
+    select p_payload->>'id' as id,
+           coalesce(nullif(p_payload->'integration_details'->>'urlWhatsApp', ''),
+                    nullif(p_payload->'integration_details'->>'whatsapp_number', '')) as whatsapp,
+           case when p_payload->'rules'->>'simulation_validity_days' ~ '^[0-9]{1,6}$'
+                then nullif((p_payload->'rules'->>'simulation_validity_days')::integer, 0) end as validity,
+           case when p_payload->'rules'->>'payment_fees_valid_from' ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+                then (p_payload->'rules'->>'payment_fees_valid_from')::date::timestamp at time zone 'America/Sao_Paulo' end as fees_from
+  ),
+  stored as (
+    -- Seguro (9, 10) não tem botão de WhatsApp. Cartão (8) não usa validade, nem o crédito (6, 7) já enviado ao banco: a
+    -- validade só vale sem status, 0 pendente envio, 8 falha, 9 com ofertas e 10 sem ofertas (a mesma regra de get_customer_simulations)
+    select false as is_visit, s.id, s.created_at, s.raw_payload,
+           s.product_id is distinct from 9 and s.product_id is distinct from 10 as uses_whatsapp,
+           s.product_id is distinct from 8
+             and not (coalesce(s.product_id, 0) in (6, 7) and coalesce(s.status_id, 0) not in (0, 8, 9, 10)) as uses_validity,
+           s.product_id is not distinct from 8 as is_card
+      from public.simulations s, route r
+     where s.raw_payload->>'orchestrator_config_id' = r.id
+       -- Todos os lotes encerrados: não muda mais
+       and (not exists (select 1 from public.simulation_offers so where so.simulation_id = s.id)
+            or exists (select 1 from public.simulation_offers so where so.simulation_id = s.id and so.offer_available is distinct from false))
+    union all
+    -- Idas ao site do parceiro (seguro): a regra fica gravada na visita
+    select true, vu.id, vu.created_at, vu.raw_payload, false, true, false
+      from public.visit_updates vu, route r
+     where vu.action_description = 'REDIRECT_PARTNER_PAGE'
+       and vu.raw_payload->>'orchestrator_config_id' = r.id
+  ),
+  valued as (
+    select st.*,
+           coalesce(nullif(st.raw_payload->'integration_details'->>'urlWhatsApp', ''),
+                    nullif(st.raw_payload->'integration_details'->>'whatsapp_number', '')) as whatsapp,
+           case when st.raw_payload->'rules'->>'simulation_validity_days' ~ '^[0-9]{1,6}$'
+                then nullif((st.raw_payload->'rules'->>'simulation_validity_days')::integer, 0) end as validity
+      from stored st
+  ),
+  -- Só as não expiradas: pela validade gravada nelas; no cartão, pela vigência das tarifas
+  compared as (
+    select v.is_visit, v.id, v.created_at, v.whatsapp, v.validity, r.validity as next_validity,
+           v.uses_whatsapp and v.whatsapp is distinct from r.whatsapp as change_whatsapp,
+           v.uses_validity and v.validity is distinct from r.validity as change_validity
+      from valued v, route r
+     where not (v.uses_validity and v.validity is not null and v.created_at < now() - v.validity * interval '24 hours')
+       and not (v.is_card and r.fees_from is not null and v.created_at < r.fees_from)
+  )
+  select c.is_visit, c.id, c.change_whatsapp, c.change_validity,
+         c.change_validity and c.next_validity is not null and c.created_at < now() - c.next_validity * interval '24 hours',
+         c.whatsapp, c.validity, c.next_validity
+    from compared c
+   where c.change_whatsapp or c.change_validity;
+$_$;
+
+
+ALTER FUNCTION "public"."route_simulations_to_update"("p_payload" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."route_simulations_to_update"("p_payload" "jsonb") IS 'Backoffice: Rotas — simulações não expiradas da rota (e idas ao parceiro, no seguro) em que o WhatsApp ou a validade ficaria diferente. Interna: usada ao contar e ao salvar, para as duas contas serem a mesma.';
+
+
+CREATE OR REPLACE FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
-declare v_actor record;
+declare
+  v_actor record;
+  -- O que o admin marcou para mudar também nas simulações já feitas; sem isto, a mudança vale só para as novas
+  v_whatsapp boolean := coalesce((p_payload->'update_simulations'->>'whatsapp')::boolean, false);
+  v_validity boolean := coalesce((p_payload->'update_simulations'->>'validity')::boolean, false);
+  v_updated integer := 0;
 begin
   select * into v_actor from public.current_backoffice_actor();
   if v_actor.role is null or v_actor.role != 'admin' then raise exception 'forbidden'; end if;
@@ -4619,6 +4722,43 @@ begin
       updated_at = now(),
       updated_by = lower(auth.email())
     where id = (p_payload->>'id')::bigint;
+
+    if v_whatsapp or v_validity then
+      with chosen as materialized (
+        select c.is_visit, c.item_id, c.new_validity, c.change_whatsapp and v_whatsapp as whatsapp, c.change_validity and v_validity as validity,
+               -- Fica gravado na própria simulação quem mudou, quando, e o valor de antes e de depois
+               jsonb_build_object('at', now(), 'by', lower(auth.email()), 'orchestrator_config_id', (p_payload->>'id')::bigint)
+                 || case when c.change_whatsapp and v_whatsapp then jsonb_build_object('whatsapp', jsonb_build_object('from', c.old_whatsapp,
+                      'to', coalesce(nullif(p_payload->'integration_details'->>'urlWhatsApp', ''), nullif(p_payload->'integration_details'->>'whatsapp_number', '')))) else '{}'::jsonb end
+                 || case when c.change_validity and v_validity then jsonb_build_object('simulation_validity_days', jsonb_build_object('from', c.old_validity,
+                      'to', c.new_validity)) else '{}'::jsonb end as log
+          from public.route_simulations_to_update(p_payload) c
+         where (c.change_whatsapp and v_whatsapp) or (c.change_validity and v_validity)
+      ),
+      simulations_done as (
+        update public.simulations s
+           set raw_payload = s.raw_payload
+             || case when c.whatsapp then jsonb_build_object('integration_details', jsonb_build_object(
+                  'urlWhatsApp', p_payload->'integration_details'->'urlWhatsApp', 'whatsapp_number', p_payload->'integration_details'->'whatsapp_number')) else '{}'::jsonb end
+             || case when c.validity then jsonb_build_object('rules', (coalesce(nullif(s.raw_payload->'rules', 'null'::jsonb), '{}'::jsonb) - 'simulation_validity_days')
+                  || case when c.new_validity is null then '{}'::jsonb else jsonb_build_object('simulation_validity_days', c.new_validity) end) else '{}'::jsonb end
+             || jsonb_build_object('rule_updates', coalesce(s.raw_payload->'rule_updates', '[]'::jsonb) || c.log)
+          from chosen c
+         where not c.is_visit and s.id = c.item_id
+        returning 1
+      ),
+      visits_done as (
+        update public.visit_updates vu
+           set raw_payload = vu.raw_payload
+             || jsonb_build_object('rules', (coalesce(nullif(vu.raw_payload->'rules', 'null'::jsonb), '{}'::jsonb) - 'simulation_validity_days')
+                  || case when c.new_validity is null then '{}'::jsonb else jsonb_build_object('simulation_validity_days', c.new_validity) end)
+             || jsonb_build_object('rule_updates', coalesce(vu.raw_payload->'rule_updates', '[]'::jsonb) || c.log)
+          from chosen c
+         where c.is_visit and vu.id = c.item_id
+        returning 1
+      )
+      select (select count(*) from simulations_done) + (select count(*) from visits_done) into v_updated;
+    end if;
   else
     insert into orchestrator_configs (
       lookup_id, config_type, entity_type, page_url, integration_method, partner_id, is_active,
@@ -4635,6 +4775,7 @@ begin
       lower(auth.email()), lower(auth.email())
     );
   end if;
+  return jsonb_build_object('updated_simulations', v_updated);
 end;
 $$;
 
@@ -4642,7 +4783,7 @@ $$;
 ALTER FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") IS 'Backoffice: Rotas — cria ou altera uma configuração de rota (orchestrator_configs: rules, page_configs, page_faqs, consent_configs). Só admin.';
+COMMENT ON FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") IS 'Backoffice: Rotas — cria ou altera uma configuração de rota (orchestrator_configs: rules, page_configs, page_faqs, consent_configs). Se o admin marcar, muda também o WhatsApp e a validade das simulações não expiradas da rota, na mesma gravação, e devolve quantas mudaram. Só admin.';
 
 
 create or replace function public.save_offer_statuses(p_items jsonb)
@@ -9803,6 +9944,11 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text"
 
 
 
+REVOKE ALL ON FUNCTION "public"."get_backoffice_route_simulations_impact"("p_payload" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_backoffice_route_simulations_impact"("p_payload" "jsonb") TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_backoffice_rpc_catalog"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_rpc_catalog"() TO "authenticated";
 
@@ -10039,6 +10185,10 @@ REVOKE ALL ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uu
 
 REVOKE ALL ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."route_simulations_to_update"("p_payload" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 

@@ -17,6 +17,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 28/12/2026: `save_backoffice_orchestrator_config` também muda as simulações não expiradas e devolve quantas mudaram; duas
+ *   funções novas, `get_backoffice_route_simulations_impact` e `route_simulations_to_update` (128 no total).
  * - 28/12/2026: `get_customer_simulations` lê a regra do histórico da simulação, e não da rota de hoje.
  * - 27/12/2026: `get_customer_simulations` com todas as opções do crédito, a marcada pelo cliente e o logo de quem respondeu.
  * - 27/12/2026: `get_customer_simulations` com o valor pedido e a garantia no crédito, sem o crédito expirado não enviado.
@@ -333,6 +335,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.sandbox.lazy.tsx", "supabase/functions/orchestrator-configs/index.ts"],
   },
   {
+    name: "get_backoffice_route_simulations_impact",
+    group: "Backoffice",
+    objective: "Rotas — antes de salvar, conta as simulações não expiradas da rota que mudariam com o WhatsApp e a validade novos, e quantas expirariam na hora. Só leitura e só admin.",
+    args: "p_payload jsonb",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.routes.lazy.tsx"],
+  },
+  {
     name: "get_backoffice_session",
     group: "Backoffice",
     objective: "sessão do usuário logado (perfil, parceiros e produtos liberados). Exige login do backoffice e cadastro ativo.",
@@ -423,11 +435,21 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.index.lazy.tsx"],
   },
   {
+    name: "route_simulations_to_update",
+    group: "Backoffice",
+    objective: "Rotas — simulações não expiradas da rota (e idas ao parceiro, no seguro) em que o WhatsApp ou a validade ficaria diferente. Interna: usada ao contar e ao salvar, para as duas contas serem a mesma.",
+    args: "p_payload jsonb",
+    returns: "TABLE(is_visit boolean, item_id uuid, change_whatsapp boolean, change_validity boolean, expires_now boolean, old_whatsapp text, old_validity integer, new_validity integer)",
+    executors: [],
+    securityDefiner: true,
+    usedBy: [],
+  },
+  {
     name: "save_backoffice_orchestrator_config",
     group: "Backoffice",
-    objective: "Rotas — cria ou altera uma configuração de rota (orchestrator_configs: rules, page_configs, page_faqs, consent_configs). Só admin.",
+    objective: "Rotas — cria ou altera uma configuração de rota (orchestrator_configs: rules, page_configs, page_faqs, consent_configs). Se o admin marcar, muda também o WhatsApp e a validade das simulações não expiradas da rota, na mesma gravação, e devolve quantas mudaram. Só admin.",
     args: "p_payload jsonb",
-    returns: "void",
+    returns: "jsonb",
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.routes.lazy.tsx"],

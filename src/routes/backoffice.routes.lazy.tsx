@@ -126,13 +126,16 @@
  * END;
  * $function$;
  *
- * CREATE OR REPLACE FUNCTION public.save_backoffice_orchestrator_config(p_payload jsonb)
- *  RETURNS void
- *  LANGUAGE plpgsql
- *  SECURITY DEFINER
- *  SET search_path TO 'public', 'pg_temp'
- * AS $function$
- * declare v_actor record;
+ * CREATE OR REPLACE FUNCTION "public"."save_backoffice_orchestrator_config"("p_payload" "jsonb") RETURNS "jsonb"
+ *     LANGUAGE "plpgsql" SECURITY DEFINER
+ *     SET "search_path" TO 'public', 'pg_temp'
+ *     AS $$
+ * declare
+ *   v_actor record;
+ *   -- O que o admin marcou para mudar também nas simulações já feitas; sem isto, a mudança vale só para as novas
+ *   v_whatsapp boolean := coalesce((p_payload->'update_simulations'->>'whatsapp')::boolean, false);
+ *   v_validity boolean := coalesce((p_payload->'update_simulations'->>'validity')::boolean, false);
+ *   v_updated integer := 0;
  * begin
  *   select * into v_actor from public.current_backoffice_actor();
  *   if v_actor.role is null or v_actor.role != 'admin' then raise exception 'forbidden'; end if;
@@ -159,6 +162,43 @@
  *       updated_at = now(),
  *       updated_by = lower(auth.email())
  *     where id = (p_payload->>'id')::bigint;
+ *
+ *     if v_whatsapp or v_validity then
+ *       with chosen as materialized (
+ *         select c.is_visit, c.item_id, c.new_validity, c.change_whatsapp and v_whatsapp as whatsapp, c.change_validity and v_validity as validity,
+ *                -- Fica gravado na própria simulação quem mudou, quando, e o valor de antes e de depois
+ *                jsonb_build_object('at', now(), 'by', lower(auth.email()), 'orchestrator_config_id', (p_payload->>'id')::bigint)
+ *                  || case when c.change_whatsapp and v_whatsapp then jsonb_build_object('whatsapp', jsonb_build_object('from', c.old_whatsapp,
+ *                       'to', coalesce(nullif(p_payload->'integration_details'->>'urlWhatsApp', ''), nullif(p_payload->'integration_details'->>'whatsapp_number', '')))) else '{}'::jsonb end
+ *                  || case when c.change_validity and v_validity then jsonb_build_object('simulation_validity_days', jsonb_build_object('from', c.old_validity,
+ *                       'to', c.new_validity)) else '{}'::jsonb end as log
+ *           from public.route_simulations_to_update(p_payload) c
+ *          where (c.change_whatsapp and v_whatsapp) or (c.change_validity and v_validity)
+ *       ),
+ *       simulations_done as (
+ *         update public.simulations s
+ *            set raw_payload = s.raw_payload
+ *              || case when c.whatsapp then jsonb_build_object('integration_details', jsonb_build_object(
+ *                   'urlWhatsApp', p_payload->'integration_details'->'urlWhatsApp', 'whatsapp_number', p_payload->'integration_details'->'whatsapp_number')) else '{}'::jsonb end
+ *              || case when c.validity then jsonb_build_object('rules', (coalesce(nullif(s.raw_payload->'rules', 'null'::jsonb), '{}'::jsonb) - 'simulation_validity_days')
+ *                   || case when c.new_validity is null then '{}'::jsonb else jsonb_build_object('simulation_validity_days', c.new_validity) end) else '{}'::jsonb end
+ *              || jsonb_build_object('rule_updates', coalesce(s.raw_payload->'rule_updates', '[]'::jsonb) || c.log)
+ *           from chosen c
+ *          where not c.is_visit and s.id = c.item_id
+ *         returning 1
+ *       ),
+ *       visits_done as (
+ *         update public.visit_updates vu
+ *            set raw_payload = vu.raw_payload
+ *              || jsonb_build_object('rules', (coalesce(nullif(vu.raw_payload->'rules', 'null'::jsonb), '{}'::jsonb) - 'simulation_validity_days')
+ *                   || case when c.new_validity is null then '{}'::jsonb else jsonb_build_object('simulation_validity_days', c.new_validity) end)
+ *              || jsonb_build_object('rule_updates', coalesce(vu.raw_payload->'rule_updates', '[]'::jsonb) || c.log)
+ *           from chosen c
+ *          where c.is_visit and vu.id = c.item_id
+ *         returning 1
+ *       )
+ *       select (select count(*) from simulations_done) + (select count(*) from visits_done) into v_updated;
+ *     end if;
  *   else
  *     insert into orchestrator_configs (
  *       lookup_id, config_type, entity_type, page_url, integration_method, partner_id, is_active,
@@ -175,12 +215,96 @@
  *       lower(auth.email()), lower(auth.email())
  *     );
  *   end if;
+ *   return jsonb_build_object('updated_simulations', v_updated);
  * end;
- * $function$;
+ * $$;
  *
- * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
+ * CREATE OR REPLACE FUNCTION "public"."get_backoffice_route_simulations_impact"("p_payload" "jsonb") RETURNS "jsonb"
+ *     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+ *     SET "search_path" TO 'public', 'pg_temp'
+ *     AS $$
+ * declare v_actor record;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role != 'admin' then raise exception 'forbidden'; end if;
+ *   return (
+ *     select jsonb_build_object(
+ *       'whatsapp', count(*) filter (where c.change_whatsapp),
+ *       'validity', count(*) filter (where c.change_validity),
+ *       'total', count(*),
+ *       'expires_now', count(*) filter (where c.expires_now),
+ *       -- O que está gravado nelas hoje; '' = sem contato e 0 = não expira
+ *       'whatsapp_from', coalesce(jsonb_agg(distinct coalesce(c.old_whatsapp, '')) filter (where c.change_whatsapp), '[]'::jsonb),
+ *       'validity_from', coalesce(jsonb_agg(distinct coalesce(c.old_validity, 0)) filter (where c.change_validity), '[]'::jsonb)
+ *     )
+ *     from public.route_simulations_to_update(p_payload) c
+ *   );
+ * end;
+ * $$;
+ *
+ * CREATE OR REPLACE FUNCTION "public"."route_simulations_to_update"("p_payload" "jsonb") RETURNS TABLE("is_visit" boolean, "item_id" "uuid", "change_whatsapp" boolean, "change_validity" boolean, "expires_now" boolean, "old_whatsapp" "text", "old_validity" integer, "new_validity" integer)
+ *     LANGUAGE "sql" STABLE SECURITY DEFINER
+ *     SET "search_path" TO 'public', 'pg_temp'
+ *     AS $_$
+ *   with route as (
+ *     -- A rota como vai ser salva
+ *     select p_payload->>'id' as id,
+ *            coalesce(nullif(p_payload->'integration_details'->>'urlWhatsApp', ''),
+ *                     nullif(p_payload->'integration_details'->>'whatsapp_number', '')) as whatsapp,
+ *            case when p_payload->'rules'->>'simulation_validity_days' ~ '^[0-9]{1,6}$'
+ *                 then nullif((p_payload->'rules'->>'simulation_validity_days')::integer, 0) end as validity,
+ *            case when p_payload->'rules'->>'payment_fees_valid_from' ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+ *                 then (p_payload->'rules'->>'payment_fees_valid_from')::date::timestamp at time zone 'America/Sao_Paulo' end as fees_from
+ *   ),
+ *   stored as (
+ *     -- Seguro (9, 10) não tem botão de WhatsApp. Cartão (8) não usa validade, nem o crédito (6, 7) já enviado ao banco: a
+ *     -- validade só vale sem status, 0 pendente envio, 8 falha, 9 com ofertas e 10 sem ofertas (a mesma regra de get_customer_simulations)
+ *     select false as is_visit, s.id, s.created_at, s.raw_payload,
+ *            s.product_id is distinct from 9 and s.product_id is distinct from 10 as uses_whatsapp,
+ *            s.product_id is distinct from 8
+ *              and not (coalesce(s.product_id, 0) in (6, 7) and coalesce(s.status_id, 0) not in (0, 8, 9, 10)) as uses_validity,
+ *            s.product_id is not distinct from 8 as is_card
+ *       from public.simulations s, route r
+ *      where s.raw_payload->>'orchestrator_config_id' = r.id
+ *        -- Todos os lotes encerrados: não muda mais
+ *        and (not exists (select 1 from public.simulation_offers so where so.simulation_id = s.id)
+ *             or exists (select 1 from public.simulation_offers so where so.simulation_id = s.id and so.offer_available is distinct from false))
+ *     union all
+ *     -- Idas ao site do parceiro (seguro): a regra fica gravada na visita
+ *     select true, vu.id, vu.created_at, vu.raw_payload, false, true, false
+ *       from public.visit_updates vu, route r
+ *      where vu.action_description = 'REDIRECT_PARTNER_PAGE'
+ *        and vu.raw_payload->>'orchestrator_config_id' = r.id
+ *   ),
+ *   valued as (
+ *     select st.*,
+ *            coalesce(nullif(st.raw_payload->'integration_details'->>'urlWhatsApp', ''),
+ *                     nullif(st.raw_payload->'integration_details'->>'whatsapp_number', '')) as whatsapp,
+ *            case when st.raw_payload->'rules'->>'simulation_validity_days' ~ '^[0-9]{1,6}$'
+ *                 then nullif((st.raw_payload->'rules'->>'simulation_validity_days')::integer, 0) end as validity
+ *       from stored st
+ *   ),
+ *   -- Só as não expiradas: pela validade gravada nelas; no cartão, pela vigência das tarifas
+ *   compared as (
+ *     select v.is_visit, v.id, v.created_at, v.whatsapp, v.validity, r.validity as next_validity,
+ *            v.uses_whatsapp and v.whatsapp is distinct from r.whatsapp as change_whatsapp,
+ *            v.uses_validity and v.validity is distinct from r.validity as change_validity
+ *       from valued v, route r
+ *      where not (v.uses_validity and v.validity is not null and v.created_at < now() - v.validity * interval '24 hours')
+ *        and not (v.is_card and r.fees_from is not null and v.created_at < r.fees_from)
+ *   )
+ *   select c.is_visit, c.id, c.change_whatsapp, c.change_validity,
+ *          c.change_validity and c.next_validity is not null and c.created_at < now() - c.next_validity * interval '24 hours',
+ *          c.whatsapp, c.validity, c.next_validity
+ *     from compared c
+ *    where c.change_whatsapp or c.change_validity;
+ * $_$;
+ *
+ * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role); route_simulations_to_update é interna e ninguém executa direto.
  *
  * Histórico:
+ * - 28/12/2026: ao salvar, se o WhatsApp ou a validade mudou, pergunta se as simulações não expiradas também mudam
+ *   (UpdateSimulationsPanel); a gravação da rota e das simulações é uma só.
  * - 28/12/2026: textos de ajuda dizem o que vale para as simulações já feitas e o que vale só para as novas.
  * - 27/12/2026: texto de ajuda da Validade da simulação: no crédito, a expirada e não enviada deixa de aparecer.
  * - 27/12/2026: cartão: "Tarifas por prazo" e "Vigência das tarifas" no lugar dos fatores (obrigatório para salvar);
@@ -203,9 +327,14 @@ import {
   Code2, SlidersHorizontal, Filter, ChevronDown, Plus, Edit, Save, LayoutTemplate,
   Settings2, Copy, Printer,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { UpdateSimulationsPanel } from "@/features/routes/UpdateSimulationsPanel";
 import { cardFeesError, isCardRoute } from "@/lib/card-fees";
+import {
+  changedInRoute, optionsToAsk, routeValidity, routeWhatsapp, savedMessage, type RouteImpact, type SimulationsToUpdate,
+} from "@/lib/route-simulations";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -555,7 +684,7 @@ function LimitsRulesBuilder({ rules, onChange }: { rules: ProductRules; onChange
         <Switch checked={rules.show_offers_step === true} onCheckedChange={(c) => set("show_offers_step", c)} />
       </div>
       <div className="grid grid-cols-3 gap-2">
-        {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento e seguro) ou deixa de aparecer, se não foi enviada ao banco (crédito). Vazio = não expira. Mudar aqui vale só para as simulações novas: as já feitas continuam com a validade gravada nelas.")}
+        {num("simulation_validity_days", "Validade da simulação (dias)", "Tela Simulações do cliente: passado esse número de dias desde a simulação, ela aparece como Expirada (financiamento e seguro) ou deixa de aparecer, se não foi enviada ao banco (crédito). Vazio = não expira. Ao salvar uma mudança aqui, o sistema pergunta se as simulações não expiradas também mudam; sem marcar, vale só para as novas.")}
       </div>
       <p className={`${fieldLabel} pt-2 border-t border-border`}>Elegibilidade</p>
       <div className="flex items-center justify-between bg-muted p-2.5 rounded-none border border-border">
@@ -831,6 +960,16 @@ function FooterBuilder({ footer = {}, onChange }: { footer: DraftFooter | undefi
 // =========================================================================
 // [COMPONENTE DE EDITOR]: OrchestratorConfigEditor (Split-Screen)
 // =========================================================================
+/** Quantas simulações não expiradas mudariam com a rota como vai ser salva (RPC `get_backoffice_route_simulations_impact`, só leitura). */
+async function fetchImpact(payload: OrchestratorRow): Promise<RouteImpact> {
+  const rpc = supabase.rpc.bind(supabase) as unknown as (
+    fn: string, args: Record<string, unknown>,
+  ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  const { data, error } = await rpc("get_backoffice_route_simulations_impact", { p_payload: payload });
+  if (error || !data) throw new Error("não foi possível contar as simulações desta rota. Tente novamente.");
+  return data as RouteImpact;
+}
+
 /** Janela de edição de uma rota: dados gerais, regras e integração, oferta e rodapé, aceites e dúvidas. */
 function OrchestratorConfigEditor({
   initialData = null,
@@ -845,9 +984,11 @@ function OrchestratorConfigEditor({
   productsList: { id: string | number; name: string }[];
   categoriesList: { id: string | number; name: string }[];
   onClose: () => void;
-  onSave: (data: OrchestratorRow) => Promise<void>;
+  onSave: (data: OrchestratorRow, options?: SimulationsToUpdate) => Promise<void>;
 }) {
   const [isSaving, setIsSaving] = useState(false);
+  /** Rota conferida, à espera da resposta do painel sobre as simulações já feitas. */
+  const [pending, setPending] = useState<{ payload: OrchestratorRow; impact: RouteImpact; ask: SimulationsToUpdate } | null>(null);
 
   const [formData, setFormData] = useState({
     config_type: initialData?.config_type || "PRODUCT",
@@ -903,7 +1044,10 @@ function OrchestratorConfigEditor({
     }
   };
 
-  /** Confere os campos obrigatórios (no cartão, também as tarifas), monta a linha e chama `onSave`. Campo sem edição válida vai como estava no JSON. */
+  /**
+   * Confere os campos obrigatórios (no cartão, também as tarifas), monta a linha e chama `onSave`. Campo sem edição válida vai como estava no JSON.
+   * Se o WhatsApp ou a validade mudou e há simulação não expirada com o valor antigo, abre antes o painel que pergunta se elas também mudam.
+   */
   const handleSaveClick = async () => {
     const hasErrors = Object.values(jsonErrors).some((err) => err !== null);
     if (hasErrors) { alert("Corrija os erros de JSON antes de salvar."); return; }
@@ -942,6 +1086,13 @@ function OrchestratorConfigEditor({
         consent_configs: parsedPreview.consent_configs || JSON.parse(jsonEditors.consent_configs || "[]"),
         page_faqs: parsedPreview.page_faqs || JSON.parse(jsonEditors.page_faqs || "[]"),
       };
+
+      const changed = initialData?.id ? changedInRoute(initialData, payload) : { whatsapp: false, validity: false };
+      if (changed.whatsapp || changed.validity) {
+        const impact = await fetchImpact(payload);
+        const ask = optionsToAsk(changed, impact);
+        if (ask.whatsapp || ask.validity) { setPending({ payload, impact, ask }); return; }
+      }
       await onSave(payload);
     } catch (caught: unknown) {
       const e = caught as Error;
@@ -949,8 +1100,23 @@ function OrchestratorConfigEditor({
     finally { setIsSaving(false); }
   };
 
+  /** Resposta do painel: salva a rota e, na mesma gravação, o que foi marcado nas simulações. Com erro, nada é salvo e o painel continua aberto. */
+  const handleConfirmUpdate = async (options: SimulationsToUpdate) => {
+    if (!pending) return;
+    try {
+      setIsSaving(true);
+      await onSave(pending.payload, options);
+    } catch (caught: unknown) {
+      alert(`Erro ao salvar: ${(caught as Error).message}`);
+    } finally { setIsSaving(false); }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-accent flex flex-col animate-in fade-in duration-200">
+      {pending && (
+        <UpdateSimulationsPanel ask={pending.ask} impact={pending.impact} whatsapp={routeWhatsapp(pending.payload)} validity={routeValidity(pending.payload)}
+          isSaving={isSaving} onBack={() => setPending(null)} onConfirm={handleConfirmUpdate} />
+      )}
       <header className="flex items-center justify-between px-6 py-4 bg-card border-b border-border shadow-sm shrink-0">
         <div>
           <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
@@ -1118,7 +1284,7 @@ function OrchestratorConfigEditor({
                         <h4 className="text-[10px] font-medium uppercase text-muted-foreground border-b border-border pb-2">1. Credenciais & Canais <HelpTip text="Dados de contato e de integração com o parceiro." /></h4>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">CNPJ da Loja <HelpTip text="CNPJ da loja enviado ao parceiro Fandi na proposta de veículos." /></label><Input value={integration.cnpjLoja || ""} onChange={(e) => updateIntegration({ ...integration, cnpjLoja: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
-                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">URL do WhatsApp <HelpTip text="Link ou número do WhatsApp do parceiro, mostrado ao cliente no botão de contato e na confirmação. Em Minhas simulações, mudar aqui vale só para as simulações novas." /></label><Input value={integration.urlWhatsApp || ""} onChange={(e) => updateIntegration({ ...integration, urlWhatsApp: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
+                          <div className="space-y-1"><label className="text-[10px] font-medium text-muted-foreground uppercase">URL do WhatsApp <HelpTip text="Link ou número do WhatsApp do parceiro, mostrado ao cliente no botão de contato e na confirmação. Ao salvar uma mudança aqui, o sistema pergunta se as simulações não expiradas também mudam; sem marcar, vale só para as novas." /></label><Input value={integration.urlWhatsApp || ""} onChange={(e) => updateIntegration({ ...integration, urlWhatsApp: e.target.value })} className="h-8 text-xs font-mono rounded-none border-border focus-visible:ring-1 focus-visible:ring-foreground focus-visible:border-foreground" /></div>
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1">
@@ -1354,13 +1520,21 @@ function OrchestratorConfigsBackofficePage() {
     setIsEditorOpen(true);
   };
 
-  /** Salva a rota (RPC `save_backoffice_orchestrator_config`), fecha o editor e recarrega a lista. Com erro, devolve a mensagem para o editor mostrar. */
-  const handleSaveRoute = async (payload: OrchestratorRow) => {
+  /**
+   * Salva a rota (RPC `save_backoffice_orchestrator_config`), fecha o editor e recarrega a lista. Com erro, devolve a mensagem para o editor mostrar.
+   * `options` = resposta do painel sobre as simulações já feitas; com ela, o aviso no fim diz quantas mudaram de fato.
+   */
+  const handleSaveRoute = async (payload: OrchestratorRow, options?: SimulationsToUpdate) => {
     try {
-      const { error } = await supabase.rpc('save_backoffice_orchestrator_config', {
-        p_payload: payload as unknown as Json, // linha da configuração enviada como JSON
+      const { data, error } = await supabase.rpc('save_backoffice_orchestrator_config', {
+        p_payload: { ...payload, ...(options ? { update_simulations: options } : {}) } as unknown as Json, // linha da configuração enviada como JSON
       });
       if (error) throw error;
+      if (options) {
+        // O types.ts gerado ainda diz que a RPC não devolve nada
+        const saved = data as unknown as { updated_simulations?: number } | null;
+        toast.success(savedMessage(options, Number(saved?.updated_simulations ?? 0)));
+      }
 
       setIsEditorOpen(false);
       load();

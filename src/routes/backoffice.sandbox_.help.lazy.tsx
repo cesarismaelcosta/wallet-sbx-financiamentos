@@ -63,7 +63,8 @@
  *   Em 28/12/2026: aba Testes automáticos com a linha Erros e indisponibilidade (testes erro-padrao-e-limite,
  *   erro-nas-jornadas e erro-no-servidor) e a regra de o teste não depender do .env; aba Rate limit com o que cada tela
  *   mostra e para onde volta. Abas Simulações do cliente e Orquestrador e parceiros: a regra de cada simulação vem do
- *   histórico dela, e não da rota de hoje; selo de parceria no alto ou no card.
+ *   histórico dela, e não da rota de hoje; selo de parceria no alto ou no card. Pergunta ao salvar a rota: mudar também o
+ *   WhatsApp e a validade das simulações não expiradas (as duas abas e a linha Rotas em Testes automáticos).
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -827,6 +828,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
   ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção), rótulos e meses dos gráficos, nome das logos dos bancos; relatório Funil: passos e retornos de cada grupo, percentual sobre as consultas, colunas da tabela e do Excel, mensagem de erro", <><Code>backoffice-acesso-e-relatorios</Code> <Code>relatorio-funil</Code></>],
   ["Simulações do cliente", "Tela em páginas (abrir, trocar de seção, aba e página, carregar mais no celular sem repetir, falha com nova tentativa), quantidades por seção, aba e vigentes, parâmetros inválidos sem chegar ao banco, lotes conferidos só ao abrir; validade, vigência das tarifas do cartão, aviso de valor alterado; cards de empréstimo e de imóveis (valores, opções, resposta dos bancos, Ver detalhes carregando); carrossel de opções (caixas iguais, setas, centro) e a mesma ordem no painel Ver detalhes; opção marcada pelo cliente e recusa de dado inválido; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, telas do cliente sem acesso direto ao banco; valor atual do lote no card; valores e WhatsApp da encerrada ainda na validade; regra lida do histórico da simulação e não da rota de hoje, contato de WhatsApp gravado, selo de parceria no alto ou no card; botões lado a lado em imóveis; situação do lote (offer_available), consulta em grupo de 60, falha ou demora da Superbid sem gravar, data de fim no horário de São Paulo e log de lotes não devolvidos", <><Code>minhas-simulacoes-paginas</Code> <Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code> <Code>card-emprestimo</Code> <Code>card-imoveis</Code> <Code>card-valor-atual</Code> <Code>carrossel-de-opcoes</Code> <Code>condicao-marcada</Code> <Code>regra-do-historico</Code></>],
+  ["Rotas", "Pergunta ao salvar: só aparece o que mudou e atinge simulação, começa desmarcada, Voltar não salva, o que foi marcado vai na mesma gravação, quantidade com e sem repetição, textos da validade maior e menor, erro ao contar não salva; no SQL, quem executa cada função e só admin", <Code>rota-atualiza-simulacoes</Code>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
@@ -2290,7 +2292,7 @@ $$);`} />,
                       <><Code>integration_details</Code>: canais e ambiente (<Code>partner_environment</Code>: <Code>staging</Code> ou <Code>production</Code>; ausente = produção), CNPJ, WhatsApp, URL de redirecionamento, e-mail.</>,
                       <><Code>page_configs</Code>, <Code>page_faqs</Code> e <Code>consent_configs</Code>: textos, FAQs e aceites (links "Termo oficial (API)" com <Code>terms_url</Code> e <Code>terms_type</Code>).</>,
                       <>Ordem de prioridade: EVENTO, VENDEDOR, PRODUTO, SUBCATEGORIA, CATEGORIA. Caso específico é uma linha nova, não uma chave nova.</>,
-                      <><b>Mudar ou inativar uma rota</b> vale só para as visitas e simulações novas: a simulação guarda a regra com que foi feita, e Minhas simulações lê dela. Única exceção: a vigência das tarifas do cartão. Ver a aba Simulações do cliente.</>,
+                      <><b>Mudar ou inativar uma rota</b> vale para as visitas e simulações novas: a simulação guarda a regra com que foi feita, e Minhas simulações lê dela. Duas exceções: a vigência das tarifas do cartão e o que o admin marcar ao salvar a rota (WhatsApp e validade). Ver "Como mudar o WhatsApp ou a validade das simulações já feitas?" na aba Simulações do cliente.</>,
                       <>Botões da home: <Code>home_*</Code> (visível, em breve, sem lotes), calculados em <Code>_shared/home-products.ts</Code>.</>,
                     ],
                   },
@@ -3116,13 +3118,26 @@ $$);`} />,
                   },
                   {
                     q: "De onde vem a regra de cada simulação?",
-                    a: <><b>Do histórico da própria simulação, nunca da rota de hoje.</b> A tela lê a rota gravada em <Code>simulations.raw_payload</Code> (<Code>rules</Code>, <Code>page_configs</Code> e <Code>integration_details</Code>). A rota pode ser editada ou ficar inativa, e a simulação continua com a regra com que foi feita.</>,
+                    a: <><b>Do histórico da própria simulação, nunca da rota de hoje.</b> A tela lê a rota gravada em <Code>simulations.raw_payload</Code> (<Code>rules</Code>, <Code>page_configs</Code> e <Code>integration_details</Code>). A rota pode ser editada ou ficar inativa, e a simulação continua com a regra com que foi feita, a não ser que o admin marque a mudança ao salvar a rota (próxima pergunta).</>,
                     bullets: [
                       <><b>Vem do histórico:</b> validade (<Code>simulation_validity_days</Code>), Parcela Padrão (<Code>default_installments</Code>), WhatsApp (<Code>urlWhatsApp</Code> ou <Code>whatsapp_number</Code>) e selo de parceria (<Code>page_configs.offer_panel.partner</Code>).</>,
                       <><b>Única exceção:</b> a vigência das tarifas do cartão (<Code>payment_fees_valid_from</Code>). Ela compara a data da simulação com a tabela que vale na rota de hoje; lida do histórico, a simulação nunca expiraria.</>,
                       <><b>Idas ao parceiro (seguro):</b> o mesmo, com a validade gravada em <Code>visit_updates.raw_payload</Code>. Rota inativa não tira a ida da lista.</>,
-                      <><b>Mudar ou inativar a rota</b> vale só para as simulações feitas depois. "Simular novamente" é uma simulação nova e usa a rota de hoje.</>,
+                      <><b>Mudar ou inativar a rota</b> vale para as simulações feitas depois. "Simular novamente" é uma simulação nova e usa a rota de hoje.</>,
                       <>Do <Code>integration_details</Code>, a simulação guarda só o contato de WhatsApp (<Code>financial-gateway/persist-data.ts</Code>).</>,
+                    ],
+                  },
+                  {
+                    q: "Como mudar o WhatsApp ou a validade das simulações já feitas?",
+                    a: <>Backoffice › Rotas › Edit, aba "Regras & Integração". Mude "URL do WhatsApp" ou "Validade da simulação (dias)" e clique em Salvar Rota. Se houver simulação não expirada com o valor antigo, abre o painel "Atualizar as simulações já feitas?":</>,
+                    bullets: [
+                      <><b>O que aparece:</b> só o que mudou, desmarcado, com o valor gravado nelas, o novo e quantas simulações mudam. Na validade, também quantas expiram na hora. Se nada disso mudou, ou se não há simulação para mudar, a rota é salva direto.</>,
+                      <><b>Botões:</b> sem marcar, "Salvar só a rota" (vale para as novas); marcando, "Salvar rota e atualizar N simulações"; "Voltar" não salva nada.</>,
+                      <><b>Quais mudam:</b> as feitas por aquela rota e ainda não expiradas. Expirada, com todos os lotes encerrados ou de outra rota não muda. Vale para todas as rotas, ativas ou não.</>,
+                      <><b>Por produto:</b> financiamento muda os dois. Crédito já enviado ao banco só muda o WhatsApp. Cartão só tem WhatsApp, e não muda a simulação anterior à vigência das tarifas. Seguro só tem validade (gravada na visita).</>,
+                      <><b>Mais dias não reabre</b> simulação que já expirou. Valores, taxas e parcelas nunca mudam.</>,
+                      <><b>No banco:</b> <Code>save_backoffice_orchestrator_config</Code> grava a rota e as simulações juntas (se uma falha, nada é salvo) e devolve quantas mudaram. As quantidades do painel vêm de <Code>get_backoffice_route_simulations_impact</Code>; quais mudam, de <Code>route_simulations_to_update</Code>. As três só para admin.</>,
+                      <><b>Registro:</b> cada simulação guarda em <Code>raw_payload.rule_updates</Code> quem mudou, quando, o valor de antes e o de depois. Se o crédito for enviado de novo, a simulação passa a guardar a rota do novo envio; os envios anteriores ficam em <Code>simulation_updates</Code>.</>,
                     ],
                   },
                   {
@@ -3153,7 +3168,7 @@ $$);`} />,
                   },
                   {
                     q: "Validade e vigência (tela Rotas)",
-                    a: <>Duas chaves em <Code>orchestrator_configs.rules</Code>, editáveis na tela Rotas. A validade vale para as simulações feitas depois da mudança; a vigência das tarifas vale também para as que já existem:</>,
+                    a: <>Duas chaves em <Code>orchestrator_configs.rules</Code>, editáveis na tela Rotas. A validade vale para as simulações feitas depois da mudança e, se o admin marcar ao salvar, para as não expiradas; a vigência das tarifas vale também para as que já existem:</>,
                     bullets: [
                       <><Code>simulation_validity_days</Code> (Validade da simulação, dias; 30 nas rotas de financiamento, crédito e seguro): passou, fica Expirado. No crédito, some da tela se não foi enviado ao banco (sem status, pendente envio, falha, com ofertas ou sem ofertas). Vazio: não expira. Cada simulação usa a que foi gravada nela.</>,
                       <><Code>payment_fees_valid_from</Code> (Vigência das tarifas, cartão; sempre digitada): simulação feita antes desse dia não mostra as parcelas e pede para simular de novo. É lida da rota de hoje.</>,
