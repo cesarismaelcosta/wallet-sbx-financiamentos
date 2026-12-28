@@ -8,11 +8,12 @@
  *   quantidade de cada produto e aba. Ao abrir a tela, o servidor confere os lotes na Superbid antes de responder;
  *   ao trocar de página, aba ou seção, não.
  * - `mode: "light"` (`fetchSimulationCounts`: botão da home e menu do avatar): só o banco e só as quantidades. A home e
- *   o menu pedem ao mesmo tempo: uma chamada só, guardada por 1 minuto.
+ *   o menu pedem ao mesmo tempo: uma chamada só. A resposta não fica guardada: abrir a home ou outra tela com o menu busca de novo.
  * - `mode: "detail"` (`fetchSimulationDetail`: "Ver detalhes"): condições e parcelas gravadas de uma simulação.
  * Sessão expirada ou ausente: dispara o evento `session_expired`, como os outros serviços.
  *
  * Histórico:
+ * - 28/12/2026: a contagem da home e do menu não fica mais guardada por 1 minuto: quem simulava e voltava via o número antigo.
  * - 28/12/2026: selo da aba (`partnership`), nulo quando as simulações dela têm selos diferentes.
  * - 28/12/2026: sem o selo da seção, que a tela não usa mais (o de cada simulação vai no card).
  * - 28/12/2026: selo da seção com o tipo `Partnership`; nulo quando as simulações têm selos diferentes.
@@ -129,23 +130,22 @@ export async function fetchSimulationsPage({ sections, tab, page, refresh }: Sim
   };
 }
 
-/** Quantidades já pedidas, com o login de quem pediu (outro login nunca recebe as quantidades guardadas). */
-let saved: { login: string; at: number; result: Promise<SimulationCount[]> } | null = null;
-/** Por quanto tempo as quantidades guardadas valem. */
-const COUNTS_TTL_MS = 60 * 1000;
+/** Pedido de quantidades em andamento, com o login de quem pediu (outro login nunca recebe a resposta dele). */
+let pending: { login: string; result: Promise<SimulationCount[]> } | null = null;
 
 /**
  * Quantidades das simulações do cliente logado (`login`), por produto e aba, para a home e o menu do avatar. Os dois
- * usam a mesma chamada, que vale por 1 minuto. Falha não fica guardada.
+ * pedem ao mesmo tempo e usam a mesma chamada. Depois da resposta, ou da falha, o próximo pedido busca de novo.
  */
 export function fetchSimulationCounts(login: string): Promise<SimulationCount[]> {
-  if (saved && saved.login === login && Date.now() - saved.at < COUNTS_TTL_MS) return saved.result;
+  if (pending?.login === login) return pending.result;
   const result = callSimulationQuery<{ counts: SimulationCount[] }>({ mode: "light" }).then((data) => data.counts ?? []);
-  const entry = { login, at: Date.now(), result };
-  saved = entry;
-  result.catch(() => {
-    if (saved === entry) saved = null;
-  });
+  const entry = { login, result };
+  pending = entry;
+  const release = () => {
+    if (pending === entry) pending = null;
+  };
+  result.then(release, release);
   return result;
 }
 
