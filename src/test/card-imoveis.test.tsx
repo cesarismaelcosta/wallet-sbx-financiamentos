@@ -4,9 +4,10 @@
  *
  * Cobre `ImoveisSimulationCard`: aguardando (carrossel de bancos, parcelas, CET e "Ver detalhes"), algum banco aprovou (só os
  * que aprovaram), ninguém aprovou (os que negaram, em cinza), resposta ainda incompleta, aprovação sem banco informado,
- * "Sem ofertas" da simulação e lote encerrado. O serviço é simulado, sem rede.
+ * "Sem ofertas" da simulação e lote encerrado (dentro e fora da validade). O serviço é simulado, sem rede.
  *
  * Histórico:
+ * - 27/12/2026: lote encerrado mostra os bancos enquanto a simulação está na validade.
  * - 27/12/2026: criação.
  */
 import { act } from "react";
@@ -133,11 +134,24 @@ describe("card de imóveis: depois da resposta", () => {
 });
 
 describe("card de imóveis: sem valores", () => {
-  it("simulação sem ofertas e lote encerrado não mostram bancos nem parcelas", async () => {
+  it("simulação sem ofertas e lote encerrado fora da validade não mostram bancos nem parcelas", async () => {
     await show(simulation({ status_id: 10, status_name: "Sem ofertas" }));
     expect(carousel()).toBe(0);
-    await show(simulation({ status_id: 1, bank_responses: [answer("Santander", 1)], offer: { ...OFFER, offer_available: false } }));
+    await show(simulation({ created_at: "2026-11-20T12:00:00Z", status_id: 1, bank_responses: [answer("Santander", 1)], offer: { ...OFFER, offer_available: false } }));
     expect(logos()).toEqual([]);
     expect(button("Simular novamente")).toBeUndefined();
+  });
+
+  it("lote encerrado na validade: mostra os bancos ou a resposta deles, sem botão", async () => {
+    const offer = { ...OFFER, offer_available: false };
+    await show(simulation({ offer }));
+    expect(text()).toContain("Encerrada");
+    expect(carousel()).toBe(3);
+    expect(button("Simular novamente")).toBeUndefined();
+    await show(simulation({ status_id: 1, bank_responses: [answer("Santander", 1)], offer }));
+    expect(logos()).toEqual(["Santander"]);
+    expect(button("Simular novamente")).toBeUndefined();
+    await show(simulation({ status_id: 2, bank_responses: [answer("Bari", 2)], offer }));
+    expect(logos()).toEqual(["Bari (cinza)"]);
   });
 });

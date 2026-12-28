@@ -1,12 +1,14 @@
 /**
- * @fileoverview Testes do valor atual do lote nos cards da tela Minhas simulações
+ * @fileoverview Testes do lote nos cards da tela Minhas simulações: valor atual e lote encerrado
  * @path src/test/card-valor-atual.test.tsx
  *
  * Cobre a linha "Valor atual: R$ X (em DD/MM/AAAA HH:MM)" do `SimulationCard`, pelos cards de imóveis, veículos e cartão:
  * aparece só quando o valor do lote mudou, abre o painel do lote e não sai sem valor ou sem data. Confere também que a
- * categoria do lote não aparece. O serviço é simulado, sem rede.
+ * categoria do lote não aparece. Lote encerrado: imóveis e veículos mostram os valores enquanto a simulação está na
+ * validade, sem botão; o cartão, nunca. O serviço é simulado, sem rede.
  *
  * Histórico:
+ * - 27/12/2026: lote encerrado, dentro e fora da validade.
  * - 27/12/2026: criação.
  */
 import { act } from "react";
@@ -34,12 +36,12 @@ const offer = (overrides: Partial<CustomerOffer> = {}): CustomerOffer => ({
 });
 
 /** Simulação de teste. */
-const simulation = (product_id: number, lot: CustomerOffer): CustomerSimulation => ({
+const simulation = (product_id: number, lot: CustomerOffer, overrides: Partial<CustomerSimulation> = {}): CustomerSimulation => ({
   id: "s1", created_at: "2026-12-27T00:51:00Z", product_id, product_name: "Produto", partner_id: 1, partner_name: "Parceiro",
   status_id: 9, status_name: "Com ofertas", financial_institution: null, requested_value: 318000, financed_amount: 254400,
   down_payment_amount: 63600, down_payment_percentage: null, installments: 48, installment_value: 8000, last_installment_value: null,
   cet_rate: 1.89, regime: null, indexador: null, amortization_type: null, whatsapp: null, has_detail: false, banks: [], bank_responses: [],
-  credit: null, offer: lot, rules: { simulation_validity_days: 30 },
+  credit: null, offer: lot, rules: { simulation_validity_days: 30 }, ...overrides,
 });
 
 let root: Root;
@@ -47,9 +49,9 @@ let box: HTMLElement;
 const openDetail = vi.fn();
 
 /** Desenha o card do produto com o lote. */
-async function show(Card: (typeof CARDS)[number][2], product: number, lot: CustomerOffer) {
+async function show(Card: (typeof CARDS)[number][2], product: number, lot: CustomerOffer, overrides: Partial<CustomerSimulation> = {}) {
   await act(async () => {
-    root.render(<Card simulation={simulation(product, lot)} onSimulateAgain={vi.fn()} simulating={false} error={null} onOpenDetail={openDetail} now={NOW} />);
+    root.render(<Card simulation={simulation(product, lot, overrides)} onSimulateAgain={vi.fn()} simulating={false} error={null} onOpenDetail={openDetail} now={NOW} />);
   });
 }
 /** Botão com o valor atual. */
@@ -95,5 +97,48 @@ describe.each(CARDS)("valor atual do lote no card de %s", (_name, product, Card)
     await show(Card, product, offer());
     expect(box.textContent).not.toContain("Partes e Peças");
     expect(box.textContent).toContain("Limeira - SP");
+  });
+});
+
+describe("lote encerrado", () => {
+  const CLOSED = offer({ offer_available: false });
+  /** Simulada antes da validade de 30 dias. */
+  const OLD = { created_at: "2026-11-20T12:00:00Z" };
+  const body = () => (box.textContent ?? "").replace(/\u00a0/g, " ");
+
+  it.each(CARDS.slice(0, 2))("%s: na validade mostra a parcela e o valor financiado, com o selo e sem botão", async (_name, product, Card) => {
+    await show(Card, product, CLOSED, { whatsapp: "5500000000000" });
+    expect(body()).toContain("Encerrada");
+    expect(body()).toContain("R$ 8.000,00");
+    expect(body()).toContain("R$ 254.400,00");
+    expect(body()).not.toContain("Simular novamente");
+    expect(body()).not.toContain("WhatsApp");
+  });
+
+  it.each(CARDS.slice(0, 2))("%s: fora da validade, ou sem ofertas, não mostra os valores", async (_name, product, Card) => {
+    for (const overrides of [OLD, { status_id: 10 }]) {
+      await show(Card, product, CLOSED, overrides);
+      expect(body()).toContain("Encerrada");
+      expect(body()).not.toContain("R$ 8.000,00");
+      expect(body()).not.toContain("Simular novamente");
+    }
+  });
+
+  it.each(CARDS.slice(0, 2))("%s: lote aberto e simulação expirada continua só com o botão", async (_name, product, Card) => {
+    await show(Card, product, offer(), OLD);
+    expect(body()).toContain("Expirada");
+    expect(body()).not.toContain("R$ 8.000,00");
+    expect(body()).toContain("Simular novamente");
+  });
+
+  it("veículos: negada, sem parcela gravada, não mostra valores", async () => {
+    await show(VeiculosSimulationCard, 5, CLOSED, { status_id: 13, installments: null, installment_value: null });
+    expect(body()).not.toContain("Valor financiado");
+  });
+
+  it("cartão: não mostra as parcelas", async () => {
+    await show(CardSimulationCard, 8, CLOSED, { installment_options: [{ installments: 12, installment_value: 2900, fee_percent: 19 }] } as Partial<CustomerSimulation>);
+    expect(body()).toContain("Encerrada");
+    expect(body()).not.toContain("12x");
   });
 });

@@ -6,9 +6,11 @@
  * título, parcela em destaque (Nx R$ Y /mês*), divisória e, embaixo, Valor financiado e Taxa de juros.
  * Imóveis (SAC) mostra a última parcela entre o destaque e a divisória. O logo do banco fica discreto no
  * canto superior direito. Usado como `extra` do `SimulationCard` (veículos e imóveis), no vertical e no
- * horizontal. Não aparece em expirada/encerrada (o card base esconde o `extra` nesses casos).
+ * horizontal. Não aparece na expirada; na encerrada, só enquanto a simulação está na validade
+ * (o card base esconde o `extra` nos outros casos).
  *
  * Histórico:
+ * - 27/12/2026: comentário acima atualizado (lote encerrado com a simulação na validade mostra os valores).
  * - 27/12/2026: rótulo do valor da esquerda configurável e sufixo opcional, para as parcelas do cartão ("Total pago", sem "/mês").
  * - 27/12/2026: "Ver detalhes" saiu daqui e virou o `SavedDetailLink`, usado também nos cards de crédito.
  * - 26/12/2026: SAC mostra a faixa "336x 1ª a última" (Nx e "a" na fonte do valor; rótulos 1ª/última parcela discretos acima de cada valor).

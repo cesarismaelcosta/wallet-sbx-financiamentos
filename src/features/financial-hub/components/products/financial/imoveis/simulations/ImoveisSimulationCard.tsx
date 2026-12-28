@@ -13,6 +13,7 @@
  * valor financiado, o prazo e os logos dos bancos que aprovaram ou, sem nenhum, dos que negaram (`AnsweredBanks`).
  *
  * Histórico:
+ * - 27/12/2026: lote encerrado mostra os valores enquanto a simulação está na validade, sem botão (antes, nunca mostrava).
  * - 27/12/2026: depois da resposta, só os bancos que aprovaram (ou os que negaram); antes, uma lista com o status de cada
  *   um, embaixo das parcelas simuladas.
  * - 27/12/2026: depois da aprovação, abre no banco que aprovou (antes, no de menor parcela).
@@ -56,8 +57,9 @@ export function ImoveisSimulationCard({
 }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
-  const expired =
-    !closed && isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
+  // Passou a validade da rota. Com o lote encerrado, só decide se os valores ainda aparecem
+  const outdated = isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
+  const expired = !closed && outdated;
   const noOffer = simulation.status_id === 10; // "Sem ofertas": sem valores, só o botão
 
   // Bancos da consulta (carrossel). O selecionado manda nos valores do card.
@@ -171,6 +173,7 @@ export function ImoveisSimulationCard({
           ) : null
         }
         noValues={noOffer}
+        showClosedValues={!outdated}
         whatsappContact={simulation.whatsapp}
         onOpenDetail={onOpenDetail}
         onSimulateAgain={!closed ? onSimulateAgain : undefined}

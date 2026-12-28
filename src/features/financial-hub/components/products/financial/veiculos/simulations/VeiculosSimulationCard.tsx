@@ -8,6 +8,7 @@
  * Veículos NÃO mostra o banco (decisão do produto); o logo só aparece no financiamento imobiliário.
  *
  * Histórico:
+ * - 27/12/2026: lote encerrado mostra os valores enquanto a simulação está na validade, sem botão (antes, nunca mostrava).
  * - 27/12/2026: status que faltavam (pendente, contrato, paga, cancelada, falha, sem ofertas) com o nome do cadastro.
  * - 26/12/2026: bloco "Oferta encontrada" centralizado (vertical e horizontal); sem logo do banco; sem /UN duplicado.
  * - 26/12/2026: formato "Oferta encontrada" (Nx/mês + Valor financiado + Taxa de juros); WhatsApp nas válidas/expiradas; encerrada nunca mostra botão (gating !closed).
@@ -35,8 +36,9 @@ export function VeiculosSimulationCard({
 }: ProductSimulationCardProps) {
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
-  const expired =
-    !closed && isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
+  // Passou a validade da rota. Com o lote encerrado, só decide se os valores ainda aparecem
+  const outdated = isExpired(simulation.created_at, simulation.rules?.simulation_validity_days, now);
+  const expired = !closed && outdated;
   const noOffer = simulation.status_id === 10; // "Sem ofertas": sem valores, só o botão
   const inst = simulation.installments;
   const instVal = simulation.installment_value;
@@ -67,6 +69,7 @@ export function VeiculosSimulationCard({
         ) : null
       }
       noValues={noOffer}
+      showClosedValues={!outdated}
       whatsappContact={simulation.whatsapp}
       onOpenDetail={onOpenDetail}
       onSimulateAgain={!closed ? onSimulateAgain : undefined}

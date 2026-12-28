@@ -9,6 +9,7 @@
  * e `giveYourBid` = true; lote vencido com `statusId` 1 e `closed` = false). `fetch` e banco simulados.
  *
  * Histórico:
+ * - 27/12/2026: data de fim no horário de São Paulo, em qualquer fuso do servidor, e limite de tempo da consulta.
  * - 27/12/2026: log dos lotes pedidos e devolvidos.
  * - 27/12/2026: lote que a Superbid não devolve não é gravado pela tela Simulações.
  * - 26/12/2026: criado com a tela Simulações.
@@ -26,6 +27,7 @@ const NOW = new Date("2026-12-26T12:00:00Z");
 interface UpstreamModule {
   classifyOfferAvailable: (offer: unknown, now?: Date) => boolean;
   upstreamOfferValue: (offer: unknown) => number | null;
+  upstreamDateMs: (value: string) => number;
   fetchOffersByIdsRaw: (baseUrl: string, ids: string[], init: RequestInit) => Promise<unknown[]>;
 }
 
@@ -81,6 +83,32 @@ describe("classifyOfferAvailable: lote aberto para negócio", () => {
   });
 });
 
+describe("data de fim: hora de São Paulo, sem fuso no texto", () => {
+  it("lê o texto da Superbid como São Paulo, sem depender do fuso do servidor", async () => {
+    const { upstreamDateMs } = await loadUpstream();
+    // O mesmo lote consultado na API: 10:59 em São Paulo e 13:59 em UTC
+    expect(new Date(upstreamDateMs("2026-12-31 10:59:00")).toISOString()).toBe("2026-12-31T13:59:00.000Z");
+    expect(new Date(upstreamDateMs("2026-12-31T10:59:00")).toISOString()).toBe("2026-12-31T13:59:00.000Z");
+    expect(new Date(upstreamDateMs("2026-12-31")).toISOString()).toBe("2026-12-31T03:00:00.000Z");
+  });
+
+  it("texto que já traz o fuso é respeitado; inválido não vira data", async () => {
+    const { upstreamDateMs } = await loadUpstream();
+    for (const text of ["2026-12-31T13:59:00Z", "2026-12-31T10:59:00-03:00", "2026-12-31 13:59:00+0000"]) {
+      expect(new Date(upstreamDateMs(text)).toISOString()).toBe("2026-12-31T13:59:00.000Z");
+    }
+    expect(upstreamDateMs("sem data")).toBeNaN();
+    expect(upstreamDateMs("")).toBeNaN();
+  });
+
+  it("o lote fica aberto até o último minuto e encerra na hora marcada", async () => {
+    const { classifyOfferAvailable } = await loadUpstream();
+    const item = lot(3121232, { giveYourBid: true }, "2026-12-31 10:59:00");
+    const at = (hour: string) => classifyOfferAvailable(item, new Date(`2026-12-31T${hour}:00-03:00`));
+    expect([at("07:58"), at("08:00"), at("10:58"), at("10:59"), at("11:00")]).toEqual([true, true, true, false, false]);
+  });
+});
+
 describe("buildOfferStatusItems: o que vai para o banco", () => {
   it("lote aberto leva o valor; fechado ou ausente vai como false e sem valor", async () => {
     const { buildOfferStatusItems } = await loadStatus();
@@ -126,6 +154,44 @@ describe("refreshOfferStatuses: falha da Superbid não grava nada", () => {
     const { refreshOfferStatuses } = await loadStatus();
     expect(await refreshOfferStatuses(sql, "https://offer-query.example", ["123"])).toBeNull();
     expect(sql).not.toHaveBeenCalled();
+  });
+});
+
+describe("refreshOfferStatuses: mais de 60 lotes e limite de tempo", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("150 lotes: três chamadas de até 60, uma depois da outra, com um limite de 5 segundos só", async () => {
+    const limit = vi.spyOn(AbortSignal, "timeout");
+    let open = 0;
+    const sizes: number[] = [];
+    const signals: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit) => {
+      expect(++open).toBe(1);
+      const ids = new URL(input).searchParams.get("filter")!.slice(4, -1).split(",");
+      sizes.push(ids.length);
+      signals.push(init.signal);
+      await Promise.resolve();
+      open--;
+      return new Response(JSON.stringify({ offers: ids.map((id) => lot(Number(id), { giveYourBid: true }, "2099-01-01 00:00:00")) }), { status: 200 });
+    }));
+    const { refreshOfferStatuses } = await loadStatus();
+    const ids = Array.from({ length: 150 }, (_, i) => String(1000 + i));
+    expect(await refreshOfferStatuses(vi.fn(async () => [{ r: { ok: true } }]), "https://offer-query.example", ids)).toHaveLength(150);
+    expect(sizes).toEqual([60, 60, 30]);
+    expect(limit.mock.calls).toEqual([[5000]]);
+    expect(new Set(signals).size).toBe(1);
+  });
+
+  it("passou do tempo, na chamada ou no meio da resposta: não grava nada", async () => {
+    const { refreshOfferStatuses } = await loadStatus();
+    const sql = vi.fn();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(new DOMException("tempo", "TimeoutError")));
+    vi.stubGlobal("fetch", vi.fn(async (_input: string, init: RequestInit) => { throw init.signal?.reason; }));
+    expect(await refreshOfferStatuses(sql, "https://offer-query.example", ["1"])).toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response('{"offers":[', { status: 200 })));
+    expect(await refreshOfferStatuses(sql, "https://offer-query.example", ["1"])).toBeNull();
+    expect(sql).not.toHaveBeenCalled();
+    expect(log.logError.mock.calls.map((c) => c[0])).toEqual(["offer-status.fetch", "offer-status.fetch"]);
   });
 });
 

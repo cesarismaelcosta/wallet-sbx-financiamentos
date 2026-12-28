@@ -21,7 +21,13 @@
  * `available` = false e `giveYourBid` = true, e lote com a data de fim vencida vem com `statusId` 1 e `closed` = false;
  * por isso a regra junta os três campos de negócio e a data de fim.
  *
+ * Data de fim: as consultas pedem `timeZoneId=America/Sao_Paulo` e a Superbid devolve a hora de São Paulo sem dizer o fuso
+ * ("2026-12-31 10:59:00"). `upstreamDateMs` lê esse texto como hora de São Paulo; lido direto, o servidor (em UTC) entenderia
+ * 3 horas antes.
+ *
  * Histórico:
+ * - 27/12/2026: `upstreamDateMs`: a data de fim é lida como hora de São Paulo (antes, o lote contava como encerrado 3 horas
+ *   antes do fim). `fetchOffersByIdsRaw` para no limite de tempo de quem chama, também durante a leitura da resposta.
  * - 26/12/2026: `fetchOffersByIdsRaw`, `classifyOfferAvailable` e os campos de negócio em
  *   `UpstreamOfferStatusFields` (tela Simulações e status dos lotes).
  *
@@ -43,7 +49,7 @@ export interface UpstreamOfferStatusFields {
     giveYourBid?: boolean;
     makeYourProposal?: boolean;
   } | string | null;
-  /** Data de fim do lote (ISO). */
+  /** Data de fim do lote: hora de São Paulo, sem fuso ("AAAA-MM-DD HH:MM:SS"). Ler com `upstreamDateMs`. */
   endDate?: string | null;
   auction?: { permissionTypeId?: number | null } | null;
 }
@@ -124,6 +130,7 @@ export interface UpstreamOfferWithId extends UpstreamOfferStatusFields {
 /**
  * Busca vários lotes pelo id, em grupos de 60 (`filter=id:[...]`, sem `searchType`): devolve também os lotes
  * encerrados, vendidos e removidos que a API ainda tem. Lote que não volta não está na lista.
+ * Com `init.signal`, o limite vale para todos os grupos juntos: passou, lança o erro do limite e nada é devolvido.
  */
 export async function fetchOffersByIdsRaw(baseUrl: string, offerIds: string[], init: RequestInit): Promise<UpstreamOfferWithId[]> {
   const ids = [...new Set(offerIds.filter((id) => /^\d+$/.test(id)))];
@@ -142,9 +149,17 @@ export async function fetchOffersByIdsRaw(baseUrl: string, offerIds: string[], i
     const response = await fetch(`${baseUrl}/offers/?${params.toString()}`, init);
     if (!response.ok) throw new UpstreamOfferHttpError(response.status);
     const data = (await response.json().catch(() => ({}))) as { offers?: UpstreamOfferWithId[] };
+    // Limite estourado no meio da resposta: é falha, e não "nenhum lote"
+    init.signal?.throwIfAborted();
     offers.push(...(Array.isArray(data.offers) ? data.offers : []));
   }
   return offers;
+}
+
+/** Data da Superbid em milissegundos. Sem fuso no texto, é hora de São Paulo (-03:00, sem horário de verão); inválida = NaN. */
+export function upstreamDateMs(value: string): number {
+  const text = value.trim().replace(" ", "T");
+  return new Date(/T.*(Z|[+-]\d{2}:?\d{2})$/i.test(text) ? text : `${text.includes("T") ? text : `${text}T00:00:00`}-03:00`).getTime();
 }
 
 /**
@@ -158,8 +173,8 @@ export function classifyOfferAvailable(offer: UpstreamOfferStatusFields | null |
   if (status.sold === true) return false;
   if (!(status.available === true || status.giveYourBid === true || status.makeYourProposal === true)) return false;
   if (offer.endDate) {
-    const end = new Date(offer.endDate);
-    if (!Number.isNaN(end.getTime()) && end.getTime() <= now.getTime()) return false;
+    const end = upstreamDateMs(offer.endDate);
+    if (!Number.isNaN(end) && end <= now.getTime()) return false;
   }
   return true;
 }

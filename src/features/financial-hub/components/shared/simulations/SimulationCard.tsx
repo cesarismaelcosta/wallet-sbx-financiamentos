@@ -24,6 +24,7 @@
  * valor simulado, só quando os dois são diferentes; sem ela, o espaço fica reservado e a altura não muda. O clique abre o painel do lote, com o aviso acima.
  *
  * Histórico:
+ * - 27/12/2026: `showClosedValues`: lote encerrado com a simulação ainda na validade mostra os valores (imóveis e veículos).
  * - 27/12/2026: a linha do valor alterado mostra o valor atual e quando foi consultado (antes, "O valor do lote mudou — ver
  *   atual"); saiu a linha de categoria e subcategoria.
  * - 27/12/2026: vertical também no tablet; antes o horizontal cortava o valor simulado e o botão.
@@ -91,7 +92,9 @@ export interface SimulationCardProps {
   onOpenDetail?: () => void;
   /** Esconde os valores da simulação (sem alterar o status): ex.: "Sem ofertas". Mostra só status + botão. */
   noValues?: boolean;
-  /** Conteúdo extra no painel de valor, abaixo das linhas (ex.: grade de parcelas do cartão). Some na expirada/encerrada. */
+  /** Lote encerrado: mostra os valores mesmo assim, sem botão (a simulação ainda está na validade). Sem ela, esconde. */
+  showClosedValues?: boolean;
+  /** Conteúdo extra no painel de valor, abaixo das linhas (ex.: grade de parcelas do cartão). Some quando os valores somem. */
   extra?: ReactNode;
   /** Contato de WhatsApp do parceiro (integration_details). Com ele, nas válidas/expiradas aparece o botão. */
   whatsappContact?: string | null;
@@ -137,6 +140,7 @@ export function SimulationCard({
   error,
   onOpenDetail,
   noValues,
+  showClosedValues,
   extra,
   whatsappContact,
   hideValueMetric,
@@ -149,14 +153,15 @@ export function SimulationCard({
     (row) => row.value !== null && row.value !== undefined && row.value !== "",
   );
   const hasOffer = Boolean(offer);
-  // Expirada/encerrada esconde os valores da simulação (só o botão). "Sem ofertas" (noValues) esconde só os valores.
-  const hideRows = Boolean(closed || expired || noValues);
+  // Expirada esconde os valores da simulação (só o botão); encerrada também, a não ser com `showClosedValues`.
+  // "Sem ofertas" (noValues) esconde só os valores.
+  const hideRows = Boolean((closed && !showClosedValues) || expired || noValues);
   // Status na tag azul da foto (chama atenção): Encerrada > Expirada > status da simulação. A data fica na tag preta.
   const displayStatus = closed ? "Encerrada" : expired ? "Expirada" : statusName || null;
   // WhatsApp: nas válidas (publicadas) e expiradas, não nas encerradas. Precisa do contato.
   const showWhatsapp = Boolean(whatsappContact) && !closed;
-  // Coluna da direita só aparece quando tem algo (valores, parcelas, aviso, erro ou botões). Na encerrada
-  // fica vazia, então some junto com a linha divisória — o meio e a foto ocupam o espaço direto.
+  // Coluna da direita só aparece quando tem algo (valores, parcelas, aviso, erro ou botões). Na encerrada sem
+  // valores fica vazia, então some junto com a linha divisória — o meio e a foto ocupam o espaço direto.
   const hasRightColumn =
     (!hideRows && visibleRows.length > 0) ||
     (!hideRows && Boolean(extra)) ||
@@ -332,7 +337,7 @@ export function SimulationCard({
         )}
       </div>
 
-      {/* DIREITA — valores e ações (embaixo no celular e no tablet). Só aparece quando tem conteúdo (na encerrada some com a linha). */}
+      {/* DIREITA — valores e ações (embaixo no celular e no tablet). Só aparece quando tem conteúdo (na encerrada sem valores some com a linha). */}
       {hasRightColumn && (
         <div
           className={`relative flex shrink-0 flex-col gap-2 border-t border-neutral-200 p-4 dark:border-neutral-800 lg:w-[360px] lg:border-l lg:border-t-0 ${valueAlign === "left" ? "text-left" : "text-center"}`}

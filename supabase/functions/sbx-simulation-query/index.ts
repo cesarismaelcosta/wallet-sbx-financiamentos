@@ -15,7 +15,7 @@
  *   - `tab` (opcional): sem ela, a primeira aba com simulação. `page` (opcional): 1.
  *   - `refresh=0`: não confere os lotes (troca de página, aba ou seção). Sem ele, consulta na Superbid, de uma vez,
  *     todos os lotes do cliente com `offer_available` true ou null e grava a situação (`_shared/offer-status.ts`),
- *     antes de ler a página. Falha da Superbid: responde com o que está no banco e `offers_refreshed` = false; o
+ *     antes de ler a página. Falha da Superbid, ou mais de 5 segundos: responde com o que está no banco e `offers_refreshed` = false; o
  *     mesmo quando ela responde e não devolve nenhum dos lotes pedidos.
  * - `light` (botão "Minhas simulações" da home e menu do avatar): só o banco, sem consultar a Superbid, e só as
  *   quantidades (`counts`): nenhuma simulação sai.
