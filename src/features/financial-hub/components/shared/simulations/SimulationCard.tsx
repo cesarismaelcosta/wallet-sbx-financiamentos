@@ -24,6 +24,8 @@
  * valor simulado, só quando os dois são diferentes; sem ela, o espaço fica reservado e a altura não muda. O clique abre o painel do lote, com o aviso acima.
  *
  * Histórico:
+ * - 27/12/2026: `showClosedValues` vale também para o cartão e traz o WhatsApp do parceiro na encerrada; `sideBySideActions`:
+ *   os dois botões lado a lado no horizontal (imóveis).
  * - 27/12/2026: `showClosedValues`: lote encerrado com a simulação ainda na validade mostra os valores (imóveis e veículos).
  * - 27/12/2026: a linha do valor alterado mostra o valor atual e quando foi consultado (antes, "O valor do lote mudou — ver
  *   atual"); saiu a linha de categoria e subcategoria.
@@ -92,12 +94,17 @@ export interface SimulationCardProps {
   onOpenDetail?: () => void;
   /** Esconde os valores da simulação (sem alterar o status): ex.: "Sem ofertas". Mostra só status + botão. */
   noValues?: boolean;
-  /** Lote encerrado: mostra os valores mesmo assim, sem botão (a simulação ainda está na validade). Sem ela, esconde. */
+  /**
+   * Lote encerrado com a simulação ainda na validade: mostra os valores e o WhatsApp, quando há contato. Sem ela, a
+   * encerrada mostra só o lote.
+   */
   showClosedValues?: boolean;
   /** Conteúdo extra no painel de valor, abaixo das linhas (ex.: grade de parcelas do cartão). Some quando os valores somem. */
   extra?: ReactNode;
-  /** Contato de WhatsApp do parceiro (integration_details). Com ele, nas válidas/expiradas aparece o botão. */
+  /** Contato de WhatsApp do parceiro (integration_details). Com ele, aparece o botão; na encerrada, só com `showClosedValues`. */
   whatsappContact?: string | null;
+  /** No horizontal, "Simular" e "WhatsApp" lado a lado quando há os dois. */
+  sideBySideActions?: boolean;
   /** Esconde o sufixo de métrica (/UN, /PC) no valor em destaque. Usado no financiamento, cujo destaque é a parcela/mês. */
   hideValueMetric?: boolean;
   /** Alinhamento da coluna de valores à direita: "center" (padrão) ou "left" (ex.: cartão). */
@@ -143,6 +150,7 @@ export function SimulationCard({
   showClosedValues,
   extra,
   whatsappContact,
+  sideBySideActions,
   hideValueMetric,
   valueAlign = "center",
 }: SimulationCardProps) {
@@ -158,8 +166,8 @@ export function SimulationCard({
   const hideRows = Boolean((closed && !showClosedValues) || expired || noValues);
   // Status na tag azul da foto (chama atenção): Encerrada > Expirada > status da simulação. A data fica na tag preta.
   const displayStatus = closed ? "Encerrada" : expired ? "Expirada" : statusName || null;
-  // WhatsApp: nas válidas (publicadas) e expiradas, não nas encerradas. Precisa do contato.
-  const showWhatsapp = Boolean(whatsappContact) && !closed;
+  // WhatsApp: nas válidas (publicadas), nas expiradas e nas encerradas ainda na validade. Precisa do contato.
+  const showWhatsapp = Boolean(whatsappContact) && (!closed || Boolean(showClosedValues));
   // Coluna da direita só aparece quando tem algo (valores, parcelas, aviso, erro ou botões). Na encerrada sem
   // valores fica vazia, então some junto com a linha divisória — o meio e a foto ocupam o espaço direto.
   const hasRightColumn =
@@ -392,6 +400,7 @@ export function SimulationCard({
             whatsappContact={showWhatsapp ? whatsappContact : null}
             onSimulateAgain={onSimulateAgain}
             simulating={simulating}
+            sideBySide={sideBySideActions}
           />
         </div>
       )}

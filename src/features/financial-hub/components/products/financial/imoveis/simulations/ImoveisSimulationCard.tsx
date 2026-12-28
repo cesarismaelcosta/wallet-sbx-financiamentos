@@ -13,6 +13,7 @@
  * valor financiado, o prazo e os logos dos bancos que aprovaram ou, sem nenhum, dos que negaram (`AnsweredBanks`).
  *
  * Histórico:
+ * - 27/12/2026: WhatsApp também na encerrada ainda na validade; com os dois botões, lado a lado no horizontal.
  * - 27/12/2026: lote encerrado mostra os valores enquanto a simulação está na validade, sem botão (antes, nunca mostrava).
  * - 27/12/2026: depois da resposta, só os bancos que aprovaram (ou os que negaram); antes, uma lista com o status de cada
  *   um, embaixo das parcelas simuladas.
@@ -175,6 +176,7 @@ export function ImoveisSimulationCard({
         noValues={noOffer}
         showClosedValues={!outdated}
         whatsappContact={simulation.whatsapp}
+        sideBySideActions
         onOpenDetail={onOpenDetail}
         onSimulateAgain={!closed ? onSimulateAgain : undefined}
         simulating={simulating}

@@ -4,10 +4,11 @@
  *
  * Cobre a linha "Valor atual: R$ X (em DD/MM/AAAA HH:MM)" do `SimulationCard`, pelos cards de imóveis, veículos e cartão:
  * aparece só quando o valor do lote mudou, abre o painel do lote e não sai sem valor ou sem data. Confere também que a
- * categoria do lote não aparece. Lote encerrado: imóveis e veículos mostram os valores enquanto a simulação está na
- * validade, sem botão; o cartão, nunca. O serviço é simulado, sem rede.
+ * categoria do lote não aparece. Lote encerrado: os valores e o WhatsApp do parceiro aparecem enquanto a simulação não
+ * expirou, sem "Simular novamente". Botões lado a lado só em imóveis. O serviço é simulado, sem rede.
  *
  * Histórico:
+ * - 27/12/2026: cartão e WhatsApp no lote encerrado; botões lado a lado.
  * - 27/12/2026: lote encerrado, dentro e fora da validade.
  * - 27/12/2026: criação.
  */
@@ -106,13 +107,23 @@ describe("lote encerrado", () => {
   const OLD = { created_at: "2026-11-20T12:00:00Z" };
   const body = () => (box.textContent ?? "").replace(/\u00a0/g, " ");
 
-  it.each(CARDS.slice(0, 2))("%s: na validade mostra a parcela e o valor financiado, com o selo e sem botão", async (_name, product, Card) => {
+  it.each(CARDS.slice(0, 2))("%s: na validade mostra a parcela e o valor financiado, com o selo, o WhatsApp e sem simular de novo", async (_name, product, Card) => {
     await show(Card, product, CLOSED, { whatsapp: "5500000000000" });
     expect(body()).toContain("Encerrada");
     expect(body()).toContain("R$ 8.000,00");
     expect(body()).toContain("R$ 254.400,00");
     expect(body()).not.toContain("Simular novamente");
+    expect(body()).toContain("Continuar pelo WhatsApp");
+    await show(Card, product, CLOSED);
+    expect(body()).toContain("R$ 8.000,00");
     expect(body()).not.toContain("WhatsApp");
+  });
+
+  it.each(CARDS.slice(0, 2))("%s: fora da validade não mostra o WhatsApp nem a coluna da direita, mesmo com contato", async (_name, product, Card) => {
+    await show(Card, product, CLOSED, { ...OLD, whatsapp: "5500000000000" });
+    expect(body()).toContain("Encerrada");
+    expect(body()).not.toContain("WhatsApp");
+    expect(box.querySelector("article")?.children).toHaveLength(2);
   });
 
   it.each(CARDS.slice(0, 2))("%s: fora da validade, ou sem ofertas, não mostra os valores", async (_name, product, Card) => {
@@ -136,9 +147,50 @@ describe("lote encerrado", () => {
     expect(body()).not.toContain("Valor financiado");
   });
 
-  it("cartão: não mostra as parcelas", async () => {
-    await show(CardSimulationCard, 8, CLOSED, { installment_options: [{ installments: 12, installment_value: 2900, fee_percent: 19 }] } as Partial<CustomerSimulation>);
-    expect(body()).toContain("Encerrada");
-    expect(body()).not.toContain("12x");
+  describe("cartão", () => {
+    const OPTIONS = { installment_options: [{ installments: 12, installment_value: 2900, fee_percent: 19 }] };
+    const FEES = (payment_fees_valid_from: string) => ({ ...OPTIONS, rules: { payment_fees_valid_from } }) as Partial<CustomerSimulation>;
+
+    it("com as mesmas tarifas mostra as parcelas, sem simular de novo; o WhatsApp só com contato", async () => {
+      await show(CardSimulationCard, 8, CLOSED, FEES("2026-12-01"));
+      expect(body()).toContain("Encerrada");
+      expect(body()).toContain("R$ 2.900,00");
+      expect(body()).not.toContain("Simular novamente");
+      expect(body()).not.toContain("WhatsApp");
+      await show(CardSimulationCard, 8, CLOSED, { ...FEES("2026-12-01"), whatsapp: "5500000000000" });
+      expect(body()).toContain("Continuar pelo WhatsApp");
+    });
+
+    it("com tarifas novas mostra só o lote", async () => {
+      await show(CardSimulationCard, 8, CLOSED, { ...FEES("2027-01-01"), whatsapp: "5500000000000" });
+      expect(body()).toContain("Encerrada");
+      expect(body()).not.toContain("R$ 2.900,00");
+      expect(body()).not.toContain("WhatsApp");
+      expect(box.querySelector("article")?.children).toHaveLength(2);
+    });
+  });
+});
+
+describe("botões lado a lado", () => {
+  const CONTACT = { whatsapp: "5500000000000" };
+  /** Linha dos botões e os textos que somem no card horizontal. */
+  const actions = () => {
+    const row = box.querySelector('a[href*="wa.me"]')?.parentElement;
+    return { inRow: !!row?.className.includes("lg:flex-row"), hidden: [...(row?.querySelectorAll('[class="lg:hidden"]') ?? [])].map((e) => e.textContent) };
+  };
+
+  it("imóveis com os dois botões: em linha no horizontal, com \"Simular\" e \"WhatsApp\"", async () => {
+    await show(ImoveisSimulationCard, 1, offer(), CONTACT);
+    expect(actions()).toEqual({ inRow: true, hidden: [" novamente", "Continuar pelo "] });
+  });
+
+  it("imóveis encerrada, só com o WhatsApp: texto inteiro", async () => {
+    await show(ImoveisSimulationCard, 1, offer({ offer_available: false }), CONTACT);
+    expect(actions()).toEqual({ inRow: false, hidden: [] });
+  });
+
+  it("veículos: continuam um embaixo do outro", async () => {
+    await show(VeiculosSimulationCard, 5, offer(), CONTACT);
+    expect(actions()).toEqual({ inRow: false, hidden: [] });
   });
 });

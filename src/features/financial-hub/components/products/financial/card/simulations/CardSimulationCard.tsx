@@ -5,9 +5,11 @@
  * Usa o card base `shared/simulations/SimulationCard.tsx` e as regras de `simulations/simulation-rules.ts`.
  * Mostra só o que foi gravado na simulação (AGENTS.md §6). Simulação feita antes da vigência das tarifas
  * (`rules.payment_fees_valid_from`) conta como Expirada (selo na foto, como os outros produtos): esconde
- * os valores e pede "Simular novamente".
+ * os valores e pede "Simular novamente". Lote encerrado: as parcelas continuam enquanto as tarifas são as mesmas, sem botão
+ * de simular; depois, só o lote.
  *
  * Histórico:
+ * - 27/12/2026: lote encerrado mostra as parcelas enquanto as tarifas da simulação são as vigentes (antes, nunca mostrava).
  * - 27/12/2026: Expirada pela vigência das tarifas (`payment_fees_valid_from`), no lugar da dos fatores.
  * - 27/12/2026: tarifa = `fee_percent` gravado em cada prazo (vem da RPC em `installment_options`); prazo escolhido no
  *   azul degradê e "/mês", pelo `InstallmentOffer` (os mesmos do passo da simulação).
@@ -40,9 +42,9 @@ export function CardSimulationCard({
   const offer = simulation.offer;
   const closed = offer?.offer_available === false;
   // Tarifas desatualizadas: conta como Expirada (selo na foto + só o botão), como os outros produtos.
-  const expired =
-    !closed &&
-    isFeeTableOutdated(simulation.created_at, simulation.rules?.payment_fees_valid_from);
+  // Com o lote encerrado, só decide se as parcelas ainda aparecem.
+  const outdated = isFeeTableOutdated(simulation.created_at, simulation.rules?.payment_fees_valid_from);
+  const expired = !closed && outdated;
   const noOffer = simulation.status_id === 10; // "Sem ofertas": sem valores, só o botão
   // Todas as parcelas gravadas na simulação (1x, 3x, 6x, 12x, 15x, 18x), com o valor daquele dia.
   const options = (simulation.installment_options ?? []).map((o) => ({
@@ -82,6 +84,7 @@ export function CardSimulationCard({
       rows={fallbackRow}
       extra={parcelasExtra}
       noValues={noOffer}
+      showClosedValues={!outdated}
       valueAlign="left"
       whatsappContact={simulation.whatsapp}
       onOpenDetail={onOpenDetail}

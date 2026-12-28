@@ -8,6 +8,7 @@
  * Veículos NÃO mostra o banco (decisão do produto); o logo só aparece no financiamento imobiliário.
  *
  * Histórico:
+ * - 27/12/2026: WhatsApp também na encerrada ainda na validade (`showClosedValues`).
  * - 27/12/2026: lote encerrado mostra os valores enquanto a simulação está na validade, sem botão (antes, nunca mostrava).
  * - 27/12/2026: status que faltavam (pendente, contrato, paga, cancelada, falha, sem ofertas) com o nome do cadastro.
  * - 26/12/2026: bloco "Oferta encontrada" centralizado (vertical e horizontal); sem logo do banco; sem /UN duplicado.
