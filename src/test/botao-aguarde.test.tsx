@@ -6,6 +6,7 @@
  * o aviso entra na mesma célula, e que os botões da home usam o componente.
  *
  * Histórico:
+ * - 28/12/2026: o botão Simulações grava a visita e também mostra "Aguarde...".
  * - 27/12/2026: o botão Simulações trava como os de produto.
  * - 27/12/2026: criação.
  */
@@ -37,8 +38,8 @@ describe("botão com Aguarde...", () => {
 
   it("home: todo Aguarde... dos botões passa pelo componente", () => {
     const home = readFileSync(resolve(__dirname, "../routes/produtos.index.lazy.tsx"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(home.match(/Aguarde\.\.\./g)).toHaveLength(3); // produtos, conta e "Como funciona a conta"
-    expect(home.match(/<BusyContent/g)).toHaveLength(3);
+    expect(home.match(/Aguarde\.\.\./g)).toHaveLength(4); // produtos, Simulações, conta e "Como funciona a conta"
+    expect(home.match(/<BusyContent/g)).toHaveLength(4);
   });
 
   it("home: o botão Simulações trava junto com os de produto", () => {

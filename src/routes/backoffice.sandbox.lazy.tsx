@@ -54,6 +54,10 @@
  * lista de ofertas (padrão) ou home na seção do produto (`?secao=`, `bannerWithTarget`); a chamada e
  * as ações seguem o destino escolhido, e o "Ver código" mostra as duas opções.
  *
+ * [MINHAS SIMULAÇÕES]: depois dos banners, o seletor "Destino" troca o exemplo entre a chamada sem parâmetro e a de cada
+ * produto (`SIMULATION_CALLS`, `?flow=`). Mesma chamada e mesmas ações dos banners; a página exige login, então a ponte sem
+ * token e o link passam pelo login da Wallet antes de abrir. "Ver código" usa `buildSimulationsGuide`.
+ *
  * [CÓDIGO DA CHAMADA, v2]: o painel tem 4 abas (Como funciona, Como o Sandbox chama, Como a
  * Superbid deve chamar, Como testar), montadas em `src/lib/sandbox-call-guides.ts`. "Como testar"
  * segue o manual de homologação: cenários felizes e de erro, com código de Console pronto.
@@ -125,6 +129,7 @@
  * grant execute on function public.get_backoffice_route_config(text, text, text, text, text) to authenticated;
  *
  * Histórico:
+ * - 28/12/2026: bloco "Minhas simulações" depois dos banners, com a chamada sem parâmetro e uma por produto.
  * - 28/12/2026: login sem a etiqueta STAGE, que repetia o ambiente já marcado no seletor, e sem o espaço extra acima do box.
  * - 25/12/2026: a RPC get_backoffice_route_config deixa de aceitar service_role (v100).
  */
@@ -172,6 +177,7 @@ import {
   CALL_FIELD_HELP,
   PRODUCTION_ORIGIN,
   SBX_BANNERS,
+  SIMULATION_CALLS,
   HOME_SECTION_PARAM,
   buildBannerGuide,
   buildBannerPath,
@@ -179,8 +185,10 @@ import {
   buildLoginGuide,
   buildOfferGuide,
   buildOfferLookupGuide,
+  buildSimulationsGuide,
   type CallGuide,
   type GuideContext,
+  type PageCall,
   type SbxBanner,
 } from "@/lib/sandbox-call-guides";
 import { WalletLogo } from "@/components/brand/WalletLogo";
@@ -1244,7 +1252,7 @@ function SandboxPage() {
     });
 
   /** Banner pela ponte /gate sem token: abre a página do banner sem login, com as UTMs dele. */
-  const handleOpenBannerGateNoToken = (banner: SbxBanner) =>
+  const handleOpenBannerGateNoToken = (banner: PageCall) =>
     postToGateWithoutToken({
       environment: ambienteAtivo,
       target_url: banner.path,
@@ -1255,7 +1263,7 @@ function SandboxPage() {
     });
 
   /** Abre o destino do banner sem login, numa aba nova, como um visitante vindo do site. */
-  const handleOpenBannerPublic = (banner: SbxBanner) => {
+  const handleOpenBannerPublic = (banner: PageCall) => {
     window.open(buildBannerPath(banner), "_blank", "noopener,noreferrer");
   };
 
@@ -1263,7 +1271,7 @@ function SandboxPage() {
    * Abre o destino do banner já logado, numa aba nova, pela ponte do app (`/gate`), como a
    * Superbid faz: o formulário vai para o app, nunca para o endereço do Supabase.
    */
-  const handleOpenBannerLogged = (banner: SbxBanner) => {
+  const handleOpenBannerLogged = (banner: PageCall) => {
     if (!validateSessionBeforeAction()) return;
 
     const tokenToUse: string | null =
@@ -1390,6 +1398,8 @@ function SandboxPage() {
   const BANNER_GRID_ROWS = 5;
   // Destino escolhido nos banners com seção na home: lista de ofertas (padrão) ou home na seção
   const [bannerTargets, setBannerTargets] = useState<Record<string, "ofertas" | "secao">>({});
+  // Destino escolhido no bloco Minhas simulações: sem parâmetro (padrão) ou um produto
+  const [simulationCall, setSimulationCall] = useState(SIMULATION_CALLS[0]);
 
   /** O banner com o destino escolhido no seletor (só muda o `path`). */
   const bannerWithTarget = (banner: SbxBanner): SbxBanner =>
@@ -1398,7 +1408,7 @@ function SandboxPage() {
       : banner;
 
   /** Copia a URL de produção do banner (a que deveria ir no site). */
-  const handleCopyBannerLink = async (banner: SbxBanner) => {
+  const handleCopyBannerLink = async (banner: PageCall) => {
     try {
       await navigator.clipboard.writeText(`${PRODUCTION_ORIGIN}${buildBannerPath(banner)}`);
       setCopiedBannerKey(banner.key);
@@ -2668,6 +2678,100 @@ function SandboxPage() {
                   </div>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* SEÇÃO: MINHAS SIMULAÇÕES (chamada sem parâmetro e uma por produto) */}
+            <div className="space-y-4 pt-4 border-t border-neutral-200 dark:border-neutral-800">
+              <div className="space-y-2">
+                <h2 className="text-xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">Minhas simulações</h2>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400 max-w-4xl leading-relaxed">
+                  Como a Superbid abre as simulações da pessoa: a mesma chamada dos banners. Escolha o destino para ver o
+                  exemplo. Esta página exige login: sem login na Superbid, a Wallet pede o login e depois abre as simulações.
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <p className="text-[11px] font-bold text-neutral-700 dark:text-neutral-300">Destino</p>
+                <div className="inline-flex flex-wrap border border-neutral-300 dark:border-neutral-700 rounded-none">
+                  {SIMULATION_CALLS.map((option) => (
+                    <button
+                      key={option.key}
+                      type="button"
+                      aria-pressed={simulationCall.key === option.key}
+                      onClick={() => setSimulationCall(option)}
+                      className={`px-3 py-1 text-[11px] font-bold border-none cursor-pointer rounded-none ${
+                        simulationCall.key === option.key
+                          ? "bg-[#2246A7] text-white"
+                          : "bg-white dark:bg-neutral-950 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{simulationCall.opens}</p>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <p className="text-[11px] font-bold text-neutral-700 dark:text-neutral-300">
+                  Chamada recomendada: POST na ponte /gate
+                </p>
+                <code className="flex-1 block break-all bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100 px-2 py-1.5 rounded-none font-mono text-[11px]">
+                  POST {PRODUCTION_ORIGIN}/gate · target_url={simulationCall.path} · utm_source={BANNER_UTM_SOURCE} ·
+                  utm_medium={BANNER_UTM_MEDIUM} · utm_campaign={simulationCall.campaign} · auth_token=&lt;token da
+                  Superbid, vazio sem login&gt;
+                </code>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <p className="text-[11px] font-bold text-neutral-700 dark:text-neutral-300">Link (pede o login da Wallet)</p>
+                <code className="flex-1 block break-all bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-800 text-neutral-900 dark:text-neutral-100 px-2 py-1.5 rounded-none font-mono text-[11px]">
+                  {PRODUCTION_ORIGIN}
+                  {buildBannerPath(simulationCall)}
+                </code>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <button
+                  type="button"
+                  onClick={() => handleOpenBannerLogged(simulationCall)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline bg-transparent border-none cursor-pointer p-0"
+                >
+                  <LogIn className="h-3 w-3 text-[#2246A7]" /> Abrir logado
+                </button>
+                <span className="text-neutral-300">•</span>
+                <button
+                  type="button"
+                  onClick={() => handleOpenBannerGateNoToken(simulationCall)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline bg-transparent border-none cursor-pointer p-0"
+                >
+                  <ExternalLink className="h-3 w-3 text-[#2246A7]" /> Ponte /gate sem token
+                </button>
+                <span className="text-neutral-300">•</span>
+                <button
+                  type="button"
+                  onClick={() => handleOpenBannerPublic(simulationCall)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline bg-transparent border-none cursor-pointer p-0"
+                >
+                  <ExternalLink className="h-3 w-3 text-[#2246A7]" /> Abrir pelo link
+                </button>
+                <span className="text-neutral-300">•</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyBannerLink(simulationCall)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline bg-transparent border-none cursor-pointer p-0"
+                >
+                  <Copy className="h-3 w-3 text-[#2246A7]" /> {copiedBannerKey === simulationCall.key ? "Copiado" : "Copiar link"}
+                </button>
+                <span className="text-neutral-300">•</span>
+                <button
+                  type="button"
+                  onClick={() => openCallGuide(buildSimulationsGuide(simulationCall, guideContext()))}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 hover:underline bg-transparent border-none cursor-pointer p-0"
+                >
+                  <FileText className="h-3 w-3 text-[#2246A7]" /> Ver código
+                </button>
               </div>
             </div>
           </>

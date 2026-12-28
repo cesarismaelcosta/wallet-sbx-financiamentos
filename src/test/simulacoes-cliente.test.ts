@@ -8,6 +8,7 @@
  * aba e vigentes da home). A aba de cada simulação é decidida na RPC. Datas fixas; não abre tela nem chama a rede.
  *
  * Histórico:
+ * - 28/12/2026: nomes do `flow` da URL e o nome usado pelo botão da home em cada produto.
  * - 27/12/2026: abas de empréstimo por produto e detalhe aberto na opção marcada; os testes do banco que aprovou em imóveis
  *   passaram para `card-imoveis.test.tsx`.
  * - 27/12/2026: crédito só com a aba Em andamento.
@@ -28,11 +29,13 @@ import {
   currentCountsByProduct,
   defaultInstallment,
   firstTabWithItems,
+  flowOfProduct,
   financingStatusLabel,
   groupOf,
   isExpired,
   isFeeTableOutdated,
   offerValueChanged,
+  productsOfFlow,
   requestGroupsOf,
   tabsOf,
   TABS_BY_GROUP,
@@ -69,6 +72,16 @@ const COUNTS: SimulationCount[] = [
   { product_id: 9, tab: "all", total: 2, current: 1 },
   { product_id: null, tab: "published", total: 7, current: 7 },
 ];
+
+describe("simulações do cliente: flow da URL", () => {
+  it("cada produto tem um nome, e o nome abre no próprio produto", () => {
+    expect([8, 2, 5, 1, 6, 7, 9].map(flowOfProduct)).toEqual(["Cartão", "Veículos", "Veículos", "Imóveis", "Home Equity", "Car Equity", "Seguros"]);
+    for (const id of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) expect(productsOfFlow(flowOfProduct(id))).toContain(id);
+  });
+  it("sem nome, nome desconhecido ou número: nenhum produto", () => {
+    for (const flow of [undefined, "", "Barcos", 8, "constructor"]) expect(productsOfFlow(flow)).toEqual([]);
+  });
+});
 
 describe("simulações do cliente: grupos e abas", () => {
   it("separa financiamento, cartão, crédito e seguro pelo produto", () => {

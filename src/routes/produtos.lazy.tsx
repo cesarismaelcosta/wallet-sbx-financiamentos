@@ -50,8 +50,14 @@
  * 11. {Falha ao gravar a visita, com login}: só apaga a sessão e vai para o login quando o erro é de
  *    sessão (`needsLogin`). Com queda de rede, tempo esgotado ou erro do servidor, o login continua e a
  *    página abre; a visita é pedida de novo na próxima abertura.
+ * 12. {Página que exige login, aberta sem sessão}: link direto ou ponte /gate sem token em Minhas simulações. Pede o login
+ *    com o destino assinado da página (`callPublicSignin`, como as jornadas em `FinancialHubLayout`), com os parâmetros dela
+ *    (`flow` e UTMs): depois de entrar, a pessoa cai no mesmo lugar. Se a chamada falhar, login simples. Quem sai da conta
+ *    nesta página vai para o login simples, sem volta.
  *
  * Histórico:
+ * - 28/12/2026: página que exige login volta para ela depois de entrar (item 12); com a sessão vencida, a visita leva os
+ *   parâmetros da página (`flow`), para o login também voltar no mesmo produto.
  * - 27/12/2026: queda de rede ou erro do servidor ao abrir a página não apaga mais o login (item 11).
  * - 25/12/2026: `as any` trocado por `as never`; import de CaughtError junto dos outros; comentário nas funções que não tinham e
  *   `@module` corrigido (v120). Nada muda na tela.
@@ -95,7 +101,7 @@ function isPublicPath(): boolean {
 }
 
 /**
- * Destino da visita anônima: a página atual com os parâmetros dela (ex.: `flow` da lista),
+ * Destino da visita: a página atual com os parâmetros dela (ex.: `flow` da lista),
  * sem as UTMs e sem os ids de visita (gravados na própria visita).
  */
 function publicTargetPath(): string {
@@ -158,6 +164,8 @@ export function ProdutosLayOut() {
 
   // 🔒 [IDEMPOTENCY LOCK]
   const hasRunPhantomVisit = useRef(false);
+  // Esta tela já teve sessão: sem ela agora, a pessoa saiu da conta (item 12 do topo)
+  const hadSession = useRef(false);
 
   // A tela existe (vale para todas as rodadas do efeito abaixo, ao contrário do `isMounted` de
   // cada rodada). Ver item 10 do topo.
@@ -205,6 +213,7 @@ export function ProdutosLayOut() {
     let isMounted = true;
 
     if (isLoading || isExchanging) return;
+    if (sessionToken) hadSession.current = true;
 
     // 🌐 [STEP 0]: PÁGINA PÚBLICA (sem sessão): grava a visita anônima e abre a página.
     if (!USE_COOKIE && !sessionToken && isPublicPath()) {
@@ -251,6 +260,36 @@ export function ProdutosLayOut() {
     if (!USE_COOKIE && !sessionToken) {
       if (isMounted) setIsVerifying(false);
 
+      // Link direto sem login: login com o destino assinado desta página (item 12 do topo)
+      if (!hadSession.current) {
+        if (isRedirecting.current) return;
+        isRedirecting.current = true;
+        const params = new URLSearchParams(window.location.search);
+        const visitId = params.get("visit_id");
+        const visitUpdateId = params.get("visit_update_id");
+        ["visit_id", "visit_update_id", "visit_sig"].forEach((key) => params.delete(key));
+        const query = params.toString();
+        callPublicSignin({
+          target_url: query ? `${window.location.pathname}?${query}` : window.location.pathname,
+          visit_id: visitId,
+          visit_update_id: visitUpdateId,
+          journey_link: true,
+        })
+          .then((signin) => {
+            const signinUrl = new URL(signin, window.location.origin);
+            navigate({
+              to: signinUrl.pathname as never,
+              search: Object.fromEntries(signinUrl.searchParams.entries()) as never,
+              replace: true,
+            });
+          })
+          .catch((caught: unknown) => {
+            console.error("[Layout] Falha ao pedir o login com volta:", (caught as CaughtError)?.code || "sem código");
+            navigate({ to: SIGNIN_ROUTE, replace: true });
+          });
+        return;
+      }
+
       // 🛡️ Segurança: Queda limpa. Redirecionamentos parametrizados (Open Redirect)
       // só são válidos mediante assinatura prévia do Orquestrador (Handoff Token).
       navigate({
@@ -289,7 +328,8 @@ export function ProdutosLayOut() {
             const visitPayload = {
               action: "VISIT",
               environment: getDefaultSbxEnvironment(),
-              target_url: window.location.pathname,
+              // Com os parâmetros da página (ex.: `flow`): com a sessão vencida, o login volta para ela
+              target_url: publicTargetPath(),
               origin_url: currentHref,
               ...(vId ? { visit_id: vId } : {}),
               interaction_context: {

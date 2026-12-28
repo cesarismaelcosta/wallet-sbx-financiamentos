@@ -57,6 +57,7 @@
  *    fixa de tela do cliente segue isto (teste `navegacao-e-formatos`).
  * 
  * Histórico:
+ * - 28/12/2026: o item "Minhas simulações" grava a visita antes de abrir, como o logo e o Voltar.
  * - 28/12/2026: logo e Voltar abrem a página pedida quando a gravação da visita falha; só erro de sessão leva ao login.
  * - 27/12/2026: cabeçalho não se desloca mais quando uma lista ou um painel abre (mecânica 11).
  * - 27/12/2026: o item "Minhas simulações" recebe só as quantidades (`fetchSimulationCounts`).
@@ -85,6 +86,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { fetchSimulationCounts } from "@/services/simulation";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+
+/** O que cada clique do cabeçalho grava na visita. */
+const HEADER_CLICKS = {
+  logo: { action: "HEADER_LOGO_CLICK", campaign: "header_home_click" },
+  back: { action: "HEADER_BACK_CLICK", campaign: "header_back_click" },
+  simulations: { action: "HEADER_SIMULATIONS_CLICK", campaign: "header_simulations_click" },
+} as const;
 
 // =========================================================================
 // [HELPERS: EXTRATOR DE INICIAIS SEMÂNTICO]
@@ -305,11 +313,11 @@ export function PanelHeader({
    * Navega pelo cabeçalho registrando a visita (VISIT) antes de trocar de rota, com o
    * `visit_id`/`visit_update_id` da URL atual, para não abrir a página seguinte sem visita.
    * @param targetRoute - Destino (padrão: a home).
-   * @param source - Quem disparou: "logo" (logo e "Início") ou "back" ("Voltar"); define
+   * @param source - Quem disparou: "logo" (logo e "Início"), "back" ("Voltar") ou "simulations" ("Minhas simulações" do menu); define
    *   `action_description` e `utm_campaign` gravados na visita.
    * Sem sessão, a visita é gravada pela `public-gateway` (visita anônima).
    */
-  const handleHeaderNavigation = async (targetRoute: string = HOME_ROUTE, source: "logo" | "back" = "logo") => {
+  const handleHeaderNavigation = async (targetRoute: string = HOME_ROUTE, source: "logo" | "back" | "simulations" = "logo") => {
     if (isNavigating || authPlaceholder) return;
     setIsNavigating(true);
 
@@ -323,7 +331,7 @@ export function PanelHeader({
 
       const visitPayload = {
         action: "VISIT",
-        action_description: source === "back" ? "HEADER_BACK_CLICK" : "HEADER_LOGO_CLICK",
+        action_description: HEADER_CLICKS[source].action,
         target_url: targetRoute,
         origin_url: currentHref,
         ...(existingVisitId && { visit_id: existingVisitId }),
@@ -332,7 +340,7 @@ export function PanelHeader({
           origin_url: currentHref,
           utm_source: "produtos_logo",
           utm_medium: "navigation",
-          utm_campaign: source === "back" ? "header_back_click" : "header_home_click",
+          utm_campaign: HEADER_CLICKS[source].campaign,
         },
       };
 
@@ -423,13 +431,7 @@ export function PanelHeader({
         title={hasSimulations === false ? "Você ainda não tem simulações" : undefined}
         onClick={() => {
           close?.();
-          const current = new URLSearchParams(window.location.search);
-          const searchParams: Record<string, string> = {};
-          for (const key of ["visit_id", "visit_update_id"]) {
-            const value = current.get(key);
-            if (value) searchParams[key] = value;
-          }
-          navigate({ to: "/produtos/simulacoes" as never, search: searchParams as never });
+          handleHeaderNavigation(`${HOME_ROUTE}/simulacoes`, "simulations");
         }}
         className={`${menuItemClass} ${hasSimulations === false ? "pointer-events-none opacity-40" : ""}`}
       >

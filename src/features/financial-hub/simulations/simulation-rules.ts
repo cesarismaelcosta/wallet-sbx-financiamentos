@@ -5,6 +5,7 @@
  * Funções puras (sem tela e sem rede), usadas pela rota, pelos cards e pela home, e conferidas em
  * `src/test/simulacoes-cliente.test.ts`:
  * - grupo de cada produto pelo `product_id` (AGENTS.md §5: roteamento por product_id) e as abas de cada grupo;
+ * - nomes do `flow` da URL e os produtos de cada um (também na home, no Sandbox e na Ajuda);
  * - Expirado: passou `rules.simulation_validity_days` dias desde a simulação;
  * - Cartão: simulação feita antes de `rules.payment_fees_valid_from` não mostra parcelas e pede "Simular novamente";
  * - aviso de valor: só quando `offer_current_value` difere do valor simulado;
@@ -18,6 +19,7 @@
  * `isExpired` e `isFeeTableOutdated` são as mesmas contas da RPC, para o aviso do card: mudou lá, muda aqui.
  *
  * Histórico:
+ * - 28/12/2026: nomes do `flow` da URL (`SIMULATION_FLOWS`, `productsOfFlow`, `flowOfProduct`), no padrão da lista de ofertas.
  * - 28/12/2026: tipo `Partnership`; a validade, a Parcela Padrão, o WhatsApp e o selo vêm do histórico da simulação.
  * - 27/12/2026: empréstimos com uma aba por produto (`tabsOf`), momento do card (`proposalStage`, também em imóveis; saiu `approvedBankIndex`), logo na resposta do banco
  *   e a opção marcada pelo cliente (`chosen`).
@@ -355,6 +357,36 @@ export function tabsOf(counts: SimulationCount[], products: number[]): ScreenTab
 export function requestGroupsOf(products: number[], first: number | null = null): number[][] {
   if (groupOf(products[0]) !== "credit") return [products];
   return [...products].sort((a, b) => Number(b === first) - Number(a === first)).map((id) => [id]);
+}
+
+/**
+ * Nomes do `?flow=` de Minhas simulações, com os produtos de cada um. Cartão, Veículos e Imóveis são os mesmos da lista de
+ * ofertas. É a lista mostrada no Sandbox e na Ajuda.
+ */
+export const SIMULATION_FLOWS: { flow: string; products: number[] }[] = [
+  { flow: "Cartão", products: [8] },
+  { flow: "Veículos", products: [2, 3, 4, 5] },
+  { flow: "Imóveis", products: [1] },
+  { flow: "Empréstimos", products: [6, 7] },
+  { flow: "Home Equity", products: [6] },
+  { flow: "Car Equity", products: [7] },
+  { flow: "Seguros", products: [9, 10] },
+];
+
+/** Nomes da lista de ofertas que aqui não têm box próprio: abrem em Veículos. */
+const OFFER_ONLY_FLOWS: { flow: string; products: number[] }[] = [
+  { flow: "Carros", products: [2] },
+  { flow: "Caminhões", products: [5] },
+];
+
+/** Produtos do `flow` da URL. Sem `flow` ou com nome desconhecido: nenhum (a tela abre no primeiro que o cliente tem). */
+export function productsOfFlow(flow: unknown): number[] {
+  return [...SIMULATION_FLOWS, ...OFFER_ONLY_FLOWS].find((item) => item.flow === flow)?.products ?? [];
+}
+
+/** `flow` que abre a tela no produto. Empréstimo vai pelo nome do produto, para abrir na aba dele. */
+export function flowOfProduct(productId: number): string | undefined {
+  return SIMULATION_FLOWS.filter((item) => item.products.includes(productId)).sort((a, b) => a.products.length - b.products.length)[0]?.flow;
 }
 
 /** Grupo do produto; produto sem grupo cai em financiamento (lote). */

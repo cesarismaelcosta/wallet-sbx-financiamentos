@@ -18,11 +18,14 @@
  * a tela, a função confere os lotes na Superbid antes de responder; ao trocar de página, aba ou seção, não.
  * Computador: Anterior e Próxima. Celular: carrega mais ao rolar, como a lista de ofertas. Regras em
  * `simulations/simulation-rules.ts`.
- * `?produto=<id>` abre no produto (botão "Minhas simulações" da home); nos empréstimos, na aba dele.
+ * `?flow=<nome>` abre no produto, como na lista de ofertas (`SIMULATION_FLOWS`: Cartão, Veículos, Imóveis, Empréstimos, Home
+ * Equity, Car Equity e Seguros); Home Equity e Car Equity, na aba deles. Sem `flow`, com nome desconhecido ou sem simulação no
+ * produto: abre no primeiro que o cliente tem. Sem login, o layout pede o login e volta para cá com o mesmo `flow`.
  * Empréstimos (home e car equity): cards verticais, até três por linha no computador, todos da
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 28/12/2026: a tela abre pelo `?flow=` (nome do produto), no lugar do `?produto=<id>`.
  * - 28/12/2026: selo de parceria pela aba aberta: no alto quando é o mesmo em todas as simulações dela; senão, em cada card.
  * - 28/12/2026: selo de parceria sempre em cada card; sai do alto da tela.
  * - 28/12/2026: selo de parceria no alto só quando a seção (nos empréstimos, a aba) tem um só; com selos diferentes, cada card
@@ -69,6 +72,7 @@ import {
   firstTabWithItems,
   groupOf,
   offerValueChanged,
+  productsOfFlow,
   requestGroupsOf,
   tabsOf,
   totalOf,
@@ -111,7 +115,7 @@ const SECTIONS: { key: number; name: string; products: number[]; image: string }
   { key: 9, name: "Seguros", products: [9, 10], image: "seguros" },
 ];
 
-/** Seção que contém um produto (para abrir pela URL `?produto=<id>`). */
+/** Seção que contém um produto (para abrir pela URL `?flow=<nome>`). */
 const sectionOfProduct = (productId: number) => SECTIONS.find((sec) => sec.products.includes(productId)) ?? null;
 
 /** Monta o lote da simulação no formato do card de ofertas, para abrir o mesmo painel lateral (`OfferPreviewSheet`). */
@@ -200,7 +204,7 @@ const appendNew = <T extends { id: string }>(current: T[], next: T[]): T[] => {
 function SimulationsPage() {
   const { sessionToken, userProfile, logout } = useFinancialAuth();
   const navigate = useNavigate();
-  const search = Route.useSearch() as { visit_id?: string; visit_update_id?: string; produto?: string };
+  const search = Route.useSearch() as { visit_id?: string; visit_update_id?: string; flow?: string };
   const { setTheme, resolvedTheme } = useTheme();
   const nightMode = resolvedTheme === "dark";
 
@@ -208,8 +212,8 @@ function SimulationsPage() {
   const isMobileRef = useRef(isMobile);
   isMobileRef.current = isMobile;
 
-  // Produto da URL (`?produto=<id>`): só vale ao abrir a tela
-  const [urlProduct] = useState(() => Number(search.produto));
+  // Produto da URL (`?flow=<nome>`; nulo sem ele): só vale ao abrir a tela
+  const [urlProduct] = useState<number | null>(() => productsOfFlow(search.flow)[0] ?? null);
   // Última página recebida: quantidades, total e selo. Os cards ficam em `items`
   const [data, setData] = useState<SimulationsPage | null>(null);
   const [items, setItems] = useState<LoadedItems>({ simulations: [], redirects: [] });
@@ -229,7 +233,7 @@ function SimulationsPage() {
   useEffect(() => {
     const controller = new AbortController();
     const opening = !openedRef.current;
-    const wanted = opening ? sectionOfProduct(urlProduct) : SECTIONS.find((sec) => sec.key === request.sectionKey);
+    const wanted = opening ? (urlProduct === null ? null : sectionOfProduct(urlProduct)) : SECTIONS.find((sec) => sec.key === request.sectionKey);
     const others = opening ? SECTIONS.filter((sec) => sec !== wanted) : [];
     // Empréstimo pedido por aba: só o produto dela. Ao abrir ou trocar de seção, a função escolhe o primeiro com simulação
     const groups = request.product !== null ? [[request.product]] : [...(wanted ? [wanted] : []), ...others].flatMap((sec) => requestGroupsOf(sec.products, urlProduct));
@@ -288,7 +292,7 @@ function SimulationsPage() {
   const showSkeleton = !data || (loading && !appending);
   // Produto da lista (ao abrir, o da URL). Empréstimo tem card vertical: até três por linha, todos da mesma altura
   // (auto-rows-fr); no celular, um por linha, cada um com a sua. Os demais produtos, um por linha
-  const listProduct = currentProduct ?? selectedSection?.products[0] ?? urlProduct;
+  const listProduct = currentProduct ?? selectedSection?.products[0] ?? urlProduct ?? SECTIONS[0].products[0];
   const listGrid = `grid grid-cols-1 gap-4 ${groupOf(listProduct) === "credit" ? "md:auto-rows-fr md:grid-cols-2 xl:grid-cols-3" : ""}`;
 
   /** Abre uma aba da seção atual, na primeira página. */

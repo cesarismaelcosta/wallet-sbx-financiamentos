@@ -7,6 +7,7 @@
  * sem simulações. O serviço e os cards são simulados, sem rede; a conta das abas é da RPC e não é testada aqui.
  *
  * Histórico:
+ * - 28/12/2026: a tela abre pelo `?flow=`: cada nome, sem parâmetro, nome desconhecido e produto sem simulação.
  * - 28/12/2026: selo de parceria pela aba: no alto ou em cada card, inclusive ao trocar de aba.
  * - 28/12/2026: selo de parceria sempre em cada card, nunca no alto.
  * - 28/12/2026: selo de parceria no alto (um só) ou em cada card (selos diferentes).
@@ -120,8 +121,8 @@ describe("Minhas simulações: abrir", () => {
     expect(box.textContent).toContain("Página 1 de 3");
   });
 
-  it("com ?produto= na URL, a seção dele vai na frente", async () => {
-    state.search = { produto: "7" };
+  it("com ?flow=Car Equity, abre em Empréstimos na aba dele", async () => {
+    state.search = { flow: "Car Equity" };
     await open();
     expect(lastQuery().sections.slice(0, 2)).toEqual([[7], [6]]);
     expect(lastQuery().sections).toHaveLength(6);
@@ -129,6 +130,30 @@ describe("Minhas simulações: abrir", () => {
     expect(cards()[0]).toBe("car-active-1");
     await click("Próxima");
     expect(lastQuery()).toEqual({ sections: [[7]], tab: "active", page: 2, refresh: false });
+  });
+
+  it.each([
+    ["Cartão", [8]], ["Veículos", [2, 3, 4, 5]], ["Carros", [2, 3, 4, 5]], ["Caminhões", [2, 3, 4, 5]], ["Imóveis", [1]],
+    ["Empréstimos", [6]], ["Home Equity", [6]], ["Car Equity", [7]], ["Seguros", [9, 10]],
+  ])("?flow=%s pede o produto dele na frente", async (flow, first) => {
+    state.search = { flow };
+    await open();
+    expect(lastQuery().sections[0]).toEqual(first);
+    expect(lastQuery().sections).toHaveLength(6);
+  });
+
+  it.each([[undefined], ["Barcos"], ["constructor"], ["8"]])("flow %s: abre no primeiro produto que o cliente tem", async (flow) => {
+    state.search = flow ? { flow } : {};
+    await open();
+    expect(lastQuery().sections).toEqual([[8], [2, 3, 4, 5], [1], [6], [7], [9, 10]]);
+    expect(cards()[0]).toBe("published-1");
+  });
+
+  it("produto pedido sem simulação: abre no primeiro que o cliente tem", async () => {
+    state.search = { flow: "Imóveis" };
+    await open();
+    expect(cards()[0]).toBe("published-1");
+    expect(box.querySelector('[aria-pressed="true"]')?.textContent).toContain("Cartão");
   });
 
   it("cliente sem simulações", async () => {
@@ -156,7 +181,7 @@ describe("Minhas simulações: selo de parceria", () => {
   const onTop = () => box.querySelector("strong")?.textContent ?? null;
 
   it("o mesmo selo na aba: fica uma vez no alto e nenhum card repete", async () => {
-    state.search = { produto: "6" };
+    state.search = { flow: "Home Equity" };
     answerWith({ active: [FLOW, FLOW] });
     await open();
     expect(onTop()).toBe("FlowCredi");
@@ -164,7 +189,7 @@ describe("Minhas simulações: selo de parceria", () => {
   });
 
   it("selos diferentes na aba, ou alguma sem selo: nada no alto e cada card mostra o seu", async () => {
-    state.search = { produto: "6" };
+    state.search = { flow: "Home Equity" };
     answerWith({ active: [CREDITAS, null] });
     await open();
     expect(onTop()).toBeNull();

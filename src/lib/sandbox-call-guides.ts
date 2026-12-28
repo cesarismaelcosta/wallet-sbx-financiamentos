@@ -11,11 +11,13 @@
  * 4. Como testar: cenários felizes e de erro, com o código de Console pronto (mesmo formato do
  *    manual de homologação), usando o endereço do ambiente aberto.
  *
- * Também guarda os banners da Wallet SBX nos sites da SBX (`SBX_BANNERS`) e as UTMs padrão.
+ * Também guarda os banners da Wallet SBX nos sites da SBX (`SBX_BANNERS`), os destinos de Minhas simulações
+ * (`SIMULATION_CALLS`, montados de `SIMULATION_FLOWS`) e as UTMs padrão.
  * O token nunca aparece: sempre texto de exemplo (`TOKEN_PLACEHOLDER`).
  * A Ajuda (aba "Como a Superbid chama a Wallet") usa os mesmos campos, endereços e códigos daqui.
  *
  * Histórico:
+ * - 28/12/2026: destinos de Minhas simulações (`SIMULATION_CALLS`) e o guia deles (`buildSimulationsGuide`).
  * - 25/12/2026: endereço de produção igual em DEV e homologação: https://servicosfinanceiros.sbxos.com (v122).
  *
  * @author César Ismael Pereira da Costa
@@ -23,6 +25,7 @@
  */
 
 import { HOME_ROUTE } from "@/config/routes";
+import { SIMULATION_FLOWS } from "@/features/financial-hub/simulations/simulation-rules";
 
 // ============================================================================
 // ENDEREÇOS, UTMs E TEXTOS DE EXEMPLO
@@ -61,7 +64,8 @@ export const CALL_FIELD_HELP: Record<string, string> = {
     "Origem do acesso: quem mandou a pessoa (ex.: superbid, sandbox). Na ponte /gate, sem UTMs, vira o domínio de quem chamou.",
   utm_medium: "Meio do acesso (ex.: banner, botao_oferta, referral). Na ponte /gate, sem UTMs, vira gate.",
   utm_campaign: "Campanha ou botão específico (ex.: wallet_veiculos). É o que separa cada banner ou botão no relatório de visitas.",
-  flow: "Lista de ofertas a abrir (Veículos, Carros, Caminhões, Imóveis, Cartão).",
+  flow:
+    "Lista de ofertas a abrir (Veículos, Carros, Caminhões, Imóveis, Cartão). Em Minhas simulações, o produto a abrir (Cartão, Veículos, Imóveis, Empréstimos, Home Equity, Car Equity, Seguros).",
   "x-session-token":
     "Header com o token de sessão da Wallet (emitido no login). Em produção, no mesmo domínio, vai num cookie HttpOnly em vez do header.",
   Authorization: "Chave pública do projeto Supabase. Não é sessão: o servidor a ignora para identificar a pessoa.",
@@ -206,6 +210,29 @@ export const SBX_BANNERS: SbxBanner[] = [
   },
 ];
 
+/** O que um link ou POST de página precisa: destino no app, sem UTMs, e a campanha. */
+export type PageCall = Pick<SbxBanner, "key" | "path" | "campaign">;
+
+/** Um destino de Minhas simulações: sem parâmetro ou um produto (`?flow=`). */
+export interface SimulationCall extends PageCall {
+  label: string;
+  /** Onde a tela abre. */
+  opens: string;
+}
+
+/** Destinos de Minhas simulações: a chamada sem parâmetro e uma por nome de `SIMULATION_FLOWS`. A campanha é uma só. */
+export const SIMULATION_CALLS: SimulationCall[] = ["", ...SIMULATION_FLOWS.map((item) => item.flow)].map((flow) => ({
+  key: `simulacoes_${flow}`,
+  path: flow ? `${HOME_ROUTE}/simulacoes?flow=${flow}` : `${HOME_ROUTE}/simulacoes`,
+  campaign: "wallet_minhas_simulacoes",
+  label: flow || "Sem parâmetro",
+  opens: !flow
+    ? "Abre no primeiro produto em que a pessoa tem simulação."
+    : flow === "Home Equity" || flow === "Car Equity"
+      ? `Abre em Empréstimos, na aba ${flow}.`
+      : `Abre em ${flow}.`,
+}));
+
 /** Caminho com as UTMs (sem domínio). */
 function withUtm(path: string, utm: Record<string, string>): string {
   const [base, query = ""] = path.split("?");
@@ -215,7 +242,7 @@ function withUtm(path: string, utm: Record<string, string>): string {
 }
 
 /** Destino do banner com as UTMs (caminho relativo, sem domínio). */
-export function buildBannerPath(banner: SbxBanner): string {
+export function buildBannerPath(banner: PageCall): string {
   return withUtm(banner.path, {
     utm_source: BANNER_UTM_SOURCE,
     utm_medium: BANNER_UTM_MEDIUM,
@@ -741,6 +768,97 @@ export function buildBannerGuide(banner: SbxBanner, ctx: GuideContext): CallGuid
             },
           ]
         : []),
+    ],
+  };
+}
+
+/**
+ * Guia de Minhas simulações (sem parâmetro ou de um produto). A página exige login: com o token da Superbid, abre logada; sem
+ * ele, ou pelo link, a Wallet pede o login e depois volta para a mesma página.
+ */
+export function buildSimulationsGuide(call: SimulationCall, ctx: GuideContext): CallGuide {
+  const linkPath = buildBannerPath(call);
+  const utm = { utm_source: BANNER_UTM_SOURCE, utm_medium: BANNER_UTM_MEDIUM, utm_campaign: call.campaign };
+  const sandboxFields = {
+    auth_token: TOKEN_PLACEHOLDER,
+    environment: ctx.environment,
+    target_url: call.path,
+    return_uri: ctx.returnUri,
+    ...utm,
+  };
+  // Mesma chamada sem o token (pessoa sem login na Superbid)
+  const { auth_token: _token, ...noTokenFields } = sandboxFields;
+  const superbidFields = {
+    environment: "production",
+    auth_token: TOKEN_PLACEHOLDER,
+    target_url: call.path,
+    return_uri: "<location.href>",
+    ...utm,
+  };
+  return {
+    title: `Minhas simulações: ${call.label}`,
+    how: [
+      `${call.opens} Sem simulação no produto pedido, ou com um flow desconhecido, abre no primeiro produto em que a pessoa tem.`,
+      "Com o token da Superbid, a Wallet confere a pessoa, cria a sessão, grava a visita com as UTMs e abre as simulações já logada, sem pedir login.",
+      "Sem o token (pessoa sem login na Superbid) ou pelo link, a Wallet pede o login e, depois dele, abre a mesma página, no mesmo produto. A visita é gravada depois do login, com as mesmas UTMs.",
+      ...HOW_GATE.slice(0, 3),
+    ],
+    sandbox: [
+      {
+        title: "Abrir logado (ponte /gate, nova aba)",
+        text: "Posta na ponte /gate do app com o token da sessão do Sandbox.",
+        code: formCallCode(`${ctx.appOrigin}/gate`, sandboxFields, true),
+        fields: sandboxFields,
+      },
+      {
+        title: "Ponte /gate sem token (nova aba)",
+        text: "Posta na ponte /gate do app sem o token, como o site faria com a pessoa sem login na Superbid.",
+        code: formCallCode(`${ctx.appOrigin}/gate`, noTokenFields, true),
+        fields: noTokenFields,
+      },
+      {
+        title: "Abrir pelo link",
+        text: "Abre o link numa aba nova, sem sessão: a Wallet pede o login.",
+        code: linkCode(`${ctx.appOrigin}${linkPath}`, "Minhas simulações", true),
+        fields: urlFields(linkPath),
+      },
+    ],
+    superbid: [
+      {
+        title: "Recomendada: formulário para a ponte /gate (com ou sem login)",
+        text: `${call.opens} Logada na Superbid, a pessoa vai com o token da sessão e entra direto. Sem login na Superbid, o site manda sem token, a Wallet pede o login e depois abre as simulações.`,
+        code: superbidGateClickCode(superbidFields, {
+          auth_token: "<access_token da sessão da Superbid, ou vazio sem login>",
+          return_uri: "location.href",
+        }),
+        fields: superbidFields,
+      },
+      {
+        title: "Alternativa sem formulário: link",
+        text: "Link comum, com as UTMs. Pede sempre o login da Wallet, mesmo com a pessoa logada na Superbid.",
+        code: linkCode(`${PRODUCTION_ORIGIN}${linkPath}`, "Minhas simulações"),
+        fields: urlFields(linkPath),
+      },
+    ],
+    tests: [
+      sandboxTest('"Abrir logado"', `Abre uma aba nova já logada, sem pedir login. ${call.opens} A visita aparece no backoffice com a pessoa e a campanha ${call.campaign}.`),
+      {
+        title: "Teste B: ponte /gate sem token (sem login na Superbid)",
+        kind: "feliz",
+        steps: [
+          'Clique em "Ponte /gate sem token".',
+          "Ou, nesta página do Sandbox, aperte F12, abra a aba Console, cole o código abaixo e aperte Enter.",
+          "Entre com a sua conta Superbid.",
+        ],
+        expected: `Abre o login da Wallet e, depois de entrar, as simulações. ${call.opens}`,
+        code: gatePostConsoleCode(ctx.appOrigin, noTokenFields),
+      },
+      {
+        title: "Teste C: link",
+        kind: "feliz",
+        steps: ['Clique em "Abrir pelo link".', "Entre com a sua conta Superbid."],
+        expected: `Abre o login da Wallet e, depois de entrar, as simulações. ${call.opens}`,
+      },
     ],
   };
 }

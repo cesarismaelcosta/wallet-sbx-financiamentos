@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 28/12/2026: o botão Simulações abre pelo nome do produto (`?flow=`) e grava a visita, como os botões das ofertas.
  * - 27/12/2026: o botão Simulações trava com os outros enquanto um deles carrega.
  * - 27/12/2026: os botões mantêm o tamanho enquanto mostram "Aguarde..." (`BusyContent`).
  * - 27/12/2026: o botão "Minhas simulações" recebe só as quantidades (`fetchSimulationCounts`); comentário nos tipos e nas
@@ -82,7 +83,7 @@
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  * - 26/12/2026: botão "Minhas simulações" em cada seção de produto, só com login e só com simulação vigente:
  *   quantidade no box azul, lida da `sbx-simulation-query` em modo `light` (só o banco, sem consultar a Superbid);
- *   leva a /produtos/simulacoes?produto=<id> com a visita da URL. Regras em `simulations/simulation-rules.ts`.
+ *   leva a /produtos/simulacoes?flow=<nome> com a visita gravada no clique. Regras em `simulations/simulation-rules.ts`.
  */
 
 import React, { useState, useEffect, useContext, useRef } from "react";
@@ -103,10 +104,10 @@ import { PanelHeader, HeaderLink } from "@/features/financial-hub/components/lay
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { USE_COOKIE } from "@/services/session";
 import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
-import { appPath, SUPERBID_SIGNIN_URL } from "@/config/routes";
+import { appPath, HOME_ROUTE, SUPERBID_SIGNIN_URL } from "@/config/routes";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { fetchSimulationCounts } from "@/services/simulation";
-import { currentCountsByProduct } from "@/features/financial-hub/simulations/simulation-rules";
+import { currentCountsByProduct, flowOfProduct } from "@/features/financial-hub/simulations/simulation-rules";
 import { UserDataContext } from "@/routes/produtos.lazy";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
@@ -668,15 +669,51 @@ export function ProdutosHome() {
     const total = productIds.reduce((sum, id) => sum + (simulationCounts[id] ?? 0), 0);
     if (total === 0) return null;
     const firstProduct = productIds.find((id) => (simulationCounts[id] ?? 0) > 0) ?? productIds[0];
-    /** Abre a tela de simulações no produto, com a visita da URL atual. */
-    const openSimulations = () => {
-      const current = new URLSearchParams(window.location.search);
-      const searchParams: Record<string, string> = { produto: String(firstProduct) };
-      for (const key of ["visit_id", "visit_update_id"]) {
-        const value = current.get(key);
-        if (value) searchParams[key] = value;
+    const flow = flowOfProduct(firstProduct) ?? "";
+    const simulationsKey = `simulacoes_${flow}`;
+    const isCurrentLoading = loading && activeKey === simulationsKey;
+    /**
+     * Abre a tela de simulações no produto (`?flow=`), gravando a visita antes, como os botões das ofertas. Sessão vencida:
+     * vai ao login, que volta para o mesmo produto. Outra falha ao gravar a visita não impede de abrir a tela.
+     */
+    const openSimulations = async () => {
+      setLoading(true);
+      setActiveKey(simulationsKey);
+      setErrorKey(null);
+      const target = `${HOME_ROUTE}/simulacoes?flow=${encodeURIComponent(flow)}`;
+      try {
+        const currentHref = window.location.href;
+        const urlParams = new URLSearchParams(window.location.search);
+        const existingVisitId = urlParams.get("visit_id");
+        const existingVisitUpdateId = urlParams.get("visit_update_id");
+        const visitResponse = await callOrchestrator(
+          {
+            action: "VISIT",
+            target_url: target,
+            origin_url: currentHref,
+            ...(existingVisitId && { visit_id: existingVisitId }),
+            ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),
+            interaction_context: { origin_url: currentHref, utm_source: "produtos_direct", utm_medium: "referral", utm_campaign: "flow_simulacoes" },
+          },
+          "POST",
+        );
+        if (!visitResponse?.url) throw new Error("URL de visita ausente na resposta do orquestrador.");
+        if (visitResponse.state) setFastPathState(visitResponse.state);
+        const visitUrl = new URL(visitResponse.url, window.location.origin);
+        visitUrl.searchParams.set("flow", flow);
+        performNavigation(visitUrl.toString());
+      } catch (caught: unknown) {
+        const error = caught as CaughtError;
+        if (error && (error.code === "SESSION_EXPIRED" || error.code === "UNAUTHORIZED") && error.fallback_url) {
+          window.location.href = appPath(error.fallback_url);
+          return;
+        }
+        console.error("[Home] Falha ao gravar a visita de Minhas simulações:", error?.code || "sem código");
+        performNavigation(target);
+      } finally {
+        setLoading(false);
+        setActiveKey(null);
       }
-      navigate({ to: "/produtos/simulacoes" as never, search: searchParams as never });
     };
     return (
       <button
@@ -686,8 +723,19 @@ export function ProdutosHome() {
         onClick={openSimulations}
         className={`${baseButtonClasses} group border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white ${isLocked ? "opacity-50 cursor-not-allowed" : ""}`}
       >
-        <span className="font-jakarta tracking-tight text-center whitespace-nowrap">Simulações</span>
-        <span className="min-w-6 rounded-full bg-neutral-200 px-2 py-0.5 text-center text-[11px] font-bold text-neutral-600 tabular-nums transition-colors group-hover:text-white group-hover:[background-image:var(--gradient-accent)] dark:bg-neutral-700 dark:text-neutral-300">{total.toLocaleString("pt-BR")}</span>
+        <BusyContent
+          busy={
+            isCurrentLoading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.25} />
+                <span className="font-jakarta tracking-tight text-center whitespace-nowrap">Aguarde...</span>
+              </>
+            ) : null
+          }
+        >
+          <span className="font-jakarta tracking-tight text-center whitespace-nowrap">Simulações</span>
+          <span className="min-w-6 rounded-full bg-neutral-200 px-2 py-0.5 text-center text-[11px] font-bold text-neutral-600 tabular-nums transition-colors group-hover:text-white group-hover:[background-image:var(--gradient-accent)] dark:bg-neutral-700 dark:text-neutral-300">{total.toLocaleString("pt-BR")}</span>
+        </BusyContent>
       </button>
     );
   };

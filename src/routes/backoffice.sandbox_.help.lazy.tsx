@@ -66,7 +66,8 @@
  *   histórico dela, e não da rota de hoje; selo de parceria no alto ou no card. Pergunta ao salvar a rota: mudar também o
  *   WhatsApp e a validade das simulações não expiradas (as duas abas e a linha Rotas em Testes automáticos). Selo de
  *   parceria no alto quando é o mesmo na aba aberta, ou em cada card, e skeleton da foto (aba Simulações do cliente).
- *   Aba Testes automáticos: linha Login do Sandbox.
+ *   Aba Testes automáticos: linhas Login do Sandbox e Chamada da Superbid. Minhas simulações pelo `?flow=`: exemplos na aba
+ *   Como a Superbid chama a Wallet, bloco do Sandbox, telas que abrem a página e volta depois do login.
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -118,6 +119,7 @@ import {
   PRODUCTION_ORIGIN,
   superbidGateClickCode,
   TOKEN_PLACEHOLDER,
+  SIMULATION_CALLS,
 } from "@/lib/sandbox-call-guides";
 
 export const Route = createLazyFileRoute("/backoffice/sandbox_/help")({
@@ -726,6 +728,15 @@ function productDestination(id: string, label: string): GateDestination {
   };
 }
 
+/** Minhas simulações, sem parâmetro ou num produto (`/produtos/simulacoes?flow=`). */
+const SIMULATION_DESTINATIONS: GateDestination[] = SIMULATION_CALLS.map((call, index) => ({
+  q: index === 0 ? "Minhas simulações" : `Minhas simulações: ${call.label}`,
+  a: <>{call.opens}{index > 0 && " Sem simulação nesse produto, abre no primeiro em que a pessoa tem."}</>,
+  fields: gateFields({ target_url: call.path }, call.campaign),
+  withLogin: "abre as simulações já logada.",
+  withoutLogin: "abre o login da Wallet e, depois de entrar, as simulações, no mesmo produto.",
+}));
+
 /** Todos os destinos possíveis da chamada, na ordem da Ajuda. */
 const GATE_DESTINATIONS: GateDestination[] = [
   {
@@ -740,6 +751,7 @@ const GATE_DESTINATIONS: GateDestination[] = [
   listDestination("Caminhões", "wallet_caminhoes", <>Só os lotes de caminhões que aceitam financiamento.</>),
   listDestination("Cartão", "wallet_cartao", <>Só os lotes que aceitam parcelamento no cartão.</>),
   listDestination("Imóveis", "wallet_imoveis", <>Só os lotes de imóveis que aceitam financiamento.</>),
+  ...SIMULATION_DESTINATIONS,
   {
     q: "Home",
     a: <>Todos os produtos da Wallet. É o destino do banner principal.</>,
@@ -824,10 +836,11 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Segurança", "Assinaturas entre funções e dos crons, IP do cliente assinado, domínios aceitos, navegação sempre dentro do site (appPath), barras fixas das telas do cliente paradas quando uma lista abre, uma entrada por função no config.toml, payload do navegador só com chaves permitidas", <><Code>seguranca-assinaturas</Code> <Code>navegacao-e-formatos</Code> <Code>parceiros-dados</Code> <Code>gate-origin</Code></>],
   ["Jornada", "Dono do lote, simulação x visita x cliente, rota mais específica vale (evento > vendedor > produto > subcategoria > categoria), evento privado", <Code>jornada-regras</Code>],
   ["Erros e indisponibilidade", "Tela padrão de erro (texto, código entre parênteses, contagem que para com a aba escondida); limite de uso com a mesma resposta da indisponibilidade; rede, limite e servidor fora voltam para a mesma página e só sessão vencida leva ao login; texto do banco, do parceiro ou do navegador nunca chega ao cliente; passo que não existe na jornada; termo sem o nome do parceiro", <><Code>erro-padrao-e-limite</Code> <Code>erro-nas-jornadas</Code> <Code>erro-no-servidor</Code></>],
-  ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"; o botão Simulações trava junto com os de produto", <Code>botao-aguarde</Code>],
+  ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"; o botão Simulações trava junto com os de produto, grava a visita e abre pelo nome do produto; falha ao gravar não impede de abrir", <><Code>botao-aguarde</Code> <Code>abrir-minhas-simulacoes</Code></>],
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita; login certo no \"Voltar\" do navegador e mantido em falha de rede", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code> <Code>voltar-do-navegador</Code></>],
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
+  ["Chamada da Superbid", "Com o token: confere a pessoa na Superbid, cria a sessão, grava a visita com o dono, as UTMs e o produto pedido, e abre logada, sem login; sem o token: login e volta para o mesmo produto; site de fora é recusado", <><Code>superbid-abre-simulacoes</Code> <Code>login-volta-para-a-pagina</Code></>],
   ["Login do Sandbox", "Um seletor só para Stage e Produção; com o token vencido, volta ao login no mesmo ambiente, sem o token", <Code>sandbox-login</Code>],
   ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção), rótulos e meses dos gráficos, nome das logos dos bancos; relatório Funil: passos e retornos de cada grupo, percentual sobre as consultas, colunas da tabela e do Excel, mensagem de erro", <><Code>backoffice-acesso-e-relatorios</Code> <Code>relatorio-funil</Code></>],
   ["Simulações do cliente", "Tela em páginas (abrir, trocar de seção, aba e página, carregar mais no celular sem repetir, falha com nova tentativa), quantidades por seção, aba e vigentes, parâmetros inválidos sem chegar ao banco, lotes conferidos só ao abrir; validade, vigência das tarifas do cartão, aviso de valor alterado; cards de empréstimo e de imóveis (valores, opções, resposta dos bancos, Ver detalhes carregando); carrossel de opções (caixas iguais, setas, centro) e a mesma ordem no painel Ver detalhes; opção marcada pelo cliente e recusa de dado inválido; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, telas do cliente sem acesso direto ao banco; valor atual do lote no card; valores e WhatsApp da encerrada ainda na validade; regra lida do histórico da simulação e não da rota de hoje, contato de WhatsApp gravado, selo de parceria no alto (o mesmo na aba) ou em cada card; skeleton da foto até ela carregar, com as vizinhas depois; botões lado a lado em imóveis; situação do lote (offer_available), consulta em grupo de 60, falha ou demora da Superbid sem gravar, data de fim no horário de São Paulo e log de lotes não devolvidos", <><Code>minhas-simulacoes-paginas</Code> <Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code> <Code>card-emprestimo</Code> <Code>card-imoveis</Code> <Code>card-valor-atual</Code> <Code>carrossel-de-opcoes</Code> <Code>condicao-marcada</Code> <Code>regra-do-historico</Code> <Code>carrossel-de-fotos</Code></>],
@@ -944,6 +957,7 @@ function SandboxHelpPage() {
                     bullets: [
                       <>Valores de <Code>product_id</Code> sem oferta: 6 (Home Equity), 7 (Car Equity) e 9 (Seguro Auto). Financiamento e cartão dependem de um lote: use <Code>offer_id</Code>.</>,
                       <>Valores de <Code>flow</Code>, dentro do <Code>target_url</Code>: Veículos, Carros, Caminhões, Cartão e Imóveis. Qualquer outro valor abre a lista de Carros.</>,
+                      <>Em Minhas simulações, os valores de <Code>flow</Code> são: {SIMULATION_CALLS.slice(1).map((call) => call.label).join(", ")}. Sem <Code>flow</Code>, ou com outro valor, abre no primeiro produto em que a pessoa tem simulação.</>,
                     ],
                     extra: (
                       <HelpTable
@@ -993,6 +1007,7 @@ function SandboxHelpPage() {
                         rows={[
                           ["Token válido", "Tela de carregamento e o destino, já logada", "O destino pedido"],
                           ["Sem token, com página (target_url)", "A página, sem login", "O destino pedido"],
+                          ["Sem token, em Minhas simulações", "O login da Wallet", "Depois de entrar, as simulações, no mesmo produto"],
                           ["Sem token, com oferta ou produto", "O login da Wallet", "Depois de entrar, a simulação ou o formulário"],
                           ["Token vencido ou inválido", "O login da Wallet, sem aviso de sessão expirada", "Depois de entrar, o destino pedido"],
                           ["Oferta vendida, encerrada ou não encontrada", "Tela de erro", <>Volta para o <Code>return_uri</Code></>],
@@ -1603,6 +1618,16 @@ $$);`} />,
                     ],
                   },
                   {
+                    q: "Como testar Minhas simulações pelo Sandbox?",
+                    a: <>Depois dos banners, o bloco "Minhas simulações" tem a chamada sem parâmetro e uma por produto (lista <Code>SIMULATION_CALLS</Code>):</>,
+                    bullets: [
+                      <><b>Destino:</b> escolha "Sem parâmetro" ou o produto; a chamada, o link e os botões mudam juntos. UTMs iguais às dos banners, com <Code>utm_campaign=wallet_minhas_simulacoes</Code> para todos os produtos.</>,
+                      <><b>Abrir logado:</b> posta na ponte <Code>/gate</Code> com o token da sessão do Sandbox, como a Superbid. Abre já logado, com a visita gravada.</>,
+                      <><b>Ponte /gate sem token</b> e <b>Abrir pelo link:</b> como a pessoa sem login. A Wallet pede o login e depois abre a mesma página, no mesmo produto.</>,
+                      <><b>Ver código:</b> o mesmo painel de 4 abas, com o código para o site da Superbid.</>,
+                    ],
+                  },
+                  {
                     q: "O que acontece quando a sessão de teste vence?",
                     a: <>A rotina <Code>checkAndHandleSessionError</Code> trata a resposta:</>,
                     bullets: [
@@ -1802,6 +1827,7 @@ $$);`} />,
                     a: <>A pessoa volta para a mesma página, com a mesma visita, agora com ela como dona:</>,
                     bullets: [
                       <><b>"Entrar" do cabeçalho:</b> <Code>callPublicSignin</Code> pede à <Code>public-gateway</Code> o login com o destino assinado da página atual. Os ids da visita só entram se a assinatura conferir e a visita não tiver dono.</>,
+                      <><b>Página que exige login (Minhas simulações), aberta sem sessão</b> por link ou pela ponte <Code>/gate</Code> sem token: <Code>produtos.lazy.tsx</Code> pede o login com o destino assinado, com o <Code>flow</Code> e as UTMs. Depois de entrar, a pessoa cai no mesmo produto e a visita é gravada com as UTMs. Quem sai da conta nessa página vai para o login simples.</>,
                       <><b>"Simular" ou botão com cadeado:</b> o servidor responde sem sessão (<Code>UNAUTHORIZED</Code>) com o destino assinado; a página de volta leva a assinatura da visita (só no destino, não na barra do navegador).</>,
                       <><b>No login (<Code>sbx-auth</Code>):</b> confere o dono da visita do destino. Visita do próprio cliente: mantém. Visita sem dono e com a assinatura certa: o orquestrador grava o cliente como dono. Sem assinatura ou inexistente: abre uma visita nova. De outra pessoa: descarta e vai para a home. A assinatura sai do destino antes de seguir.</>,
                       <>Um dono por visita: índice único <Code>visit_entities_visit_id_key</Code>, e o orquestrador grava com <Code>ON CONFLICT (visit_id) DO NOTHING</Code>.</>,
@@ -3167,7 +3193,8 @@ $$);`} />,
                       <><b>WhatsApp:</b> "Continuar pelo WhatsApp" aparece em todos os produtos quando a rota tinha, ao simular, <Code>urlWhatsApp</Code> ou <Code>whatsapp_number</Code> no <Code>integration_details</Code> (Backoffice › Rotas › editar › "Regras &amp; Integração"). No lote encerrado, só enquanto a simulação não expirou. No card horizontal de imóveis, com os dois botões, ficam lado a lado: "Simular" e "WhatsApp".</>,
                       <><b>Valor do lote mudou:</b> embaixo do valor simulado, o card mostra &quot;Valor atual: R$ X (em DD/MM/AAAA HH:MM)&quot;, só quando o valor atual é diferente do simulado; sem a linha, o espaço fica reservado e o card tem a mesma altura. A data é a da consulta à Superbid. O clique abre o painel do lote, com &quot;O valor pode mudar até o fim do evento&quot;. Vale para imóveis, veículos e cartão; empréstimo e seguro não têm lote.</>,
                       <><b>Simular novamente:</b> CONSULT no orquestrador com o produto e o lote, como o Simular da lista de ofertas; o orquestrador decide a rota. Aparece no financiamento expirado, no cartão com tarifas novas, em todo card de empréstimo e no seguro.</>,
-                      <><b>Home:</b> cada seção de produto ganha o botão Minhas simulações (contorno, com a quantidade de vigentes numa pílula com degradê), só com login e só com simulação vigente. No menu do avatar também há o item Minhas simulações (sempre, com login).</>,
+                      <><b>Endereço:</b> <Code>/produtos/simulacoes?flow=&lt;nome&gt;</Code>, no padrão da lista de ofertas. Nomes: {SIMULATION_CALLS.slice(1).map((call) => call.label).join(", ")} (lista <Code>SIMULATION_FLOWS</Code> em <Code>simulation-rules.ts</Code>). Carros e Caminhões, da lista de ofertas, abrem em Veículos. Sem <Code>flow</Code>, com outro nome ou sem simulação no produto, abre no primeiro que o cliente tem.</>,
+                      <><b>Home:</b> cada seção de produto ganha o botão Minhas simulações (contorno, com a quantidade de vigentes numa pílula com degradê), só com login e só com simulação vigente. O botão abre no produto da seção. No menu do avatar também há o item Minhas simulações (sempre, com login), que abre no primeiro produto com simulação. Os dois gravam a visita antes de abrir: <Code>flow_simulacoes</Code> no botão e <Code>header_simulations_click</Code> no menu.</>,
                     ],
                   },
                   {

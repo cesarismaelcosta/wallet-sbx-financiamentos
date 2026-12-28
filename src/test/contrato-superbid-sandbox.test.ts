@@ -10,6 +10,7 @@
  * junto. Se alguém mudar um lado sem o outro, o teste quebra antes de a integração quebrar.
  *
  * Histórico:
+ * - 28/12/2026: roteiros de Minhas simulações (sem parâmetro e um por produto).
  * - 25/12/2026: o endereço dos códigos tem de ser o da produção, não só um domínio aceito (v122).
  * - 25/12/2026: criado (estratégia de testes, contrato da integração com a Superbid).
  */
@@ -26,6 +27,8 @@ type M = {
   SBX_BANNERS: { key: string; path: string; campaign: string }[];
   buildBannerPath: (b: { path: string; campaign: string }) => string;
   buildOfferGuide: (k: "form" | "newTab" | "ponte" | "ajax", c: Ctx, o: { flowKey: string; label: string; offerId: string; productId: string }) => Guide;
+  SIMULATION_CALLS: { key: string; path: string; campaign: string; label: string }[];
+  buildSimulationsGuide: (call: unknown, c: Ctx) => Guide;
   buildBannerGuide: (b: unknown, c: Ctx) => Guide;
   buildJourneyGuide: (k: "form" | "ajax" | "public" | "gateNoToken", c: Ctx, j: { title: string; button: string; campaign: string; productId?: string; targetUrl?: string }) => Guide;
   urlFields: (url: string) => Record<string, string>;
@@ -76,6 +79,7 @@ async function allGuides(): Promise<Guide[]> {
   for (const o of OFFER_PRODUCTS) for (const k of ["form", "newTab", "ponte", "ajax"] as const) guides.push(m.buildOfferGuide(k, ctx, o));
   for (const j of JOURNEYS) for (const k of ["form", "ajax", "public", "gateNoToken"] as const) guides.push(m.buildJourneyGuide(k, ctx, j));
   for (const b of m.SBX_BANNERS) guides.push(m.buildBannerGuide(b, ctx));
+  for (const c of m.SIMULATION_CALLS) guides.push(m.buildSimulationsGuide(c, ctx));
   return guides;
 }
 /** Códigos de um roteiro: os do Sandbox e os que a Superbid copia. */
@@ -145,6 +149,19 @@ describe("contrato: endereços e banners", () => {
       const path = buildBannerPath(b);
       expect(path.startsWith("/produtos"), b.key).toBe(true);
       expect(urlFields(path), b.key).toMatchObject({ utm_source: "superbid", utm_medium: "banner", utm_campaign: b.campaign });
+    }
+  });
+
+  it("Minhas simulações: a chamada sem parâmetro e uma por produto, com o flow que a tela entende", async () => {
+    const { SIMULATION_CALLS, buildBannerPath, buildSimulationsGuide, urlFields } = await load();
+    const { productsOfFlow } = await import("@/features/financial-hub/simulations/simulation-rules");
+    expect(SIMULATION_CALLS.map((c) => c.label)).toEqual(["Sem parâmetro", "Cartão", "Veículos", "Imóveis", "Empréstimos", "Home Equity", "Car Equity", "Seguros"]);
+    expect(SIMULATION_CALLS[0].path).toBe("/produtos/simulacoes");
+    for (const call of SIMULATION_CALLS) {
+      const { flow, ...utm } = urlFields(buildBannerPath(call));
+      expect(utm, call.label).toEqual({ utm_source: "superbid", utm_medium: "banner", utm_campaign: "wallet_minhas_simulacoes" });
+      if (call !== SIMULATION_CALLS[0]) expect(productsOfFlow(flow).length, call.label).toBeGreaterThan(0);
+      expect(buildSimulationsGuide(call, ctx).superbid[0].fields).toMatchObject({ target_url: call.path, auth_token: expect.any(String), environment: "production" });
     }
   });
 
