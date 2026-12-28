@@ -5,6 +5,9 @@
  * Mesma estrutura do Step6Confirm do Auto Equity: título, ilustração, frase com
  * o e-mail do cadastro e ações (Voltar ao início + WhatsApp, quando configurado).
  *
+ * Histórico:
+ * - 27/12/2026: mensagem do WhatsApp só com o nome do cliente e sem o CPF (`whatsapp-message.ts`) (v150).
+ *
  * @author César Ismael Pereira da Costa
  */
 
@@ -14,8 +17,10 @@ import { ButtonWhatsApp } from "@/features/financial-hub/components/layout/Butto
 import { ArrowLeft } from "lucide-react";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
+import { flowWhatsappMessage } from "@/features/financial-hub/components/shared/flowcredi/whatsapp-message";
 import type { FlowWizardData, FlowInputs } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 
+/** Último passo do Home Equity: aviso de solicitação enviada e contato pelo WhatsApp. */
 export function Step5Confirm() {
   const { state, update, goTo } = useWizard<FlowWizardData>();
   const { resolvedTheme } = useTheme();
@@ -25,6 +30,7 @@ export function Step5Confirm() {
   const propertyValue = Number(saved.property_value ?? 0);
   const balance = saved.property_paid ? 0 : Number(saved.outstanding_balance ?? 0);
 
+  /** Volta ao primeiro passo, sem reaproveitar a simulação enviada. */
   const handleRestart = () => {
     update({ data: { ...data, simulation_id: null } });
     goTo(1);
@@ -73,6 +79,7 @@ export function Step5Confirm() {
           <div className="w-full sm:w-auto flex-1 flex justify-end">
             <ButtonWhatsApp
               productName="Home Equity"
+              message={flowWhatsappMessage("home_equity", data)}
               variant="button"
               config={data.integration_details}
               data={data}

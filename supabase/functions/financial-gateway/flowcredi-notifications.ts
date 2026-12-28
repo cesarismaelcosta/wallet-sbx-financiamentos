@@ -7,20 +7,26 @@
  * Enviados a cada simulação com condições. Mostram os mesmos cards do site (um por banco: logo,
  * tabela e taxa, 1ª e última parcela). Imóveis traz o botão "Consultar oferta" (oferta da Superbid);
  * home equity não tem oferta. Logos via CID (anexos do bucket `logos`).
+ * Rota com WhatsApp: os três mostram "Continuar pelo WhatsApp" (`flowcredi-whatsapp.ts`).
  *
  * Histórico:
+ * - 27/12/2026: botão "Continuar pelo WhatsApp" quando a rota tem o contato, como no e-mail da Fandi (v150).
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros (sem o CET, continua a taxa).
  * - 27/12/2026: índice do pós-fixado (IPCA, TR…) vem da FlowCredi, também em imóveis; antes era "+ IPCA" pelo nome.
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
 
 import { Consultation, SimulationPayload, EmailTemplateResult } from "../_shared/types.ts";
-import { OFFER_BUTTON_CSS, renderOfferButton } from "./email-offer-button.ts";
+import { OFFER_BUTTON_CSS } from "./email-offer-button.ts";
 import type { FlowConsultation, FlowConditionDetails } from "./flowcredi-service.ts";
 import { isPosFixado, rateIndexSuffix } from "./flowcredi-rate.ts";
+import { commonValue, FLOW_BUTTONS_CSS, flowWhatsappMessage, renderFlowButtons } from "./flowcredi-whatsapp.ts";
 
+/** Valor em reais ("R$ 1.234,56"). */
 const BRL = (v: number) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+/** Percentual em português ("1,29%"). */
 const PCT = (v: number) => `${Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+/** Texto seguro dentro do HTML do e-mail. */
 const esc = (s: unknown) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -33,13 +39,15 @@ function storagePathOf(url?: string | null): string | null {
   return m ? decodeURIComponent(m[1]).replace(/_400_400\.png$/i, "_email_96.png") : null;
 }
 
+/** Produtos da FlowCredi com e-mail de simulação. */
+export type FlowEmailProduct = "mortgage" | "home_equity" | "auto_equity";
+
 /**
+ * Monta o e-mail da simulação (HTML e logos anexadas) de um dos três produtos.
  * @param consults condições exibidas (uma por banco, `is_selected`)
  * @param payload payload hidratado (entity, offer, event, page_configs)
  * @param values valores da simulação (imóvel, financiado, prazo)
  */
-export type FlowEmailProduct = "mortgage" | "home_equity" | "auto_equity";
-
 export function generateUserEmailNotificationHtml(
   product: FlowEmailProduct,
   consults: Consultation[],
@@ -70,8 +78,7 @@ export function generateUserEmailNotificationHtml(
   );
   // Entrada = a que a FlowCredi devolveu (imóvel − subsídio − financiado), quando é a mesma em
   // todas as condições do e-mail; se o subsídio muda por banco, o texto geral não mostra entrada.
-  const entradas = consults.map((c: FlowConsultation) => c.details?.valorEntrada);
-  const entrada = entradas.length > 0 && entradas.every((v) => typeof v === "number" && v === entradas[0]) ? (entradas[0] as number) : null;
+  const entrada = commonValue(consults, "valorEntrada");
 
   const attachments: EmailTemplateResult["attachments"] = [{ content_id: "logo-wallet", storage_path: "logos/wallet-sbx-header-email.png" }];
 
@@ -88,6 +95,7 @@ export function generateUserEmailNotificationHtml(
         : (a.d.tabela === "PRICE" ? 0 : 1) - (b.d.tabela === "PRICE" ? 0 : 1) || Number(isPos(a.d)) - Number(isPos(b.d)),
     );
 
+  /** Card de uma condição: logo do banco, taxa e parcelas. */
   const card = ({ c, d }: { c: Consultation; d: FlowConditionDetails }, i: number) => {
     const path = storagePathOf(d.logoUrl);
     let logo = "";
@@ -141,6 +149,8 @@ export function generateUserEmailNotificationHtml(
 
   const tabelas = [...new Set(items.map((x) => x.d.tabela))].join(" e ");
 
+  const htmlBotoes = renderFlowButtons(product, payload, flowWhatsappMessage(product, consults, payload, values.valorFinanciado), fontStack);
+
   const partner = payload.page_configs?.offer_panel?.partner;
   const htmlParceria = partner?.name
     ? `
@@ -151,6 +161,7 @@ export function generateUserEmailNotificationHtml(
       </td></tr></table>`
     : "";
 
+  /** Rodapé da página do produto, com os links configurados no backoffice. */
   const renderFooter = (): string => {
     const config = payload.page_configs?.footer;
     if (!config?.template_text) return "";
@@ -172,6 +183,7 @@ export function generateUserEmailNotificationHtml(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   ${OFFER_BUTTON_CSS}
+  ${FLOW_BUTTONS_CSS}
   @media only screen and (max-width:480px) { td.col { display:block !important; width:100% !important; padding:0 0 10px 0 !important; } }
 </style>
 </head>
@@ -213,7 +225,7 @@ export function generateUserEmailNotificationHtml(
 
         <table width="100%" border="0" cellspacing="0" cellpadding="0">${gridRows}</table>
 
-        ${isMortgage ? renderOfferButton(payload.offer, 24, fontStack) : ""}
+        ${htmlBotoes}
         ${htmlParceria}
 
         <p style="margin-top:24px; font-size:12px; color:${muted}; line-height:1.6; text-align:left;">

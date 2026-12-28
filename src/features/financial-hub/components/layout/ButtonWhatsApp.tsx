@@ -33,6 +33,7 @@
  * do Seguro Auto. O clique passa pelo useNavigation.
  *
  * Histórico:
+ * - 27/12/2026: `message` opcional: a tela pode mandar o texto pronto (jornadas da FlowCredi). Sem ele, nada muda (v150).
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -54,11 +55,14 @@ interface WhatsAppConfig {
   [key: string]: unknown;
 }
 
+/** O que a tela informa ao botão. */
 interface ButtonWhatsAppProps {
   variant?: "button" | "card";
   config: WhatsAppConfig | null | undefined;
   data?: HubData & { valorEntrada?: number };
   productName?: string;
+  /** Mensagem pronta. Sem ela, o botão monta o texto com o lote, o produto e o cliente de `data`. */
+  message?: string;
   consents?: Record<string, unknown>[];
   areConsentsValid?: boolean;
   onAction?: (url: string, consents: Record<string, unknown>[] | undefined) => void;
@@ -72,11 +76,13 @@ interface ButtonWhatsAppProps {
 // =========================================================================
 // [COMPONENTE PRINCIPAL: BUTTON WHATSAPP]
 // =========================================================================
+/** Botão (ou card) "Continuar pelo WhatsApp". Sem contato na rota, não aparece. */
 export function ButtonWhatsApp({
   variant = "button",
   config,
   data,
   productName,
+  message,
   consents,
   areConsentsValid,
   onAction,
@@ -92,6 +98,7 @@ export function ButtonWhatsApp({
     ? ` (${data.entity.name} | ${formatDocument(data.entity.document || "")})`
     : "";
 
+  /** Texto padrão: simulação do lote, produto informado ou pedido geral de informações. */
   const buildMsg = () => {
     // 1. Prioridade: Simulação ativa com oferta de leilão
     if (data?.offer?.offer_value) {
@@ -117,7 +124,7 @@ export function ButtonWhatsApp({
     return `Olá! Estou na Superbid e gostaria de mais informações.${docInfo}`;
   };
 
-  const msg = buildMsg();
+  const msg = message ?? buildMsg();
   const numericContact = contact.replace(new RegExp("[^0-9]", "g"), "");
   const url = contact.startsWith("http")
     ? `${contact}?text=${encodeURIComponent(msg)}`
@@ -125,6 +132,7 @@ export function ButtonWhatsApp({
 
   const isDisabled = disabled || areConsentsValid === false;
 
+  /** Abre o WhatsApp pela ação da tela, quando há, ou pelo useNavigation. */
   const handleClick = () => {
     if (isDisabled) return;
 

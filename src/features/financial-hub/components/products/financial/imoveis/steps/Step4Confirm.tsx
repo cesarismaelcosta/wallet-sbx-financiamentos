@@ -6,6 +6,9 @@
  * o e-mail do cadastro), com o lote e o link "Ver oferta original na Superbid"
  * como no Step2Confirm de Veículos. Ações: Voltar + WhatsApp (quando configurado).
  *
+ * Histórico:
+ * - 27/12/2026: mensagem do WhatsApp com a entrada e o valor financiado devolvidos pela FlowCredi e sem o CPF (`whatsapp-message.ts`) (v150).
+ *
  * @author César Ismael Pereira da Costa
  */
 
@@ -15,9 +18,11 @@ import { ButtonWhatsApp } from "@/features/financial-hub/components/layout/Butto
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
+import { flowWhatsappMessage } from "@/features/financial-hub/components/shared/flowcredi/whatsapp-message";
 import type { FlowWizardData } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
 
+/** Página da oferta no site da Superbid; sem o lote, "#". */
 const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   if (!offerData?.offer_id) return "#";
   const slug = (offerData.offer_description || "")
@@ -29,6 +34,7 @@ const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
   return `https://www.superbid.net/oferta/${slug}-${offerData.offer_id}`;
 };
 
+/** Último passo do Financiamento Imobiliário: aviso de solicitação enviada e contato pelo WhatsApp. */
 export function Step4Confirm() {
   const { state, update, goTo } = useWizard<FlowWizardData>();
   const { resolvedTheme } = useTheme();
@@ -103,6 +109,7 @@ export function Step4Confirm() {
           <div className="w-full sm:w-auto flex-1 flex justify-end">
             <ButtonWhatsApp
               productName="Financiamento Imobiliário"
+              message={flowWhatsappMessage("mortgage", data)}
               variant="button"
               config={data.integration_details}
               data={data}

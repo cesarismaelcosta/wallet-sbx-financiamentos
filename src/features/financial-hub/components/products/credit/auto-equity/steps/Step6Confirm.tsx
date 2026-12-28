@@ -5,6 +5,9 @@
  * Tela de conclusão (padrão das jornadas): título, ilustração, frase com
  * o e-mail do cadastro e ações (Voltar ao início + WhatsApp, quando configurado).
  *
+ * Histórico:
+ * - 27/12/2026: mensagem do WhatsApp só com o nome do cliente e sem o CPF (`whatsapp-message.ts`) (v150).
+ *
  * @author César Ismael Pereira da Costa
  */
 
@@ -13,14 +16,17 @@ import { Button } from "@/components/ui/button";
 import { ButtonWhatsApp } from "@/features/financial-hub/components/layout/ButtonWhatsApp";
 import { ArrowLeft } from "lucide-react";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
+import { flowWhatsappMessage } from "@/features/financial-hub/components/shared/flowcredi/whatsapp-message";
 import type { FlowWizardData } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 
+/** Último passo do Car Equity: aviso de solicitação enviada e contato pelo WhatsApp. */
 export function Step6Confirm() {
   const { state, update, goTo } = useWizard<FlowWizardData>();
   const { resolvedTheme } = useTheme();
   const nightMode = resolvedTheme === "dark";
   const data = state.data ?? {};
 
+  /** Volta ao primeiro passo, sem reaproveitar a simulação enviada. */
   const handleRestart = () => {
     update({ data: { ...data, simulation_id: null } });
     goTo(1);
@@ -55,6 +61,7 @@ export function Step6Confirm() {
           <div className="w-full sm:w-auto flex-1 flex justify-end">
             <ButtonWhatsApp
               productName="Car Equity"
+              message={flowWhatsappMessage("auto_equity", data)}
               variant="button"
               config={data.integration_details}
               data={data}
