@@ -60,6 +60,9 @@
 -- cobre também os eventos ignorados.
 -- 31/12/2026: a chave secreta (service_role) perde o acesso às 9 tabelas e às 23 funções do Screening que ainda a aceitavam: o motor usa
 -- só o db_edge_worker e a tela, só o login do funcionário.
+-- 31/12/2026: usuários do backoffice: backoffice_users, backoffice_user_details e backoffice_access_requests sem acesso direto, nem
+-- pela chave secreta; seis funções novas, só para o db_edge_worker (is_backoffice_admin, get_backoffice_access_state,
+-- create_backoffice_access_request, get_backoffice_access_requests, reject_backoffice_access_request e save_backoffice_user).
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -1161,6 +1164,265 @@ ALTER FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid
 
 
 COMMENT ON FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) IS 'Jornada: fecha um aviso pendente de simulation_events com o resultado (aplicado, falhou ou ignorado) e completa a visita, a simulação e o produto. Sem motivo novo, mantém o que o aviso tinha. Devolve false se ele já estava fechado. Só db_edge_worker (financial-gateway e financial-gateway-webhook).';
+
+
+create or replace function public.is_backoffice_admin(p_email text)
+ returns boolean
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  select exists (
+    select 1 from public.backoffice_users
+     where lower(email) = lower(btrim(coalesce(p_email, '')))
+       and is_active = true
+       and role = 'admin'
+  );
+$function$;
+
+
+ALTER FUNCTION "public"."is_backoffice_admin"("p_email" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."is_backoffice_admin"("p_email" "text") IS 'Segurança: o e-mail é de um admin ativo do backoffice. Base das RPCs de usuários e pedidos de acesso. Só true/false; só db_edge_worker.';
+
+
+
+create or replace function public.get_backoffice_access_state(p_email text)
+ returns jsonb
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  select jsonb_build_object(
+    'registered', exists (select 1 from public.backoffice_users where lower(email) = lower(btrim(p_email))),
+    'request', (
+      select jsonb_build_object('id', r.id, 'status', r.status, 'partners', r.partners, 'products', r.products, 'reason', r.reason,
+               'rejected_reason', r.rejected_reason, 'requested_at', r.requested_at, 'decided_at', r.decided_at)
+        from public.backoffice_access_requests r
+       where lower(r.email) = lower(btrim(p_email))
+       order by r.requested_at desc
+       limit 1
+    )
+  );
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_access_state"("p_email" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_access_state"("p_email" "text") IS 'Backoffice: Pedido de acesso — se o e-mail já tem cadastro no backoffice e o último pedido dele: { registered, request }. Só db_edge_worker.';
+
+
+
+create or replace function public.create_backoffice_access_request(p_email text, p_name text, p_products jsonb, p_reason text)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_reason text := btrim(coalesce(p_reason, ''));
+  v_state jsonb;
+begin
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 200 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_email');
+  end if;
+  if p_products is null or jsonb_typeof(p_products) <> 'array' or jsonb_array_length(p_products) = 0 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_scope');
+  end if;
+  if length(v_reason) not between 1 and 500 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_reason');
+  end if;
+  v_state := public.get_backoffice_access_state(v_email);
+  if (v_state->>'registered')::boolean then
+    return jsonb_build_object('ok', false, 'error', 'already_registered');
+  end if;
+
+  begin
+    insert into public.backoffice_access_requests (email, name, partners, products, reason)
+    values (v_email, nullif(left(btrim(coalesce(p_name, '')), 200), ''), '[]'::jsonb, p_products, v_reason);
+  exception
+    -- Um pedido pendente por e-mail (índice backoffice_access_requests_pending_key)
+    when unique_violation then
+      return jsonb_build_object('ok', false, 'error', 'request_pending');
+  end;
+
+  return jsonb_build_object(
+    'ok', true,
+    'request', public.get_backoffice_access_state(v_email)->'request',
+    'admin_emails', (select coalesce(jsonb_agg(u.email order by u.email), '[]'::jsonb)
+                       from public.backoffice_users u where u.role = 'admin' and u.is_active)
+  );
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."create_backoffice_access_request"("p_email" "text", "p_name" "text", "p_products" "jsonb", "p_reason" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."create_backoffice_access_request"("p_email" "text", "p_name" "text", "p_products" "jsonb", "p_reason" "text") IS 'Backoffice: Pedido de acesso — grava o pedido pendente de quem ainda não tem cadastro e devolve { ok, request, admin_emails } para o aviso aos admins. Erros: invalid_email, invalid_scope, invalid_reason, already_registered, request_pending. Só db_edge_worker.';
+
+
+
+create or replace function public.get_backoffice_access_requests(p_actor text)
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+begin
+  if not public.is_backoffice_admin(p_actor) then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  return jsonb_build_object('ok', true, 'requests', coalesce((
+    select jsonb_agg(jsonb_build_object('id', r.id, 'email', r.email, 'name', r.name, 'partners', r.partners, 'products', r.products,
+             'reason', r.reason, 'requested_at', r.requested_at) order by r.requested_at)
+      from public.backoffice_access_requests r where r.status = 'pending'), '[]'::jsonb));
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_access_requests"("p_actor" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_access_requests"("p_actor" "text") IS 'Backoffice: Usuários — pedidos de acesso pendentes, do mais antigo para o mais novo. Confere se p_actor é admin ativo. Só db_edge_worker.';
+
+
+
+create or replace function public.reject_backoffice_access_request(p_actor text, p_id uuid, p_reason text)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_reason text := btrim(coalesce(p_reason, ''));
+  v_request public.backoffice_access_requests;
+begin
+  if not public.is_backoffice_admin(p_actor) then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if length(v_reason) not between 1 and 500 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_reason');
+  end if;
+  update public.backoffice_access_requests
+     set status = 'rejected', rejected_reason = v_reason, decided_at = now(), decided_by = lower(btrim(p_actor))
+   where id = p_id and status = 'pending'
+  returning * into v_request;
+  if v_request.id is null then
+    return jsonb_build_object('ok', false, 'error', 'request_not_found');
+  end if;
+  return jsonb_build_object('ok', true, 'request', jsonb_build_object('email', v_request.email, 'name', v_request.name));
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."reject_backoffice_access_request"("p_actor" "text", "p_id" "uuid", "p_reason" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."reject_backoffice_access_request"("p_actor" "text", "p_id" "uuid", "p_reason" "text") IS 'Backoffice: Usuários — recusa um pedido de acesso pendente, com motivo. Confere se p_actor é admin ativo. Erros: forbidden, invalid_reason, request_not_found. Só db_edge_worker.';
+
+
+
+create or replace function public.save_backoffice_user(p_actor text, p_payload jsonb)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor text := lower(btrim(coalesce(p_actor, '')));
+  v_email text;
+  v_name text;
+  v_login text;
+  v_before public.backoffice_users;
+  v_user public.backoffice_users;
+  v_request public.backoffice_access_requests;
+begin
+  if not public.is_backoffice_admin(v_actor) then
+    return jsonb_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  if p_payload is null or jsonb_typeof(p_payload) <> 'object' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end if;
+  -- Perfil: obrigatório no cadastro; na alteração, só quando vier
+  if (p_payload ? 'role' or not p_payload ? 'id') and coalesce(p_payload->>'role', '') not in ('viewer', 'manager', 'admin') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_role');
+  end if;
+  v_login := nullif(btrim(coalesce(p_payload->>'sbx_login', '')), '');
+  if v_login is not null and v_login !~ '^\S{2,100}$' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_sbx_login');
+  end if;
+  if (p_payload ? 'allowed_partners' and jsonb_typeof(p_payload->'allowed_partners') <> 'array')
+     or (p_payload ? 'allowed_products' and jsonb_typeof(p_payload->'allowed_products') <> 'array') then
+    return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end if;
+
+  begin
+    if p_payload ? 'id' then
+      select * into v_before from public.backoffice_users where id = (p_payload->>'id')::uuid for update;
+      if v_before.id is null then
+        return jsonb_build_object('ok', false, 'error', 'user_not_found');
+      end if;
+      -- Só muda o que vier no payload; e-mail e nome não mudam depois do cadastro
+      update public.backoffice_users set
+        role = case when p_payload ? 'role' then (p_payload->>'role')::public.backofficerole else role end,
+        is_active = coalesce((p_payload->>'is_active')::boolean, is_active),
+        sbx_login = case when p_payload ? 'sbx_login' then v_login else sbx_login end,
+        allowed_partners = coalesce(p_payload->'allowed_partners', allowed_partners),
+        allowed_products = coalesce(p_payload->'allowed_products', allowed_products),
+        updated_by = v_actor
+      where id = v_before.id
+      returning * into v_user;
+      return jsonb_build_object('ok', true, 'before', to_jsonb(v_before), 'user', to_jsonb(v_user));
+    end if;
+
+    v_email := lower(btrim(coalesce(p_payload->>'email', '')));
+    v_name := btrim(coalesce(p_payload->>'name', ''));
+    -- Liberar um pedido: o e-mail é o do pedido, nunca o do payload
+    if p_payload ? 'request_id' then
+      select * into v_request from public.backoffice_access_requests
+       where id = (p_payload->>'request_id')::uuid and status = 'pending' for update;
+      if v_request.id is null then
+        return jsonb_build_object('ok', false, 'error', 'request_not_found');
+      end if;
+      v_email := lower(v_request.email);
+      v_name := coalesce(nullif(v_name, ''), v_request.name, '');
+    end if;
+    if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 200 then
+      return jsonb_build_object('ok', false, 'error', 'invalid_email');
+    end if;
+
+    insert into public.backoffice_users (name, email, sbx_login, role, is_active, allowed_partners, allowed_products, created_by, updated_by)
+    values (nullif(left(v_name, 200), ''), v_email, v_login, (p_payload->>'role')::public.backofficerole, true,
+            coalesce(p_payload->'allowed_partners', '["*"]'::jsonb), coalesce(p_payload->'allowed_products', '["*"]'::jsonb), v_actor, v_actor)
+    returning * into v_user;
+  exception
+    when unique_violation then
+      if sqlerrm like '%sbx_login%' then
+        return jsonb_build_object('ok', false, 'error', 'sbx_login_in_use');
+      end if;
+      return jsonb_build_object('ok', false, 'error', 'email_in_use');
+    when invalid_text_representation then
+      return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+  end;
+
+  -- Pedido pendente da mesma pessoa fica como liberado, também no cadastro direto
+  update public.backoffice_access_requests
+     set status = 'approved', decided_at = now(), decided_by = v_actor
+   where lower(email) = v_email and status = 'pending';
+  return jsonb_build_object('ok', true, 'before', null, 'user', to_jsonb(v_user));
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."save_backoffice_user"("p_actor" "text", "p_payload" "jsonb") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_backoffice_user"("p_actor" "text", "p_payload" "jsonb") IS 'Backoffice: Usuários — cadastra (sem id), libera um pedido (request_id) ou altera (id; só muda as chaves que vierem) um usuário. Payload: { id?, request_id?, email?, name?, role?, is_active?, sbx_login?, allowed_partners?, allowed_products? }. Confere se p_actor é admin ativo; devolve { ok, before, user }. Erros: forbidden, invalid_payload, invalid_role, invalid_email, invalid_sbx_login, email_in_use, sbx_login_in_use, user_not_found, request_not_found. Só db_edge_worker.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_access_summary"("p_detail_id" "uuid") RETURNS "jsonb"
@@ -7737,7 +7999,7 @@ CREATE TABLE IF NOT EXISTS "public"."backoffice_access_requests" (
 ALTER TABLE "public"."backoffice_access_requests" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."backoffice_access_requests" IS 'Pedidos de acesso ao backoffice (quem entrou com Google e não está em backoffice_users). Lido e gravado só pela Edge Function manage-backoffice-users.';
+COMMENT ON TABLE "public"."backoffice_access_requests" IS 'Pedidos de acesso ao backoffice (quem entrou com o login da empresa e não está em backoffice_users). Lido e gravado só por função do banco, chamada pela Edge Function manage-backoffice-users.';
 
 
 
@@ -10182,19 +10444,11 @@ CREATE POLICY "Acesso_Admin_Total" ON "public"."allowed_email_domains" TO "authe
 
 
 
-CREATE POLICY "Acesso_Admin_Total" ON "public"."backoffice_user_details" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
-
-
-
 CREATE POLICY "Acesso_Admin_Total" ON "public"."login_history" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
 
 
 
 CREATE POLICY "Acesso_Admin_Total" ON "public"."login_history_details" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
-
-
-
-CREATE POLICY "Leitura_Staff" ON "public"."backoffice_users" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
 
 
 
@@ -10299,6 +10553,14 @@ CREATE POLICY "Leitura_Staff_Outbox" ON "public"."notification_outbox" FOR SELEC
 
 
 CREATE POLICY "Sem_Acesso_Direto" ON "public"."backoffice_access_requests" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."backoffice_user_details" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."backoffice_users" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
 
 
 
@@ -10802,6 +11064,36 @@ GRANT ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_stat
 
 REVOKE ALL ON FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."is_backoffice_admin"("p_email" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."is_backoffice_admin"("p_email" "text") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_access_state"("p_email" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_backoffice_access_state"("p_email" "text") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."create_backoffice_access_request"("p_email" "text", "p_name" "text", "p_products" "jsonb", "p_reason" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."create_backoffice_access_request"("p_email" "text", "p_name" "text", "p_products" "jsonb", "p_reason" "text") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_access_requests"("p_actor" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_backoffice_access_requests"("p_actor" "text") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."reject_backoffice_access_request"("p_actor" "text", "p_id" "uuid", "p_reason" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."reject_backoffice_access_request"("p_actor" "text", "p_id" "uuid", "p_reason" "text") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_backoffice_user"("p_actor" "text", "p_payload" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."save_backoffice_user"("p_actor" "text", "p_payload" "jsonb") TO "db_edge_worker";
 
 
 
@@ -11377,16 +11669,15 @@ GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."allowed_email_domain
 
 
 
-GRANT ALL ON TABLE "public"."backoffice_access_requests" TO "service_role";
+REVOKE ALL ON TABLE "public"."backoffice_access_requests" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."backoffice_user_details" TO "service_role";
+REVOKE ALL ON TABLE "public"."backoffice_user_details" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."backoffice_users" TO "service_role";
-GRANT SELECT ON TABLE "public"."backoffice_users" TO "authenticated";
+REVOKE ALL ON TABLE "public"."backoffice_users" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 

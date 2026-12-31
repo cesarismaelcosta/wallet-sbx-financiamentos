@@ -17,6 +17,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: seis funções novas dos usuários e pedidos de acesso do backoffice, chamadas só pela `manage-backoffice-users`;
+ *   `get_backoffice_users_data` também nela (v220; 146 no total).
  * - 31/12/2026: nenhuma função do Screening aceita mais a chave secreta (`service_role`); `get_screening_users` também na
  *   `manage-backoffice-users` (v219).
  * - 31/12/2026: função nova `get_backoffice_report_failures`, do relatório Falhas (v217; 140 no total).
@@ -102,6 +104,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.audit.lazy.tsx"],
+  },
+  {
+    name: "create_backoffice_access_request",
+    group: "Backoffice",
+    objective: "Pedido de acesso — grava o pedido pendente de quem ainda não tem cadastro e devolve { ok, request, admin_emails } para o aviso aos admins. Erros: invalid_email, invalid_scope, invalid_reason, already_registered, request_pending. Só db_edge_worker.",
+    args: "p_email text, p_name text, p_products jsonb, p_reason text",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/manage-backoffice-users/index.ts"],
   },
   {
     name: "create_backoffice_alert",
@@ -192,6 +204,26 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.alerts.lazy.tsx"],
+  },
+  {
+    name: "get_backoffice_access_requests",
+    group: "Backoffice",
+    objective: "Usuários — pedidos de acesso pendentes, do mais antigo para o mais novo. Confere se p_actor é admin ativo. Só db_edge_worker.",
+    args: "p_actor text",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/manage-backoffice-users/index.ts"],
+  },
+  {
+    name: "get_backoffice_access_state",
+    group: "Backoffice",
+    objective: "Pedido de acesso — se o e-mail já tem cadastro no backoffice e o último pedido dele: { registered, request }. Só db_edge_worker.",
+    args: "p_email text",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/manage-backoffice-users/index.ts"],
   },
   {
     name: "get_backoffice_access_summary",
@@ -451,7 +483,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "jsonb",
     executors: ["authenticated"],
     securityDefiner: true,
-    usedBy: ["src/routes/backoffice.screening-users.lazy.tsx", "src/routes/backoffice.users.lazy.tsx"],
+    usedBy: ["src/routes/backoffice.screening-users.lazy.tsx", "src/routes/backoffice.users.lazy.tsx", "supabase/functions/manage-backoffice-users/index.ts"],
   },
   {
     name: "get_backoffice_visit_origins",
@@ -504,6 +536,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.professions.lazy.tsx"],
   },
   {
+    name: "reject_backoffice_access_request",
+    group: "Backoffice",
+    objective: "Usuários — recusa um pedido de acesso pendente, com motivo. Confere se p_actor é admin ativo. Erros: forbidden, invalid_reason, request_not_found. Só db_edge_worker.",
+    args: "p_actor text, p_id uuid, p_reason text",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/manage-backoffice-users/index.ts"],
+  },
+  {
     name: "route_simulations_to_update",
     group: "Backoffice",
     objective: "Rotas — simulações não expiradas da rota (e consultas, no seguro) em que o WhatsApp ou a validade ficaria diferente. Interna: usada ao contar e ao salvar, para as duas contas serem a mesma.",
@@ -522,6 +564,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.routes.lazy.tsx"],
+  },
+  {
+    name: "save_backoffice_user",
+    group: "Backoffice",
+    objective: "Usuários — cadastra (sem id), libera um pedido (request_id) ou altera (id; só muda as chaves que vierem) um usuário. Payload: { id?, request_id?, email?, name?, role?, is_active?, sbx_login?, allowed_partners?, allowed_products? }. Confere se p_actor é admin ativo; devolve { ok, before, user }. Erros: forbidden, invalid_payload, invalid_role, invalid_email, invalid_sbx_login, email_in_use, sbx_login_in_use, user_not_found, request_not_found. Só db_edge_worker.",
+    args: "p_actor text, p_payload jsonb",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/manage-backoffice-users/index.ts"],
   },
   {
     name: "simulation_stats",
@@ -1321,7 +1373,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "boolean",
     executors: ["authenticated"],
     securityDefiner: true,
-    usedBy: ["src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "src/routes/backoffice.users.lazy.tsx", "supabase/functions/_shared/db.ts"],
+    usedBy: ["src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "supabase/functions/_shared/db.ts"],
   },
   {
     name: "current_backoffice_actor",
@@ -1352,6 +1404,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["service_role"],
     securityDefiner: false,
     usedBy: ["src/routes/backoffice.audit.lazy.tsx"],
+  },
+  {
+    name: "is_backoffice_admin",
+    group: "Segurança",
+    objective: "o e-mail é de um admin ativo do backoffice. Base das RPCs de usuários e pedidos de acesso. Só true/false; só db_edge_worker.",
+    args: "p_email text",
+    returns: "boolean",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/manage-backoffice-users/index.ts"],
   },
   {
     name: "is_current_user_backoffice",

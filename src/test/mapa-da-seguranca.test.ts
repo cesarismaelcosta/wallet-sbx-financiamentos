@@ -8,6 +8,7 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 31/12/2026: ninguém tem permissão nas tabelas de usuários do backoffice; as funções de gravação, só o db_edge_worker (v220).
  * - 31/12/2026: ninguém tem permissão nas tabelas do Screening, e a chave secreta não executa função dele (v219).
  * - 31/12/2026: `simulation_events` entra nas tabelas que o usuário das Edge Functions não toca (v215).
  * - 30/12/2026: `profession_types` entra nas tabelas que o usuário das Edge Functions não lê (v209).
@@ -72,6 +73,20 @@ describe("acesso direto ao banco (baseline)", () => {
     expect(grants("service_role").filter((g) => g.kind === "FUNCTION" && g.on.includes("screening"))).toEqual([]);
     // O motor continua com as funções dele
     expect(grants("db_edge_worker").filter((g) => g.on.includes('"start_screening_run"'))).toHaveLength(1);
+  });
+
+  it("usuários do backoffice: ninguém tem permissão nas tabelas; gravar e pedir acesso, só pelo servidor", () => {
+    const users = ["backoffice_users", "backoffice_user_details", "backoffice_access_requests"];
+    expect(created).toEqual(expect.arrayContaining(users));
+    for (const role of ["anon", "authenticated", "service_role", "db_edge_worker"]) {
+      const direct = grants(role).filter((g) => g.kind.includes("TABLE"));
+      expect(direct.filter((g) => users.some((table) => g.on.includes(`"${table}"`)))).toEqual([]);
+    }
+    const server = ["is_backoffice_admin", "get_backoffice_access_state", "create_backoffice_access_request", "get_backoffice_access_requests", "reject_backoffice_access_request", "save_backoffice_user"];
+    for (const name of server) {
+      const allowed = ["anon", "authenticated", "service_role", "db_edge_worker"].filter((role) => grants(role).some((g) => g.kind === "FUNCTION" && g.on.includes(`"${name}"`)));
+      expect(allowed).toEqual(["db_edge_worker"]);
+    }
   });
 
   it("o usuário das Edge Functions não apaga nem lê tabela do backoffice, do rate limit e do Screening", () => {

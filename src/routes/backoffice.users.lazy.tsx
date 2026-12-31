@@ -96,13 +96,12 @@
  * CREATE TRIGGER trg_updated_at_backoffice_users BEFORE UPDATE ON public.backoffice_users FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
  *
  * alter table public.backoffice_users enable row level security;
- * create policy "Leitura_Staff" on public.backoffice_users for select to authenticated
- *   using (public.check_user_role(ARRAY['admin'::text, 'manager'::text, 'viewer'::text]));
+ * create policy "Sem_Acesso_Direto" on public.backoffice_users as restrictive for all to anon, authenticated
+ *   using (false) with check (false);
  *
  * revoke all on table public.backoffice_users from public, anon, authenticated, service_role, db_edge_worker;
- * grant select on table public.backoffice_users to authenticated;
- * grant all on table public.backoffice_users to service_role;
- * Gravação: só a Edge Function manage-backoffice-users (created_by e updated_by = e-mail do admin logado).
+ * Ninguém lê nem grava direto. Leitura: get_backoffice_users_data. Gravação: RPC save_backoffice_user, chamada só pela Edge
+ * Function manage-backoffice-users (created_by e updated_by = e-mail do admin logado); SQL no cabeçalho dela.
  *
  * -------------------------------------------------------------------------
  * [BANCO] backoffice_access_requests — migração 20261123100000
@@ -125,8 +124,7 @@
  * ALTER TABLE ... ENABLE ROW LEVEL SECURITY;   -- navegador não lê nem grava
  * CREATE POLICY "Sem_Acesso_Direto" ON ... AS RESTRICTIVE FOR ALL TO anon, authenticated
  *   USING (false) WITH CHECK (false);         -- migração 20261123110000
- * REVOKE ALL ON ... FROM public, anon, authenticated;
- * GRANT ALL ON ... TO service_role;            -- só esta Edge Function (service_role)
+ * REVOKE ALL ON ... FROM public, anon, authenticated, service_role, db_edge_worker;   -- só por função do banco
  *
  * Na mesma migração: os admins de backoffice_users viram manager, menos cesar.costa e
  * joao.freitas (auditoria ROLE_CHANGE pela trigger); e o CHECK de context_type de
@@ -137,8 +135,8 @@
  * -------------------------------------------------------------------------
  * [AUDITORIA] HISTÓRICO DE USUÁRIOS — migração 20260930190400
  * -------------------------------------------------------------------------
- * Tabela backoffice_user_details (RLS ligada, policy só admin, sem grant para
- * anon/authenticated): 1 linha por ação sobre um usuário do backoffice.
+ * Tabela backoffice_user_details (RLS ligada, política Sem_Acesso_Direto, sem permissão para
+ * ninguém, nem a chave secreta): 1 linha por ação sobre um usuário do backoffice.
  *   action: CREATE | ACTIVATE | DEACTIVATE | ROLE_CHANGE | PERMISSIONS_CHANGE | SBX_LOGIN_CHANGE
  *   old_values / new_values: retrato {role, is_active, sbx_login, allowed_partners,
  *   allowed_products} ANTES e DEPOIS da ação (CREATE: old_values = null).
@@ -212,6 +210,7 @@
  *   execute function public.inactivate_user_alerts();
  *
  * Histórico:
+ * - 31/12/2026: tabelas de usuários e pedidos de acesso sem acesso direto (SQL acima); mensagens de e-mail inválido e de usuário não encontrado (v220).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL completo de get_backoffice_user_history, igual ao do banco (v105).
  * - 25/12/2026: created_by em backoffice_users; inactivate_user_alerts grava updated_by nos alertas do sistema (v103).
@@ -299,12 +298,14 @@ const MANAGE_ERRORS: Record<string, string> = {
   request_not_found: "Este pedido já foi analisado.",
   invalid_reason: "Informe o motivo (até 500 caracteres).",
   invalid_role: "Cargo inválido.",
+  invalid_email: "E-mail inválido.",
+  user_not_found: "Usuário não encontrado.",
   database_error: "Erro ao gravar. Tente novamente.",
 };
 
 /**
  * Chama a Edge Function manage-backoffice-users, que faz as gravações desta tela. Quem confere a permissão é a função, que
- * grava com o Service Role, fora do RLS. Em erro HTTP, troca o código que vem na resposta pelo texto de MANAGE_ERRORS.
+ * grava por função do banco. Em erro HTTP, troca o código que vem na resposta pelo texto de MANAGE_ERRORS.
  */
 async function callManage(payload: Record<string, unknown>) {
   const { data, error } = await supabase.functions.invoke("manage-backoffice-users", { body: payload });
