@@ -65,6 +65,25 @@ Na dúvida entre "fazer" e "perguntar", **pergunte**.
   design system e `src/components/ui`.
 - Backend: Supabase (Postgres + Edge Functions em Deno, `supabase/functions/<função>/`).
 - Código compartilhado das funções: `supabase/functions/_shared/` (db, logger, types, crypto, infrastructure…).
+- **Bibliotecas externas das Edge Functions: só em `supabase/functions/_shared/deps/`**, um arquivo por biblioteca, com a
+  versão exata escrita ali e em nenhum outro lugar:
+
+  | Arquivo | Biblioteca | Para que serve |
+  |---|---|---|
+  | `supabase.ts` | supabase-js | Cliente do Supabase |
+  | `http.ts` | std/http | Servidor que recebe as chamadas |
+  | `jose.ts` | jose | Assinar e conferir tokens |
+  | `postgres.ts` | postgres.js | Conexão direta com o banco |
+  | `nodemailer.ts` | nodemailer | Envio de e-mail |
+  | `encoding.ts` | std/encoding | Conversão para base64 |
+
+  - A função importa da pasta (`import { serve } from "../_shared/deps/http.ts"`), nunca do endereço externo
+    (`https:`, `npm:`, `jsr:`), e o `deno.json` da função não traz biblioteca.
+  - Versão sempre completa (`@2.121.0`), nunca `@2`, `^`, `~` ou sem versão.
+  - Biblioteca nova: um arquivo novo na pasta, com o mesmo cabeçalho, e uma linha nesta tabela.
+  - Para trocar a versão: consultar falhas conhecidas, mudar só o arquivo dela e rodar todos os testes. Só vale depois
+    de publicar de novo as funções que a usam, porque cada função leva uma cópia da pasta.
+  - O teste `versoes-das-edge-functions` confere a pasta e a versão exata.
 - Jornadas de produto: `src/features/financial-hub/components/products/<tipo>/<produto>/`
   (`steps/StepN*.tsx` + `<produto>.types.ts`), montadas pelo `shared/WizardEngine.tsx` a partir de um manifesto.
 
