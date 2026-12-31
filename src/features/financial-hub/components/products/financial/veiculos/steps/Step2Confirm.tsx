@@ -26,6 +26,7 @@
  * Usado por: veiculos.manifest.ts.
  *
  * Histórico:
+ * - 30/12/2026: caixa única das ofertas (`OfferValues`), centralizada, com entrada, valor financiado e CET (v204).
  * - 29/12/2026: a taxa da Fandi aparece como CET, que é o que ela é, e com vírgula; antes, "Taxa de juros" (v200).
  * - 29/12/2026: mancha cinza da home atrás do desenho (v182).
  * - 28/12/2026: número do lote de `lot_number`, como em imóveis; antes aparecia sempre "Lote 1" (v171).
@@ -40,6 +41,7 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import { BRL, formatPercent } from "@/features/financial-hub/components/shared/formatters";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { ArtBlob } from "@/features/financial-hub/components/shared/ArtBlob";
+import { OfferValues } from "@/features/financial-hub/components/shared/simulations/OfferValues";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
 import type { VeiculosWizardData } from "../veiculos.types";
@@ -153,50 +155,17 @@ export function Step2Confirm() {
             {/* =========================================================================
              * 🤖 [RESULT DISPLAY ARCHITECTURE]: Box da Oferta em bg-neutral-50
              * ========================================================================= */}
-            <div className="bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-none p-6 sm:p-8 space-y-3 overflow-hidden">
-              <p className="text-neutral-600 dark:text-neutral-400 text-[11px] sm:text-sm font-medium mb-1 leading-tight w-full">
-                {valorEntradaAPI > 0 ? (
-                  <>
-                    ent. <span className="text-[0.85em]">R$</span> {BRL(valorEntradaAPI).replace("R$", "").trim()} +{" "}
-                  </>
-                ) : (
-                  <>sem entrada +{" "}</>
-                )}
-                <span className="text-[0.85em]">R$</span> {BRL(valorFinanciadoAPI).replace("R$", "").trim()} em
-              </p>
-              
-              {/* CONTAINER EM UMA ÚNICA LINHA - PROIBIDO QUEBRAR (flex-nowrap) */}
-              <div className="flex flex-nowrap items-baseline gap-1.5 sm:gap-2 w-full whitespace-nowrap">
-                
-                {/* Multiplicador padronizado */}
-                <span 
-                  className="font-medium text-neutral-500 dark:text-neutral-400 shrink-0" 
-                  style={{ fontSize: "clamp(1.2rem, 5.5vw, 1.5rem)" }}
-                >
-                  {mainConsult?.installments}x
-                </span>
-                
-                {/* Valor Principal */}
-                <span 
-                  className="font-bold text-[#2246A7] tracking-tight shrink-0 flex items-baseline gap-0.5"
-                  style={{ fontSize: "clamp(1.6rem, 7vw, 2.25rem)" }}
-                >
-                  <span className="text-[0.75em] font-bold">R$</span>
-                  <span>{BRL(mainConsult?.installment_value || 0).replace("R$", "").trim()}</span>
-                </span>
-
-                {/* Sufixo (/mês) */}
-                <span 
-                  className="text-neutral-400 dark:text-neutral-500 font-medium shrink-0"
-                  style={{ fontSize: "clamp(0.7rem, 3vw, 0.875rem)" }}
-                >
-                  /mês*
-                </span>
-              </div>
-
-              <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-800">
-                CET de <span className="font-bold text-neutral-900 dark:text-neutral-100">{formatPercent(mainConsult?.cet_rate || 0)}</span> a.m.
-              </div>
+            <div className="bg-neutral-50 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-none px-3 py-6 sm:p-8 overflow-hidden">
+              {/* A Fandi devolve parcela fixa: sem "Ver detalhes" */}
+              <OfferValues
+                installments={mainConsult?.installments ?? 0}
+                first={mainConsult?.installment_value || 0}
+                fixed
+                downPayment={valorEntradaAPI}
+                amount={valorFinanciadoAPI}
+                costLabel="CET"
+                cost={`${formatPercent(mainConsult?.cet_rate || 0)} a.m.`}
+              />
             </div>
 
             {/* =========================================================================

@@ -6,7 +6,7 @@
  * faixa azul com o produto, o valor solicitado e um desenho suave cortado na borda; status e data; dados da garantia; o
  * meio, que muda com a resposta dos bancos (`proposalStage`); botões.
  * - Aguardando: as opções simuladas em carrossel (`ConditionOffer`), aberto na que o cliente marcou, com "Ver detalhes"
- *   (`SavedDetailLink`, o mesmo de imóveis). Enviada sem opções gravadas (Car Equity sem o passo de ofertas): só o aviso.
+ *   (`SavedDetailLink`, o mesmo de imóveis) quando as parcelas são diferentes. O valor solicitado fica só no alto. Enviada sem opções gravadas (Car Equity sem o passo de ofertas): só o aviso.
  * - Aprovada: os logos dos bancos que aprovaram. Sem ofertas: os dos que negaram (`AnsweredBanks`).
  * O prazo só tem linha própria quando as opções, que já o mostram, não aparecem.
  * Cada produto escolhe o desenho e as linhas da garantia. Mostra só o que foi gravado; linha sem valor não aparece.
@@ -15,6 +15,9 @@
  * Empréstimo expirado não chega aqui: a RPC `get_customer_simulations` já o deixa de fora.
  *
  * Histórico:
+ * - 30/12/2026: Home e Car Equity de volta ao "Valor solicitado", o que o cliente pediu, no lugar do valor do
+ *   empréstimo (v205).
+ * - 30/12/2026: opções com o CET no lugar da taxa de juros e parcelas iguais sem "Ver detalhes" (`ConditionOffer`) (v204).
  * - 28/12/2026: Home Equity também com os valores presos no alto do meio (v173).
  * - 28/12/2026: Car Equity com uma parcela só; valores presos no alto do meio, na mesma altura em
  *   todos os cards da linha, com ou sem o botão do WhatsApp (v172).

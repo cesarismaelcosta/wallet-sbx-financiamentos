@@ -8,6 +8,7 @@
  * Os dados do cliente, do evento e do lote passam por `escapeHtml`.
  *
  * Histórico:
+ * - 30/12/2026: caixa da oferta igual à do site (`email-offer-box.ts`), agora com a entrada (v204).
  * - 29/12/2026: a taxa da Fandi aparece como CET, que é o que ela é, e com vírgula; antes, "Taxa de Juros" (v200).
  * - 28/12/2026: linha "Lote" e mensagem do WhatsApp com o número do lote e o da oferta (v171).
  * - 28/12/2026: botão "Ver minhas simulações"; os botões são montados por `renderEmailButtons` (v161).
@@ -27,6 +28,7 @@ import {
 import { debugLog } from "../_shared/logger.ts";
 import { escapeHtml } from "../_shared/html-escape.ts";
 import { lotLine, lotText } from "../_shared/lot-text.ts";
+import { OFFER_BOX_CSS, renderOfferBox } from "./email-offer-box.ts";
 import { EMAIL_BUTTONS_CSS, OFFER_BUTTON_CSS, renderEmailButtons } from "./email-offer-button.ts";
 
 /**
@@ -123,39 +125,25 @@ export function generateUserEmailNotificationHtml(
   let htmlFinanciamento = "";
 
   if (mainConsult) {
-    const parcelas = mainConsult.installments;
-    const valorParcela = formatCurrency(mainConsult.installment_value || 0);
-    const cetRate = formatPercent(Number(mainConsult.cet_rate || 0));
+    // A Fandi devolve parcela fixa. Entrada: a da resposta, como na tela; sem ela, a do pedido
+    const caixa = renderOfferBox({
+      title: "Oferta Encontrada",
+      installments: Number(mainConsult.installments || 0),
+      first: Number(mainConsult.installment_value || 0),
+      last: null,
+      fixed: true,
+      downPayment: Number(mainConsult.down_payment_amount ?? valorEntrada),
+      amount: Number(valorFinanciado),
+      amountLabel: "Valor Financiado",
+      costLabel: "CET",
+      cost: `${formatPercent(Number(mainConsult.cet_rate || 0))} a.m.`,
+    });
 
     htmlFinanciamento = `
       <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top: 12px;">
         <tr>
           <td align="center">
-            <div style="background: #ffffff; border: 1px solid ${borderCard}; border-radius: 0; padding: 24px; max-width: 400px; margin: 0 auto; box-shadow: 0 1px 2px rgba(0,0,0,0.03);">
-              
-              <div style="font-size: 11px; color: ${muted}; font-weight: 600; text-transform: uppercase; margin-bottom: 8px; letter-spacing: 0.5px;">
-                Oferta Encontrada
-              </div>
-              
-              <div style="margin-bottom: 20px; white-space: nowrap;">
-                <span style="color: ${muted}; font-size: 15px; font-weight: 500; margin-right: 4px;">${parcelas}x</span> 
-                <span style="color: ${ink}; font-size: 26px; font-weight: 700; letter-spacing: -0.5px;">${valorParcela}</span>
-                <span style="font-size: 13px; color: ${muted}; font-weight: 500; margin-left: 4px;">/mês*</span>
-              </div>
-              
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="border-top: 1px solid ${line}; padding-top: 16px;">
-                <tr>
-                  <td align="center" width="50%" style="border-right: 1px solid ${line};">
-                    <div style="color: ${muted}; font-size: 11px; margin-bottom: 4px; font-weight: 500;">Valor Financiado</div>
-                    <div style="font-weight: 600; font-size: 13px; color: ${ink};">${formatCurrency(valorFinanciado)}</div>
-                  </td>
-                  <td align="center" width="50%">
-                    <div style="color: ${muted}; font-size: 11px; margin-bottom: 4px; font-weight: 500;">CET</div>
-                    <div style="font-weight: 600; font-size: 13px; color: ${ink};">${cetRate} a.m.</div>
-                  </td>
-                </tr>
-              </table>
-            </div>
+            ${caixa}
           </td>
         </tr>
       </table>
@@ -193,6 +181,7 @@ export function generateUserEmailNotificationHtml(
     <style>
       ${OFFER_BUTTON_CSS}
       ${EMAIL_BUTTONS_CSS}
+      ${OFFER_BOX_CSS}
     </style>
     </head>
     <body style="margin: 0; padding: 0; background-color: ${surface}; font-family: ${fontStack};">
@@ -211,7 +200,7 @@ export function generateUserEmailNotificationHtml(
             </tr>
 
             <tr>
-                <td style="padding: 36px 32px;">
+                <td class="offer-page" style="padding: 36px 32px;">
                     <!-- TÍTULO PADRONIZADO E MAIS LEVE -->
                     <h3 style="font-size: 16px; font-weight: 700; color: ${ink}; text-transform: uppercase; letter-spacing: -0.3px; margin: 0 0 8px 0;">
                       Oferta Encontrada

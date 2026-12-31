@@ -5,12 +5,16 @@
  * Produtos: "mortgage" (Financiamento Imobiliário), "home_equity" (Crédito com garantia de imóvel) e
  * "auto_equity" (Crédito com garantia de veículo, desde 21/12/2026: mesmo layout do home equity).
  * Um e-mail só, no "Enviar solicitação" (`flowcredi-lead-email.ts`): quem só simulou não recebe e-mail. Traz o protocolo, os
- * valores enviados e, quando houve simulação, os mesmos cards do site (um por banco: logo,
- * tabela e taxa, 1ª e última parcela; no Car Equity, uma parcela só e o box no centro). Imóveis traz o botão "Consultar oferta" (oferta da Superbid);
+ * valores enviados e, quando houve simulação, uma caixa por condição, igual à do site (`email-offer-box.ts`): parcelas,
+ * entrada (imóveis), valor e CET. Duas por linha; no Car Equity, uma embaixo da outra, no centro. Imóveis traz o botão "Consultar oferta" (oferta da Superbid);
  * home equity não tem oferta. Logos via CID (anexos do bucket `logos`).
  * Os três mostram "Ver minhas simulações" e, com WhatsApp na rota e protocolo, "Continuar pelo WhatsApp" (`flowcredi-whatsapp.ts`).
  *
  * Histórico:
+ * - 30/12/2026: Home e Car Equity de volta ao "Valor solicitado", o que o cliente pediu, no lugar do valor do
+ *   empréstimo (v205).
+ * - 30/12/2026: caixa única das ofertas, com entrada, valor e CET, e uma parcela só quando são iguais; a frase com os
+ *   valores só aparece quando não há caixa; Home e Car Equity com o CET no lugar da taxa de juros (v204).
  * - 28/12/2026: Car Equity com o box e os textos no centro, uma parcela só e a frase dos seguros no aviso (v172).
  * - 28/12/2026: linha "Lote" com o número do lote e o da oferta (v171).
  * - 28/12/2026: aviso do Car Equity com taxa, valor e prazo finais, igual ao da tela (v167).
@@ -23,12 +27,13 @@
  */
 
 import { Consultation, SimulationPayload, EmailTemplateResult } from "../_shared/types.ts";
-import { INSURANCE_NOTE, installmentPrefix } from "../_shared/installment-text.ts";
+import { isFixedInstallment } from "../_shared/installment-text.ts";
 import { lotLine } from "../_shared/lot-text.ts";
+import { OFFER_BOX_CSS, renderOfferBox } from "./email-offer-box.ts";
 import { EMAIL_BUTTONS_CSS, OFFER_BUTTON_CSS } from "./email-offer-button.ts";
 import type { FlowConsultation, FlowConditionDetails } from "./flowcredi-service.ts";
 import { isPosFixado, rateIndexSuffix } from "./flowcredi-rate.ts";
-import { commonValue, flowWhatsappMessage, renderFlowButtons } from "./flowcredi-whatsapp.ts";
+import { flowWhatsappMessage, renderFlowButtons } from "./flowcredi-whatsapp.ts";
 
 /** Valor em reais ("R$ 1.234,56"). */
 const BRL = (v: number) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -73,7 +78,6 @@ export function generateUserEmailNotificationHtml(
   const borderCard = "#d4d4d4";
   const surface = "#f5f5f5";
   const surfaceAlt = "#fafafa";
-  const blue = "#2246A7";
 
   const nomeCliente = esc(payload.entity?.name?.trim() || "Cliente");
   const eventoTexto = esc(
@@ -82,9 +86,6 @@ export function generateUserEmailNotificationHtml(
       : payload.event?.event_description || "",
   );
   const loteTexto = esc(lotLine(payload.offer));
-  // Entrada = a que a FlowCredi devolveu (imóvel − subsídio − financiado), quando é a mesma em
-  // todas as condições do e-mail; se o subsídio muda por banco, o texto geral não mostra entrada.
-  const entrada = commonValue(consults, "valorEntrada");
 
   const attachments: EmailTemplateResult["attachments"] = [{ content_id: "logo-wallet", storage_path: "logos/wallet-sbx-header-email.png" }];
 
@@ -103,80 +104,62 @@ export function generateUserEmailNotificationHtml(
         : (a.d.tabela === "PRICE" ? 0 : 1) - (b.d.tabela === "PRICE" ? 0 : 1) || Number(isPos(a.d)) - Number(isPos(b.d)),
     );
 
-  /** Card de uma condição: logo do banco, taxa e parcelas. */
-  const card = ({ c, d }: { c: Consultation; d: FlowConditionDetails }, i: number) => {
+  /** "SAC" ou "Price", como o cliente lê. */
+  const tableOf = (d: FlowConditionDetails) => (d.tabela === "SAC" ? "SAC" : "Price");
+  /** "Pré-fixado · Price". */
+  const kindOf = (d: FlowConditionDetails) => `${isPos(d) ? "Pós-fixado" : "Pré-fixado"} · ${tableOf(d)}`;
+
+  /** Título da caixa de imóveis: logo do banco (anexada ao e-mail), ou o nome dele, e a tabela. */
+  const bankTitle = (c: Consultation, d: FlowConditionDetails, i: number) => {
     const path = storagePathOf(d.logoUrl);
-    let logo = "";
-    if (path) {
-      const cid = `logo-bank-${c.financial_institution_id ?? i}`;
-      if (!attachments.some((a) => a.content_id === cid)) attachments.push({ content_id: cid, storage_path: path });
-      logo = `<td valign="middle" style="padding-right:12px;"><img src="cid:${cid}" width="36" height="36" alt="${esc(d.banco)}" style="display:block; border:0; border-radius:10px;" /></td>`;
-    }
-    const nome = !isMortgage
-      ? `<div style="font-size:13px; font-weight:600; color:${ink};">${isPos(d) ? "Pós-fixado" : "Pré-fixado"} · ${d.tabela === "SAC" ? "SAC" : "Price"}</div>`
-      : path ? "" : `<div style="font-size:13px; font-weight:600; color:${ink};">${esc(d.banco)}</div>`;
-    // 1ª e última parcela em todos os produtos: no Price o seguro varia e a parcela muda (item 27); o Car Equity usa o `autoCard`.
-    // Imóveis na tabela Price: o rótulo é "Parcela" [22/12/2026].
-    const parcelaLabel = isMortgage && d.tabela === "PRICE" ? "Parcela" : "1ª parcela";
-    return `
-      <td class="col" width="50%" valign="top" style="padding:${i % 2 === 0 ? "0 5px 10px 0" : "0 0 10px 5px"};">
-        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background:${surfaceAlt}; border:1px solid ${borderCard};">
-          <tr><td style="padding:10px 16px 0;">
-            <table border="0" cellspacing="0" cellpadding="0"><tr>
-              ${logo}
-              <td valign="middle">
-                ${nome}
-                <div style="font-size:12px; font-weight:500; color:#404040;">${
-                  isMortgage ? `${esc(d.tabela)} · ${d.cet ? `CET ${PCT(d.cet)}` : PCT(d.taxaJurosAnual)} a.a.${esc(rateIndexSuffix(d))}*` : `${PCT(d.taxaJurosMensal)} a.m.${esc(rateIndexSuffix(d))}*`
-                }</div>
-              </td>
-            </tr></table>
-          </td></tr>
-          <tr><td style="padding:10px 16px 0;"><div style="height:1px; line-height:1px; font-size:0; background:${line};">&nbsp;</div></td></tr>
-          <tr><td style="padding:10px 16px;">
-            <table width="100%" border="0" cellspacing="0" cellpadding="0"><tr>
-              <td width="50%" valign="top">
-                <div style="font-size:10px; font-weight:500; text-transform:uppercase; letter-spacing:0.8px; color:${muted};">${parcelaLabel}</div>
-                <div style="font-size:13px; font-weight:700; color:${blue}; margin-top:2px;">${BRL(d.primeiraParcela)}</div>
-              </td>
-              <td width="50%" valign="top">
-                <div style="font-size:10px; font-weight:500; text-transform:uppercase; letter-spacing:0.8px; color:${muted};">Última parcela</div>
-                <div style="font-size:13px; font-weight:500; color:${slate}; margin-top:2px;">${BRL(d.ultimaParcela)}</div>
-              </td>
-            </tr></table>
-          </td></tr>
-        </table>
-      </td>`;
+    if (!path) return `${esc(d.banco)} · ${tableOf(d)}`;
+    const cid = `logo-bank-${c.financial_institution_id ?? i}`;
+    if (!attachments.some((a) => a.content_id === cid)) attachments.push({ content_id: cid, storage_path: path });
+    return `<img src="cid:${cid}" width="36" height="36" alt="${esc(d.banco)}" style="border:0; border-radius:10px; vertical-align:middle;" /> <span style="vertical-align:middle; margin-left:6px;">${tableOf(d)}</span>`;
   };
 
-  /** Car Equity: condição no centro do e-mail, com tudo centralizado e, no Price, uma parcela só (a maior). Com mais de uma, o nome do produto as diferencia. */
+  /**
+   * Caixa de uma condição. Imóveis: entrada e financiado que a FlowCredi devolveu para o banco. Home e Car Equity: o valor
+   * que o cliente pediu. Sem a tabela mês a mês no e-mail, as parcelas são iguais quando a 1ª e a última são.
+   */
+  const boxOf = (d: FlowConditionDetails, title: string, small: boolean) =>
+    renderOfferBox({
+      title,
+      tallTitle: isMortgage,
+      small,
+      installments: Number(d.prazo ?? values.prazo),
+      first: d.primeiraParcela,
+      last: d.ultimaParcela,
+      fixed: isFixedInstallment(d.primeiraParcela, d.ultimaParcela),
+      downPayment: isMortgage ? d.valorEntrada : null,
+      amount: isMortgage ? d.valorFinanciado ?? values.valorFinanciado : values.valorFinanciado,
+      amountLabel: isMortgage ? "Valor Financiado" : "Valor Solicitado",
+      costLabel: d.cet ? "CET" : "Taxa de juros",
+      cost: d.cet ? `${PCT(d.cet)} a.a.` : isMortgage ? `${PCT(d.taxaJurosAnual)} a.a.` : `${PCT(d.taxaJurosMensal)} a.m.`,
+      costIndex: esc(rateIndexSuffix(d)),
+    });
+
+  /** Imóveis e Home Equity: meia largura, duas por linha no computador e uma por linha no celular. */
+  const card = ({ c, d }: { c: Consultation; d: FlowConditionDetails }, i: number) =>
+    `<td class="col" width="50%" valign="top" style="padding:${i % 2 === 0 ? "0 5px 10px 0" : "0 0 10px 5px"};">${boxOf(d, isMortgage ? bankTitle(c, d, i) : kindOf(d), true)}</td>`;
+
+  /** Car Equity: no centro do e-mail, uma embaixo da outra. Com mais de uma, o nome do produto as diferencia. */
   const autoCard = ({ d }: { d: FlowConditionDetails }) => {
-    const prefix = installmentPrefix(d.tabela, d.primeiraParcela, d.ultimaParcela);
-    const amount = (v: number) => `<b style="font-size:16px; font-weight:700; color:${blue}; white-space:nowrap;">${BRL(v)}</b>`;
-    const installment = prefix ? `${prefix} ${amount(d.primeiraParcela)}` : `${amount(d.primeiraParcela)} a ${amount(d.ultimaParcela)}`;
-    return `
-      <tr><td align="center" style="padding:0 0 10px 0;">
-        <table width="280" border="0" cellspacing="0" cellpadding="0" style="background:${surfaceAlt}; border:1px solid ${borderCard};">
-          <tr><td align="center" style="padding:14px 16px 0; text-align:center;">
-            <div style="font-size:13px; font-weight:600; color:${ink};">${items.length > 1 ? esc(d.produto.replace(/\s*\((sac|price)\)\s*$/i, "")) : isPosFixado(d) ? "Pós-fixado" : "Pré-fixado"} · ${d.tabela === "SAC" ? "SAC" : "Price"}</div>
-            <div style="font-size:12px; font-weight:500; color:#404040; margin-top:2px;">${PCT(d.taxaJurosMensal)} a.m.${esc(rateIndexSuffix(d))}*</div>
-          </td></tr>
-          <tr><td style="padding:10px 16px 0;"><div style="height:1px; line-height:1px; font-size:0; background:${line};">&nbsp;</div></td></tr>
-          <tr><td align="center" style="padding:10px 16px 14px; text-align:center; font-size:13px; color:${slate};">${esc(d.prazo ?? values.prazo)}x ${installment}</td></tr>
-        </table>
-      </td></tr>`;
+    const title = items.length > 1 ? `${esc(d.produto.replace(/\s*\((sac|price)\)\s*$/i, ""))} · ${tableOf(d)}` : kindOf(d);
+    return `<tr><td align="center" style="padding:0 0 10px 0;">${boxOf(d, title, false)}</td></tr>`;
   };
-  // A frase dos seguros só quando alguma parcela diz "de até"; com outra tabela junto, a frase diz que vale para o Price
-  const upTo = isAuto ? items.filter((x) => installmentPrefix(x.d.tabela, x.d.primeiraParcela, x.d.ultimaParcela) === "de até").length : 0;
-  const insuranceNote = upTo === 0 ? "" : upTo === items.length ? `${INSURANCE_NOTE} ` : `Na tabela Price, a${INSURANCE_NOTE.slice(1)} `;
+
+  // O "*" fala do CET só quando as caixas mostram o CET (simulação antiga: taxa de juros)
+  const allCet = items.every((x) => x.d.cet);
+  const someCet = items.some((x) => x.d.cet);
+  const costs = allCet ? "CET" : "Taxas";
+  const costsMayChange = allCet ? "O CET pode mudar" : "As taxas podem mudar";
 
   let gridRows = isAuto ? items.map(autoCard).join("") : "";
   for (let i = 0; !isAuto && i < items.length; i += 2) {
     const pair = items.slice(i, i + 2).map((x, j) => card(x, i + j)).join("");
     gridRows += `<tr>${pair}${items.length - i === 1 ? `<td class="col" width="50%" style="padding:0 0 10px 5px;"></td>` : ""}</tr>`;
   }
-
-  const tabelas = [...new Set(items.map((x) => x.d.tabela))].join(" e ");
 
   const htmlBotoes = renderFlowButtons(product, payload, flowWhatsappMessage(product, consults, payload, values), fontStack);
 
@@ -213,7 +196,8 @@ export function generateUserEmailNotificationHtml(
 <style>
   ${OFFER_BUTTON_CSS}
   ${EMAIL_BUTTONS_CSS}
-  @media only screen and (max-width:480px) { td.col { display:block !important; width:100% !important; padding:0 0 10px 0 !important; } }
+  ${OFFER_BOX_CSS}
+  @media only screen and (max-width:620px) { td.col { display:block !important; width:100% !important; padding:0 0 10px 0 !important; } }
 </style>
 </head>
 <body style="margin:0; padding:0; background-color:${surface}; font-family:${fontStack};">
@@ -226,7 +210,7 @@ export function generateUserEmailNotificationHtml(
       <tr><td align="left" bgcolor="#ffffff" style="padding: 0; background-color: #ffffff; border-bottom: 1px solid ${line};">
         <img src="cid:logo-wallet" alt="Wallet SBX" width="640" height="76" style="display: block; border: 0; width: 100%; max-width: 640px; height: auto; font-family: Arial, Helvetica, sans-serif; font-size: 20px; font-weight: 700; line-height: 76px; color: #1d1d1b;" />
       </td></tr>
-      <tr><td style="padding:36px 32px;">
+      <tr><td class="offer-page" style="padding:36px 32px;">
         <h3 style="font-size:16px; font-weight:700; color:${ink}; text-transform:uppercase; letter-spacing:-0.3px; margin:0 0 8px 0;">${isMortgage ? "Solicitação de financiamento imobiliário enviada" : `Solicitação de crédito com garantia de ${bem} enviada`}</h3>
         <p style="font-size:13px; line-height:1.6; margin:0 0 20px 0; color:${slate};">
           Olá <b style="color:${ink}; font-weight:600;">${nomeCliente}</b>,<br>
@@ -244,13 +228,9 @@ export function generateUserEmailNotificationHtml(
           </td></tr>
         </table>
 
-        <p style="font-size:13px; color:${slate}; margin:0 0 10px 0;">
-          ${isMortgage
-            ? `${entrada !== null ? `<b style="color:${ink};">${BRL(entrada)}</b> de entrada + ` : ""}<b style="color:${ink};">${BRL(values.valorFinanciado)}</b> financiados em <b style="color:${ink};">${values.prazo} meses</b>`
-            : `<b style="color:${ink};">${BRL(values.valorFinanciado)}</b> de crédito em <b style="color:${ink};">${values.prazo} meses</b>`}${tabelas ? `, tabela ${esc(tabelas)}` : ""}.
-        </p>
-
-        <table width="100%" border="0" cellspacing="0" cellpadding="0">${gridRows}</table>
+        ${items.length > 0
+            ? `<table width="100%" border="0" cellspacing="0" cellpadding="0">${gridRows}</table>`
+            : `<p style="font-size:13px; color:${slate}; margin:0 0 10px 0;"><b style="color:${ink};">${BRL(values.valorFinanciado)}</b> ${isMortgage ? "financiados" : "de crédito"} em <b style="color:${ink};">${values.prazo} meses</b>.</p>`}
 
         ${htmlBotoes}
         ${htmlParceria}
@@ -259,8 +239,10 @@ export function generateUserEmailNotificationHtml(
           ${items.length === 0
             ? `* Valores informados na solicitação, sujeitos à análise de crédito e do ${bem}. O envio não é garantia de aprovação.`
             : isAuto
-            ? `* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do veículo. Não são garantia de aprovação. ${insuranceNote}A taxa, o valor e o prazo finais dependem da análise e da política de cada banco.`
-            : `* Taxas e valores de referência na data da simulação, sujeitos à análise de crédito e do imóvel pelo banco. Não são garantia de aprovação. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos as condições de cada banco. As taxas podem mudar na análise do banco. ${isMortgage ? `${items.some((x) => x.d.cet) ? "O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. " : ""}ITBI, registro e avaliação do imóvel não estão incluídos.` : "No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos."}`}
+            ? `* ${costs} e valores de referência na data da simulação, sujeitos à análise de crédito e do veículo. Não são garantia de aprovação. As parcelas já incluem seguros e tarifa. ${someCet ? "O CET reúne juros, seguros e tarifa. " : ""}${allCet ? "O CET" : "A taxa"}, o valor e o prazo finais dependem da análise e da política de cada banco.`
+            : isMortgage
+            ? `* ${costs} e valores de referência na data da simulação, sujeitos à análise de crédito e do imóvel pelo banco. Não são garantia de aprovação. As parcelas já incluem seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos as condições de cada banco. ${costsMayChange} na análise do banco. ${someCet ? "O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. " : ""}ITBI, registro e avaliação do imóvel não estão incluídos.`
+            : `* ${costs} e valores de referência na data da simulação, sujeitos à análise de crédito e do imóvel pelo banco. Não são garantia de aprovação. As parcelas já incluem seguros (MIP e DFI) e tarifa. No SAC, as parcelas diminuem mês a mês. ${someCet ? "O CET reúne juros, seguros e tarifa e não inclui a correção por índice (IPCA), quando houver. " : ""}${costsMayChange} na análise do banco. No pós-fixado, as parcelas são corrigidas pelo IPCA, que não está incluído na simulação. Registro e avaliação do imóvel não estão incluídos.`}
         </p>
       </td></tr>
       <tr><td style="background-color:${surfaceAlt}; padding:20px 32px; border-top:1px solid ${line}; text-align:center;">

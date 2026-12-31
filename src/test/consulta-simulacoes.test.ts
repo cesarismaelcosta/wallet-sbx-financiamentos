@@ -11,6 +11,7 @@
  * Banco e serviços externos simulados.
  *
  * Histórico:
+ * - 30/12/2026: e-mail com o CET em coluna própria, também em Home Equity (v204).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 27/12/2026: `offers_refreshed` falso quando nenhum lote pedido volta.
  * - 27/12/2026: páginas (seções, aba, página e `refresh`) e resumo só com as quantidades.
@@ -280,19 +281,21 @@ describe("FlowCredi: regime e índice da taxa", () => {
     expect(rateLabel(condition, "home_equity")).toBe("1,02% a.m. + TR");
   });
 
-  it("e-mail de imóveis: CET no lugar da taxa; sem CET, a taxa", async () => {
+  it("e-mail de imóveis e Home Equity: CET no lugar da taxa; sem CET, a taxa", async () => {
     const path = "../../supabase/functions/financial-gateway/flowcredi-notifications.ts";
     const { generateUserEmailNotificationHtml } = await import(/* @vite-ignore */ path);
     /** Texto do e-mail com a condição informada. */
     const html = async (product: string, extra: Record<string, unknown>) =>
-      generateUserEmailNotificationHtml(product, [(await simulate(null, extra)).consult], {}, { valorImovel: 1, valorFinanciado: 1, prazo: 120 }).html as string;
+      (generateUserEmailNotificationHtml(product, [(await simulate(null, extra)).consult], {}, { valorImovel: 1, valorFinanciado: 1, prazo: 120 }).html as string)
+        .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     const withCet = await html("mortgage", { cet: 14.05 });
-    expect(withCet).toContain("SAC · CET 14,05% a.a.*");
+    expect(withCet).toMatch(/ CET 14,05% a\.a\./);
     expect(withCet).not.toContain("12,00%");
     expect(withCet).toContain("não inclui a correção por índice");
     const without = await html("mortgage", {});
-    expect(without).toContain("SAC · 12,00% a.a.*");
+    expect(without).toMatch(/ Taxa de juros 12,00% a\.a\./);
     expect(without).not.toContain("CET");
-    expect(await html("home_equity", { cet: 14.05 })).not.toContain("CET");
+    expect(await html("home_equity", { cet: 14.05 })).toMatch(/ CET 14,05% a\.a\./);
+    expect(await html("home_equity", {})).not.toContain("CET");
   });
 });

@@ -8,6 +8,8 @@
  * simulado, sem rede; quem deixa de fora o empréstimo expirado e mascara a placa é a RPC, que não é testada aqui.
  *
  * Histórico:
+ * - 30/12/2026: Home e Car Equity de volta ao "Valor solicitado", o que o cliente pediu, no lugar do valor do
+ *   empréstimo (v205).
  * - 28/12/2026: Home Equity também com os valores presos no alto do card, com e sem carrossel (v173).
  * - 28/12/2026: Car Equity com os valores presos no alto do card (v172).
  * - 28/12/2026: opção única sem carrossel (v169).

@@ -9,6 +9,8 @@
  * (`supabase/functions/financial-gateway/flowcredi-whatsapp.ts`): mudou aqui, muda lá.
  *
  * Histórico:
+ * - 30/12/2026: Home e Car Equity de volta ao "Valor solicitado", o que o cliente pediu, no lugar do valor do
+ *   empréstimo (v205).
  * - 28/12/2026: mensagem de imóveis com o número do lote e o da oferta (v171).
  * - 28/12/2026: mensagem de solicitação enviada, com o produto e o protocolo, também em Minhas simulações; sem o envio, não
  *   há WhatsApp (v165). Antes, Home e Car Equity só pediam informações.

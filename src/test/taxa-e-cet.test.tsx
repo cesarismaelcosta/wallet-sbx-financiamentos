@@ -6,6 +6,7 @@
  * e `partner-notifications.ts`, o detalhe do backoffice (`PanelSimulation`) e o campo da Fandi que vira `cet_rate`.
  *
  * Histórico:
+ * - 30/12/2026: resultado de veículos com a caixa única: "CET" em cima do valor, e não mais "CET de" (v204).
  * - 29/12/2026: criado (v200).
  */
 import { readFileSync } from "node:fs";
@@ -77,7 +78,7 @@ describe("Veículos (Fandi): CET", () => {
   it("resultado da simulação", async () => {
     mocks.data = { ...PAYLOAD, simulationResult: { success: true, status_id: STATUS.PRE_APROVADO, consults: [CONSULT] } };
     const text = await textOfScreen(<VeiculosConfirm />);
-    expect(text).toMatch(/CET de 2,07% a\.m\./);
+    expect(text).toMatch(/CET 2,07% a\.m\./);
     expect(text).not.toMatch(/Taxa de juros|2\.07/i);
   });
 

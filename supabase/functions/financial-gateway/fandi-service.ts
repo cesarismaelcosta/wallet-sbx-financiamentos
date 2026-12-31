@@ -19,7 +19,18 @@
  * 6. {Alertas de cadastro} [25/12/2026]: saíram daqui. Quem avisa a equipe é a resposta marcada na tela Resultados
  *    (`alert_enabled`), na gravação da simulação (`persist-data.ts`); a função não recebe mais o cliente.
  * 
+ * Documentação da Fandi (Checkout V2, a versão usada aqui):
+ * - Início:              https://checkout.fandi.com.br/doc
+ * - API do Checkout:     https://doc.clickup.com/3006379/p/h/2vqxb-454377/98a31d3126b1d06
+ * - Interface:           https://doc.clickup.com/3006379/p/h/2vqxb-454397/648d4a5d61558b6
+ * - Migração V1 para V2: https://doc.clickup.com/3006379/p/h/2vqxb-456857/926a4c28b7c5df4
+ * - Versão 1 (legado):   https://doc.clickup.com/3006379/p/h/2vqxb-44723/6811ecf4e4aafcf
+ * - Swagger V2:          https://core.fandi.com.br/swagger/index.html (fora do ar em 30/12/2026)
+ * - Swagger homologação: https://api-hml.fandi.com.br/comercial/swagger/index.html (fora do ar em 30/12/2026)
+ * - Checkout de teste:   https://checkout.fandi.com.br/test-drive
+ * 
  * Histórico:
+ * - 30/12/2026: links da documentação da Fandi de volta ao cabeçalho (v203). Nada muda no funcionamento.
  * - 29/12/2026: a falha guarda o status HTTP da Fandi (`http_status`), que vai no alerta da resposta (v190).
  * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
  *

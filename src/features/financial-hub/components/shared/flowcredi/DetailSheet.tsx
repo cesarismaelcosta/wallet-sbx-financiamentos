@@ -11,6 +11,8 @@
  * mostra o resumo, sem chamar o gateway.
  *
  * Histórico:
+ * - 30/12/2026: "Crédito" de volta, no lugar de "Valor do empréstimo" (v205).
+ * - 30/12/2026: "*" de Home e Car Equity com o CET, quando a condição tem (v204).
  * - 28/12/2026: Home e Car Equity com o mesmo "*" do passo de ofertas no fim do painel (v172).
  * - 28/12/2026: erro do navegador ao buscar as parcelas não mostra mais o texto técnico.
  * - 27/12/2026: a faixa das condições (`DragStrip`) foi para `simulations/OptionCarousel.tsx`; a condição aberta fica à vista.
@@ -28,8 +30,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
-import { installmentPrefix } from "../../../../../../supabase/functions/_shared/installment-text";
-import { autoEquityNote, HOME_EQUITY_NOTE } from "./offer-notes";
+import { autoEquityNote, homeEquityNote } from "./offer-notes";
 import type { JourneyError } from "@/features/financial-hub/components/shared/error-view";
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
@@ -503,7 +504,7 @@ export function DetailSheet({
           {/* Home e Car Equity: o mesmo "*" do passo de ofertas, com ou sem a tabela de parcelas */}
           {c && isEquity && !loading && (
             <p className="mt-3 text-[11px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
-              {isAuto ? autoEquityNote(installmentPrefix(c.tabela, c.primeiraParcela, c.ultimaParcela)) : `${HOME_EQUITY_NOTE} O MIP varia com a idade e o saldo devedor.`}
+              {isAuto ? autoEquityNote(!!c.cet) : `${homeEquityNote(!!c.cet)} O MIP varia com a idade e o saldo devedor.`}
             </p>
           )}
         </div>

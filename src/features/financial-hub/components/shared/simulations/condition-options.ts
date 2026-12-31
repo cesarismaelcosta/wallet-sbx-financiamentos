@@ -3,19 +3,22 @@
  * @path src/features/financial-hub/components/shared/simulations/condition-options.ts
  *
  * Transforma as condições da FlowCredi, as da simulação na tela (`FlowCondition`) ou as gravadas (`CustomerBank`), nas
- * opções do `ConditionOffer`, com os mesmos nomes e a mesma ordem nos dois lugares. Não calcula nada: parcelas e taxa são
- * as que a FlowCredi devolveu. Conferido em `src/test/card-emprestimo.test.tsx`.
+ * opções do `ConditionOffer`, com os mesmos nomes e a mesma ordem nos dois lugares. Não calcula nada: parcelas e CET são
+ * os que a FlowCredi devolveu (simulação antiga, sem o CET: a taxa de juros ao mês). Conferido em `src/test/card-emprestimo.test.tsx`.
  *
  * `sortForPanel`: a mesma ordem no painel lateral ("Ver detalhes"), nos dois lugares.
  *
  * Histórico:
+ * - 30/12/2026: Home e Car Equity de volta ao "Valor solicitado", o que o cliente pediu, no lugar do valor do
+ *   empréstimo (v205).
+ * - 30/12/2026: CET no lugar da taxa de juros (`costLabel`) e parcelas iguais (`fixed`); o "de até" do Car Equity saiu (v204).
  * - 28/12/2026: Car Equity no Price com uma parcela só, a maior (`prefix`) (v172).
  * - 27/12/2026: painel lateral com a mesma ordem das caixas (`sortForPanel`).
  * - 27/12/2026: criação.
  */
 
 import { isBalcao, isPosFixado, pct, rateIndexSuffix, type FlowCondition, type FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
-import { installmentPrefix } from "../../../../../../supabase/functions/_shared/installment-text";
+import { isFixedInstallment } from "../../../../../../supabase/functions/_shared/installment-text";
 import type { CustomerBank } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Uma opção pronta para a tela. */
@@ -29,9 +32,11 @@ export interface ConditionOption {
   installments: number;
   first: number;
   last: number | null;
-  /** Car Equity no Price: "de até" ou "de", e aparece só a 1ª parcela, a maior. `null` = 1ª e última. */
-  prefix: string | null;
-  /** Taxa ao mês, como "1,29% a.m.", e o índice do pós-fixado, como " + IPCA". */
+  /** Todas as parcelas iguais: aparece uma só, com "/mês", e sem "Ver detalhes". */
+  fixed: boolean;
+  /** "CET" ou, na simulação gravada sem ele, "Taxa de juros". */
+  costLabel: string;
+  /** CET ao ano ("20,15% a.a.") ou taxa ao mês ("1,29% a.m."), e o índice do pós-fixado, como " + IPCA". */
   rate: string | null;
   rateIndex: string;
 }
@@ -40,6 +45,7 @@ export interface ConditionOption {
 type ConditionFields = Pick<FlowCondition, "idProduto" | "produto" | "interestRegime" | "rateIndexer"> & {
   tabela: string | null;
   taxaJurosMensal: number | null;
+  cet?: number | null;
   prazo: number;
   primeiraParcela: number;
   ultimaParcela: number | null;
@@ -52,7 +58,7 @@ type SortFields = Pick<ConditionFields, "idProduto" | "produto" | "interestRegim
 const tableName = (tabela: string | null): string => (tabela === "SAC" ? "SAC" : tabela === "PRICE" ? "Price" : "");
 
 /** Uma condição → opção. Car equity: "CGA (Price)" vira "CGA" em cima e "Price" embaixo. */
-function toOption(c: ConditionFields, product: FlowProduct): ConditionOption {
+function toOption(c: ConditionFields, product: FlowProduct, schedule: number[] = []): ConditionOption {
   const isAuto = product === "auto_equity";
   return {
     id: c.idProduto,
@@ -61,8 +67,9 @@ function toOption(c: ConditionFields, product: FlowProduct): ConditionOption {
     installments: c.prazo,
     first: c.primeiraParcela,
     last: c.ultimaParcela,
-    prefix: isAuto ? installmentPrefix(c.tabela, c.primeiraParcela, c.ultimaParcela) : null,
-    rate: c.taxaJurosMensal != null ? `${pct(c.taxaJurosMensal)} a.m.` : null,
+    fixed: isFixedInstallment(c.primeiraParcela, c.ultimaParcela, schedule),
+    costLabel: c.cet ? "CET" : "Taxa de juros",
+    rate: c.cet ? `${pct(c.cet)} a.a.` : c.taxaJurosMensal != null ? `${pct(c.taxaJurosMensal)} a.m.` : null,
     rateIndex: rateIndexSuffix(c),
   };
 }
@@ -85,15 +92,22 @@ export function sortForPanel(conditions: FlowCondition[], product: FlowProduct):
   );
 }
 
-/** Condições da simulação que acabou de voltar (passo de ofertas). `term`: prazo pedido, para condição sem o dela. */
-export function optionsFromConditions(conditions: FlowCondition[], product: FlowProduct, term: number): ConditionOption[] {
-  return conditions
-    .map((c) => ({ ...c, prazo: Number(c.prazo ?? term) }))
+/**
+ * Condições da simulação que acabou de voltar (passo de ofertas). `term`: prazo pedido, para condição sem o dela.
+ * `scheduleOf`: parcelas mês a mês da condição, para conferir se são todas iguais.
+ */
+export function optionsFromConditions(
+  conditions: FlowCondition[],
+  product: FlowProduct,
+  term: number,
+  scheduleOf: (condition: FlowCondition) => number[] = () => [],
+): ConditionOption[] {
+  return [...conditions]
     .sort((a, b) => compare(a, b, product))
-    .map((c) => toOption(c, product));
+    .map((c) => toOption({ ...c, prazo: Number(c.prazo ?? term) }, product, scheduleOf(c)));
 }
 
-/** Condições gravadas (Minhas simulações). Sem parcela ou sem o produto, a condição não entra. */
+/** Condições gravadas (Minhas simulações), sem a tabela mês a mês: vale a 1ª e a última. Sem parcela ou sem o produto, a condição não entra. */
 export function optionsFromBanks(banks: CustomerBank[] | null | undefined, product: FlowProduct): ConditionOption[] {
   return (banks ?? [])
     .filter((b) => b.installment_value != null && b.installments != null && b.id_produto)
@@ -104,6 +118,7 @@ export function optionsFromBanks(banks: CustomerBank[] | null | undefined, produ
       rateIndexer: b.indexador,
       tabela: b.tabela,
       taxaJurosMensal: b.taxa_mensal,
+      cet: b.cet,
       prazo: Number(b.installments),
       primeiraParcela: Number(b.installment_value),
       ultimaParcela: b.last_installment_value,

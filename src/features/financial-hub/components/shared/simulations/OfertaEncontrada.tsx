@@ -7,9 +7,10 @@
  * Imóveis (SAC) mostra a última parcela entre o destaque e a divisória. O logo do banco fica discreto no
  * canto superior direito. Usado como `extra` do `SimulationCard` (veículos e imóveis), no vertical e no
  * horizontal. Não aparece na expirada; na encerrada, só enquanto a simulação está na validade
- * (o card base esconde o `extra` nos outros casos).
+ * (o card base esconde o `extra` nos outros casos). Os passos de resultado usam o `OfferValues`.
  *
  * Histórico:
+ * - 30/12/2026: comentário acima (os passos de resultado têm caixa própria). Nada muda no funcionamento (v204).
  * - 29/12/2026: comentário do rótulo da taxa (veículos usa "CET"). Nada muda no funcionamento (v200).
  * - 27/12/2026: comentário acima atualizado (lote encerrado com a simulação na validade mostra os valores).
  * - 27/12/2026: rótulo do valor da esquerda configurável e sufixo opcional, para as parcelas do cartão ("Total pago", sem "/mês").

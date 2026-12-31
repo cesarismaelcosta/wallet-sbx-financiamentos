@@ -8,6 +8,8 @@
  * continua com o texto de sempre.
  *
  * Histórico:
+ * - 30/12/2026: Home e Car Equity de volta ao "Valor solicitado", o que o cliente pediu, no lugar do valor do
+ *   empréstimo (v205).
  * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
  * - 28/12/2026: mensagem de solicitação enviada, com o produto e o protocolo; sem protocolo, sem botão (v165).
  * - 27/12/2026: criado (v150).

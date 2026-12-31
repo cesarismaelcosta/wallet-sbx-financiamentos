@@ -8,6 +8,8 @@
  * encerramento e texto do lote que não quebra o HTML. A mensagem do site está em `flowcredi-whatsapp-passos`.
  *
  * Histórico:
+ * - 30/12/2026: Home e Car Equity de volta ao "Valor solicitado", o que o cliente pediu, no lugar do valor do
+ *   empréstimo (v205).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
  * - 28/12/2026: e-mail da solicitação enviada, com o protocolo; sem protocolo, sem botão (v165).

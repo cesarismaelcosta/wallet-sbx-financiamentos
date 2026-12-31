@@ -11,6 +11,8 @@
  * (`src/features/financial-hub/components/shared/flowcredi/whatsapp-message.ts`): mudou aqui, muda lá.
  *
  * Histórico:
+ * - 30/12/2026: Home e Car Equity de volta ao "Valor solicitado", o que o cliente pediu, no lugar do valor do
+ *   empréstimo (v205).
  * - 28/12/2026: mensagem de imóveis com o número do lote e o da oferta (v171).
  * - 28/12/2026: mensagem de solicitação enviada, com o produto e o protocolo; sem protocolo, não há botão (v165).
  * - 28/12/2026: botão "Ver minhas simulações"; o desenho dos botões e o CSS do celular passaram para `email-offer-button.ts` (v161).

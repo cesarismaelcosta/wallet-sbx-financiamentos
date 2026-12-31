@@ -9,6 +9,7 @@
  * `simulation-handler.ts` só chama no envio. Banco simulado; não envia e-mail.
  *
  * Histórico:
+ * - 30/12/2026: com condições, o prazo está na caixa ("360x") e a frase com os valores não se repete; logo só em imóveis (v204).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: logo de banco só em imóveis e Home Equity; o Car Equity é produto da própria FlowCredi (v172).
  * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
@@ -70,12 +71,13 @@ describe("E-mail do envio à FlowCredi", () => {
     expect(emails).toHaveLength(1);
     expect(emails[0]).toMatchObject({ template_slug: slug, subject, recipient_type: "ENTITY", recipient: "cliente@exemplo.invalid" });
     const text = textOf(emails[0].email_body);
-    for (const part of [`Protocolo: ${PROTOCOL}`, "Sua solicitação foi enviada para a FlowCredi.", collateral, "R$ 400.000,00", "360 meses", "R$ 4.000,00", "Continuar pelo WhatsApp", "Ver minhas simulações"]) {
+    for (const part of [`Protocolo: ${PROTOCOL}`, "Sua solicitação foi enviada para a FlowCredi.", collateral, "R$ 400.000,00", "360x", "R$ 4.000,00", "Continuar pelo WhatsApp", "Ver minhas simulações"]) {
       expect(text).toContain(part);
     }
+    expect(text).not.toMatch(/360 meses|de crédito em|financiados em/);
     expect(emails[0].email_body).not.toContain("00000000000&");
     expect(text).not.toContain("00000000000");
-    expect(emails[0].attachments.some((a) => a.storage_path === "logos/a_email_96.png")).toBe(product !== 7);
+    expect(emails[0].attachments.some((a) => a.storage_path === "logos/a_email_96.png")).toBe(product === 1);
   });
 
   it("sem condições gravadas: sai só com os valores enviados, sem cards nem texto de taxas", async () => {

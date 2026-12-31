@@ -3,10 +3,11 @@
  * @path src/features/financial-hub/components/shared/flowcredi/FlowOffersStep.tsx
  *
  * Mostra as condições devolvidas pela simulação (`consults`).
- * Imóveis: carrossel dos bancos e a condição do banco escolhido (Taxa Balcão; sem Balcão, a menor taxa), com os mesmos
- * componentes de Minhas simulações (`BankCarousel` e `OfertaEncontrada`). Abre no banco da menor 1ª parcela.
+ * Imóveis: carrossel dos bancos (`BankCarousel`, o de Minhas simulações) e a condição do banco escolhido (Taxa Balcão; sem
+ * Balcão, a menor taxa). Abre no banco da menor 1ª parcela.
  * Home e Car Equity (sem banco): carrossel com uma caixa por condição e os valores da escolhida (`ConditionOffer`, o
  * mesmo do card de Minhas simulações).
+ * Os valores aparecem só dentro da caixa, a mesma nos três produtos e em veículos (`OfferValues`).
  * "Ver detalhes" abre a gaveta "Detalhar"
  * (tabela de parcelas, só consulta). "Solicitar análise" leva ao próximo step: o lead da
  * FlowCredi não leva banco nem condição, então a escolha não muda a proposta. Em Home e Car Equity, a condição marcada
@@ -14,6 +15,8 @@
  * Sem condição: mesmo estado de recusa de Veículos (Step2Confirm).
  *
  * Histórico:
+ * - 30/12/2026: caixa única (`OfferValues`), com entrada, valor e CET; parcelas iguais sem "Ver detalhes"; saiu a frase com
+ *   os valores em cima da caixa; Home e Car Equity com o CET no lugar da taxa de juros (v204).
  * - 29/12/2026: mancha cinza da home atrás do desenho (v182).
  * - 28/12/2026: Car Equity com uma parcela só e com a frase dos seguros no aviso (v172).
  * - 28/12/2026: Car Equity também com "Solicitar análise"; aviso com taxa, valor e prazo finais, pedido pela FlowCredi (v167).
@@ -29,7 +32,6 @@
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { DetailSheet } from "./DetailSheet";
@@ -37,9 +39,10 @@ import { BankCarousel } from "@/features/financial-hub/components/shared/simulat
 import { ConditionOffer } from "@/features/financial-hub/components/shared/simulations/ConditionOffer";
 import { optionsFromConditions, sortForPanel } from "@/features/financial-hub/components/shared/simulations/condition-options";
 import { saveChosenCondition } from "@/features/financial-hub/core/services/gateway";
-import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
-import { commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, selectionOf, rateIndexSuffix, costOf, FlowWizardData, FlowParcela } from "./flowcredi.types";
-import { autoEquityNote, HOME_EQUITY_NOTE } from "./offer-notes";
+import { OfferValues } from "@/features/financial-hub/components/shared/simulations/OfferValues";
+import { isFixedInstallment } from "../../../../../../supabase/functions/_shared/installment-text";
+import { FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, selectionOf, rateIndexSuffix, costOf, FlowWizardData, FlowParcela } from "./flowcredi.types";
+import { autoEquityNote, homeEquityNote, mortgageNote } from "./offer-notes";
 import { ArtBlob } from "@/features/financial-hub/components/shared/ArtBlob";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 
@@ -68,12 +71,13 @@ export function FlowOffersStep() {
   // Imóveis: menor 1ª parcela primeiro. Home e Car Equity: a ordem é a do `condition-options.ts`.
   const conditions = best.map((r) => r.details as FlowCondition);
   if (!isEquity) conditions.sort((a, b) => a.primeiraParcela - b.primeiraParcela);
-  const equityOptions = isEquity ? optionsFromConditions(conditions, product, Number(inputs?.installments ?? 0)) : [];
-  const equitySelected = Math.max(equityOptions.findIndex((o) => o.id === chosenId), 0);
-  const equityCondition = conditions.find((c) => c.idProduto === equityOptions[equitySelected]?.id);
-  const entradaFlow = commonDownPayment(conditions);
   /** Parcelas que vieram com a condição; vazio quando a FlowCredi não mandou a tabela. */
   const scheduleOf = (c: FlowCondition) => best.find((r) => r.details === c)?.installment_schedule ?? [];
+  /** Só os valores mês a mês, para conferir se as parcelas são todas iguais. */
+  const monthlyValuesOf = (c: FlowCondition) => scheduleOf(c).map((p) => p.parcelaTotal);
+  const equityOptions = isEquity ? optionsFromConditions(conditions, product, Number(inputs?.installments ?? 0), monthlyValuesOf) : [];
+  const equitySelected = Math.max(equityOptions.findIndex((o) => o.id === chosenId), 0);
+  const equityCondition = conditions.find((c) => c.idProduto === equityOptions[equitySelected]?.id);
   // Parcelas que já vieram na simulação, por condição (mesma chave da gaveta: idProduto|seguradora)
   const knownSchedules: Record<string, FlowParcela[]> = {};
   for (const r of results) {
@@ -159,61 +163,45 @@ export function FlowOffersStep() {
 
   // Imóveis: a condição do banco escolhido
   const current = conditions[selected] ?? conditions[0];
-  const currentIndex = rateIndexSuffix(current);
   const currentCost = costOf(current.cet, current.taxaJurosAnual);
 
   return (
     <div className="w-full space-y-4 animate-in fade-in duration-500">
-      {/* Mesmo estilo da descrição do WizardHeader (a frase depende da simulação) */}
-      <p className="-mt-4 text-[13px] leading-snug text-neutral-600 dark:text-neutral-400">
-        {isEquity ? (
-          <>
-            {BRL(inputs?.requested_value)} de crédito em {inputs?.installments} meses.
-          </>
-        ) : (
-          <>
-            {/* Entrada = a que a FlowCredi devolveu (valor do imóvel − subsídio − financiado) */}
-            {entradaFlow !== null && <>{BRL(entradaFlow)} de entrada + </>}
-            {BRL(inputs?.requested_value)} financiados em {inputs?.installments} meses.
-          </>
-        )}
-      </p>
-
       <div>
         {!isEquity ? (
-          /* Imóveis: bancos no topo; clicar troca os valores (mesmos componentes de Minhas simulações) */
+          /* Imóveis: bancos no topo; clicar troca os valores. A entrada é a que a FlowCredi devolveu para o banco (valor do
+             imóvel − subsídio − financiado) */
           <div className="flex max-w-xl flex-col gap-3 border border-neutral-300 bg-neutral-50 px-4 py-4 shadow-xs dark:border-neutral-700 dark:bg-neutral-900 animate-in slide-in-from-bottom-4 fade-in duration-500 ease-out">
             <BankCarousel
               banks={conditions.map((c) => ({ consult_id: `${c.banco}-${c.idProduto}-${c.seguradora?.id}`, bank: c.banco, logo: c.logoUrl ?? null }))}
               selected={conditions.indexOf(current)}
               onSelect={setSelected}
             />
-            <OfertaEncontrada
+            <OfferValues
               installments={Number(current.prazo ?? inputs?.installments ?? 0)}
-              installmentValue={current.primeiraParcela}
-              lastInstallment={current.ultimaParcela}
-              financed={current.valorFinanciado ?? inputs?.requested_value ?? null}
-              rate={current.taxaJurosMensal}
-              rateLabel={`${currentCost.label} (${current.tabela})`}
-              rateText={
-                <>
-                  {currentCost.value}
-                  {currentIndex && <span className="text-[10px] font-normal text-neutral-500 dark:text-neutral-400">{currentIndex}</span>}
-                </>
+              first={current.primeiraParcela}
+              last={current.ultimaParcela}
+              fixed={isFixedInstallment(current.primeiraParcela, current.ultimaParcela, monthlyValuesOf(current))}
+              downPayment={current.valorEntrada}
+              amount={current.valorFinanciado ?? inputs?.requested_value ?? null}
+              costLabel={`${currentCost.label} (${current.tabela === "SAC" ? "SAC" : "Price"})`}
+              cost={currentCost.value}
+              costIndex={rateIndexSuffix(current)}
+              details={
+                <button
+                  type="button"
+                  onClick={() => setDetailOf(current)}
+                  className="mx-auto mt-3 block text-xs font-semibold text-[#2246A7] hover:underline dark:text-blue-400"
+                >
+                  Ver detalhes →
+                </button>
               }
             />
-            <button
-              type="button"
-              onClick={() => setDetailOf(current)}
-              className="self-center text-xs font-semibold text-[#2246A7] hover:underline dark:text-blue-400"
-            >
-              Ver detalhes →
-            </button>
           </div>
         ) : (
           /* Home e Car Equity: uma caixa por condição; clicar troca os valores (mesmo componente de Minhas simulações) */
           <div className="max-w-xl border border-neutral-300 bg-neutral-50 px-4 py-5 shadow-xs dark:border-neutral-700 dark:bg-neutral-900 animate-in slide-in-from-bottom-4 fade-in duration-500 ease-out">
-            <ConditionOffer large options={equityOptions} selected={equitySelected} onSelect={(i) => setChosenId(equityOptions[i].id)}>
+            <ConditionOffer large requested={inputs?.requested_value ?? null} options={equityOptions} selected={equitySelected} onSelect={(i) => setChosenId(equityOptions[i].id)}>
               <div className="mt-2 text-center">
                 <button
                   type="button"
@@ -250,11 +238,7 @@ export function FlowOffersStep() {
       </div>
 
       <p className="text-[12px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed">
-        {isAuto
-          ? autoEquityNote(equityOptions[equitySelected]?.prefix)
-          : isEquity
-          ? HOME_EQUITY_NOTE
-          : "* Valores de referência, sujeitos à análise de crédito e do imóvel pelo banco. A 1ª parcela é a maior do contrato e já inclui seguros (MIP e DFI) e tarifa; no SAC, as parcelas diminuem mês a mês. Mostramos a taxa Balcão de cada banco, a taxa base para quem não é cliente; condições especiais dependem do seu relacionamento com o banco. O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. ITBI, registro e avaliação do imóvel não estão incluídos."}
+        {isAuto ? autoEquityNote(!!equityCondition?.cet) : isEquity ? homeEquityNote(!!equityCondition?.cet) : mortgageNote(!!current.cet)}
       </p>
 
       <DetailSheet
