@@ -29,6 +29,7 @@
  * - Textos para o Google em `sbxpay.tsx`.
  *
  * Histórico:
+ * - 29/12/2026: mancha cinza atrás do desenho da abertura, a mesma da Conta na home (`ArtBlob`) (v189).
  * - 29/12/2026: a fonte dos títulos em itálico é pedida com prioridade (`preloadSerif`), para não trocar na frente do cliente (v177).
  * - 27/12/2026: comentário da tabela de tarifas do cartão: onde fica a tarifa da simulação. Nada muda na tela.
  * - 27/12/2026: queda de rede ou erro do servidor ao abrir a página não apaga mais o login.
@@ -43,6 +44,7 @@ import { createLazyFileRoute, useNavigate } from "@tanstack/react-router";
 import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PanelHeader } from "@/features/financial-hub/components/layout/PanelHeader";
+import { ArtBlob } from "@/features/financial-hub/components/shared/ArtBlob";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { callOrchestrator, callPublicSignin, callPublicVisit, needsLogin, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { getDefaultSbxEnvironment } from "@/services/session";
@@ -401,14 +403,17 @@ function SbxPayPage() {
               adicionar saldo, pagar uma compra, retirar dinheiro e, se quiser, encerrar a conta.
             </p>
           </div>
-          <div className="w-56 md:w-64 shrink-0">
+          <div className="relative w-56 md:w-64 shrink-0">
+            <ArtBlob art="conta" className="h-[105%]" />
+            {/* `dark:invisible` e `key`: no escuro, o desenho claro (o HTML do servidor não sabe o tema) não aparece sobre a mancha */}
             <img
+              key={nightMode ? "dark" : "light"}
               src={nightMode ? "/assets/home/conta-dark-240.webp" : "/assets/home/conta-240.webp"}
               width={240}
               height={222}
               alt="Conta SBX Pay"
               decoding="async"
-              className={nightMode ? "w-full h-auto object-contain" : "mix-blend-multiply w-full h-auto object-contain"}
+              className={nightMode ? "relative w-full h-auto object-contain" : "relative mix-blend-multiply dark:invisible w-full h-auto object-contain"}
             />
           </div>
         </section>

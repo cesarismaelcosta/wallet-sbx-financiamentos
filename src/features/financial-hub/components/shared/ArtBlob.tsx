@@ -6,18 +6,22 @@
  * quase preto. O tom dos dois temas fica só em `ART_BLOB_FILL`, usado também pela home. Para voltar ao cinza anterior do
  * tema escuro: `dark:fill-neutral-800`.
  *
- * Usado por: src/routes/produtos.simulacoes.lazy.tsx (quadros dos produtos) e os steps das jornadas.
+ * Usado por: src/routes/produtos.simulacoes.lazy.tsx (quadros dos produtos), src/routes/sbxpay.lazy.tsx (página da Conta)
+ * e os steps das jornadas.
  * O tom é usado também por src/routes/produtos.index.lazy.tsx.
  *
  * Histórico:
+ * - 29/12/2026: forma da Conta SBX Pay, a mesma da home (v189).
  * - 29/12/2026: criação (v182).
  */
 
-/** Cinza da mancha no tema claro e no escuro (home, quadros de Minhas simulações e steps). */
+/** Cinza da mancha no tema claro e no escuro (home, página da Conta, quadros de Minhas simulações e steps). */
 export const ART_BLOB_FILL = "fill-neutral-100 dark:fill-neutral-700";
 
 /** Forma da mancha de cada ilustração: as mesmas da home. */
 const SHAPES = {
+  conta:
+    "M43,-62.1C55.3,-53.4,64.8,-40.4,70.9,-25.6C77,-10.8,79.7,5.8,74.7,19.6C69.7,33.5,57,44.7,43.5,52.9C29.9,61.1,15,66.4,-1.3,68.2C-17.6,70,-35.1,68.3,-48.1,59.7C-61.1,51.1,-69.5,35.6,-73,19.1C-76.5,2.7,-75.1,-14.8,-67.7,-29C-60.3,-43.3,-46.8,-54.2,-32.8,-62.1C-18.8,-70,-9.4,-74.8,3.2,-79.2C15.8,-83.7,30.7,-87.8,43,-62.1Z",
   cartao:
     "M54.5,-73.4C69.3,-64,79.1,-46.8,82,-28.9C84.9,-11,80.9,7.6,73.8,24.1C66.7,40.7,56.5,55.3,42.4,63.4C28.2,71.5,10.1,73,-6.9,71.2C-23.9,69.5,-39.8,64.4,-51.9,54.7C-64,45.1,-72.3,31,-75.4,15.4C-78.4,-0.2,-76.3,-17.3,-68.8,-32.1C-61.2,-46.9,-48.3,-59.4,-33.5,-68.8C-18.7,-78.2,-2.1,-84.5,14.9,-82.1C32,-79.7,46.8,-76.1,54.5,-73.4Z",
   financiamentoveiculos:

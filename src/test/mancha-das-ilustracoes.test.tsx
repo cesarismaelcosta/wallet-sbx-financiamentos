@@ -6,6 +6,7 @@
  * e que o tom é um só na home, nos quadros e nos steps, com um cinza por tema.
  *
  * Histórico:
+ * - 29/12/2026: a página da Conta SBX Pay também tem a mancha (v189).
  * - 29/12/2026: no tema escuro, o desenho claro da home fica escondido até o tema ser conhecido (v186).
  * - 29/12/2026: criado (v182).
  */
@@ -15,7 +16,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ART_BLOB_FILL, ArtBlob, type ArtBlobName } from "@/features/financial-hub/components/shared/ArtBlob";
 
-const ARTS: ArtBlobName[] = ["cartao", "financiamentoveiculos", "financiamentoimoveis", "carhomeequity", "seguros"];
+const ARTS: ArtBlobName[] = ["conta", "cartao", "financiamentoveiculos", "financiamentoimoveis", "carhomeequity", "seguros"];
 /** Código de um arquivo de `src`. */
 const source = (path: string) => readFileSync(resolve(__dirname, "..", path), "utf8");
 const home = source("routes/produtos.index.lazy.tsx");
@@ -41,6 +42,14 @@ describe("mancha atrás das ilustrações", () => {
     expect(home.match(/mix-blend-multiply/g)).toHaveLength(14);
     expect(home.match(/mix-blend-multiply dark:invisible /g)).toHaveLength(14);
     expect(home.match(/key=\{nightMode \? "dark" : "light"\} \{\.\.\.revealOnLoad\}/g)).toHaveLength(14);
+  });
+
+  it("página da Conta: tem a mancha, e no escuro o desenho claro não aparece sobre ela ao carregar", () => {
+    const page = source("routes/sbxpay.lazy.tsx");
+    expect(page.match(/<ArtBlob art="conta" /g)).toHaveLength(1);
+    expect(page.match(/mix-blend-multiply/g)).toHaveLength(1);
+    expect(page).toContain("relative mix-blend-multiply dark:invisible ");
+    expect(page).toContain('key={nightMode ? "dark" : "light"}');
   });
 
   it("quadros e steps com ilustração de produto têm a mancha", () => {
