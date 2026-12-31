@@ -1,12 +1,13 @@
 // @vitest-environment node
 /**
- * @fileoverview Testes dos avisos novos: e-mail descartado pela fila, lista de ofertas sem login e retorno da Fandi recusado
+ * @fileoverview Testes dos avisos novos: e-mail descartado pela fila, lista de ofertas sem login e retorno da Fandi recusado (sem e-mail)
  * @path src/test/alertas-novos.test.ts
  *
  * Cobre `notification-dispatcher/index.ts`, `public-gateway/index.ts` (`alertOfferSearch`) e
- * `financial-gateway-webhook/fandi-service.ts` (`alertRefusal`). Banco, envio e rede simulados; nenhum dado real.
+ * `financial-gateway-webhook/fandi-service.ts` (`tratarWebhookFandi`). Banco, envio e rede simulados; nenhum dado real.
  *
  * Histórico:
+ * - 29/12/2026: o retorno recusado da Fandi não manda e-mail (v201).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: criação (v190).
  */
@@ -138,19 +139,11 @@ describe("retorno da Fandi recusado", () => {
   }
 
   it.each([
-    [[SIM], "Parâmetros de segurança", "Endereço de retorno incompleto"],
-    [[SIM, "u", String(Date.now() - 6 * 60_000), "x"], "Janela de validade", "Endereço de retorno vencido (vale 5 minutos)"],
-    [[SIM, "u", String(Date.now()), "x"], "Assinatura digital", "Assinatura não confere"],
-  ])("avisa com o motivo e continua recusando (%#)", async (params, error, reason) => {
+    [[SIM], "Parâmetros de segurança"],
+    [[SIM, "u", String(Date.now() - 6 * 60_000), "x"], "Janela de validade"],
+    [[SIM, "u", String(Date.now()), "x"], "Assinatura digital"],
+  ])("continua recusando, sem mandar e-mail (%#)", async (params, error) => {
     await expect(send(params)).rejects.toThrow(error);
-    expect(alerts()).toHaveLength(1);
-    expect(alerts()[0].alert).toBe("fandi_callback_refused");
-    expect(Object.fromEntries(alerts()[0].details.rows)).toEqual({ Motivo: reason, "Simulação informada (não conferida)": SIM });
-  });
-
-  it("mesmo motivo na mesma hora: não repete o e-mail", async () => {
-    state.claim = false;
-    await expect(send([SIM])).rejects.toThrow("Parâmetros de segurança");
     expect(alerts()).toHaveLength(0);
   });
 });

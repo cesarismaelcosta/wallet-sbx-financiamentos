@@ -27,6 +27,7 @@
  *   sempre para Operação (v180).
  * - 2026-12-29: `fandi_callback_refused` (retorno da Fandi recusado); textos do limite de chamadas (degraus), do e-mail que
  *   falhou e da busca de ofertas sem login (v190).
+ * - 2026-12-29: sai o `fandi_callback_refused` (v201).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -213,13 +214,6 @@ export const ALERTS = {
     source: "financial-gateway-webhook/flowcredi-service.ts",
     when: "Chega um aviso com assinatura que não confere. No máximo um por hora, para todas as instâncias.",
     action: "Se o aviso for mesmo da FlowCredi, conferir se a secret FLOWCREDI_WEBHOOK_SECRET é igual à do Portal Parceiro. Se não for, o aviso já foi recusado.",
-  },
-  fandi_callback_refused: {
-    group: "SECURITY",
-    name: "Fandi (webhook): retorno recusado",
-    source: "financial-gateway-webhook/fandi-service.ts",
-    when: "Chega um retorno da Fandi com o endereço vencido (vale 5 minutos), assinatura que não confere, simulação que não existe ou formato inválido. No máximo um por hora por motivo, para todas as instâncias.",
-    action: "Ver o motivo e o IP no e-mail. Endereço vencido: a Fandi demorou a responder; conferir com ela o resultado da simulação. Assinatura ou simulação errada, de um IP que não é da Fandi: o retorno já foi recusado.",
   },
   rate_limit_exceeded: {
     group: "SECURITY",

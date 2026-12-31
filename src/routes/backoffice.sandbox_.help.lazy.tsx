@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 29/12/2026: sai o e-mail de retorno recusado da Fandi (abas Alertas e Orquestrador e parceiros) (v201).
  * - 29/12/2026: CET ao mês da Fandi em veículos (bloco da Fandi, item CET da FlowCredi e teste taxa-e-cet) (v200).
  * - 29/12/2026: bibliotecas das Edge Functions em `_shared/deps/` (item "O que fica em _shared?" e 5.1 do roteiro; teste
  *   versoes-das-edge-functions) (v195).
@@ -860,7 +861,7 @@ const TEST_PRODUCT_ROWS: ReactNode[][] = [
   ["Car Equity (FlowCredi)", "Placa, ano, UF aceitas, % do veículo menos saldo, banco do financiamento, parcelas da lista, motivo, aceites obrigatórios, renda mínima, prazo pela idade; na simulação, só os produtos da rota (CGA_PRICE), pedidos sem o código e com as parcelas mês a mês; etapa de ofertas ligada por padrão", <Code>flowcredi-car-equity</Code>],
   ["Botão do passo de ofertas da FlowCredi", "\"Solicitar análise\" em Imóveis, Home Equity e Car Equity; o clique leva ao próximo passo; aviso do Car Equity com taxa, valor e prazo finais; opção única sem carrossel; \"Consultar condições\" ou \"Continuar\" no passo do crédito.", <Code>flowcredi-botao-ofertas</Code>],
   ["Valor e passos das jornadas da FlowCredi", "Percentual do imóvel ou do veículo no campo do valor, sem percentual no prazo; botão \"Consultar condições\" e frases de espera iguais em Imóveis, Home Equity e Car Equity; quadrados dos passos", <Code>flowcredi-valor-e-passos</Code>],
-  ["Dados do e-mail de alerta", "Quem, visita, simulação, oferta e origem; nenhuma linha vazia nem null; e-mail, login e documentos mascarados; visita de outra pessoa não entra; avisos de limite em 1, 10, 50 e 200 bloqueios; e-mail descartado pela fila, lista de ofertas sem login e retorno da Fandi recusado", <><Code>alertas-com-dados</Code> e <Code>alertas-novos</Code></>],
+  ["Dados do e-mail de alerta", "Quem, visita, simulação, oferta e origem; nenhuma linha vazia nem null; e-mail, login e documentos mascarados; visita de outra pessoa não entra; avisos de limite em 1, 10, 50 e 200 bloqueios; e-mail descartado pela fila, lista de ofertas sem login; retorno recusado da Fandi não manda e-mail", <><Code>alertas-com-dados</Code> e <Code>alertas-novos</Code></>],
   ["Grupo do alerta por resposta de parceiro", "E-mail só para o grupo escolhido em Resultados; sem grupo, Operação; grupo sem ninguém ativo, todos; \"Quem recebe\" obrigatório com o alerta ligado; colunas de result_partner_types no baseline e grupos no seed", <Code>alerta-grupo-da-resposta</Code>],
   ["Etapas e parcela do Car Equity", "Renda antes do crédito, com e sem a etapa de ofertas; renda enviada na simulação; uma parcela só, a maior (\"de até\"), na tela, em Minhas simulações e no e-mail; frase dos seguros; \"*\" no fim do \"Ver detalhes\", também no Home Equity", <Code>car-equity-parcela</Code>],
   ["WhatsApp nas jornadas da FlowCredi", "Botão no último passo, no e-mail do envio e em Minhas simulações só com contato na rota e protocolo; mensagem com o produto, o protocolo e o nome e sem o documento; em imóveis, a entrada e o valor financiado devolvidos pela FlowCredi; mensagem do site igual à do e-mail; texto do lote não quebra o HTML; Fandi e parceiros com a mensagem de sempre", <><Code>flowcredi-whatsapp-email</Code> <Code>flowcredi-whatsapp-passos</Code></>],
@@ -2488,7 +2489,7 @@ $$);`} />,
                       <><b>Falha (8):</b> erro de rede, erro na sessão ou na inclusão, ou resposta inesperada. O pedido e a resposta ficam em <Code>simulations.raw_payload.gateway_response</Code>, sem os segredos.</>,
                       <>A mensagem da Fandi fica em <Code>result_partner_types</Code> (<Code>partner_id</Code> 2). Mensagem nova é gravada sozinha, com o status acima, e entra em Configuração → Resultados, aba "Pendentes", com um alerta. Depois de associada, vale o status da tabela. A aprovação vem sempre do campo de aprovação da Fandi, nunca do texto.</>,
                       <><b>Aviso de volta (webhook):</b> com código Bacen do banco, vira Aprovada (1); sem ele, Recusada (2). A URL do aviso vale 5 minutos a partir da simulação; depois disso o aviso é recusado. A conferência está no card "Avisos dos parceiros (webhooks)".</>,
-                      <><b>Alertas internos por e-mail:</b> saem das respostas marcadas com "Avisa a equipe" em Configuração → Resultados. Já vêm marcadas: vendedor não cadastrado na Fandi e código FIPE ou Molicar inválido. O e-mail leva o cliente (mascarado), a visita, a oferta, o evento, o vendedor, as condições simuladas, a etapa, o status HTTP da Fandi quando há, o código FIPE e os anos do veículo. Retorno da Fandi recusado (endereço vencido, assinatura errada ou simulação que não existe) também avisa, no máximo uma vez por hora por motivo.</>,
+                      <><b>Alertas internos por e-mail:</b> saem das respostas marcadas com "Avisa a equipe" em Configuração → Resultados. Já vêm marcadas: vendedor não cadastrado na Fandi e código FIPE ou Molicar inválido. O e-mail leva o cliente (mascarado), a visita, a oferta, o evento, o vendedor, as condições simuladas, a etapa, o status HTTP da Fandi quando há, o código FIPE e os anos do veículo.</>,
                     ],
                   },
                   {
@@ -2879,7 +2880,7 @@ $$);`} />,
                     a: <>Na ordem:</>,
                     bullets: [
                       <><b>Cadastro:</b> em Configuração → Alertas, se a pessoa está ativa e no grupo certo, e se o e-mail está correto.</>,
-                      <><b>Intervalo:</b> o alerta de limite de chamadas sai no 1º, 10º, 50º e 200º bloqueio da hora, para cada função e IP. Os do webhook da FlowCredi, o do retorno recusado da Fandi e o da busca de ofertas sem login saem no máximo um por hora de cada tipo, contado para todas as instâncias. O "Quando dispara" de cada um diz isso.</>,
+                      <><b>Intervalo:</b> o alerta de limite de chamadas sai no 1º, 10º, 50º e 200º bloqueio da hora, para cada função e IP. Os do webhook da FlowCredi e o da busca de ofertas sem login saem no máximo um por hora de cada tipo, contado para todas as instâncias. O "Quando dispara" de cada um diz isso.</>,
                       <><b>Fila:</b> em <Code>notification_outbox</Code>, <Code>pending</Code> é aguardando e <Code>dead_letter</Code> é falha em todas as tentativas, com o motivo em <Code>error_message</Code>. O que foi enviado fica em <Code>notifications</Code>.</>,
                       <>Nas duas tabelas, <Code>raw_payload</Code> traz <Code>alert_key</Code> (qual alerta) e <Code>alert_group</Code> (qual grupo).</>,
                       <><b>Caixa de spam</b> da pessoa.</>,

@@ -17,6 +17,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 29/12/2026: `claim_rate_limit_alert` deixa de ser usada pelo webhook da Fandi (v201).
  * - 29/12/2026: `claim_rate_limit_alert` com quem passou a usá-la (v190).
  * - 29/12/2026: `p_alert_group` no cadastro e na edição dos Resultados (v180).
  * - 28/12/2026: `get_customer_simulations` devolve o protocolo da solicitação enviada à FlowCredi (v165).
@@ -1127,7 +1128,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "boolean",
     executors: ["db_edge_worker", "service_role"],
     securityDefiner: true,
-    usedBy: ["supabase/functions/_shared/alert-catalog.ts", "supabase/functions/_shared/rate-limit.ts", "supabase/functions/financial-gateway-webhook/fandi-service.ts", "supabase/functions/financial-gateway-webhook/flowcredi-service.ts", "supabase/functions/public-gateway/index.ts"],
+    usedBy: ["supabase/functions/_shared/alert-catalog.ts", "supabase/functions/_shared/rate-limit.ts", "supabase/functions/financial-gateway-webhook/flowcredi-service.ts", "supabase/functions/public-gateway/index.ts"],
   },
   {
     name: "get_customer_simulations",
