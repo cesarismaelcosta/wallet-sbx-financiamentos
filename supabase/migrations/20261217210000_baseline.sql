@@ -48,6 +48,7 @@
 -- 29/12/2026: result_partner_types com alert_group (grupo que recebe o alerta da resposta) e sem result_id; apagada a tabela
 -- result_types, que nunca foi usada: a resposta do parceiro aponta direto para status_types.
 -- 30/12/2026: função nova get_backoffice_report_notifications (relatório Notificações do backoffice).
+-- 30/12/2026: get_backoffice_report_notifications usa o produto gravado no e-mail quando a simulação foi apagada ou está sem produto.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -1935,14 +1936,15 @@ begin
       from public.notification_outbox o
      where o.status = 'dead_letter'
   ),
-  -- Transacional: e-mail da simulação. Simulação sem produto gravado: o grupo vem do modelo do e-mail
+  -- Transacional: e-mail da simulação. Simulação apagada ou sem produto: vale o produto gravado no e-mail e, sem ele, o grupo
+  -- vem do modelo do e-mail
   transactional as (
     select e.day, e.failed, g.product_id,
            coalesce(g.grp, case when e.template_slug like 'fandi-%' then 'vehicles' when e.template_slug like 'flowcredi-%' then 'realestate'
                                 when e.template_slug = 'simulation-result' then 'card' else 'other' end) as grp
       from emails e
       left join public.simulations s on s.id = e.simulation_id
-      left join product_groups g on g.product_id = s.product_id
+      left join product_groups g on g.product_id::text = coalesce(s.product_id::text, e.raw_payload ->> 'product_id')
      where e.context_type in ('SIMULATION', 'VISIT')
        and e.day between (select min(bar_start) from bars) and (select max(bar_end) from bars)
        and (v_partners is null or v_partners ? '*' or v_partners ? s.partner_id::text)

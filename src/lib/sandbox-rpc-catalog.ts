@@ -17,6 +17,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 30/12/2026: `get_backoffice_report_notifications` usa o produto do e-mail quando a simulação não tem (v206).
  * - 30/12/2026: função nova `get_backoffice_report_notifications`, do relatório Notificações (v202; 129 no total).
  * - 29/12/2026: `claim_rate_limit_alert` deixa de ser usada pelo webhook da Fandi (v201).
  * - 29/12/2026: `claim_rate_limit_alert` com quem passou a usá-la (v190).

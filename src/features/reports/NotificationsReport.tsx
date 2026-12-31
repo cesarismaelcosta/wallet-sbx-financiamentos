@@ -83,14 +83,15 @@
  *       from public.notification_outbox o
  *      where o.status = 'dead_letter'
  *   ),
- *   -- Transacional: e-mail da simulação. Simulação sem produto gravado: o grupo vem do modelo do e-mail
+ *   -- Transacional: e-mail da simulação. Simulação apagada ou sem produto: vale o produto gravado no e-mail e, sem ele, o grupo
+ *   -- vem do modelo do e-mail
  *   transactional as (
  *     select e.day, e.failed, g.product_id,
  *            coalesce(g.grp, case when e.template_slug like 'fandi-%' then 'vehicles' when e.template_slug like 'flowcredi-%' then 'realestate'
  *                                 when e.template_slug = 'simulation-result' then 'card' else 'other' end) as grp
  *       from emails e
  *       left join public.simulations s on s.id = e.simulation_id
- *       left join product_groups g on g.product_id = s.product_id
+ *       left join product_groups g on g.product_id::text = coalesce(s.product_id::text, e.raw_payload ->> 'product_id')
  *      where e.context_type in ('SIMULATION', 'VISIT')
  *        and e.day between (select min(bar_start) from bars) and (select max(bar_end) from bars)
  *        and (v_partners is null or v_partners ? '*' or v_partners ? s.partner_id::text)
@@ -173,6 +174,7 @@
  * ============================================================================
  *
  * Histórico:
+ * - 30/12/2026: simulação apagada ou sem produto usa o produto gravado no e-mail (v206).
  * - 30/12/2026: criação (v202).
  *
  * @author César Ismael Pereira da Costa
@@ -276,7 +278,7 @@ const labelOf = (groups: Group[], key: string) => groups.find((g) => g.key === k
 const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 /** Dia escolhido no calendário (hora do navegador) em AAAA-MM-DD. */
 const isoDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-/** Chave do produto nas barras; simulação sem produto gravado fica em "Sem produto". */
+/** Chave do produto nas barras; sem produto na simulação nem no e-mail, fica em "Sem produto". */
 const productKey = (group: string, id: number | null) => `${group}-${id ?? "none"}`;
 
 /** Primeiro e último dia do quadro Motivos dos alertas, no horário de São Paulo; nulos = todo o período. */
