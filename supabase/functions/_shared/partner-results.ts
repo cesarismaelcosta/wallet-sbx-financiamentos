@@ -43,6 +43,7 @@
  *   O alerta usa o cliente de serviço do módulo, criado uma vez.
  *
  * Histórico:
+ * - 29/12/2026: os dois alertas levam cliente (mascarado), visita, simulação, oferta e condições (v190).
  * - 24/12/2026: criação (resposta nova vira linha pendente, com alerta).
  * - 25/12/2026: cliente de serviço (só para o nome do parceiro e o envio do alerta, que o `db_edge_worker` não lê)
  *   criado uma vez; regra de nunca bloquear escrita aqui.
@@ -61,6 +62,7 @@ import { sql } from "./db.ts";
 import { logError } from "./logger.ts";
 import { sendSystemAlert } from "./alert.ts";
 import { PARTNER_RESULT_ALERT_GROUPS } from "./alert-catalog.ts";
+import type { AlertDetails } from "./alert-details.ts";
 import { getSupabaseSecretKey } from "./supabase-keys.ts";
 import { STATUS } from "./types.ts";
 
@@ -161,7 +163,7 @@ async function partnerName(client: NonNullable<typeof alertClient>, partnerId: n
 export async function alertNewPartnerResults(
   partnerId: number,
   descriptions: string[],
-  context: { simulationId?: string | null; visitId?: string | null } = {},
+  context: { simulationId?: string | null; visitId?: string | null; journey?: AlertDetails } = {},
 ): Promise<void> {
   if (descriptions.length === 0 || !alertClient) return;
   try {
@@ -175,6 +177,7 @@ export async function alertNewPartnerResults(
 O que fazer: no backoffice, abra Configuração › Resultados, aba "Pendentes", clique em Associar e escolha o status. As simulações que já chegaram são corrigidas na hora.`,
       simulationId: context.simulationId ?? null,
       visitId: context.visitId ?? null,
+      details: { ...context.journey, partnerId, showConditions: true },
     });
   } catch (err: unknown) {
     logError("partner-results: alerta", err, { partnerId });
@@ -188,7 +191,8 @@ const SUBJECT_TEXT_MAX = 100;
  * E-mail da resposta que o admin marcou com "Avisa a equipe" (`alert_enabled`). Sem a marca, não faz nada.
  * Vai para o grupo da linha (`alert_group`); sem grupo conhecido, para o do catálogo (Operação).
  * Falha aqui não muda nada.
- * @param details dados que ajudam a equipe a resolver (oferta, vendedor, banco), sem dado do cliente. Vazios não vão.
+ * @param context.details dados que ajudam a equipe a resolver (oferta, vendedor, banco), sem dado do cliente. Vazios não vão.
+ * @param context.journey oferta e condições do que está sendo processado; o que faltar é buscado pela visita ou simulação.
  */
 export async function alertPartnerResult(
   partnerId: number,
@@ -197,6 +201,7 @@ export async function alertPartnerResult(
   context: {
     simulationId?: string | null; visitId?: string | null; visitUpdateId?: string | null;
     details?: Record<string, unknown>;
+    journey?: AlertDetails;
   } = {},
 ): Promise<void> {
   if (!result.alert_enabled || !alertClient) return;
@@ -214,6 +219,15 @@ export async function alertPartnerResult(
       visitId: context.visitId ?? null,
       visitUpdateId: context.visitUpdateId ?? null,
       simulationId: context.simulationId ?? null,
+      details: {
+        ...context.journey, partnerId, showConditions: true,
+        rows: [
+          ...(context.journey?.rows ?? []),
+          ["Etapa", context.details?.etapa],
+          ["Resposta HTTP", context.details?.http_status],
+          ["Bancos", context.details?.bancos],
+        ],
+      },
       rawPayload: {
         parceiro: partner,
         resposta: text,

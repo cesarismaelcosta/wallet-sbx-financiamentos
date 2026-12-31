@@ -44,6 +44,8 @@
  *    (`signinUrlWithoutExpiredNotice`).
  *
  * Histórico:
+ * - 29/12/2026: o alerta de falha na lista leva a visita, a página, o código do erro, os filtros e o número da página (v190).
+ *   Nada muda na tela.
  * - 28/12/2026: falha ao carregar usa a tela padrão de erro (`ErrorCountdown`), com o código entre parênteses.
  * - 27/12/2026: a barra de Filtrar e Ordenar do celular não se desloca quando o painel da oferta abre (mesma classe das
  *   barras do PanelHeader, mecânica 11).
@@ -446,7 +448,16 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
           context: "produtos/ofertas",
           subject: `Erro na Busca de Ofertas (${flowKey})`,
           message: error?.message || "Erro desconhecido",
-          raw_payload: { user_id: userId || "UNAUTHENTICATED", flow_key: flowKey },
+          visit_id: visitCursorRef.current.visitId,
+          visit_update_id: visitCursorRef.current.visitUpdateId,
+          raw_payload: {
+            flow_key: flowKey,
+            product_id: currentFlow.product_id,
+            page: window.location.pathname + window.location.search,
+            error_code: error?.code ? String(error.code) : "TECHNICAL_INSTABILITY",
+            filters: [currentSort, selectedCategory, isImoveis && selectedPropertyCategory, isImoveis && selectedState].filter(Boolean).join(", "),
+            page_number: pageNumber,
+          },
         });
         setFetchError(error?.code ? String(error.code) : "TECHNICAL_INSTABILITY");
       } finally {

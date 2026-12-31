@@ -13,12 +13,19 @@
  * (`dispatchSystemAlert`) — usada também, em processo (sem HTTP, sem
  * segredo), pelas engines internas do financial-gateway (`fandi-service.ts`).
  * Esta function hoje é só o adaptador HTTP dessa mesma lógica.
+ *
+ * Quem tentou vem da sessão conferida, nunca do que o navegador mandou; a visita só vale se for da mesma pessoa.
+ *
+ * Histórico:
+ * - 29/12/2026: o alerta da busca de ofertas diz quem tentou, a visita, a página, o código do erro e os filtros (v190).
  */
 
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { dispatchSystemAlert } from "../_shared/alert.ts";
+import { originFromRequest } from "../_shared/alert-details.ts";
+import { verifySessionToken } from "../_shared/jwt.ts";
 import { debugLog } from "../_shared/logger.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
@@ -31,6 +38,10 @@ const SUPABASE_KEY = (() => {
     return null;
   }
 })();
+
+/** Texto curto de um campo que veio do navegador; o que não é texto nem número fica de fora. */
+const shortText = (value: unknown): string | null =>
+  typeof value === "string" || typeof value === "number" ? String(value).slice(0, 200) : null;
 
 serve(withSecurity('notification-system-message', async (req: Request, ctx?: RequestContext) => {
   // -----------------------------------------------------------------------
@@ -65,7 +76,25 @@ serve(withSecurity('notification-system-message', async (req: Request, ctx?: Req
     const rawBody = JSON.parse(ctx?.rawBody || "");
     // O grupo é fixo aqui (só a busca de ofertas usa esta porta): o navegador não escolhe quem recebe.
     // Alerta vindo do navegador: texto não confiável (o e-mail avisa a equipe)
-    const result = await dispatchSystemAlert(supabase, "offer_search_error", rawBody, { untrusted: true });
+    const raw = (rawBody?.raw_payload && typeof rawBody.raw_payload === "object" ? rawBody.raw_payload : {}) as Record<string, unknown>;
+    const session = ctx?.auth ? (await verifySessionToken(ctx.auth.session_token)).data : null;
+    const result = await dispatchSystemAlert(supabase, "offer_search_error", rawBody, {
+      untrusted: true,
+      details: {
+        who: session ? { login: session.login, userId: session.userId } : null,
+        doing: "Abrindo a lista de ofertas",
+        page: shortText(raw.page),
+        productId: shortText(raw.product_id),
+        origin: await originFromRequest(req),
+        rows: [
+          ["Código do erro", shortText(raw.error_code)],
+          ["Lista", shortText(raw.flow_key)],
+          ["Filtros", shortText(raw.filters)],
+          ["Página da lista", shortText(raw.page_number)],
+        ],
+        untrustedIds: true,
+      },
+    });
     return { status: 200, data: result };
   } catch (caught: unknown) {
     const err = caught as Error;

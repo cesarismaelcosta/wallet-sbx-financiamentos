@@ -48,6 +48,8 @@
  * nossa (a FlowCredi tenta de novo). Erros no log com logError (sem dados pessoais).
  *
  * Histórico:
+ * - 29/12/2026: os alertas dizem a visita, o cliente (mascarado) e a oferta da simulação; o de assinatura inválida, o IP e o
+ *   motivo (v190).
  * - 29/12/2026: o alerta por resposta vai para o grupo escolhido na tela Resultados (`alert_group`) (v180).
  * - 27/12/2026: comentários sobre o CET corrigidos (ele vem na simulação). Nada muda no funcionamento.
  * - 25/12/2026: `resolveInstitutions` sem o cliente (o módulo cria o seu); alertas do webhook (token ausente, token
@@ -65,6 +67,7 @@ import { sql } from "../_shared/db.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import type { AlertKey } from "../_shared/alert-catalog.ts";
+import { type AlertDetails, originFromRequest } from "../_shared/alert-details.ts";
 import { normalizeInstitution, resolveInstitutions } from "../_shared/financial-institutions.ts";
 import { alertNewPartnerResults, alertPartnerResult, findOrCreatePartnerResult } from "../_shared/partner-results.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
@@ -115,7 +118,7 @@ const alertClient = (() => {
  * enxurrada de e-mails. A memória da instância é só o primeiro filtro. Falha no alerta não muda a resposta.
  */
 const lastAlertAttempt = new Map<string, number>();
-async function alert(key: AlertKey, kind: string, subject: string, message: string, extra: { simulationId?: string | null; rawPayload?: unknown } = {}) {
+async function alert(key: AlertKey, kind: string, subject: string, message: string, extra: { simulationId?: string | null; rawPayload?: unknown; details?: () => Promise<AlertDetails> } = {}) {
   if (!alertClient) return;
   const now = Date.now();
   if (now - (lastAlertAttempt.get(kind) ?? 0) < 60 * 60 * 1000) return;
@@ -123,7 +126,7 @@ async function alert(key: AlertKey, kind: string, subject: string, message: stri
   try {
     const [claim] = await sql`select public.claim_rate_limit_alert(${`flowcredi-webhook:${kind}`}) as ok`;
     if (claim?.ok !== true) return;
-    await sendSystemAlert(alertClient, { alert: key, context: `flowcredi-webhook: ${kind}`, subject, message, simulationId: extra.simulationId ?? null, rawPayload: extra.rawPayload });
+    await sendSystemAlert(alertClient, { alert: key, context: `flowcredi-webhook: ${kind}`, subject, message, simulationId: extra.simulationId ?? null, rawPayload: extra.rawPayload, details: { partnerId: FLOWCREDI_PARTNER_ID, ...(await extra.details?.()) } });
   } catch (err: unknown) {
     logError("flowcredi-webhook: alerta", err, { kind });
   }
@@ -249,7 +252,10 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   if (check !== "ok") {
     debugLog(`⛔ [FlowCredi Webhook] Assinatura recusada: ${check}`);
     await alert("webhook_signature_invalid", "ASSINATURA_INVALIDA", "Alerta FlowCredi: aviso com assinatura inválida ⚠️",
-      `Aviso no webhook da FlowCredi recusado (assinatura ${check === "missing" ? "ausente" : "inválida"}). Se for a FlowCredi, confira o segredo em FLOWCREDI_WEBHOOK_SECRET.`);
+      `Aviso no webhook da FlowCredi recusado (assinatura ${check === "missing" ? "ausente" : "inválida"}). Se for a FlowCredi, confira o segredo em FLOWCREDI_WEBHOOK_SECRET.`,
+      // Sem visita: o aviso pode ser falso, e nada do corpo dele é confiável
+      // Buscado só quando o e-mail vai sair: um ataque de avisos falsos não gasta consulta de cidade
+      { details: async () => ({ origin: await originFromRequest(req), rows: [["Motivo", check === "missing" ? "Assinatura ausente" : "Assinatura não confere"]] }) });
     return fail(401, "Assinatura inválida");
   }
   debugLog("✅ [FlowCredi Webhook] Assinatura válida.");

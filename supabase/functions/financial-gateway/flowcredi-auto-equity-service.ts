@@ -37,6 +37,7 @@
  * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
  *
  * Histórico:
+ * - 29/12/2026: a visita e a simulação vão junto, para o alerta de banco novo (v190). A simulação não muda.
  * - 28/12/2026: comentários: a renda é pedida antes do crédito e chega já na simulação (v172). Nada muda no funcionamento.
  * - 28/12/2026: comentário do limite de 80% usado na rota (v170). Nada muda no funcionamento.
  * - 28/12/2026: a simulação é pedida sem o código do produto; o filtro dos produtos da rota é só nosso (v168).
@@ -223,7 +224,7 @@ export async function processFlowcrediAutoEquity(
   if (action === "SIMULATE") {
     const inp = buildAutoEquityInputs(payload, rules);
     const req = inp.req;
-    const { consults, count } = await simulateConditions(req, { showAll: true, onlyProducts: autoEquityProducts(rules) });
+    const { consults, count } = await simulateConditions(req, { showAll: true, onlyProducts: autoEquityProducts(rules), journey: { visitId: payload.visit_id, simulationId: payload.simulation_id } });
     // Crédito com garantia não tem entrada (o simulador devolve valor do veículo − crédito)
     for (const c of consults) { c.down_payment_amount = null; c.down_payment_percentage = null; }
     if (count === 0) {

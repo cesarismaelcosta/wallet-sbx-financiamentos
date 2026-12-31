@@ -57,6 +57,7 @@
  *    e não da rota de hoje. O resto do `integration_details` continua fora.
  *
  * Histórico:
+ * - 29/12/2026: o alerta da resposta leva a oferta, o evento, o vendedor, as condições simuladas e o status HTTP (v190).
  * - 28/12/2026: grava o contato de WhatsApp da rota na simulação (item 13).
  * - 27/12/2026: situação do lote (item abaixo) aplicada em homologação; sai a citação da migração, já no baseline.
  * - 26/12/2026: `simulation_offers` grava `offer_current_value` (= valor simulado), `offer_available` e
@@ -91,6 +92,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
 import { alertNewPartnerResults, alertPartnerResult, findOrCreatePartnerResult, statusFromTable } from "../_shared/partner-results.ts";
 import { resolveCategoryId } from "../_shared/category-types.ts";
+import { type AlertDetails, conditionsText } from "../_shared/alert-details.ts";
 import { offerAvailableOf } from "../_shared/offer-status.ts";
 
 /**
@@ -244,6 +246,7 @@ async function resolvePartnerResult(
   context: {
     simulationId?: string | null; visitId?: string | null; visitUpdateId?: string | null;
     details?: Record<string, unknown>;
+    journey?: AlertDetails;
   },
 ): Promise<string | null> {
   if (!consult.message || !partnerId || !consult.status_id) return null;
@@ -264,16 +267,33 @@ async function resolvePartnerResult(
 function alertDetails(payload: SimulationPayload, gatewayResult: SimulationResponse, step: string): Record<string, unknown> {
   const offer = (payload.offer as Offer) ?? {};
   const eventId = (payload.event as Event)?.event_id;
-  const raw = (gatewayResult as { raw?: { etapa?: unknown } }).raw;
+  const raw = (gatewayResult as { raw?: { etapa?: unknown; http_status?: unknown } }).raw;
   return {
     // Etapa em que o parceiro recusou, quando o serviço dele informa (ex.: guid); senão, a etapa da chamada
     etapa: typeof raw?.etapa === 'string' ? raw.etapa : step,
+    http_status: raw?.http_status, // só o número: o corpo da resposta pode ter dado do cliente
     codigo_parceiro: eventId && offer.offer_id ? `${eventId}/${offer.offer_id}` : null,
     seller_id: (payload.seller as Seller)?.seller_id,
     offer_id: offer.offer_id,
     fipe_code: offer.vehicle_details?.fipe_code,
     ano_fabricacao: offer.vehicle_details?.manufacture_year,
     ano_modelo: offer.vehicle_details?.model_year,
+  };
+}
+
+/** Oferta, evento, vendedor e condições do alerta. A simulação ainda não foi gravada: vêm do que está sendo processado. */
+function alertJourney(payload: SimulationPayload, consult: object): AlertDetails {
+  const offer = payload.offer as Offer | undefined;
+  const event = payload.event as Event | undefined;
+  const seller = payload.seller as Seller | undefined;
+  return {
+    productId: payload.product_id,
+    partnerId: payload.partner_id,
+    offer: {
+      id: offer?.offer_id, description: offer?.offer_description, eventId: event?.event_id, eventDescription: event?.event_description,
+      sellerId: seller?.seller_id, sellerName: seller?.trade_name || seller?.legal_name,
+    },
+    rows: [["Condições", conditionsText(consult as Record<string, unknown>)]],
   };
 }
 
@@ -397,14 +417,14 @@ export async function insertSimulationData(
         // nova, não a transação inteira. Antes de `stageFor`: o status pode vir da tabela.
         mainResultPartnerId = await resolvePartnerResult(Number(payload.partner_id), bestConsult, {
           visitId: payload.visit_id, visitUpdateId: payload.visit_update_id, simulationId: payload.simulation_id,
-          details: alertDetails(payload, gatewayResult, step),
+          details: alertDetails(payload, gatewayResult, step), journey: alertJourney(payload, bestConsult),
         });
       }
     }
 
     const stageId = stageFor(bestConsult.status_id, step, payload.partner_id);
     // Fora da transação: só lê (e avisa, quando a categoria não está cadastrada)
-    const categoryId = offer.offer_id ? await resolveCategoryId(offer, { visitId: payload.visit_id }) : null;
+    const categoryId = offer.offer_id ? await resolveCategoryId(offer, { visitId: payload.visit_id, simulationId: payload.simulation_id }) : null;
 
     return await sql.begin(async (t: typeof Database) => {
 
@@ -682,7 +702,7 @@ export async function updateSimulationData(
     // 🔒 [PERFORMANCE] Fora da transação, como no insertSimulationData. Antes de `stageFor`: o status pode vir da tabela.
     const mainResultPartnerId = await resolvePartnerResult(Number(payload.partner_id), bestConsult, {
       visitId: payload.visit_id, visitUpdateId: payload.visit_update_id, simulationId: String(simulationId),
-      details: alertDetails(payload, gatewayResult, step),
+      details: alertDetails(payload, gatewayResult, step), journey: alertJourney(payload, bestConsult),
     });
 
     const stageId = stageFor(bestConsult.status_id, step, payload.partner_id);

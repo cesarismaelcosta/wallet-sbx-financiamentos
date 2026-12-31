@@ -25,6 +25,8 @@
  *   cadastro (v93).
  * - 2026-12-29: `partner_result_alert` vai para o grupo escolhido na tela Resultados (`PARTNER_RESULT_ALERT_GROUPS`), e não mais
  *   sempre para Operação (v180).
+ * - 2026-12-29: `fandi_callback_refused` (retorno da Fandi recusado); textos do limite de chamadas (degraus), do e-mail que
+ *   falhou e da busca de ofertas sem login (v190).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -120,16 +122,16 @@ export const ALERTS = {
   email_dead_letter: {
     group: "INTEGRATION",
     name: "E-mail que falhou em todas as tentativas",
-    source: "notification-gateway/index.ts",
+    source: "notification-gateway/index.ts e notification-dispatcher/index.ts",
     when: "Uma notificação esgota as tentativas de envio e vira dead_letter.",
     action: "Ver o erro em error_message, na tabela notification_outbox, e conferir a conta que envia os e-mails (GOOGLE_WORKSPACE_SMTP_USER e GOOGLE_WORKSPACE_APP_PASSWORD). O e-mail não é reenviado sozinho.",
   },
   offer_search_error: {
     group: "INTEGRATION",
     name: "Erro na busca de ofertas",
-    source: "produtos.ofertas.lazy.tsx, pela notification-system-message",
-    when: "A lista de ofertas falha na tela do usuário (aviso enviado pelo navegador).",
-    action: "Abrir a lista de ofertas e ver se o erro se repete. Se sim, ver os logs das Edge Functions que buscam as ofertas. O texto do alerta vem do navegador: não confiar nele sem conferir.",
+    source: "produtos.ofertas.lazy.tsx, pela notification-system-message, e public-gateway/index.ts",
+    when: "A lista de ofertas falha. Com login, quem avisa é o navegador; sem login, o servidor, no máximo um por hora por código de erro.",
+    action: "Abrir a lista de ofertas e ver se o erro se repete. Se sim, ver os logs das Edge Functions que buscam as ofertas. Com login, o texto do alerta vem do navegador: não confiar nele sem conferir.",
   },
   gate_integration_error: {
     group: "INTEGRATION",
@@ -212,11 +214,18 @@ export const ALERTS = {
     when: "Chega um aviso com assinatura que não confere. No máximo um por hora, para todas as instâncias.",
     action: "Se o aviso for mesmo da FlowCredi, conferir se a secret FLOWCREDI_WEBHOOK_SECRET é igual à do Portal Parceiro. Se não for, o aviso já foi recusado.",
   },
+  fandi_callback_refused: {
+    group: "SECURITY",
+    name: "Fandi (webhook): retorno recusado",
+    source: "financial-gateway-webhook/fandi-service.ts",
+    when: "Chega um retorno da Fandi com o endereço vencido (vale 5 minutos), assinatura que não confere, simulação que não existe ou formato inválido. No máximo um por hora por motivo, para todas as instâncias.",
+    action: "Ver o motivo e o IP no e-mail. Endereço vencido: a Fandi demorou a responder; conferir com ela o resultado da simulação. Assinatura ou simulação errada, de um IP que não é da Fandi: o retorno já foi recusado.",
+  },
   rate_limit_exceeded: {
     group: "SECURITY",
     name: "Limite de chamadas ultrapassado",
     source: "_shared/server.ts (todas as Edge Functions)",
-    when: "Um IP passa do limite de uma função. No máximo um por hora para cada função e IP; a tela Rate limit mostra todos.",
+    when: "Um IP passa do limite de uma função. Sai no 1º bloqueio e de novo em 10, 50 e 200 bloqueios na última hora, para cada função e IP; a tela Rate limit mostra todos.",
     action: "Ver o IP em Segurança › Rate limit e abrir a linha para ver as visitas e os acessos dele. A chamada já foi barrada.",
   },
 } as const satisfies Record<string, AlertDefinition>;

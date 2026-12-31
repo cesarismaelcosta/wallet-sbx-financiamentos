@@ -37,9 +37,11 @@
  *    que não propaga IP, ou por um parceiro externo cujo servidor concentra
  *    chamadas de vários usuários (`log-access`, `notification-dispatcher`,
  *    `notification-gateway`, `financial-gateway-webhook`) -- todas as
- *    chamadas legítimas colam no MESMO balde, então esses 4 têm limites bem
- *    mais altos que o padrão de 10/min (rede de segurança contra bug/loop,
- *    não controle por pessoa). Ver o JSDoc de `rateLimit` em `registry.ts`
+ *    chamadas legítimas colam no MESMO balde, e o limite é uma rede de
+ *    segurança contra bug/loop, não controle por pessoa. As duas que recebem
+ *    volume (`notification-gateway` e `financial-gateway-webhook`) aceitam 60
+ *    por minuto; `log-access` e `notification-dispatcher`, só de rotina, ficam
+ *    no padrão de 10. Ver o JSDoc de `rateLimit` em `registry.ts`
  *    para o detalhamento completo.
  *
  * ============================================================================
@@ -67,6 +69,8 @@
  * JS com um argumento a mais do que ela declara é inofensivo.
  *
  * Histórico:
+ * - 29/12/2026: o alerta de limite recebe a chamada, para dizer quem tentou; comentários dos limites das rotas M2M
+ *   corrigidos (v190).
  * - 27/12/2026: limite por IP estourado responde com a mesma mensagem e o mesmo código da indisponibilidade
  *   (SERVICE_UNAVAILABLE), sem dizer que é limite: não contar a quem tenta fraudar. Status 429, contagem, bloqueio
  *   gravado e alerta não mudam.
@@ -233,8 +237,8 @@ export const withSecurity = (
     // O balde é por (função, IP) -- em rotas M2M (`log-access`,
     // `notification-dispatcher`, `notification-gateway`,
     // `financial-gateway-webhook`), chamadas legítimas de usuários
-    // diferentes colam no MESMO balde, por isso essas 4 têm limites bem
-    // mais altos que o padrão de 10/min (ver detalhamento no cabeçalho
+    // diferentes colam no MESMO balde, por isso as duas últimas, que recebem
+    // volume, aceitam 60 por minuto (ver detalhamento no cabeçalho
     // deste arquivo e no JSDoc de `rateLimit` em `registry.ts`).
     if (config.rateLimit) {
       // [FIX 2026-10-01]: mesma regra de IP da auditoria (`infrastructure.ts`).
@@ -272,7 +276,7 @@ export const withSecurity = (
       }
 
       if (!allowed) {
-        await alertRateLimitExceeded(functionName, clientIp, config.rateLimit.maxRequests, config.rateLimit.windowSeconds);
+        await alertRateLimitExceeded(functionName, clientIp, config.rateLimit.maxRequests, config.rateLimit.windowSeconds, req);
         return new Response(
           JSON.stringify({
             success: false,

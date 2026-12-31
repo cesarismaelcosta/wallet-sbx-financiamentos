@@ -158,10 +158,11 @@
  * a própria requisição também depende do banco -- liberar não ganhava
  * disponibilidade e tirava a proteção justamente na instabilidade.
  *
- * [ALERTA - 2026-12-23]: chamada barrada gera o alerta `rate_limit_exceeded` (grupo Segurança), no
- * máximo um por hora para cada função e IP (`alertRateLimitExceeded`). A vez é reservada no banco pela
+ * [ALERTA - 2026-12-23]: chamada barrada gera o alerta `rate_limit_exceeded` (grupo Segurança), por função e
+ * IP (`alertRateLimitExceeded`). [29/12/2026]: sai no 1º bloqueio e de novo em 10, 50 e 200 bloqueios na última hora
+ * (`ALERT_STEPS`), no máximo um por hora em cada degrau; antes, quem insistia ficava uma hora sem novo aviso. A vez é reservada no banco pela
  * RPC abaixo, que vale para todas as instâncias; usa uma linha de `edge_rate_limits` com a chave
- * `alert:<função>:<ip>` (a limpeza diária já a apaga) e não grava em `edge_rate_limit_blocks`:
+ * `alert:<função>:<ip>` (do 2º degrau em diante, `alert:<função>:<ip>:<degrau>`) (a limpeza diária já a apaga) e não grava em `edge_rate_limit_blocks`:
  *
  * -- versão 1, no baseline (incorporou a 20261223180000)
  * -- devolve true = pode mandar; false = já houve alerta na última hora
@@ -185,6 +186,8 @@
  * grant execute on function public.claim_rate_limit_alert(text) to db_edge_worker, service_role;
  *
  * Histórico:
+ * - 29/12/2026: aviso de novo quando a pessoa insiste (10, 50 e 200 bloqueios na hora), com quem tentou, a visita e a
+ *   origem (`_shared/alert-request.ts`) (v190). O bloqueio não muda.
  * - 25/12/2026: SQL completo de claim_rate_limit_alert, igual ao do banco (v105).
  * - 25/12/2026: SQL do cabeçalho mostra claim_rate_limit_alert como security definer, com execute para o
  *   db_edge_worker (v92); comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
@@ -221,6 +224,7 @@
 // RATE_LIMIT_TIMEOUT_MS: quanto esperamos o banco antes de considerar a checagem indisponível (503).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendSystemAlert } from "./alert.ts";
+import { requestDetails } from "./alert-request.ts";
 import { debugLog } from "./logger.ts";
 import { getSupabaseSecretKey } from "./supabase-keys.ts";
 
@@ -288,8 +292,29 @@ export async function checkRateLimit(
 const lastAlertAttempt = new Map<string, number>();
 const ALERT_INTERVAL_MS = 60 * 60 * 1000;
 
+/** Degraus do aviso, do maior para o menor: bloqueios na última hora e o começo do assunto do e-mail. */
+const ALERT_STEPS = [
+  { blocks: 200, title: "possível ataque" },
+  { blocks: 50, title: "insistência alta" },
+  { blocks: 10, title: "continua tentando" },
+  { blocks: 1, title: "limite de chamadas ultrapassado" },
+] as const;
+
+/** Bloqueios desta função e IP na última hora. Sem resposta do banco, conta só o de agora. */
+async function blocksInLastHour(bucketKey: string): Promise<number> {
+  const { data, error } = await rateLimitClient!
+    .from("edge_rate_limit_blocks")
+    .select("blocked_count")
+    .eq("bucket_key", bucketKey)
+    .gte("last_blocked_at", new Date(Date.now() - ALERT_INTERVAL_MS).toISOString())
+    .abortSignal(AbortSignal.timeout(RATE_LIMIT_TIMEOUT_MS));
+  if (error) console.error("[rate-limit] Falha ao contar os bloqueios da hora:", error.message);
+  return Math.max(1, (data ?? []).reduce((total: number, row: { blocked_count: number }) => total + Number(row.blocked_count), 0));
+}
+
 /**
- * Alerta de limite ultrapassado (grupo Segurança), no máximo um por hora para cada função e IP.
+ * Alerta de limite ultrapassado (grupo Segurança), por função e IP: no 1º bloqueio e em cada degrau de `ALERT_STEPS`,
+ * no máximo um por hora em cada degrau. O e-mail diz quem tentou, quando a chamada conta (`requestDetails`).
  * Não lança: falha no alerta não muda a resposta 429.
  */
 export async function alertRateLimitExceeded(
@@ -297,32 +322,44 @@ export async function alertRateLimitExceeded(
   clientIp: string,
   maxRequests: number,
   windowSeconds: number,
+  req: Request,
 ): Promise<void> {
   if (!rateLimitClient) return;
   const bucketKey = `${functionName}:${clientIp}`;
+  /** Chave do degrau; a do 1º é a mesma de antes dos degraus. */
+  const stepKey = (blocks: number) => (blocks === 1 ? bucketKey : `${bucketKey}:${blocks}`);
   const now = Date.now();
-  if (now - (lastAlertAttempt.get(bucketKey) ?? 0) < ALERT_INTERVAL_MS) return;
-  if (lastAlertAttempt.size > 1000) lastAlertAttempt.clear(); // muitos IPs: não deixa a memória crescer
-  lastAlertAttempt.set(bucketKey, now);
+  /** true se esta instância já tentou avisar este degrau na última hora. */
+  const tried = (blocks: number) => now - (lastAlertAttempt.get(stepKey(blocks)) ?? 0) < ALERT_INTERVAL_MS;
+  if (tried(ALERT_STEPS[0].blocks)) return; // já avisou no maior degrau: nem conta
   try {
+    const total = await blocksInLastHour(bucketKey);
+    const step = ALERT_STEPS.find(({ blocks }) => total >= blocks)!;
+    if (tried(step.blocks)) return;
+    if (lastAlertAttempt.size > 1000) lastAlertAttempt.clear(); // muitos IPs: não deixa a memória crescer
+    lastAlertAttempt.set(stepKey(step.blocks), now);
     const { data: claimed, error } = await rateLimitClient
-      .rpc("claim_rate_limit_alert", { p_bucket_key: bucketKey })
+      .rpc("claim_rate_limit_alert", { p_bucket_key: stepKey(step.blocks) })
       .abortSignal(AbortSignal.timeout(RATE_LIMIT_TIMEOUT_MS));
     if (error) {
       console.error("[rate-limit] Falha ao reservar o alerta:", error.message);
       return;
     }
     if (claimed !== true) return;
+    const { ids, details } = await requestDetails(rateLimitClient, functionName, req, clientIp);
     await sendSystemAlert(rateLimitClient, {
       alert: "rate_limit_exceeded",
       context: `rate-limit: ${functionName}`,
-      subject: `Alerta de Segurança: limite de chamadas ultrapassado (${functionName}) ⚠️`,
+      subject: `Alerta de Segurança: ${step.title} (${functionName}) ⚠️`,
       message: `Um IP passou do limite da função ${functionName} (${maxRequests} chamadas em ${windowSeconds} s) e foi barrado. Veja todos os bloqueios em Backoffice › Segurança › Rate limit.`,
+      ...ids,
+      details: { ...details, rows: [["Bloqueios na última hora", `${total} (limite de ${maxRequests} chamadas em ${windowSeconds} s)`]] },
       rawPayload: {
         function_name: functionName,
         client_ip: clientIp,
         max_requests: maxRequests,
         window_seconds: windowSeconds,
+        blocks_last_hour: total,
         timestamp: new Date().toISOString(),
       },
     });

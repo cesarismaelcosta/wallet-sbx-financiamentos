@@ -5,6 +5,8 @@
  * Implementa pipeline de segurança severa (HMAC, TTL, Cross-Tenant) e Idempotência nativa.
  *
  * Histórico:
+ * - 29/12/2026: retorno recusado avisa a equipe, no máximo um por hora por motivo (`fandi_callback_refused`); o alerta de
+ *   banco leva o parceiro e os dados da visita (v190). O que é aceito ou recusado não muda.
  * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any` (v124). Nada muda no funcionamento.
  * - 25/12/2026: descrição e caminho no cabeçalho; comentário em `tratarWebhookFandi` (v112). Nada muda no funcionamento.
  */
@@ -28,6 +30,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import type { OriginDetails } from "../_shared/types.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
+import { originFromRequest, validId } from "../_shared/alert-details.ts";
 
 /** Simulação devolvida pela Fandi no webhook (PascalCase ou camelCase). */
 type FandiWebhookSimulacao = {
@@ -150,6 +153,54 @@ async function updateSimulationData(
 // BUSINESS LOGIC LAYER (WEBHOOK HANDLER)
 // ============================================================================
 
+/** Motivos de recusa que avisam a equipe: começo da mensagem do erro e o texto do e-mail. */
+const REFUSALS = [
+  { error: "Parâmetros de segurança ausentes", kind: "ENDERECO_INCOMPLETO", reason: "Endereço de retorno incompleto" },
+  { error: "Janela de validade", kind: "PRAZO_VENCIDO", reason: "Endereço de retorno vencido (vale 5 minutos)" },
+  { error: "Assinatura digital inválida", kind: "ASSINATURA_INVALIDA", reason: "Assinatura não confere" },
+  { error: "SIMULATION_NOT_FOUND", kind: "SIMULACAO_NAO_ENCONTRADA", reason: "Simulação não encontrada" },
+  { error: "Acesso negado", kind: "OUTRO_PARCEIRO", reason: "Simulação de outro parceiro" },
+  { error: "O corpo da requisição", kind: "CORPO_INVALIDO", reason: "Retorno em formato inválido" },
+] as const;
+
+/**
+ * Avisa que um retorno da Fandi foi recusado: no máximo um por hora por motivo, contado para todas as instâncias
+ * (`claim_rate_limit_alert`). A simulação da URL vai só como texto: sem a assinatura conferida, pode não ser real.
+ * Não lança.
+ */
+async function alertRefusal(req: Request, params: string[], error: unknown): Promise<void> {
+  const refusal = REFUSALS.find((r) => String((error as Error)?.message ?? "").startsWith(r.error));
+  if (!refusal) return;
+  try {
+    const [claim] = await sql`select public.claim_rate_limit_alert(${`fandi-webhook:${refusal.kind}`}) as ok`;
+    if (claim?.ok !== true) return;
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
+    await sendSystemAlert(supabase, {
+      alert: "fandi_callback_refused",
+      context: `fandi-webhook: ${refusal.kind}`,
+      subject: "Alerta Fandi: retorno recusado ⚠️",
+      message: `Um retorno da Fandi foi recusado: ${refusal.reason.toLowerCase()}. O resultado que ele trazia não foi gravado.`,
+      details: {
+        partnerId: MERESOLVE_PARTNER_ID,
+        origin: await originFromRequest(req),
+        rows: [["Motivo", refusal.reason], ["Simulação informada (não conferida)", validId(params[0])]],
+      },
+    });
+  } catch (err: unknown) {
+    logError("fandi-webhook: alerta de recusa", err);
+  }
+}
+
+/** Trata um aviso da Fandi (`processarWebhookFandi`) e avisa a equipe quando ele é recusado. O erro segue como antes. */
+export async function tratarWebhookFandi(req: Request, params: string[]) {
+  try {
+    return await processarWebhookFandi(req, params);
+  } catch (error: unknown) {
+    await alertRefusal(req, params, error);
+    throw error;
+  }
+}
+
 /**
  * Trata um aviso da Fandi. `params` vem da URL: simulação, id do registro a gravar, horário e assinatura.
  * Só segue com assinatura válida, de até 5 minutos, e simulação da Fandi. Aviso repetido: responde sucesso e não
@@ -157,7 +208,7 @@ async function updateSimulationData(
  * Com código do banco no retorno, a simulação fica Aprovada; sem ele, Recusada. Banco fora do nosso cadastro não impede
  * a gravação: grava sem o banco e avisa a equipe.
  */
-export async function tratarWebhookFandi(req: Request, params: string[]) {
+async function processarWebhookFandi(req: Request, params: string[]) {
   // --------------------------------------------------------------------------
   // FASE 1: VALIDAÇÃO DE SEGURANÇA CROSS-ORIGIN E CRIPTOGRÁFICA
   // Evita gasto de processamento e conexões de banco com payloads falsos.
@@ -294,6 +345,7 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
 
 O que fazer: no backoffice, abra Configuração › Bancos, clique em Novo banco e cadastre com esse código COMPE. Os próximos retornos já gravam o banco.`,
         simulationId,
+        details: { partnerId: MERESOLVE_PARTNER_ID, rows: [["Banco (CodigoBacen)", String(bacenOriginal).slice(0, 20)]] },
       });
     } catch (err: unknown) {
       logError("fandi-webhook: alerta", err);

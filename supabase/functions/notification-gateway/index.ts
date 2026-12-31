@@ -15,6 +15,7 @@
  *   Letter Queue (DLQ) com alerta.
  *
  * Histórico:
+ * - 29/12/2026: o alerta de falha definitiva mostra o destinatário mascarado, a visita e o cliente (`_shared/dead-letter-alert.ts`) (v190).
  * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v112). Nada muda no funcionamento.
  */
 
@@ -30,7 +31,7 @@ import { verifyInternalCall } from "../_shared/internal-signature.ts";
  * logError: erro com contexto, código e mensagem curta (sem payload).
  */
 import { logError } from "../_shared/logger.ts";
-import { sendSystemAlert } from "../_shared/alert.ts";
+import { alertDeadLetter } from "../_shared/dead-letter-alert.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 /**
@@ -202,7 +203,7 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
     if (targetId) {
       const { data: current } = await supabase
         .from('notification_outbox')
-        .select('retry_count, max_retries, recipient, template_slug, visit_id, visit_update_id, simulation_id, simulation_update_id')
+        .select('retry_count, max_retries, recipient, template_slug, visit_id, visit_update_id, simulation_id, simulation_update_id, raw_payload')
         .eq('id', targetId)
         .single();
       
@@ -226,17 +227,7 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
         // aconteceu hoje). Avisa o backoffice por e-mail assim que a
         // notificação vira dead_letter de verdade (não a cada retry).
         if (isDead) {
-          await sendSystemAlert(supabase, {
-            alert: "email_dead_letter",
-            context: "notification-gateway (Dead Letter Queue)",
-            subject: `⚠️ Notificação ${targetId} caiu em Dead Letter após ${nextRetry} tentativas`,
-            message: `A notificação ${targetId} (destinatário: ${current.recipient ?? "desconhecido"}, template: ${current.template_slug ?? "desconhecido"}) esgotou o limite de tentativas (${current.max_retries || 3}) e não será mais reprocessada automaticamente. Erro final: ${err.message}`,
-            visitId: current.visit_id ?? null,
-            visitUpdateId: current.visit_update_id ?? null,
-            simulationId: current.simulation_id ?? null,
-            simulationUpdateId: current.simulation_update_id ?? null,
-            rawPayload: { targetId, retry_count: nextRetry, error: err.message },
-          });
+          await alertDeadLetter(supabase, { ...current, id: targetId }, nextRetry, err.message, "notification-gateway");
         }
       }
     }

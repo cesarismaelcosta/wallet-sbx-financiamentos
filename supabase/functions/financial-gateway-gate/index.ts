@@ -48,6 +48,8 @@
  * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
  * Histórico:
+ * - 29/12/2026: o alerta diz quem foi (quando a Superbid confirmou), a oferta, o domínio que chamou, a cidade e as contas
+ *   que usaram o IP em 24 h (v190). A resposta ao cliente não muda.
  * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
  * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v112). Nada muda no funcionamento.
  *
@@ -64,6 +66,7 @@ import { withSecurity } from "../_shared/server.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import { gateAlertKey } from "../_shared/alert-catalog.ts";
+import { type AlertPerson, cleanUrl, originFromRequest, recentAccounts } from "../_shared/alert-details.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getSafeRedirectUrl, getSafeCorsOrigin } from "../_shared/security.ts";
 import { matchesDomain, PARTNER_DOMAINS } from "../_shared/allowed-domains.ts";
@@ -221,6 +224,8 @@ serve(
 
     let payload: GatePayload = {};
     let userId = "";
+    /** Quem a Superbid confirmou, só para o alerta (sai mascarado). */
+    let caller: AlertPerson | null = null;
 
     try {
       if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {
@@ -354,6 +359,7 @@ serve(
       // Extraindo as variáveis do Fat Token Handoff direto do upstream
       const userName = account?.basicInfo?.fullName || "";
       const login = account?.credentials?.login || "";
+      if (userId) caller = { userId, login, email: account?.basicInfo?.email?.address || "" };
 
       if (!userId) {
         throw new Error("USER_NOT_FOUND: Não foi possível identificar o ID do usuário através do login Superbid.");
@@ -593,18 +599,19 @@ serve(
           debugLog("[Edge Gateway] Falha ao assinar o destino do login. Segue para a tela de erro.", signErr);
         }
         if (signinFallback) {
-          return await respondWithError(isAjax, statusCode, errorCode, err.message, safeReturnUri, req, payload, signinFallback);
+          return await respondWithError(isAjax, statusCode, errorCode, err.message, safeReturnUri, req, payload, signinFallback, caller);
         }
       }
 
-      return await respondWithError(isAjax, statusCode, errorCode, err.message, safeReturnUri, req, payload);
+      return await respondWithError(isAjax, statusCode, errorCode, err.message, safeReturnUri, req, payload, "", caller);
     }
   }),
 );
 
 /**
  * Alerta de sistema de um erro do gate (todos os códigos). Só campos não sensíveis do
- * payload (lista permitida): nunca auth_token. Não lança: falha no alerta não muda a resposta.
+ * payload (lista permitida): nunca auth_token. `caller`: quem a Superbid confirmou; no login
+ * inválido ela não diz quem é, e o alerta mostra as contas que usaram o IP em 24 h. Não lança: falha no alerta não muda a resposta.
  */
 async function alertGateError(
   statusCode: number,
@@ -612,6 +619,7 @@ async function alertGateError(
   message: string,
   req: Request,
   originalPayload: Record<string, unknown>,
+  caller: AlertPerson | null,
 ): Promise<void> {
   const details: Record<string, unknown> = {};
   for (const key of [
@@ -619,21 +627,35 @@ async function alertGateError(
     "utm_source", "utm_medium", "utm_campaign", "target_url",
   ]) {
     const value = originalPayload?.[key];
-    if (value !== undefined && value !== null && value !== "") details[key] = value;
+    if (value === undefined || value === null || value === "") continue;
+    // Endereço sem os parâmetros que podem ter segredo
+    details[key] = key === "return_uri" || key === "target_url" ? cleanUrl(value) : value;
   }
   try {
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
       auth: { persistSession: false },
     });
+    const ip = getEdgeClientIp(req);
+    const [origin, ipAccounts] = await Promise.all([originFromRequest(req, ip), recentAccounts(supabase, ip, caller?.userId)]);
     await sendSystemAlert(supabase, {
       alert: gateAlertKey(code),
       context: "financial-gateway-gate",
       subject: `Erro de Jornada no Gate: ${code}`,
       message: message || `Erro de jornada no gate (código ${code}).`,
+      details: {
+        who: caller,
+        doing: "Entrando na Wallet pela Superbid",
+        page: String(originalPayload?.return_uri ?? ""),
+        productId: originalPayload?.product_id,
+        offer: { id: originalPayload?.offer_id },
+        origin,
+        ipAccounts,
+        rows: [["Domínio que chamou", req.headers.get("origin")], ["Código do erro", code]],
+      },
       rawPayload: {
         error_code: code,
         http_status: statusCode,
-        client_ip: getEdgeClientIp(req),
+        client_ip: ip,
         user_agent: (req.headers.get("user-agent") || "").slice(0, 500),
         ...details,
         timestamp: new Date().toISOString(),
@@ -658,9 +680,10 @@ async function respondWithError(
   req: Request,
   originalPayload: Record<string, unknown> = {},
   signinFallback = "",
+  caller: AlertPerson | null = null,
 ): Promise<Response> {
   // Sem token (UNAUTHORIZED) é o caminho normal de quem não está logado: sem alerta
-  if (code !== "UNAUTHORIZED") await alertGateError(statusCode, code, message, req, originalPayload);
+  if (code !== "UNAUTHORIZED") await alertGateError(statusCode, code, message, req, originalPayload, caller);
   const headers = new Headers();
   headers.set(
     "Access-Control-Allow-Origin",

@@ -20,6 +20,7 @@
  *    (`alert_enabled`), na gravação da simulação (`persist-data.ts`); a função não recebe mais o cliente.
  * 
  * Histórico:
+ * - 29/12/2026: a falha guarda o status HTTP da Fandi (`http_status`), que vai no alerta da resposta (v190).
  * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -171,6 +172,7 @@ export async function processSimulationFandi(
   };
 
   let guidResult;
+  let guidStatus: number | undefined;
   try {
     const guidResponse = await fetch(GUID_URL, { 
       method: 'POST', 
@@ -181,11 +183,12 @@ export async function processSimulationFandi(
     // não deixa nenhum rastro do HTTP status nem do corpo cru da resposta — só o
     // texto genérico que devolvemos pro cliente. Loga ANTES do .json() poder falhar.
     debugLog(`[Fandi GUID] HTTP ${guidResponse.status}`, { url: GUID_URL, bodyGuid });
+    guidStatus = guidResponse.status;
     guidResult = await guidResponse.json();
     debugLog("[Fandi GUID] Resposta bruta recebida.", guidResult);
   } catch (error: unknown) {
     debugLog("Erro de comunicação com Fandi (GUID).", bodyGuid);
-    return buildErrorResponse(8, "Erro de comunicação com Fandi (GUID).", simulation, { etapa: "guid", enviado: bodyGuid, erro: error });
+    return buildErrorResponse(8, "Erro de comunicação com Fandi (GUID).", simulation, { etapa: "guid", http_status: guidStatus, enviado: bodyGuid, erro: error });
   }
 
   // Tratamento específico de Regras de Negócio na geração do GUID
@@ -194,7 +197,7 @@ export async function processSimulationFandi(
     // ✨ [OBSERVABILIDADE]: captura o payload completo que enviamos e a resposta
     // completa que o Fandi devolveu, pra próxima falha vir com o motivo real.
     debugLog("[Fandi GUID] Rejeitado pelo Fandi (retorno falsy).", { bodyGuid, guidResult });
-    return buildErrorResponse(8, apiMessage, simulation, { etapa: "guid", enviado: bodyGuid, resposta: guidResult });
+    return buildErrorResponse(8, apiMessage, simulation, { etapa: "guid", http_status: guidStatus, enviado: bodyGuid, resposta: guidResult });
   }
 
   const guid = guidResult.retorno;
@@ -204,20 +207,22 @@ export async function processSimulationFandi(
   // Recupera o endpoint específico de processamento e o JWT da sessão.
   // ==========================================================================
   let contextData;
+  let contextStatus: number | undefined;
   try {
     const contextResponse = await fetch(`https://core.fandi.com.br/v2/checkout`, {
       method: 'GET',
       headers: { 'Content-Type': 'application/json', 'fandi-tipo-servico': 'checkout', 'apikey': guid }
     });
+    contextStatus = contextResponse.status;
     const responseText = await contextResponse.text();
     if (!contextResponse.ok) throw new Error(`FANDI_HTTP_${contextResponse.status}: ${responseText}`);
     contextData = JSON.parse(responseText);
   } catch (error: unknown) {
-    return buildErrorResponse(8, "Erro de conexão ao recuperar contexto Fandi.", simulation, { etapa: "contexto", erro: error });
+    return buildErrorResponse(8, "Erro de conexão ao recuperar contexto Fandi.", simulation, { etapa: "contexto", http_status: contextStatus, erro: error });
   }
   
   if (!contextData || !contextData.retorno) {
-    return buildErrorResponse(8, "Falha na estrutura de contexto da Fandi.", simulation, { etapa: "contexto", resposta: contextData });
+    return buildErrorResponse(8, "Falha na estrutura de contexto da Fandi.", simulation, { etapa: "contexto", http_status: contextStatus, resposta: contextData });
   }
 
   const dr = contextData.retorno;
@@ -265,19 +270,21 @@ export async function processSimulationFandi(
   };
 
   let simResult;
+  let simStatus: number | undefined;
   try {
       const simResponse = await fetch(`${urlFandi}/v2/checkout/simulacao`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'fandi-tipo-servico': 'checkout', 'ApiKey': guid },
           body: JSON.stringify(bodySimulacao)
       });
+      simStatus = simResponse.status;
       simResult = await simResponse.json();
   } catch (error: unknown) {
-      return buildErrorResponse(8, "Erro de rede na simulação", simulation, { etapa: "simulacao", enviado: bodySimulacao, erro: error });
+      return buildErrorResponse(8, "Erro de rede na simulação", simulation, { etapa: "simulacao", http_status: simStatus, enviado: bodySimulacao, erro: error });
   }
 
   if (!simResult) {
-    return buildErrorResponse(8, "Resposta da Fandi vazia.", simulation, { etapa: "simulacao", enviado: bodySimulacao, resposta: simResult });
+    return buildErrorResponse(8, "Resposta da Fandi vazia.", simulation, { etapa: "simulacao", http_status: simStatus, enviado: bodySimulacao, resposta: simResult });
   }
 
   // 4.1 Máquina de Estados da Simulação

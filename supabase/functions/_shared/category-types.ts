@@ -23,6 +23,7 @@
  * `src/routes/backoffice.categories.lazy.tsx`.
  *
  * Histórico:
+ * - 29/12/2026: o alerta leva o número e a descrição da oferta (v190).
  * - 24/12/2026: criação (categoria sem cadastro grava sem categoria, com alerta).
  * - 25/12/2026: leitura com `sql`; limite do alerta com `claim_rate_limit_alert`, chamada pelo `sql`
  *   (`db_edge_worker`); cliente de serviço (só para enviar o alerta, que lê os destinatários) criado uma vez.
@@ -60,7 +61,7 @@ const alertClient = (() => {
  * @returns o código, quando está cadastrado; nulo quando não veio ou não está cadastrado. Se a leitura falhar, o código que veio.
  */
 export async function resolveCategoryId(
-  offer: { category_id?: unknown; category?: unknown; offer_id?: unknown } | null | undefined,
+  offer: { category_id?: unknown; category?: unknown; offer_id?: unknown; offer_description?: unknown } | null | undefined,
   context: { visitId?: string | null; simulationId?: string | null } = {},
 ): Promise<number | null> {
   const id = Number(offer?.category_id);
@@ -85,7 +86,7 @@ export async function resolveCategoryId(
 /** Alerta de categoria sem cadastro: no máximo um por hora por categoria, em todas as instâncias. Não lança. */
 async function alertUnmappedCategory(
   id: number,
-  offer: { category?: unknown; offer_id?: unknown } | null | undefined,
+  offer: { category?: unknown; offer_id?: unknown; offer_description?: unknown } | null | undefined,
   context: { visitId?: string | null; simulationId?: string | null },
 ): Promise<void> {
   if (!alertClient) return;
@@ -106,6 +107,7 @@ async function alertUnmappedCategory(
 O que fazer: no backoffice, abra Configuração › Categorias, aba Pendentes, clique em "Cadastrar" na linha e escolha o produto. As visitas e simulações que já chegaram são corrigidas na hora.`,
       visitId: context.visitId ?? null,
       simulationId: context.simulationId ?? null,
+      details: { offer: { id: offer?.offer_id, description: offer?.offer_description }, rows: [["Categoria", name ? `${id} - ${name}` : id]] },
     });
   } catch (err: unknown) {
     logError("category-types: alerta", err, { categoryId: id });

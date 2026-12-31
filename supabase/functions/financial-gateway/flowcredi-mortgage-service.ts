@@ -25,6 +25,7 @@
  * traz CEP). Banco escolhido não é enviado (a FlowCredi escolhe na análise).
  *
  * Histórico:
+ * - 29/12/2026: a visita e a simulação vão junto, para o alerta de banco novo (v190). A simulação não muda.
  * - 28/12/2026: a simulação não envia mais e-mail; ele sai no envio da solicitação (`flowcredi-lead-email.ts`) (v165).
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
@@ -165,7 +166,7 @@ export async function processFlowcrediMortgage(
 
   // 1) SIMULATE — condições multibanco
   if (action === "SIMULATE") {
-    const { consults, count } = await simulateConditions(req, { visibleConditions: rules?.visible_bank_conditions });
+    const { consults, count } = await simulateConditions(req, { visibleConditions: rules?.visible_bank_conditions, journey: { visitId: payload.visit_id, simulationId: payload.simulation_id } });
     if (count === 0) {
       return {
         action,

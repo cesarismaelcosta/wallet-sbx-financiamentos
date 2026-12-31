@@ -171,6 +171,8 @@
  *
  * Histórico:
  * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
+ * - 29/12/2026: `notification-gateway` (era 10) e `financial-gateway-webhook` (era 20) aceitam 60 chamadas por minuto por IP;
+ *   comentário do `rateLimit` corrigido: sem a checagem, a chamada é recusada (v190).
  * - 27/12/2026: `sbx-simulation-query` aceita 60 chamadas por minuto por IP (eram 10): a tela passou a pedir por página.
  * - 26/12/2026: `sbx-simulation-query` (tela Simulações), com a mesma segurança da `sbx-offer-query`.
  *
@@ -244,7 +246,7 @@ export type FunctionConfig = {
    * Limite de requisições por IP, aplicado centralmente pelo wrapper
    * (`_shared/server.ts`) via Postgres (`_shared/rate-limit.ts`). Opcional --
    * uma rota sem esse campo não tem rate limiting (comportamento anterior,
-   * inalterado). Fail-open: se a checagem em si falhar, a requisição passa.
+   * inalterado). Fail-closed: se a checagem em si falhar, a requisição é recusada com 503.
    */
   rateLimit?: {
     maxRequests: number;
@@ -281,7 +283,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     },
   },
   'financial-gateway-webhook': {
-    rateLimit: { maxRequests: 20, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 20 req/min por IP -- ver _shared/rate-limit.ts
+    rateLimit: { maxRequests: 60, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 60 req/min por IP: o parceiro chama de poucos IPs -- ver _shared/rate-limit.ts
     methods: ['POST'],
     requiredHeaders: [],
     authMode: {
@@ -347,7 +349,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     },
   },
   'notification-gateway': {
-    rateLimit: { maxRequests: 10, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 10 req/min por IP -- ver _shared/rate-limit.ts
+    rateLimit: { maxRequests: 60, windowSeconds: 60 }, // 🛡️ [RATE LIMIT] 60 req/min por IP: a fila manda até 30 e-mails por minuto -- ver _shared/rate-limit.ts
     methods: ['POST'],
     requiredHeaders: ['x-internal-ts', 'x-internal-sig'],
     // [2026-12-17]: chamada assinada pela `notification-dispatcher` com o SIGNING_SECRET e o

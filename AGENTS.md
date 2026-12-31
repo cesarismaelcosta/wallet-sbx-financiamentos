@@ -452,7 +452,8 @@ Regras:
 - **Inativar usuário inativa os alertas dele** (mesmo e-mail), no banco, pelo gatilho `inactivate_user_alerts`: no
   backoffice, os alertas do sistema e os do Screening; no Screening, só os dele. O último destinatário ativo dos
   alertas do sistema continua ativo e a tela avisa. Ativar o usuário não ativa os alertas.
-- Alerta de rate limit: no máximo um por hora para cada função e IP (RPC `claim_rate_limit_alert`).
+- Alerta de rate limit: por função e IP, no 1º bloqueio e de novo em 10, 50 e 200 bloqueios na última hora (RPC
+  `claim_rate_limit_alert`).
 - Entrar no Screening exige cadastro no backoffice, e entrar no backoffice exige o grupo **Wallet Produtos** (Google
   SAML), pedido pelo formulário de CDA (Controle de Acesso da SBX). Os avisos ficam em `ACCESS_GROUP_NOTICE`
   (`alert-catalog.ts`); não colocar link nem passo a passo.

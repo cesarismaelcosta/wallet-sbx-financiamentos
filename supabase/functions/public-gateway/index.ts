@@ -34,6 +34,8 @@
  * Erros: código para a tela; detalhe só no log (`logError`).
  *
  * Histórico:
+ * - 29/12/2026: a lista de ofertas que falha para quem está sem login avisa a equipe, no máximo um por hora por código de
+ *   erro (`alertOfferSearch`) (v190). A resposta à tela não muda.
  * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any` (v124). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
@@ -59,6 +61,9 @@ import {
   type OfferQueryError,
 } from "../_shared/offer-query.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
+import { sendSystemAlert } from "../_shared/alert.ts";
+import { requestDetails } from "../_shared/alert-request.ts";
+import { getEdgeClientIp } from "../_shared/client-ip.ts";
 
 /** Tamanho máximo dos textos gravados na visita (UTMs e URLs). */
 const MAX_UTM_LENGTH = 100;
@@ -268,6 +273,37 @@ async function buildSigninUrl(body: PublicSigninBody): Promise<string> {
   return `${SIGNIN_ROUTE}?handoff_token=${handoffToken}`;
 }
 
+/**
+ * Avisa que a lista de ofertas falhou para quem está sem login (com login, quem avisa é a tela). No máximo um por hora
+ * por código de erro, contado para todas as instâncias (`claim_rate_limit_alert`). Não lança.
+ */
+async function alertOfferSearch(req: Request, searchParams: URLSearchParams, err: OfferQueryError): Promise<void> {
+  const code = String(err.errorCode || "UNKNOWN_ERROR").slice(0, 60);
+  try {
+    const [claim] = await sql`select public.claim_rate_limit_alert(${`offer-search-public:${code}`}) as ok`;
+    if (claim?.ok !== true) return;
+    const client = configReader();
+    const { ids, details } = await requestDetails(client, "public-gateway", req, getEdgeClientIp(req));
+    const filters = ["sort", "categoryFilter", "propertyCategory", "state"]
+      .map((name) => [name, searchParams.get(name)]).filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`).join(", ");
+    await sendSystemAlert(client, {
+      alert: "offer_search_error",
+      context: "public-gateway: lista de ofertas sem login",
+      subject: `Erro na Busca de Ofertas sem login (${code})`,
+      message: err.message || "Erro desconhecido",
+      ...ids,
+      details: {
+        ...details,
+        productId: details.productId ?? searchParams.get("productId"),
+        rows: [["Código do erro", code], ["Filtros", filters.slice(0, 200)], ["Página da lista", searchParams.get("pageNumber")]],
+      },
+      rawPayload: { error_code: code, timestamp: new Date().toISOString() },
+    });
+  } catch (caught: unknown) {
+    logError("public-gateway: alerta da lista de ofertas", caught);
+  }
+}
+
 serve(withSecurity("public-gateway", async (req: Request) => {
   const searchParams = new URL(req.url).searchParams;
   const action = searchParams.get("action");
@@ -295,7 +331,10 @@ serve(withSecurity("public-gateway", async (req: Request) => {
     } catch (caught: unknown) {
       const err = caught as OfferQueryError;
       const status = offerQueryErrorStatus(err);
-      if (status === 500) logError("public-gateway: lista de ofertas", err, { code: err.errorCode });
+      if (status === 500) {
+        logError("public-gateway: lista de ofertas", err, { code: err.errorCode });
+        await alertOfferSearch(req, searchParams, err);
+      }
       return {
         status,
         data: {

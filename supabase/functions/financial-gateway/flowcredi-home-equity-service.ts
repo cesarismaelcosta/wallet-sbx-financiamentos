@@ -29,6 +29,7 @@
  * dados_imovel: tipo_imovel (lista da API), cep/cidade/UF do imóvel, imovel_quitado, saldo_devedor.
  *
  * Histórico:
+ * - 29/12/2026: a visita e a simulação vão junto, para o alerta de banco novo (v190). A simulação não muda.
  * - 28/12/2026: a simulação não envia mais e-mail; ele sai no envio da solicitação (`flowcredi-lead-email.ts`) (v165).
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
  */
@@ -165,7 +166,7 @@ export async function processFlowcrediHomeEquity(
   // 1) SIMULATE — condições multibanco (CGI)
   if (action === "SIMULATE") {
     // CGI: o simulador devolve produtos da própria FlowCredi (pré/pós-fixado × Price/SAC): todos exibidos
-    const { consults, count } = await simulateConditions(req, { showAll: true });
+    const { consults, count } = await simulateConditions(req, { showAll: true, journey: { visitId: payload.visit_id, simulationId: payload.simulation_id } });
     // Crédito com garantia não tem entrada (o simulador devolve valor do imóvel − crédito)
     for (const c of consults) { c.down_payment_amount = null; c.down_payment_percentage = null; }
     if (count === 0) {

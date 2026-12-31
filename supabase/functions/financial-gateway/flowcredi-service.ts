@@ -54,6 +54,7 @@
  * - 28/12/2026: aviso dos termos sem o nome do parceiro; falha do envio marcada como mensagem para o cliente.
  * - 27/12/2026: CET de cada condição e a resposta inteira da FlowCredi gravada (antes o CET era descartado).
  * - 27/12/2026: regime de juros e índice de cada condição, do catálogo da FlowCredi.
+ * - 29/12/2026: o alerta de banco novo leva a visita e a simulação, e os da proposta, o produto e o parceiro (v190).
  * - 25/12/2026: `loadInstitutions` chama `resolveInstitutions` sem o cliente (o módulo cria o seu); `flowAlert` usa
  *   o cliente de serviço criado uma vez no módulo.
  * - 25/12/2026: descrição no padrão e volta do comentário de `toConsult` (v112). Nada muda no funcionamento.
@@ -557,6 +558,8 @@ async function loadRateCatalog(req: Pick<FlowSimRequest, "env" | "tipoCredito">)
 // =========================================================================
 
 const FLOWCREDI_PARTNER_ID = 3;
+/** Visita e simulação de quem está simulando, para o alerta de banco novo dizer de onde ele veio. */
+export type AlertJourney = { visitId?: string | null; simulationId?: string | null };
 /** Home e Car Equity vêm com o nome da própria FlowCredi: não é banco, não entra no de-para. */
 const OWN_NAMES = new Set(["flow", "flowcredi"]);
 const normBank = normalizeInstitution;
@@ -565,9 +568,9 @@ const normBank = normalizeInstitution;
  * Banco nosso (id e logo) de cada nome devolvido, pelo de-para `financial_institution_partners`. Banco novo é
  * criado como "a associar" e gera alerta; falha → sem banco e sem logo (`_shared/financial-institutions.ts`).
  */
-function loadInstitutions(items: FlowSimItem[]): Promise<Map<string, ResolvedInstitution>> {
+function loadInstitutions(items: FlowSimItem[], journey?: AlertJourney): Promise<Map<string, ResolvedInstitution>> {
   const names = items.map((it) => it.banco).filter((n) => !OWN_NAMES.has(normBank(n)));
-  return resolveInstitutions(FLOWCREDI_PARTNER_ID, names.map((description) => ({ description })));
+  return resolveInstitutions(FLOWCREDI_PARTNER_ID, names.map((description) => ({ description })), journey);
 }
 
 /** Converte uma simulação da FlowCredi em uma linha de consulta (simulation_consults). */
@@ -743,11 +746,12 @@ async function loadSchedules(req: FlowSimRequest, picks: FlowSimItem[]): Promise
  * `onlyProducts` (Car Equity): códigos (`idProduto`) aceitos; o que vier fora da lista é descartado (não é gravado nem
  * mostrado). Vazio → sem filtro. O código não vai no pedido: a simulação real de 28/12/2026 com ele, sem o banco, voltou
  * sem condições. Nas parcelas (`loadSchedules`) ele vai junto com o banco.
+ * `journey`: visita e simulação, só para o alerta de banco novo.
  * Sem condição: devolve `consults` com uma linha "Sem condições" e `count = 0`.
  */
 export async function simulateConditions(
   req: FlowSimRequest,
-  opts: { showAll?: boolean; visibleConditions?: Record<string, string[]>; onlyProducts?: string[] } = {},
+  opts: { showAll?: boolean; visibleConditions?: Record<string, string[]>; onlyProducts?: string[]; journey?: AlertJourney } = {},
 ): Promise<{ consults: Consultation[]; count: number }> {
   // Catálogo pedido junto com a simulação (não soma tempo); loadRateCatalog nunca lança
   const only = opts.onlyProducts ?? [];
@@ -767,7 +771,7 @@ export async function simulateConditions(
     };
   }
 
-  const institutions = await loadInstitutions(items);
+  const institutions = await loadInstitutions(items, opts.journey);
   // Todas são gravadas; a tela só mostra as visíveis (o card de cada banco sai delas)
   const isVisible = visibleFilter(opts.visibleConditions);
   const visible = items.filter(isVisible);
@@ -896,6 +900,7 @@ async function flowAlert(payload: SimulationPayload, alert: AlertKey, kind: stri
       alert, context: `flowcredi-service: ${kind}`, subject, message,
       visitId: payload.visit_id || null, visitUpdateId: payload.visit_update_id || null,
       simulationId: payload.simulation_id || null, simulationUpdateId: payload.simulation_update_id || null,
+      details: { productId: payload.product_id, partnerId: FLOWCREDI_PARTNER_ID },
       rawPayload,
     });
   } catch (err: unknown) {

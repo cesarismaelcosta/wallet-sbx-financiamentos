@@ -33,6 +33,7 @@
  * --------------------------------------------------------------------------------
  *
  * Histórico:
+ * - 29/12/2026: notificação que a fila descarta avisa a equipe, como já fazia a que falha no envio (v190).
  * - 25/12/2026: SQL de handle_updated_at e nome do gatilho de notifications iguais aos do banco (v104).
  */
 
@@ -130,13 +131,14 @@
 import { debugLog } from "../_shared/logger.ts";
 
 /** Linha de notification_outbox processada pelo dispatcher. */
-type OutboxTask = { id: string | number; retry_count?: number | null; max_retries?: number | null };
+type OutboxTask = DeadNotification & { retry_count?: number | null };
 
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { signInternalCall } from "../_shared/internal-signature.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
+import { alertDeadLetter, type DeadNotification } from "../_shared/dead-letter-alert.ts";
 
 // Teto de itens processados por execução do cron (roda a cada minuto —
 // não faz sentido uma única chamada tentar drenar uma fila acumulada inteira).
@@ -168,6 +170,12 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
     Deno.env.get('SUPABASE_URL')!,
     getSupabaseSecretKey()
   );
+
+  /** true se o gateway já deu a notificação como perdida: ele já avisou, e o alerta não sai duas vezes. */
+  async function alreadyDead(id: string | number): Promise<boolean> {
+    const { data } = await supabase.from('notification_outbox').select('status').eq('id', id).maybeSingle();
+    return data?.status === 'dead_letter';
+  }
 
   try {
     // 2. BUSCA DE REGISTROS PENDENTES NA FILA QUENTE (com teto por execução —
@@ -244,6 +252,7 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
           // 🚨 CONTROLE DE RETENTATIVAS CORRIGIDO
           const nextRetry = (task.retry_count || 0) + 1;
           const isDead = nextRetry >= (task.max_retries || 3);
+          const alerted = isDead && (await alreadyDead(task.id));
 
           await supabase
             .from('notification_outbox')
@@ -254,6 +263,9 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
               updated_at: new Date().toISOString()
             })
             .eq('id', task.id);
+          if (isDead && !alerted) {
+            await alertDeadLetter(supabase, task, nextRetry, `O envio respondeu HTTP ${response.status}`, "notification-dispatcher");
+          }
         } else {
           debugLog(`8. Gateway confirmou o envio do ID: ${task.id}`);
         }
@@ -265,6 +277,7 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
         // 🚨 CONTROLE DE RETENTATIVAS PARA FALHA DE REDE CORRIGIDO
         const nextRetry = (task.retry_count || 0) + 1;
         const isDead = nextRetry >= (task.max_retries || 3);
+        const alerted = isDead && (await alreadyDead(task.id));
 
         await supabase
           .from('notification_outbox')
@@ -275,6 +288,9 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
             updated_at: new Date().toISOString()
           })
           .eq('id', task.id);
+        if (isDead && !alerted) {
+          await alertDeadLetter(supabase, task, nextRetry, `Falha de rede: ${networkError.message}`, "notification-dispatcher");
+        }
       }
     }
 

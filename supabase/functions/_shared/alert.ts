@@ -31,13 +31,20 @@
  * pra essa travessia de rede desnecessária. Isso foi eliminado: quem roda
  * em processo (as engines) chama a função direto.
  *
+ * [QUEM, ONDE E OFERTA - 29/12/2026]: todo e-mail traz as linhas de `_shared/alert-details.ts` (quem, visita, simulação,
+ * produto, parceiro, oferta, origem), buscadas pela visita ou pela simulação. O que não existe não aparece, nem no bloco
+ * técnico: nenhum `null` no e-mail. E-mail, CPF, CNPJ e telefone em textos livres saem mascarados, e segredos, ocultos.
+ *
  * Histórico:
+ * - 29/12/2026: linhas "quem, onde e oferta" no e-mail, sem `null`; textos mascarados (v190).
  * - 29/12/2026: `group` no lugar do grupo do catálogo, só para quem chama no servidor (alerta de resposta de parceiro) (v180).
  * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
 import { debugLog } from "./logger.ts";
 import { ALERT_GROUPS, ALERTS, type AlertGroup, type AlertKey } from "./alert-catalog.ts";
+import { type AlertDetails, buildAlertRows, maskDeep, maskText, prune } from "./alert-details.ts";
+import { stripSecrets } from "./strip-secrets.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // -----------------------------------------------------------------------
@@ -60,6 +67,8 @@ export interface SystemAlertPayload {
   group_empty?: boolean;
   /** true em alerta que não é falha (grupo Acesso): muda a frase de abertura do e-mail. */
   informative?: boolean;
+  /** Linhas "quem, onde e oferta" (`buildAlertRows`), já sem as vazias e com escape. */
+  rows?: [string, string][];
 }
 
 // -----------------------------------------------------------------------
@@ -78,6 +87,8 @@ export interface AlertPayload {
   simulationId?: string | null;
   simulationUpdateId?: string | null;
   rawPayload?: unknown;
+  /** O que quem dispara já sabe (pessoa, oferta, origem, linhas próprias). O resto é buscado pela visita ou simulação. */
+  details?: AlertDetails;
 }
 
 export interface EmailTemplateResult {
@@ -153,19 +164,26 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
   const surfaceAlt = "#fafafa";
   const logoSrc = "cid:logo-wallet";
 
-  const technicalData = {
+  // Só o que existe: campo sem valor não aparece no e-mail
+  const technicalData = prune({
     ...(data.raw_payload || {}),
-    visit_id: data.visit_id || null,
-    visit_update_id: data.visit_update_id || null,
-    simulation_id: data.simulation_id || null,
-    simulation_update_id: data.simulation_update_id || null
-  };
+    visit_id: data.visit_id,
+    visit_update_id: data.visit_update_id,
+    simulation_id: data.simulation_id,
+    simulation_update_id: data.simulation_update_id
+  });
 
   const formattedMessage = typeof data.message === 'string'
     ? data.message
     : JSON.stringify(data.message || "Sem mensagem detalhada.", null, 2);
 
-  const formattedPayload = JSON.stringify(technicalData, null, 2);
+  const formattedPayload = technicalData ? JSON.stringify(technicalData, null, 2) : "";
+
+  const rowsHtml = (data.rows ?? []).map(([label, value]) => `
+                  <tr>
+                    <td valign="top" style="padding: 8px 12px 8px 0; border-bottom: 1px solid ${line}; font-size: 13px; color: ${muted}; width: 150px;">${label}</td>
+                    <td valign="top" style="padding: 8px 0; border-bottom: 1px solid ${line}; font-size: 13px; color: ${ink}; word-break: break-word;">${value}</td>
+                  </tr>`).join("");
 
   const html = `
   <!DOCTYPE html>
@@ -214,10 +232,12 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
                   width: 100%;
                   box-sizing: border-box;
                 ">${formattedMessage}</div>
-                <h4 style="margin: 0 0 12px 0; color: ${ink}; font-size: 15px;">Detalhes Técnicos:</h4>
+                ${rowsHtml ? `<table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 0 0 24px 0; border-top: 1px solid ${line};">${rowsHtml}
+                </table>` : ""}
+                ${formattedPayload ? `<h4 style="margin: 0 0 12px 0; color: ${ink}; font-size: 15px;">Detalhes Técnicos:</h4>
                 <div style="background: ${ink}; color: ${surface}; padding: 16px; border-radius: 0; font-size: 12px; overflow-x: auto; font-family: monospace;">
                   <pre style="white-space: pre-wrap; margin: 0;">${formattedPayload}</pre>
-                </div>
+                </div>` : ""}
               </td>
             </tr>
             <tr>
@@ -262,7 +282,7 @@ export async function dispatchSystemAlert(
   client: unknown, // supabase-js de jsr: ou esm.sh (cópias diferentes do mesmo tipo)
   alertKey: AlertKey,
   rawPayload: Record<string, unknown>,
-  options: { untrusted?: boolean; group?: AlertGroup | null } = {},
+  options: { untrusted?: boolean; group?: AlertGroup | null; details?: AlertDetails } = {},
 ): Promise<{ status: "queued" | "ignored"; reason?: string }> {
   const supabase = client as SupabaseClient;
   const group: AlertGroup = options.group ?? ALERTS[alertKey].group;
@@ -273,23 +293,34 @@ export async function dispatchSystemAlert(
   // [SANITIZAÇÃO DE SEGURANÇA]: Escape de HTML nos campos textuais de entrada
   // Todo campo de texto passa por escape (inclusive os ids de visita/simulação, que vão no
   // bloco técnico do e-mail) e tem tamanho limitado.
-  const escapeId = (value: unknown) => (value === undefined || value === null || value === '' ? null : escapeHtml(clip(value, 100)));
+  // Antes do escape: e-mail, CPF, CNPJ e telefone mascarados, segredos ocultos e campos vazios fora.
+  // Só ids com o formato certo e, quando vêm de fora, conferidos (`buildAlertRows`).
+  const { rows, ids } = await buildAlertRows(
+    supabase,
+    {
+      visitId: rawPayload.visit_id as string, visitUpdateId: rawPayload.visit_update_id as string,
+      simulationId: rawPayload.simulation_id as string, simulationUpdateId: rawPayload.simulation_update_id as string,
+    },
+    options.details,
+  );
+  const technical = prune(maskDeep(stripSecrets(rawPayload.raw_payload)));
   const payload: SystemAlertPayload = {
-    context: escapeHtml(clip(rawPayload.context, MAX_TEXT.context)),
-    subject: rawPayload.subject ? escapeHtml(clip(rawPayload.subject, MAX_TEXT.subject)) : undefined,
-    message: escapeHtml(clip(rawPayload.message, MAX_TEXT.message)),
-    visit_id: escapeId(rawPayload.visit_id),
-    visit_update_id: escapeId(rawPayload.visit_update_id),
-    simulation_id: escapeId(rawPayload.simulation_id),
-    simulation_update_id: escapeId(rawPayload.simulation_update_id),
+    context: escapeHtml(maskText(clip(rawPayload.context, MAX_TEXT.context))),
+    subject: rawPayload.subject ? escapeHtml(maskText(clip(rawPayload.subject, MAX_TEXT.subject))) : undefined,
+    message: escapeHtml(maskText(clip(rawPayload.message, MAX_TEXT.message))),
+    visit_id: ids.visitId,
+    visit_update_id: ids.visitUpdateId,
+    simulation_id: ids.simulationId,
+    simulation_update_id: ids.simulationUpdateId,
+    rows: rows.map(([label, value]) => [escapeHtml(label), escapeHtml(clip(value, MAX_TEXT.message))]),
     untrusted: options.untrusted === true,
     group_label: ALERT_GROUPS[group].label,
     informative: group === "ACCESS",
-    raw_payload: typeof rawPayload.raw_payload === 'object' && rawPayload.raw_payload !== null
-      ? deepEscapeHtml(rawPayload.raw_payload)
-      : rawPayload.raw_payload === undefined || rawPayload.raw_payload === null
-        ? rawPayload.raw_payload
-        : escapeHtml(clip(rawPayload.raw_payload, MAX_TEXT.message)),
+    raw_payload: typeof technical === 'object' && technical !== null
+      ? deepEscapeHtml(technical)
+      : technical === undefined || technical === null
+        ? technical
+        : escapeHtml(clip(technical, MAX_TEXT.message)),
   };
 
   const {
@@ -375,7 +406,7 @@ export async function sendSystemAlert(supabase: unknown, params: AlertPayload): 
       raw_payload: params.rawPayload || {
         timestamp: new Date().toISOString(),
       },
-    }, { group: params.group });
+    }, { group: params.group, details: params.details });
   } catch (caught: unknown) {
     const err = caught as Error;
     debugLog("[CRITICAL] Falha ao despachar alerta de sistema:", err.message);

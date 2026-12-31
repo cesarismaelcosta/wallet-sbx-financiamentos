@@ -24,6 +24,7 @@
  *   O alerta usa o cliente de serviço do módulo, criado uma vez (mesmo padrão de `_shared/rate-limit.ts`).
  *
  * Histórico:
+ * - 29/12/2026: o alerta leva o parceiro, a visita e a oferta, inclusive nas simulações da FlowCredi (v190).
  * - 24/12/2026: criação (de-para dos bancos, banco novo "a associar" com alerta).
  * - 25/12/2026: cliente de serviço do alerta criado uma vez no módulo, como em `partner-results.ts` e
  *   `category-types.ts`; quem chama não passa mais o cliente.
@@ -121,6 +122,7 @@ export async function resolveInstitutions(
 O que fazer: no backoffice, abra Configuração › Bancos, aba "Pendentes", e clique em Associar. Escolha o banco ou, se ele não existir, use "Cadastrar banco novo". As simulações que já chegaram são corrigidas na hora.`,
         visitId: context.visitId ?? null,
         simulationId: context.simulationId ?? null,
+        details: { partnerId, rows: [["Banco", list]] },
       });
     } catch (err: unknown) {
       logError("financial-institutions: alerta", err, { partnerId });
