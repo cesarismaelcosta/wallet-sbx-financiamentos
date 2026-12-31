@@ -8,6 +8,7 @@
  * simulado, sem rede; quem deixa de fora o empréstimo expirado e mascara a placa é a RPC, que não é testada aqui.
  *
  * Histórico:
+ * - 28/12/2026: Home Equity também com os valores presos no alto do card, com e sem carrossel (v173).
  * - 28/12/2026: Car Equity com os valores presos no alto do card (v172).
  * - 28/12/2026: opção única sem carrossel (v169).
  * - 28/12/2026: WhatsApp só depois do envio, com o produto e o protocolo (v165).
@@ -220,13 +221,22 @@ describe("card de empréstimo: ações", () => {
 });
 
 describe("card de empréstimo: WhatsApp", () => {
-  it("Car Equity: com ou sem o botão, os valores ficam no alto do meio, sem centralizar na altura", async () => {
+  it.each([[6, HOUSE], [7, VEHICLE]] as const)("produto %i: com ou sem o botão, os valores ficam no alto do meio, sem centralizar na altura", async (product_id, credit) => {
     for (const extra of [{ status_id: 11, whatsapp: "https://wa.me/550000000000", protocol: "p-1" }, { status_id: 9 }]) {
-      await show(simulation({ product_id: 7, credit: VEHICLE, ...extra }));
+      await show(simulation({ product_id, credit, ...extra }));
       const middle = box.querySelector("dl")?.nextElementSibling;
       expect(middle?.className).toContain("flex-1");
       expect(middle?.className).not.toContain("justify-center");
     }
+  });
+
+  it.each([[6, HOUSE], [7, VEHICLE]] as const)("produto %i: sem o carrossel, a altura dele fica toda em cima dos valores", async (product_id, credit) => {
+    const one = option("CGA_PRICE", "CGA (Price)", "PRICE", 1.85, 1303.46);
+    const offer = () => box.querySelector("dl")?.nextElementSibling?.firstElementChild;
+    await show(simulation({ product_id, credit, banks: [one] }));
+    expect(offer()?.className).toContain("pt-[60px]");
+    await show(simulation({ product_id, credit, banks: [one, option("x", "Outra", "SAC", 2, 1400)] }));
+    expect(offer()?.className).not.toContain("pt-[60px]");
   });
 
   const contact = "https://wa.me/550000000000";

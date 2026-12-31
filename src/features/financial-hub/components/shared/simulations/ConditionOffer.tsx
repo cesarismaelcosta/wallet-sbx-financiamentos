@@ -10,6 +10,7 @@
  * As opções vêm prontas de `condition-options.ts`.
  *
  * Histórico:
+ * - 28/12/2026: valores na mesma altura em todos os cards, também no Home Equity; a opção `top` saiu (v173).
  * - 28/12/2026: uma parcela só quando a opção traz `prefix` (Car Equity); `top`; altura da linha igual com e sem rótulo (v172).
  * - 28/12/2026: com uma opção só, o carrossel não aparece e a altura não muda (v169).
  * - 28/12/2026: com uma opção só, a caixa fica no meio, sem ocupar a linha toda (v167).
@@ -35,30 +36,28 @@ function Installment({ label, value, large }: { label?: string; value: number; l
 
 /**
  * Caixas das opções e os valores da escolhida; com uma opção só, apenas os valores. `large`: fontes maiores (passo de
- * ofertas). `top` (card do Car Equity): os valores ficam na mesma altura com ou sem o carrossel, para alinhar os cards da linha.
+ * ofertas). No card, os valores ficam na mesma altura com ou sem o carrossel, para alinhar os cards da linha.
  */
 export function ConditionOffer({
   options,
   selected,
   onSelect,
   large = false,
-  top = false,
   children,
 }: {
   options: ConditionOption[];
   selected: number;
   onSelect: (index: number) => void;
   large?: boolean;
-  top?: boolean;
   children?: ReactNode;
 }) {
   const current = options[selected] ?? options[0];
   if (!current) return null;
   const single = options.length === 1;
-  // Sem o carrossel, a altura dele e o espaço até as parcelas (56 + 20 px; no card, 48 + 12 px) ficam metade em cima e
-  // metade embaixo: o box não muda de altura
-  // `top`: a altura do carrossel fica toda em cima, e os valores ficam onde ficariam com ele
-  const spacing = !single ? "" : large ? "py-[38px]" : top ? "pt-[60px]" : "py-[30px]";
+  // Sem o carrossel, a altura dele e o espaço até as parcelas continuam ocupados, e o box não muda de altura. No passo de
+  // ofertas (56 + 20 px), metade em cima e metade embaixo; no card (48 + 12 px), tudo em cima: os valores ficam onde
+  // ficariam com o carrossel
+  const spacing = !single ? "" : large ? "py-[38px]" : "pt-[60px]";
   return (
     // @container: numa coluna estreita (tablet), a letra das parcelas diminui para as duas caberem na mesma linha
     <div className={`@container ${spacing}`}>
