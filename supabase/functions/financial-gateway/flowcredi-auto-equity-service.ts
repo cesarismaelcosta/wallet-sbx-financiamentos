@@ -25,7 +25,8 @@
  * menos o saldo devedor; crédito mínimo min_loan_amount; prazo até max_term_months (padrão 60, nas
  * parcelas da lista TERMS). Elegibilidade: max_vehicle_age_years, allowed_licensing_states,
  * min_vehicle_value. FlowCredi (26/11/2026): LTV até 120%, até 60 meses, todas as UFs (licenciamento),
- * veículo a partir de R$ 10 mil e crédito a partir de R$ 5 mil.
+ * veículo a partir de R$ 10 mil e crédito a partir de R$ 5 mil. A rota usa 80%: em 28/12/2026 o simulador de homologação
+ * respondeu com 80% do valor do veículo e recusou (HTTP 400) com 98%, 100% e 120%.
  *
  * --- PROCESSO (Process API, produto CGA) ---
  * Raiz: aceites, refId (= simulation_id), valor_credito, valor_garantia (veículo), prazo_meses, finalidade.
@@ -36,6 +37,7 @@
  * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
  *
  * Histórico:
+ * - 28/12/2026: comentário do limite de 80% usado na rota (v170). Nada muda no funcionamento.
  * - 28/12/2026: a simulação é pedida sem o código do produto; o filtro dos produtos da rota é só nosso (v168).
  * - 28/12/2026: só os produtos da rota na simulação (a FlowCredi devolve também Crédito Pessoal e Cheque Especial, que
  *   são referência do site dela); etapa de ofertas ligada por padrão (v167).
