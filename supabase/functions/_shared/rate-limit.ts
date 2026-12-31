@@ -25,8 +25,8 @@
  *
  * -- RLS habilitado sem nenhuma policy: bloqueia por padrão qualquer acesso
  * -- via PostgREST (anon/authenticated), mesmo que alguém conceda grant por
- * -- engano no futuro. A service_role (quem chama a RPC) tem BYPASSRLS,
- * -- então não é afetada por isso.
+ * -- engano no futuro. A service_role (quem chama a RPC) tem BYPASSRLS; o que
+ * -- a barra nas tabelas é a falta de permissão (v225).
  * alter table public.edge_rate_limits enable row level security;
  * -- [20261123110000]: política explícita negando o navegador (tira o aviso
  * -- "RLS Enabled No Policy"; o efeito é o mesmo de antes):
@@ -63,6 +63,7 @@
  *   p_window_seconds integer
  * ) returns boolean
  * language plpgsql
+ * security definer                         -- [31/12/2026, v225]: grava com a permissão da função, e não de quem chama
  * set search_path to 'public', 'pg_temp'   -- [20261123120000]: caminho de busca fixo
  * as $$
  * declare
@@ -103,19 +104,28 @@
  * end;
  * $$;
  *
- * -- Permissões: só a service_role, e só o necessário -- nunca ALL PRIVILEGES.
- * -- Sem DELETE: a function não apaga nada; a limpeza roda como postgres, no
+ * -- Bloqueios de uma chave (função e IP) na última hora, para o degrau do alerta (`alertRateLimitExceeded`). Sem bloqueio,
+ * -- devolve 0 (v225; antes o código lia a tabela direto):
+ * create or replace function public.count_rate_limit_blocks(p_bucket_key text)
+ *  returns integer
+ *  language sql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ *   select coalesce(sum(b.blocked_count), 0)::integer
+ *     from public.edge_rate_limit_blocks b
+ *    where b.bucket_key = p_bucket_key
+ *      and b.last_blocked_at >= now() - interval '1 hour';
+ * $function$;
+ *
+ * -- Permissões: ninguém acessa as tabelas direto, nem a service_role (v225). Ela só
+ * -- executa as funções, que são security definer. A limpeza roda como postgres, no
  * -- cron abaixo. anon/authenticated ficam sem acesso nenhum (além do RLS).
- * -- SELECT/INSERT/UPDATE são exigidos pelo INSERT ... ON CONFLICT DO UPDATE
- * -- ... RETURNING da function.
- * revoke all on public.edge_rate_limits       from anon, authenticated, service_role;
- * revoke all on public.edge_rate_limit_blocks from anon, authenticated, service_role;
- * grant select, insert, update on public.edge_rate_limits       to service_role;
- * grant select, insert, update on public.edge_rate_limit_blocks to service_role;
- * revoke execute on function public.check_rate_limit(text, integer, integer) from public, anon, authenticated;
+ * revoke all on table public.edge_rate_limits, public.edge_rate_limit_blocks from public, anon, authenticated, service_role, db_edge_worker;
+ * revoke execute on function public.check_rate_limit(text, integer, integer) from public, anon, authenticated, service_role;
  * grant  execute on function public.check_rate_limit(text, integer, integer) to service_role;
- * -- Os grants antigos para o db_edge_worker (da versão via pooler) não são
- * -- mais usados e podem ser revogados.
+ * revoke execute on function public.count_rate_limit_blocks(text) from public, anon, authenticated, service_role;
+ * grant  execute on function public.count_rate_limit_blocks(text) to service_role;
  *
  * -- Limpeza automática: pg_cron já habilitado neste projeto (mesmo
  * -- mecanismo do job de geo do login_history, via a function log-access).
@@ -186,6 +196,8 @@
  * grant execute on function public.claim_rate_limit_alert(text) to db_edge_worker, service_role;
  *
  * Histórico:
+ * - 31/12/2026: as duas tabelas ficam sem acesso direto, nem pela chave secreta: `check_rate_limit` passa a security definer e os
+ *   bloqueios da hora vêm de `count_rate_limit_blocks` (v225). Limites, mensagens e alertas não mudam.
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: aviso de novo quando a pessoa insiste (10, 50 e 200 bloqueios na hora), com quem tentou, a visita e a
  *   origem (`_shared/alert-request.ts`) (v190). O bloqueio não muda.
@@ -215,11 +227,11 @@
 // próprio pool, sempre aberto, e empresta uma conexão por milissegundos.
 //
 // Segurança: chamada com a chave secreta (`sb_secret_`, papel service_role; secret do servidor, nunca vai ao
-// navegador). A function SQL roda como quem chama (não é SECURITY DEFINER) e
-// as tabelas têm RLS e só a política restritiva "Sem_Acesso_Direto" -- `anon`/`authenticated` não gravam nelas
-// nem via RPC. Mesmo assim, a execução da function é restrita à service_role:
+// navegador). A function SQL é SECURITY DEFINER e ninguém tem permissão nas tabelas, nem a
+// service_role; além disso, elas têm RLS e só a política restritiva "Sem_Acesso_Direto". Por ser SECURITY DEFINER,
+// a execução da function é restrita à service_role:
 //
-//   revoke execute on function public.check_rate_limit(text, integer, integer) from public, anon, authenticated;
+//   revoke execute on function public.check_rate_limit(text, integer, integer) from public, anon, authenticated, service_role;
 //   grant  execute on function public.check_rate_limit(text, integer, integer) to service_role;
 //
 // RATE_LIMIT_TIMEOUT_MS: quanto esperamos o banco antes de considerar a checagem indisponível (503).
@@ -304,13 +316,10 @@ const ALERT_STEPS = [
 /** Bloqueios desta função e IP na última hora. Sem resposta do banco, conta só o de agora. */
 async function blocksInLastHour(bucketKey: string): Promise<number> {
   const { data, error } = await rateLimitClient!
-    .from("edge_rate_limit_blocks")
-    .select("blocked_count")
-    .eq("bucket_key", bucketKey)
-    .gte("last_blocked_at", new Date(Date.now() - ALERT_INTERVAL_MS).toISOString())
+    .rpc("count_rate_limit_blocks", { p_bucket_key: bucketKey })
     .abortSignal(AbortSignal.timeout(RATE_LIMIT_TIMEOUT_MS));
   if (error) console.error("[rate-limit] Falha ao contar os bloqueios da hora:", error.message);
-  return Math.max(1, (data ?? []).reduce((total: number, row: { blocked_count: number }) => total + Number(row.blocked_count), 0));
+  return Math.max(1, Number(data ?? 0));
 }
 
 /**

@@ -8,6 +8,7 @@
  * `_shared/registry.ts`. Banco em memória, sem rede; pessoas, documentos e IPs inventados.
  *
  * Histórico:
+ * - 31/12/2026: os bloqueios da hora vêm da função do banco `count_rate_limit_blocks`, e não da tabela; contagem fora do ar (v225).
  * - 31/12/2026: destinatários e fila pela conexão direta; com ela toda fora do ar o alerta não sai, e quem chamou segue (v224).
  * - 31/12/2026: a visita e a simulação são lidas pela conexão direta, nunca pela Data API; banco fora, visita sem dono e contas do IP (v223).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
@@ -23,6 +24,8 @@ const state = vi.hoisted(() => ({
   claims: new Set<string>(),
   session: null as null | { userId: string; login: string },
   directDown: false, // conexão direta com o banco fora do ar
+  blocks: {} as Record<string, number>, // bloqueios da última hora por chave (count_rate_limit_blocks)
+  countDown: false, // a contagem dos bloqueios falha
   journeyDown: false, // só a leitura da visita e da simulação falha
 }));
 
@@ -116,9 +119,15 @@ beforeEach(() => {
   state.session = null;
   state.directDown = false;
   state.journeyDown = false;
+  state.blocks = {};
+  state.countDown = false;
   client.from.mockImplementation(query);
-  client.rpc.mockImplementation((_name: string, { p_bucket_key }: { p_bucket_key: string }) => ({
+  client.rpc.mockImplementation((name: string, { p_bucket_key }: { p_bucket_key: string }) => ({
     abortSignal: async () => {
+      if (name === "count_rate_limit_blocks") {
+        if (state.countDown) return { data: null, error: { message: "contagem fora" } };
+        return { data: state.blocks[p_bucket_key] ?? 0, error: null };
+      }
       const free = !state.claims.has(p_bucket_key);
       state.claims.add(p_bucket_key);
       return { data: free, error: null };
@@ -322,7 +331,7 @@ describe("limite de chamadas", () => {
     new Request("https://projeto.invalid/f", { method: "POST", body: JSON.stringify(body), headers });
   /** Bloqueios já gravados na hora. */
   const blocks = (fn: string, count: number) => {
-    state.tables.edge_rate_limit_blocks = [{ bucket_key: `${fn}:${IP}`, blocked_count: count, last_blocked_at: new Date().toISOString() }];
+    state.blocks = { [`${fn}:${IP}`]: count };
   };
 
   it("com login: quem tentou, o que fazia, a visita, a oferta e a origem", async () => {
@@ -384,6 +393,14 @@ describe("limite de chamadas", () => {
       expect.stringContaining("possível ataque"),
     ]);
     expect(mails().map((m) => m.raw_payload.blocks_last_hour)).toEqual([1, 10, 50, 200]);
+  });
+
+  it("contagem dos bloqueios fora do ar: avisa mesmo assim, como 1º bloqueio", async () => {
+    state.countDown = true;
+    blocks("orchestrator", 60);
+    await (await limit())("orchestrator", IP, 10, 60, request({}));
+    expect(mails().map((m) => m.raw_payload.blocks_last_hour)).toEqual([1]);
+    expect(mails()[0].subject).toContain("limite de chamadas ultrapassado");
   });
 
   it("outra instância que já avisou: não repete", async () => {

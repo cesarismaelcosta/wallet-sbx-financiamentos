@@ -18,6 +18,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: função nova `count_rate_limit_blocks` e `check_rate_limit` com `security definer`, do limite de chamadas (v225; 151 no
+ *   total).
  * - 31/12/2026: assunto de cada função (`subject`), para a aba mostrar 18 linhas no lugar de 150; o grupo e o texto do banco não mudam (v224).
  * - 31/12/2026: `archive_sent_notification` e `get_active_alert_recipients`, da fila de e-mails e dos alertas (v224; 150 no total).
  * - 31/12/2026: `get_pending_login_locations` e `save_login_location`, da `log-access`; `register_access_log` sem permissão para ninguém (v222; 148 no
@@ -1526,7 +1528,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     args: "p_bucket_key text, p_max_requests integer, p_window_seconds integer",
     returns: "boolean",
     executors: ["service_role"],
-    securityDefiner: false,
+    securityDefiner: true,
     usedBy: ["src/routes/backoffice.rate-limit.lazy.tsx", "supabase/functions/_shared/rate-limit.ts"],
   },
   {
@@ -1539,6 +1541,17 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "supabase/functions/_shared/db.ts"],
+  },
+  {
+    name: "count_rate_limit_blocks",
+    group: "Segurança",
+    subject: "Limite de chamadas",
+    objective: "conta quantas vezes uma chave (função e IP) foi barrada pelo limite de chamadas na última hora, em edge_rate_limit_blocks. Só service_role, pelo limite das Edge Functions.",
+    args: "p_bucket_key text",
+    returns: "integer",
+    executors: ["service_role"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/rate-limit.ts"],
   },
   {
     name: "current_backoffice_actor",

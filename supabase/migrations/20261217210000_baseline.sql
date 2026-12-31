@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (44 tabelas, 150 funções, 44 políticas de RLS,
+-- O que tem: tudo do schema public (44 tabelas, 151 funções, 44 políticas de RLS,
 -- 43 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
@@ -75,6 +75,9 @@
 -- 31/12/2026: fila de e-mails (notification_outbox), e-mails enviados (notifications) e destinatários dos alertas
 -- (notification_alert_recipients) sem acesso pela chave secreta; duas funções novas, só para o db_edge_worker
 -- (archive_sent_notification e get_active_alert_recipients).
+-- 31/12/2026: limite de chamadas: edge_rate_limits e edge_rate_limit_blocks sem acesso direto, nem pela chave secreta: check_rate_limit passa
+-- a security definer e a função nova count_rate_limit_blocks conta os bloqueios da última hora. Bancos: financial_institutions e
+-- financial_institution_partners sem a leitura do funcionário logado, que nenhuma tela usava.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -384,7 +387,7 @@ COMMENT ON FUNCTION "public"."can_write_bank_logo"(p_name text) IS 'Segurança: 
 
 
 CREATE OR REPLACE FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) RETURNS boolean
-    LANGUAGE "plpgsql"
+    LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
 declare
@@ -561,6 +564,23 @@ ALTER FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_s
 
 COMMENT ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") IS 'Screening: lotes com data de fim vencida ganham closed_at; Pré-selecionado e Fora dos filtros somem da tela.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."count_rate_limit_blocks"("p_bucket_key" "text") RETURNS integer
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_temp'
+    AS $$
+  select coalesce(sum(b.blocked_count), 0)::integer
+    from public.edge_rate_limit_blocks b
+   where b.bucket_key = p_bucket_key
+     and b.last_blocked_at >= now() - interval '1 hour';
+$$;
+
+
+ALTER FUNCTION "public"."count_rate_limit_blocks"("p_bucket_key" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."count_rate_limit_blocks"("p_bucket_key" "text") IS 'Segurança: conta quantas vezes uma chave (função e IP) foi barrada pelo limite de chamadas na última hora, em edge_rate_limit_blocks. Só service_role, pelo limite das Edge Functions.';
 
 
 CREATE OR REPLACE FUNCTION "public"."create_backoffice_alert"("p_name" "text", "p_email" "text", "p_categories" "text"[]) RETURNS "void"
@@ -11076,7 +11096,7 @@ GRANT ALL ON FUNCTION "public"."can_write_bank_logo"(p_name text) TO "authentica
 
 
 
-REVOKE ALL ON FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) TO "service_role";
 
 
@@ -11104,6 +11124,11 @@ GRANT ALL ON FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text) TO "d
 
 REVOKE ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."count_rate_limit_blocks"("p_bucket_key" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."count_rate_limit_blocks"("p_bucket_key" "text") TO "service_role";
 
 
 
@@ -11828,23 +11853,21 @@ GRANT SELECT ON TABLE "public"."category_types" TO "db_edge_worker";
 
 
 
-GRANT SELECT,INSERT,UPDATE ON TABLE "public"."edge_rate_limit_blocks" TO "service_role";
+REVOKE ALL ON TABLE "public"."edge_rate_limit_blocks" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT SELECT,INSERT,UPDATE ON TABLE "public"."edge_rate_limits" TO "service_role";
+REVOKE ALL ON TABLE "public"."edge_rate_limits" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT SELECT ON TABLE "public"."financial_institution_partners" TO "authenticated";
-REVOKE ALL ON TABLE "public"."financial_institution_partners" FROM PUBLIC, "anon", "service_role";
+REVOKE ALL ON TABLE "public"."financial_institution_partners" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT ON TABLE "public"."financial_institution_partners" TO "db_edge_worker";
 
 
 
-REVOKE ALL ON TABLE "public"."financial_institutions" FROM PUBLIC, "anon", "service_role";
+REVOKE ALL ON TABLE "public"."financial_institutions" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT ON TABLE "public"."financial_institutions" TO "db_edge_worker";
-GRANT SELECT ON TABLE "public"."financial_institutions" TO "authenticated";
 
 
 

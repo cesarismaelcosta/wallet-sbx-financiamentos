@@ -59,6 +59,7 @@
  * - 2026-12-25: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 2026-12-24: criada; abas com contador, painel "Associar", created_by e updated_by.
  * - 2026-12-25: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
+ * - 2026-12-31: comentário das permissões: o funcionário logado não lê mais as tabelas de bancos direto (v225). A tela não muda.
  *
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
@@ -132,8 +133,8 @@
  *   using (public.check_user_role(array['admin', 'manager', 'viewer']));
  *
  * revoke all on table public.financial_institution_partners from public, anon, authenticated, service_role;
- * grant select on table public.financial_institution_partners to authenticated, service_role;
  * grant select, insert on table public.financial_institution_partners to db_edge_worker;
+ * -- [31/12/2026, v225]: o funcionário logado não lê mais a tabela direto (nem financial_institutions): esta tela usa só função do banco
  *
  * -- 3. RPCs da tela (só admin)
  * create or replace function public.get_backoffice_financial_institutions()

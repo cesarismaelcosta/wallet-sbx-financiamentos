@@ -8,6 +8,7 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 31/12/2026: tabelas do rate limit sem acesso direto para ninguém; bancos sem leitura pelo funcionário logado (v225).
  * - 31/12/2026: fila de e-mails, e-mails enviados e destinatários dos alertas (v224).
  * - 31/12/2026: a chave secreta não tem permissão nas tabelas de visita, de simulação e de bancos; o usuário das Edge Functions lê, inclui e altera (v223).
  * - 31/12/2026: ninguém tem permissão nas tabelas do histórico de acessos nem na `register_access_log` (v222).
@@ -120,11 +121,25 @@ describe("acesso direto ao banco (baseline)", () => {
     }
   });
 
-  it("bancos: a chave secreta não tem permissão; o usuário das Edge Functions lê os dois e só inclui no de-para", () => {
+  it("rate limit: ninguém tem permissão nas tabelas; contar e saber os bloqueios, só por função, com a chave secreta", () => {
+    const roles = ["anon", "authenticated", "service_role", "db_edge_worker"];
+    for (const table of ["edge_rate_limits", "edge_rate_limit_blocks"]) {
+      expect(created).toContain(table);
+      for (const role of roles) expect(grants(role).filter((g) => g.kind.includes("TABLE") && g.on.includes(`"${table}"`))).toEqual([]);
+    }
+    for (const name of ["check_rate_limit", "count_rate_limit_blocks"]) {
+      expect(roles.filter((role) => grants(role).some((g) => g.kind === "FUNCTION" && g.on.includes(`"${name}"`)))).toEqual(["service_role"]);
+      // Sem isto a função gravaria com a permissão de quem chama, que não tem nenhuma: todas as chamadas seriam recusadas
+      expect(sql).toMatch(new RegExp(`FUNCTION "public"\\."${name}"\\([^;]*?SECURITY DEFINER`));
+    }
+  });
+
+  it("bancos: nem a chave secreta nem o funcionário logado têm permissão; o usuário das Edge Functions lê os dois e só inclui no de-para", () => {
     const rights = (role: string, table: string) => grants(role).filter((g) => g.kind.includes("TABLE") && g.on.includes(`"${table}"`)).map((g) => g.rights);
     for (const table of ["financial_institutions", "financial_institution_partners"]) {
       expect(created).toContain(table);
       expect(rights("service_role", table)).toEqual([]);
+      expect(rights("authenticated", table)).toEqual([]);
       expect(rights("anon", table)).toEqual([]);
     }
     expect(rights("db_edge_worker", "financial_institutions")).toEqual(["SELECT"]);
@@ -143,10 +158,10 @@ describe("acesso direto ao banco (baseline)", () => {
     }
   });
 
-  it("nenhuma Edge Function lê ou grava tabela de visita, de simulação, de bancos ou de notificações pela Data API", () => {
+  it("nenhuma Edge Function lê ou grava tabela de visita, de simulação, de bancos, de notificações ou do rate limit pela Data API", () => {
     const files = readdirSync("supabase/functions", { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
     expect(files.length).toBeGreaterThan(50);
-    const direct = files.filter((file) => /\.from\(\s*["'`](visit|simulation|financial_institution|notification)(s|_\w+)["'`]/.test(readFileSync(`supabase/functions/${file}`, "utf8")));
+    const direct = files.filter((file) => /\.from\(\s*["'`](visit|simulation|financial_institution|notification|edge_rate_limit)(s|_\w+)["'`]/.test(readFileSync(`supabase/functions/${file}`, "utf8")));
     expect(direct).toEqual([]);
   });
 
