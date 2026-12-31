@@ -19,6 +19,8 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 31/12/2026: grava cada etapa em simulation_events e, depois de salvar, aplica o aviso do parceiro que chegou antes da
+ *   simulação (v215).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: FlowCredi: o e-mail ao cliente sai no envio da solicitação, com o protocolo, e não mais na simulação (v165).
  * - 28/12/2026: na falha do parceiro, o texto técnico fica só no banco; ao navegador vai a indisponibilidade.
@@ -60,7 +62,14 @@ import { isFlowBusinessError } from "./flowcredi-service.ts";
 import { leadNotifications } from "./flowcredi-lead-email.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
+import { applyPendingWebhooks, createEventTrail, type EventTrail, eventReason, runInBackground } from "../_shared/simulation-events.ts";
+import { flowErrorEvents, flowResultEvents } from "./flowcredi-events.ts";
+import { resolveFlowAction } from "./flowcredi-service.ts";
+// O aviso adiantado é aplicado pelo mesmo código que trata o aviso na hora: um tratamento só para os dois caminhos
+import { applyFandiPending } from "../financial-gateway-webhook/fandi-service.ts";
+import { applyFlowcrediPending } from "../financial-gateway-webhook/flowcredi-service.ts";
 
+/** Cliente de serviço (ignora o RLS), criado uma vez: só para a conferência de integridade e a config da rota. */
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
   getSupabaseSecretKey()
@@ -77,11 +86,13 @@ const supabase = createClient(
  * @param req - Objeto de requisição HTTP (utilizado para extração infra/geo).
  * @param payload - `SimulationPayload` hidratado com os Trusted Types.
  * @param step - Fase do fluxo ('EXECUTE_SIMULATION' | 'SUBMIT_LEAD').
+ * @param events - Eventos da simulação (simulation_events). Grava tudo ao terminar, com sucesso ou com erro.
  */
 export async function processSimulation(
   req: Request, 
   payload: SimulationPayload, 
-  step: 'EXECUTE_SIMULATION' | 'SUBMIT_LEAD' = 'EXECUTE_SIMULATION'
+  step: 'EXECUTE_SIMULATION' | 'SUBMIT_LEAD' = 'EXECUTE_SIMULATION',
+  events: EventTrail = createEventTrail()
 ) {
 
   if (!payload) throw new Error("INVALID_PAYLOAD: Payload não fornecido para a simulação.");
@@ -209,6 +220,54 @@ export async function processSimulation(
   // validateSimulationIntegrity + resolveOrchestratorConfigs acima. Na prática
   // o `await` abaixo tende a ser imediato (a promise já deve ter resolvido).
   const infra = await infraPromise;
+  events.infra = infra;
+
+  /** Envio do lead (FlowCredi): pedido e gravação com nomes próprios, para não contar como mais uma simulação. */
+  const isLead = step === "SUBMIT_LEAD";
+  /** Nome da etapa "gravação". */
+  const savedEvent = isLead ? "proposal_saved" : "simulation_saved";
+
+  /** Etapa "pedido": gravada logo, antes do parceiro. Se a função for interrompida no meio, fica a prova de que começou. */
+  const registerRequest = () => {
+    events.ids.simulation_id = payload.simulation_id;
+    events.success("wallet", isLead ? "proposal_requested" : "simulation_requested", {
+      partner_id: payload.partner_id, product_id: payload.product_id, step, simulation_details: payload.simulation_details,
+    });
+    events.flush();
+  };
+
+  /**
+   * Etapa "gravação": salva a simulação e registra se deu certo, com os números que nasceram nela. Depois, aplica o aviso
+   * do parceiro que tenha chegado antes (race condition), em segundo plano.
+   */
+  const saveAndRegister = async (save: () => Promise<{ simulation_id?: string; simulation_update_id: string }>, result: SimulationResponse) => {
+    let saved: { simulation_id?: string; simulation_update_id: string };
+    try {
+      saved = await save();
+    } catch (err: unknown) {
+      events.failure("wallet", savedEvent, err, undefined, eventReason(err) === "timeout" ? "timeout" : "save_error");
+      throw err;
+    }
+    events.ids = {
+      visit_id: payload.visit_id, visit_update_id: payload.visit_update_id,
+      simulation_id: payload.simulation_id, simulation_update_id: String(saved.simulation_update_id),
+    };
+    const consult = result.consults.find((c) => c.is_selected === true) || result.consults[0];
+    events.success("wallet", savedEvent, { partner_id: payload.partner_id, product_id: payload.product_id, consults: result.consults.length });
+    const emails = result.raw?.notifications;
+    if (Array.isArray(emails) && emails.length > 0) {
+      events.success("wallet", "email_queued", { templates: emails.map((email: { template_slug?: string }) => email.template_slug) });
+    }
+
+    const apply = payload.partner_id === 2 ? applyFandiPending : payload.partner_id === 3 ? applyFlowcrediPending : null;
+    if (apply) {
+      const simulationId = String(payload.simulation_id);
+      const operationId = consult?.external_operation_id ? String(consult.external_operation_id) : null;
+      runInBackground("simulation-handler: aviso pendente", () =>
+        applyPendingWebhooks(sql, simulationId, operationId, (pending) => apply(simulationId, pending)));
+    }
+    return saved;
+  };
 
   // =========================================================================
   // PASSO 2: SINCRONIZAÇÃO COM PARCEIROS EXTERNOS (MOTOR DE CRÉDITO)
@@ -248,19 +307,24 @@ export async function processSimulation(
       payload.simulation_id = payload.simulation_id || crypto.randomUUID();
       payload.action_description = 'SIMULATE_CONDITIONS';
       
+      registerRequest();
       try {
         debugLog("💳 INICIO SIMULAÇÃO CARTÃO: ", payload.simulation_id);
         // 🛡️ Passa `resolvedConfig.rules` explicitamente (nunca `payload.rules`, que pode
         // ter sido ecoado do cliente) — o motor especializado valida contra isso.
         gatewayResult = await processSimulationCreditCard(payload, resolvedConfig.rules ?? {});
+        if (gatewayResult.success) events.success("wallet", "simulation_result", { conditions: gatewayResult.consults.length });
+        else events.failure("wallet", "simulation_result", gatewayResult.message, undefined, "internal_error");
       } catch (err: unknown) {
-        gatewayResult = buildFallbackResult(err);
-        await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, 'EXECUTE_SIMULATION', true);
+        events.failure("wallet", "simulation_result", err);
+        const failed = gatewayResult = buildFallbackResult(err);
+        await saveAndRegister(() => insertSimulationData(sql, payload, infra, failed, action, payload.action_description!, 'EXECUTE_SIMULATION', true), failed);
         throw err; // Propaga o erro para a UI após garantir a persistência
       }
       
       {
-        const resultCC = await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, 'EXECUTE_SIMULATION', true);
+        const result = gatewayResult;
+        const resultCC = await saveAndRegister(() => insertSimulationData(sql, payload, infra, result, action, payload.action_description!, 'EXECUTE_SIMULATION', true), result);
         payload.simulation_update_id = String(resultCC.simulation_update_id);
       }
       break;
@@ -272,20 +336,24 @@ export async function processSimulation(
       payload.simulation_id = payload.simulation_id || crypto.randomUUID();
       payload.action_description = 'SIMULATE_ELIGIBILITY';
 
+      registerRequest();
       try {
         debugLog("🏢 REQUISITANDO MOTOR INTEGRADO (FANDI API): ", payload.simulation_id);
         // 🛡️ Passa `resolvedConfig.rules` explicitamente (nunca `payload.rules`, que pode
         // ter sido ecoado do cliente) — o motor especializado valida ANTES de acionar
         // a API real da Fandi.
-        gatewayResult = await processSimulationFandi(payload, resolvedConfig.rules ?? {});
+        gatewayResult = await processSimulationFandi(payload, resolvedConfig.rules ?? {}, events);
       } catch (err: unknown) {
-        gatewayResult = buildFallbackResult(err);
-        await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, 'EXECUTE_SIMULATION', true);
+        // As falhas de chamada à Fandi já foram registradas na etapa delas; aqui chega a regra que barrou antes de chamar
+        if (!events.hasFailure) events.failure("wallet", "simulation_result", err);
+        const failed = gatewayResult = buildFallbackResult(err);
+        await saveAndRegister(() => insertSimulationData(sql, payload, infra, failed, action, payload.action_description!, 'EXECUTE_SIMULATION', true), failed);
         throw err;
       }
       
       {
-        const resultFandi = await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, 'EXECUTE_SIMULATION', true);
+        const result = gatewayResult;
+        const resultFandi = await saveAndRegister(() => insertSimulationData(sql, payload, infra, result, action, payload.action_description!, 'EXECUTE_SIMULATION', true), result);
         payload.simulation_id = String(resultFandi.simulation_id);
         payload.simulation_update_id = String(resultFandi.simulation_update_id);
       }
@@ -313,11 +381,16 @@ export async function processSimulation(
         if (!processFlow) throw new Error("BUSINESS_ERROR: Produto temporariamente indisponível.");
         const isNewSimulation = !payload.simulation_id;
         if (isNewSimulation) payload.simulation_id = crypto.randomUUID();
+        // Parcelas de outra condição (DETAIL) é só leitura: não é uma simulação nova e só vira evento se falhar
+        const flowAction = resolveFlowAction(payload, step);
+        if (flowAction === "DETAIL") events.ids.simulation_id = payload.simulation_id;
+        else registerRequest();
         let flow: Awaited<ReturnType<typeof processFlowcrediMortgage>>;
         try {
           // IP e user-agent do cliente: exigidos pela API de Termos da FlowCredi
           flow = await processFlow(payload, resolvedConfig.rules ?? {}, step, { ip: infra?.ip_address, userAgent: infra?.user_agent });
         } catch (err: unknown) {
+          flowErrorEvents(events, flowAction, err);
           // Erro de validação (mensagem amigável) não vira registro; falha do parceiro sim.
           // Sem simulação anterior (primeira simulação ou envio direto): a falha cria o registro,
           // como no cartão e na Fandi [22/12/2026: antes a primeira simulação não era gravada].
@@ -325,11 +398,11 @@ export async function processSimulation(
             gatewayResult = buildFallbackResult(err);
             const detail = (err as { detail?: unknown } | null)?.detail;
             if (detail) gatewayResult.raw = { ...gatewayResult.raw, detail };
-            if (isNewSimulation) {
-              await insertSimulationData(sql, payload, infra, gatewayResult, action, 'FLOWCREDI_ERROR', step, true);
-            } else {
-              await updateSimulationData(sql, payload.simulation_id, payload, infra, gatewayResult, action, 'FLOWCREDI_ERROR', step);
-            }
+            const failed = gatewayResult;
+            await saveAndRegister(async () => {
+              if (isNewSimulation) return await insertSimulationData(sql, payload, infra, failed, action, 'FLOWCREDI_ERROR', step, true);
+              return { simulation_update_id: String(await updateSimulationData(sql, payload.simulation_id!, payload, infra, failed, action, 'FLOWCREDI_ERROR', step)) };
+            }, failed);
           }
           if (isNewSimulation) payload.simulation_id = undefined as unknown as string;
           throw err;
@@ -341,6 +414,8 @@ export async function processSimulation(
           break;
         }
 
+        flowResultEvents(events, flow.action, gatewayResult);
+
         // Solicitação enviada: único e-mail da FlowCredi ao cliente (quem só simulou não recebe)
         if (flow.action === 'LEAD') {
           gatewayResult.raw = { ...gatewayResult.raw, notifications: await leadNotifications(sql, payload, gatewayResult.consults[0]) };
@@ -348,11 +423,15 @@ export async function processSimulation(
 
         payload.action_description = flow.action === 'LEAD' ? 'SUBMIT_PROPOSAL' : 'SIMULATE_CONDITIONS';
         if (isNewSimulation) {
-          const resultFlow = await insertSimulationData(sql, payload, infra, gatewayResult, action, payload.action_description, step, true);
+          const result = gatewayResult;
+          const resultFlow = await saveAndRegister(() => insertSimulationData(sql, payload, infra, result, action, payload.action_description!, step, true), result);
           payload.simulation_id = String(resultFlow.simulation_id);
           payload.simulation_update_id = String(resultFlow.simulation_update_id);
         } else {
-          const simulationUpdateId = await updateSimulationData(sql, payload.simulation_id, payload, infra, gatewayResult, action, payload.action_description, step);
+          const result = gatewayResult;
+          const { simulation_update_id: simulationUpdateId } = await saveAndRegister(async () => ({
+            simulation_update_id: String(await updateSimulationData(sql, payload.simulation_id!, payload, infra, result, action, payload.action_description!, step)),
+          }), result);
           payload.simulation_update_id = String(simulationUpdateId);
         }
         break;

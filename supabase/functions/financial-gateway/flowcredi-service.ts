@@ -49,6 +49,7 @@
  * (ausente = production). O token da secret FLOWCREDI_API_KEY precisa ser do mesmo ambiente.
  *
  * --- HISTÓRICO ---
+ * - 31/12/2026: comentários nas funções, tipos e constantes que não tinham (v215). Nada muda no funcionamento.
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: `simulateConditions` não manda mais o `idProduto` no pedido; o filtro é só nosso (v168).
  * - 28/12/2026: `simulateConditions` com `onlyProducts`: pede e mostra só os produtos da rota (Car Equity) (v167).
@@ -76,6 +77,7 @@ import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 // CONFIGURAÇÃO
 // =========================================================================
 
+/** Ambiente da FlowCredi. */
 export type FlowEnv = "staging" | "production";
 
 /** Hosts da FlowCredi por ambiente. */
@@ -117,12 +119,14 @@ async function flowFetch(url: string, init: RequestInit, timeoutMs: number): Pro
   }
 }
 
+/** Token do Portal Parceiro (secret FLOWCREDI_API_KEY). Sem ele, para com erro técnico. */
 function flowToken(): string {
   const token = Deno.env.get("FLOWCREDI_API_KEY") ?? "";
   if (!token) throw new Error("FLOWCREDI_NOT_CONFIGURED: FLOWCREDI_API_KEY ausente.");
   return token;
 }
 
+// Status gravados pela FlowCredi, com os nomes que os três produtos usam
 export const STATUS_OK = STATUS.COM_CONDICOES; // Simulação · Com condições
 export const STATUS_NONE = STATUS.SEM_CONDICOES; // Simulação · Sem condições
 export const STATUS_LEAD_SENT = STATUS.ENVIADO; // Lead · Enviado
@@ -131,10 +135,14 @@ export const STATUS_LEAD_SENT = STATUS.ENVIADO; // Lead · Enviado
 // TIPOS
 // =========================================================================
 
+/** Tipo de crédito no simulador: imóveis, Home Equity (CGI) ou Car Equity (CGA). */
 export type FlowTipoCredito = "Financiamento" | "CGI" | "CGA";
+/** Tabela de amortização: parcela que cai (SAC) ou fixa (PRICE). */
 export type FlowTabela = "SAC" | "PRICE";
+/** O que a jornada pediu: simular, ver as parcelas de outra condição ou enviar a proposta. */
 export type FlowAction = "SIMULATE" | "DETAIL" | "LEAD";
 
+/** Pedido ao simulador (POST /simulador). */
 export interface FlowSimRequest {
   valorImovel: number;
   prazo: number;
@@ -151,6 +159,7 @@ export interface FlowSimRequest {
   env?: FlowEnv;
 }
 
+/** Uma linha da tabela mês a mês. */
 export interface FlowParcela {
   parcela: number;
   data: string; // dd/mm/yyyy
@@ -164,6 +173,7 @@ export interface FlowParcela {
   parcelaTotal: number;
 }
 
+/** Uma condição devolvida pelo simulador: banco, produto e seguradora. */
 export interface FlowSimItem {
   tipoCredito: FlowTipoCredito;
   idProduto: string;
@@ -304,6 +314,7 @@ export interface FlowNotification {
   attachments: { content_id: string; storage_path: string }[];
 }
 
+/** Erro com a marca de validação (`businessError`): a mensagem já é para o cliente. */
 type FlowError = Error & { flowBusiness?: boolean };
 
 // =========================================================================
@@ -320,10 +331,12 @@ export function businessError(msg: string): Error {
   return err;
 }
 
+/** true se o erro é de validação nossa, e não falha da FlowCredi. */
 export function isFlowBusinessError(err: unknown): boolean {
   return !!(err as FlowError | null | undefined)?.flowBusiness;
 }
 
+/** Número do valor recebido; NaN quando não é um número. */
 export const num = (v: unknown): number => {
   const n = Number(v);
   return Number.isFinite(n) ? n : NaN;
@@ -357,6 +370,7 @@ export function assertTermByAge(birthIso: string, prazo: number, limitMonths: un
   }
 }
 
+/** Data da API (yyyy-mm-dd) no formato brasileiro (dd/mm/yyyy). */
 export const toBRDate = (iso: string) => {
   const [y, m, d] = iso.slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
@@ -381,6 +395,7 @@ export function assertPF(payload: SimulationPayload, productLabel: string) {
   if (entityType === "J" || entityType === "PJ") throw businessError(`${productLabel} está disponível apenas para pessoa física.`);
 }
 
+/** Aceite como vem da tela. */
 type ConsentInput = { consent_id?: string | number; acceptedConsents?: boolean };
 
 /** Garante que os aceites obrigatórios configurados vieram na requisição. */
@@ -395,6 +410,7 @@ export function assertRequiredConsents(payload: SimulationPayload) {
   if (missing.length > 0) throw businessError("Aceite os termos obrigatórios para enviar a proposta.");
 }
 
+/** Só os números de um texto (CPF, CEP, telefone). */
 const onlyDigits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
 
 /** CPF no formato da API: 123.456.789-00. */
@@ -468,6 +484,7 @@ export function flowPrincipal(payload: SimulationPayload, productLabel: string, 
 export const flowRefId = (payload: SimulationPayload) =>
   payload.simulation_id ? String(payload.simulation_id).slice(0, 100) : undefined;
 
+/** Aceite com a versão do termo exibida, exigida pela API de Termos. */
 type TermsConsentInput = ConsentInput & { terms_version?: unknown };
 
 /**
@@ -502,6 +519,7 @@ export function consentFlags(payload: SimulationPayload) {
 // SIMULADOR
 // =========================================================================
 
+/** Chama o simulador. 404 é resposta normal (nenhuma condição) e vira lista vazia; outro erro lança. */
 async function callFlowSimulator(req: FlowSimRequest): Promise<FlowSimItem[]> {
   const token = flowToken();
   const { env, ...simBody } = req;
@@ -528,6 +546,7 @@ export async function flowSimulate(req: FlowSimRequest): Promise<FlowSimItem[]> 
 
 /** Catálogo guardado na instância por ambiente e tipo de crédito, para não pedir a cada simulação. */
 const rateCatalogCache = new Map<string, { at: number; catalog: Map<string, FlowRateInfo> }>();
+/** Validade do catálogo guardado: 1 hora. */
 const RATE_CATALOG_TTL_MS = 60 * 60 * 1000;
 
 /**
@@ -558,11 +577,13 @@ async function loadRateCatalog(req: Pick<FlowSimRequest, "env" | "tipoCredito">)
 // BANCOS, CONSULTAS E PARCELAS
 // =========================================================================
 
+/** FlowCredi na tabela `partners`. */
 const FLOWCREDI_PARTNER_ID = 3;
 /** Visita e simulação de quem está simulando, para o alerta de banco novo dizer de onde ele veio. */
 export type AlertJourney = { visitId?: string | null; simulationId?: string | null };
 /** Home e Car Equity vêm com o nome da própria FlowCredi: não é banco, não entra no de-para. */
 const OWN_NAMES = new Set(["flow", "flowcredi"]);
+/** Nome do banco sem acento e em minúsculas, para comparar. */
 const normBank = normalizeInstitution;
 
 /**

@@ -4,7 +4,15 @@
  * @description Especialista em processamento de Webhooks da MeResolve (Fandi).
  * Implementa pipeline de segurança severa (HMAC, TTL, Cross-Tenant) e Idempotência nativa.
  *
+ * [RACE CONDITION]: a Fandi pode responder antes de a simulação ser salva. O aviso com assinatura certa e sem simulação fica
+ * em simulation_events (`pending`), a Fandi recebe sucesso e quem chegar depois aplica: este webhook, que confere de novo, ou
+ * o financial-gateway, depois de salvar (`applyFandiPending`). Todo aviso recebido vira um evento, inclusive o falso.
+ *
+ * [BANCO] Funções de simulation_events: SQL completo no cabeçalho de `_shared/simulation-events.ts`.
+ *
  * Histórico:
+ * - 31/12/2026: aviso adiantado é guardado e aplicado quando a simulação é salva; todo aviso é registrado em simulation_events;
+ *   a assinatura é conferida antes do prazo; aviso que não é de simulação nossa avisa a equipe (Segurança) (v215).
  * - 29/12/2026: sai o e-mail de retorno recusado, criado no v190 (v201). O que é aceito ou recusado não muda.
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: retorno recusado avisa a equipe, no máximo um por hora por motivo (`fandi_callback_refused`); o alerta de
@@ -14,7 +22,7 @@
  */
 
 // 1. Cliente REST (para leitura rápida com RLS e Outer Joins)
-import { createClient } from "../_shared/deps/supabase.ts";
+import { createClient, type SupabaseClient } from "../_shared/deps/supabase.ts";
 
 // 2. Driver SQL Transacional (para escritas ACID)
 import { sql } from '../_shared/db.ts';
@@ -32,6 +40,12 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import type { OriginDetails } from "../_shared/types.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
+import {
+  applyPendingWebhooks, eventErrorText, eventReason, type PendingWebhook, runInBackground, saveSimulationEvents,
+  type SimulationEvent, type SimulationEventReason, type WebhookOutcome,
+} from "../_shared/simulation-events.ts";
+import { captureInfrastructureSync } from "../_shared/infrastructure.ts";
+import { alertForeignWebhook, type ForeignWebhook, watchPendingWebhook } from "./foreign-webhook.ts";
 
 /** Simulação devolvida pela Fandi no webhook (PascalCase ou camelCase). */
 type FandiWebhookSimulacao = {
@@ -52,6 +66,7 @@ type FandiWebhookBody = {
 // Configurações de Segurança e Negócio
 const MAX_AGE_MS = 5 * 60 * 1000;   // 5 minutos - Janela de validade do Webhook
 const MERESOLVE_PARTNER_ID = 2;     // ID Oficial do Tenant da Fandi no banco
+const MAX_BODY_CHARS = 64 * 1024;   // Aviso maior que isto não é da Fandi: não é guardado nem processado
 
 /**
  * Compara dois arrays de bytes em tempo constante (Constant-Time).
@@ -151,17 +166,96 @@ async function updateSimulationData(
 }
 
 // ============================================================================
+// REGISTRO DOS AVISOS (simulation_events)
+// ============================================================================
+
+/** Erro de um aviso recusado: leva a categoria do evento e se a equipe precisa saber (não é de simulação nossa). */
+class RefusedNotice extends Error {
+  constructor(message: string, readonly reason: SimulationEventReason, readonly foreign: ForeignWebhook["kind"] | null = null) {
+    super(message);
+  }
+}
+
+/** true se a simulação já está salva. */
+async function simulationExists(simulationId: string): Promise<boolean> {
+  const [row] = await sql`select 1 as found from simulations where id = ${simulationId}::uuid`;
+  return !!row;
+}
+
+/** Aplica um aviso guardado. Chamada pelo webhook e pelo financial-gateway, sempre com a simulação já salva. */
+export async function applyFandiPending(simulationId: string, pending: PendingWebhook): Promise<WebhookOutcome> {
+  if (!pending.simulation_update_id) return { status: "failed", reason: "invalid_payload", error_message: "Aviso sem o número do registro." };
+  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
+  let simulation: FandiSimulation;
+  try {
+    simulation = await findFandiSimulation(supabase, simulationId);
+  } catch (error: unknown) {
+    // Simulação de outro parceiro: recusado, como no aviso que chega na hora certa
+    if (error instanceof RefusedNotice) return { status: "refused", reason: error.reason, error_message: eventErrorText(error) };
+    throw error;
+  }
+  if (simulation.simulation_updates?.some((update) => update.id === pending.simulation_update_id)) return { status: "ignored", reason: "duplicate" };
+  await processFandiNotice(supabase, simulationId, pending.simulation_update_id, (pending.raw_payload?.event ?? {}) as FandiWebhookBody, pending.origin_details ?? ({} as OriginDetails));
+  return { status: "success", simulation_update_id: pending.simulation_update_id };
+}
+
+// ============================================================================
 // BUSINESS LOGIC LAYER (WEBHOOK HANDLER)
 // ============================================================================
 
 /**
+ * Entrada do aviso da Fandi: trata (`handleFandiNotice`) e registra em simulation_events como terminou. Aviso recusado
+ * responde erro, como sempre, e o que não é de simulação nossa avisa a equipe. O registro nunca muda a resposta.
+ */
+export async function tratarWebhookFandi(req: Request, params: string[]) {
+  const [simulationId, simulationUpdateId] = params;
+  const { geoPending: _geoPending, ...infra } = captureInfrastructureSync(req);
+  // Corpo grande demais nem é lido: a assinatura está no endereço, e quem manda isso não é a Fandi
+  const raw = Number(req.headers.get("content-length") ?? 0) > MAX_BODY_CHARS ? "" : await req.text();
+  const register = (outcome: WebhookOutcome) => {
+    const event: SimulationEvent = {
+      origin: "fandi", event: "webhook_received", simulation_id: simulationId, simulation_update_id: simulationUpdateId, infra,
+      ...outcome, raw_payload: { event: parseBody(raw) ?? raw.slice(0, 2000) },
+    };
+    runInBackground("fandi-webhook: evento", () => saveSimulationEvents(sql, [event]));
+  };
+  try {
+    const { outcome, response } = await handleFandiNotice(req, params, raw);
+    if (outcome) register(outcome);
+    return response;
+  } catch (error: unknown) {
+    const refused = error instanceof RefusedNotice ? error : null;
+    register({ status: refused ? "refused" : "failed", reason: refused?.reason ?? eventReason(error), error_message: eventErrorText(error) });
+    if (refused?.foreign) {
+      const kind = refused.foreign;
+      runInBackground("fandi-webhook: alerta", () => alertForeignWebhook({ partner: "fandi", kind, simulationId, infra }));
+    }
+    throw error;
+  }
+}
+
+/** Corpo do aviso como objeto; null se não for um JSON de objeto ou se passar do tamanho. */
+function parseBody(raw: string): FandiWebhookBody | null {
+  if (raw.length > MAX_BODY_CHARS) return null;
+  try {
+    const body = JSON.parse(raw);
+    return body && typeof body === "object" && !Array.isArray(body) ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Resposta à Fandi e como o aviso terminou. `outcome` null: já registrado (aviso guardado como pendente). */
+type HandledNotice = { response: Record<string, unknown>; outcome: WebhookOutcome | null };
+
+/**
  * Trata um aviso da Fandi. `params` vem da URL: simulação, id do registro a gravar, horário e assinatura.
  * Só segue com assinatura válida, de até 5 minutos, e simulação da Fandi. Aviso repetido: responde sucesso e não
- * grava de novo.
+ * grava de novo. Assinatura certa e simulação que ainda não existe: guarda o aviso (`pending`) e responde sucesso.
  * Com código do banco no retorno, a simulação fica Aprovada; sem ele, Recusada. Banco fora do nosso cadastro não impede
  * a gravação: grava sem o banco e avisa a equipe.
  */
-export async function tratarWebhookFandi(req: Request, params: string[]) {
+async function handleFandiNotice(req: Request, params: string[], raw: string): Promise<HandledNotice> {
   // --------------------------------------------------------------------------
   // FASE 1: VALIDAÇÃO DE SEGURANÇA CROSS-ORIGIN E CRIPTOGRÁFICA
   // Evita gasto de processamento e conexões de banco com payloads falsos.
@@ -171,13 +265,7 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
 
   if (!simulationId || !simulationUpdateId || !timestampStr || !receivedSignature) {
     debugLog("Falha estrutural: URL não contém todos os parâmetros de segurança.");
-    throw new Error("Parâmetros de segurança ausentes ou mal formatados na URL.");
-  }
-
-  const timestamp = parseInt(timestampStr, 10);
-  if (isNaN(timestamp) || (Date.now() - timestamp > MAX_AGE_MS)) {
-    debugLog(`Violação temporal: Webhook muito antigo. Timestamp: ${timestampStr}`);
-    throw new Error("Janela de validade do Webhook expirada.");
+    throw new RefusedNotice("Parâmetros de segurança ausentes ou mal formatados na URL.", "missing_signature", "signature");
   }
 
   const MASTER_SECRET = Deno.env.get('WEBHOOK_MASTER_SECRET');
@@ -198,7 +286,7 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
   // A comparação de tamanho não é um problema de timing.
   if (expectedBytes.length !== receivedBytes.length) {
       debugLog("Violação de Integridade: HMAC tamanho incompatível.");
-      throw new Error("Assinatura digital inválida.");
+      throw new RefusedNotice("Assinatura digital inválida.", "invalid_signature", "signature");
   }
 
   // Compara bytes em tempo constante para evitar ataque de timing
@@ -206,7 +294,14 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
 
   if (!isValid) {
       debugLog("Violação de Integridade: HMAC incompatível.");
-      throw new Error("Assinatura digital inválida.");
+      throw new RefusedNotice("Assinatura digital inválida.", "invalid_signature", "signature");
+  }
+
+  // Prazo, só depois da assinatura: um aviso vencido aqui é sempre da Fandi, que respondeu tarde
+  const timestamp = parseInt(timestampStr, 10);
+  if (isNaN(timestamp) || (Date.now() - timestamp > MAX_AGE_MS)) {
+    debugLog(`Violação temporal: Webhook muito antigo. Timestamp: ${timestampStr}`);
+    throw new RefusedNotice("Janela de validade do Webhook expirada.", "expired");
   }
 
   // ========================================================================
@@ -218,6 +313,55 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
     getSupabaseSecretKey()
   );
 
+  const body = parseBody(raw);
+  if (!body) {
+    debugLog("Violação de formato: Payload JSON inválido.");
+    throw new RefusedNotice("O corpo da requisição não é um JSON válido.", "invalid_payload");
+  }
+
+  let simulation: FandiSimulation;
+  try {
+    simulation = await findFandiSimulation(supabase, simulationId);
+  } catch (error: unknown) {
+    if ((error as Error).message !== "SIMULATION_NOT_FOUND") throw error;
+    // Race condition: a assinatura é nossa e a simulação ainda não está salva. Guarda, confere de novo e responde sucesso
+    const infra = await captureInfrastructure(req);
+    const saved = await saveSimulationEvents(sql, [{
+      origin: "fandi", event: "webhook_received", status: "pending", reason: "simulation_not_found",
+      simulation_id: simulationId, simulation_update_id: simulationUpdateId, infra, raw_payload: { event: body },
+    }]);
+    if (!saved) throw error; // sem ter onde guardar, responde erro: a Fandi pode tentar de novo
+    watchPendingWebhook({
+      notice: { partner: "fandi", kind: "simulation", simulationId, infra },
+      exists: () => simulationExists(simulationId),
+      apply: () => applyPendingWebhooks(sql, simulationId, null, (pending) => applyFandiPending(simulationId, pending)),
+    });
+    return { outcome: null, response: { success: true, message: "Aviso recebido", simulation_update_id: simulationUpdateId } };
+  }
+
+  // 4. Barreira de Idempotência (Em memória)
+  const isDuplicate = simulation.simulation_updates?.some(
+    (simulationUpdate: { id: string }) => simulationUpdate.id === simulationUpdateId 
+  );
+
+  if (isDuplicate) {
+    debugLog(`Evento duplicado capturado. Abortando com sucesso silencioso. simulationUpdateId: ${simulationUpdateId}`);
+    return {
+      outcome: { status: "ignored", reason: "duplicate" },
+      response: { success: true, message: "Evento já registrado", simulation_update_id: simulationUpdateId },
+    };
+  }
+
+  const infra = await captureInfrastructure(req);
+  const response = await processFandiNotice(supabase, simulationId, simulationUpdateId, body, infra);
+  return { outcome: { status: "success", simulation_update_id: simulationUpdateId }, response };
+}
+
+/** Simulação como a consulta devolve: o parceiro e os registros já gravados. */
+type FandiSimulation = { id: string; partner_id: number; simulation_updates?: { id: string }[] };
+
+/** Busca a simulação do aviso. Não existe: `SIMULATION_NOT_FOUND`. É de outro parceiro: recusa. */
+async function findFandiSimulation(supabase: SupabaseClient, simulationId: string): Promise<FandiSimulation> {
   // Removido o .maybeSingle(). Agora tratamos como array, impossível dar PGRST116.
   const { data: simulations, error: dbError } = await supabase
     .from('simulations')
@@ -241,37 +385,32 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
   }
 
   // Pegamos o objeto único, já que garantimos que o array tem algo
-  const simulation = simulations[0];
+  const simulation = simulations[0] as FandiSimulation;
 
   // 3. Barreira Cross-Tenant
   if (simulation.partner_id !== MERESOLVE_PARTNER_ID) {
     console.error(`[ALERTA CRÍTICO] Simulação ${simulationId} não pertence à MeResolve! ID: ${simulation.partner_id}`);
-    throw new Error("Acesso negado. Conflito de propriedade (Cross-Tenant).");
+    throw new RefusedNotice("Acesso negado. Conflito de propriedade (Cross-Tenant).", "access_denied", "other_partner");
   }
 
-  // 4. Barreira de Idempotência (Em memória)
-  const isDuplicate = simulation.simulation_updates?.some(
-    (simulationUpdate: { id: string }) => simulationUpdate.id === simulationUpdateId 
-  );
+  return simulation;
+}
 
-  if (isDuplicate) {
-    debugLog(`Evento duplicado capturado. Abortando com sucesso silencioso. simulationUpdateId: ${simulationUpdateId}`);
-    return { success: true, message: "Evento já registrado", simulation_update_id: simulationUpdateId };
-  }
+/**
+ * Lê a proposta do aviso e grava: status, banco, valores e o registro em simulation_updates. Aqui a assinatura e a simulação
+ * já foram conferidas.
+ */
+async function processFandiNotice(
+  supabase: SupabaseClient,
+  simulationId: string,
+  simulationUpdateId: string,
+  body: FandiWebhookBody,
+  infra: OriginDetails,
+): Promise<Record<string, unknown>> {
 
   // --------------------------------------------------------------------------
   // FASE 3: PARSE DO PAYLOAD E LÓGICA DE NEGÓCIO
   // --------------------------------------------------------------------------
-
-  const infra = await captureInfrastructure(req);
-  let body: FandiWebhookBody;
-
-  try {
-    body = await req.json();
-  } catch (e) {
-    debugLog("Violação de formato: Payload JSON inválido.");
-    throw new Error("O corpo da requisição não é um JSON válido.");
-  }
 
   debugLog("Segurança validada. Iniciando processamento de negócio.", simulationId);
 

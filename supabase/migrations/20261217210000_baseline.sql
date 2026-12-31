@@ -1,8 +1,8 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (43 tabelas, 135 funções, 43 políticas de RLS,
--- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
+-- O que tem: tudo do schema public (44 tabelas, 139 funções, 44 políticas de RLS,
+-- 43 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
 -- jobs do cron (supabase/crons.sql) e o bucket "logos" do Storage (criado pelo seed).
@@ -52,6 +52,9 @@
 -- 30/12/2026: get_backoffice_simulations devolve também os bancos com condição (banks), um por banco.
 -- 30/12/2026: cadastro de Profissões: tabela profession_types e seis funções (get_profession_types, da jornada, e as cinco da tela
 -- do backoffice). log_access_event aceita /backoffice/professions.
+-- 31/12/2026: registro das simulações passo a passo: tabela simulation_events e três funções (save_simulation_events,
+-- claim_pending_simulation_events e finish_simulation_event), só para o db_edge_worker. Apagar a simulação ou a visita apaga os
+-- eventos dela (função delete_simulation_events e gatilhos trg_delete_events_simulations e trg_delete_events_visits).
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -442,6 +445,38 @@ ALTER FUNCTION "public"."check_user_role"("required_roles" "text"[]) OWNER TO "p
 
 COMMENT ON FUNCTION "public"."check_user_role"("required_roles" "text"[]) IS 'Objetivo: Verifica se o usuário autenticado possui pelo menos uma das roles especificadas no array (admin, manager, viewer) na tabela backoffice_users. Segurança: SECURITY DEFINER (search_path = public). Uso em RLS: Empregada em políticas de controle de acesso granular por cargo. Acessos: Restrita a usuários autenticados (bloqueada para anon e public).';
 
+
+
+create or replace function public.claim_pending_simulation_events(p_simulation_id uuid, p_external_operation_id text)
+returns jsonb
+language sql
+security definer
+set search_path to 'public', 'pg_temp'
+as $$
+  -- processed_at é a marca de "alguém está aplicando". Se quem marcou parou no meio, volta a valer depois de 5 minutos
+  with claimed as (
+    update public.simulation_events e
+       set processed_at = now()
+     where e.id in (
+       -- skip locked: aviso que outro processo está reservando ou apagando é pulado, sem esperar por ele (evita deadlock)
+       select p.id
+         from public.simulation_events p
+        where p.status = 'pending'
+          and p.event = 'webhook_received'
+          and (p.processed_at is null or p.processed_at < now() - interval '5 minutes')
+          and (p.simulation_id = p_simulation_id
+            or (p.simulation_id is null and p.raw_payload->>'external_operation_id' = nullif(p_external_operation_id, '')))
+          for update skip locked)
+    returning e.id, e.origin, e.simulation_update_id, e.origin_details, e.raw_payload, e.created_at
+  )
+  select coalesce(jsonb_agg(to_jsonb(c) order by c.created_at), '[]'::jsonb) from claimed c;
+$$;
+
+
+ALTER FUNCTION public.claim_pending_simulation_events(uuid, text) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION public.claim_pending_simulation_events(uuid, text) IS 'Jornada: reserva os avisos de parceiro que chegaram antes de a simulação ser salva (simulation_events, status pending), pela simulação ou pelo número do processo no parceiro, para aplicar. Dois processos nunca recebem o mesmo aviso. Só db_edge_worker (financial-gateway e financial-gateway-webhook).';
 
 
 CREATE OR REPLACE FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text)
@@ -961,6 +996,30 @@ ALTER FUNCTION "public"."delete_backoffice_alert"("p_id" "uuid") OWNER TO "postg
 COMMENT ON FUNCTION "public"."delete_backoffice_alert"("p_id" "uuid") IS 'Backoffice: Alertas — exclui um destinatário dos alertas do sistema (o último ativo não sai). Só admin.';
 
 
+create or replace function public.delete_simulation_events()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
+as $$
+begin
+  -- A mesma função atende aos dois gatilhos: old.id é a visita ou a simulação que acabou de ser apagada
+  if tg_table_name = 'visits' then
+    delete from public.simulation_events where visit_id = old.id;
+  else
+    delete from public.simulation_events where simulation_id = old.id;
+  end if;
+  return null;
+end;
+$$;
+
+
+ALTER FUNCTION public.delete_simulation_events() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION public.delete_simulation_events() IS 'Sistema: gatilho — ao apagar uma simulação ou uma visita, apaga os eventos dela em simulation_events. Sem execute para ninguém: só os gatilhos trg_delete_events_simulations e trg_delete_events_visits.';
+
+
 CREATE OR REPLACE FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -1056,6 +1115,45 @@ ALTER FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "te
 
 COMMENT ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") IS 'Screening: fecha a execução (success/failed) com as contagens e o erro.';
 
+
+
+create or replace function public.finish_simulation_event(p_id uuid, p_status text, p_reason text, p_error_message text, p_simulation_id uuid, p_simulation_update_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
+as $$
+begin
+  if p_status is null or p_status = 'pending' then
+    return false;
+  end if;
+
+  update public.simulation_events e
+     set status = p_status,
+         -- Sem motivo novo, fica o que o aviso já tinha: aplicado com simulation_not_found é o que chegou antes da simulação
+         reason = coalesce(left(nullif(p_reason, ''), 60), e.reason),
+         error_message = left(nullif(p_error_message, ''), 1000),
+         simulation_id = coalesce(p_simulation_id, e.simulation_id),
+         simulation_update_id = coalesce(p_simulation_update_id, e.simulation_update_id),
+         visit_id = coalesce(e.visit_id, (select s.visit_id from public.simulations s
+                                           where s.id = coalesce(p_simulation_id, e.simulation_id))),
+         visit_update_id = coalesce(e.visit_update_id, (select o.visit_update_id
+                                                          from public.simulation_events o
+                                                         where o.simulation_id = coalesce(p_simulation_id, e.simulation_id)
+                                                           and o.visit_update_id is not null
+                                                         order by o.created_at desc limit 1)),
+         processed_at = now()
+   where e.id = p_id
+     and e.status = 'pending';
+  return found;
+end;
+$$;
+
+
+ALTER FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) IS 'Jornada: fecha um aviso pendente de simulation_events com o resultado (aplicado, falhou ou ignorado) e completa a visita e a simulação. Sem motivo novo, mantém o que o aviso tinha. Devolve false se ele já estava fechado. Só db_edge_worker (financial-gateway e financial-gateway-webhook).';
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_access_summary"("p_detail_id" "uuid") RETURNS "jsonb"
@@ -6323,6 +6421,73 @@ COMMENT ON FUNCTION "public"."save_screening_user"("p_payload" "jsonb") IS 'Scre
 
 
 
+create or replace function public.save_simulation_events(p_events jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
+as $$
+declare
+  -- Formato de um id nosso: o que vier diferente (webhook com número inventado) é gravado vazio
+  c_uuid constant text := '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+  v_saved integer := 0;
+begin
+  if p_events is null or jsonb_typeof(p_events) <> 'array' then
+    return jsonb_build_object('ok', false, 'error', 'invalid_events');
+  end if;
+  if jsonb_array_length(p_events) > 50 then
+    return jsonb_build_object('ok', false, 'error', 'too_many_events');
+  end if;
+
+  with items as (
+    select x,
+           case when x->>'visit_id' ~ c_uuid then (x->>'visit_id')::uuid end as visit_id,
+           case when x->>'visit_update_id' ~ c_uuid then (x->>'visit_update_id')::uuid end as visit_update_id,
+           case when x->>'simulation_id' ~ c_uuid then (x->>'simulation_id')::uuid end as simulation_id,
+           case when x->>'simulation_update_id' ~ c_uuid then (x->>'simulation_update_id')::uuid end as simulation_update_id
+      from jsonb_array_elements(p_events) x
+  )
+  insert into public.simulation_events (
+    visit_id, visit_update_id, simulation_id, simulation_update_id, origin, event, status, reason, error_message,
+    ip_address, country, state, city, user_agent, device_type, operating_system, origin_details, raw_payload,
+    processed_at, created_at
+  )
+  select coalesce(i.visit_id, s.visit_id),
+         -- O webhook não traz a visita: a atualização da visita vem do último evento gravado desta simulação
+         coalesce(i.visit_update_id, (select e.visit_update_id
+                                        from public.simulation_events e
+                                       where e.simulation_id = i.simulation_id
+                                         and e.visit_update_id is not null
+                                       order by e.created_at desc limit 1)),
+         i.simulation_id, i.simulation_update_id,
+         left(i.x->>'origin', 40), left(i.x->>'event', 60), i.x->>'status',
+         left(nullif(i.x->>'reason', ''), 60), left(nullif(i.x->>'error_message', ''), 1000),
+         left(i.x->>'ip_address', 60), left(i.x->>'country', 100), left(i.x->>'state', 100), left(i.x->>'city', 200),
+         left(i.x->>'user_agent', 500), left(i.x->>'device_type', 60), left(i.x->>'operating_system', 60),
+         nullif(i.x->'origin_details', 'null'::jsonb),
+         -- Conteúdo acima de 100 KB não é gravado: fica só o tamanho
+         case when octet_length((i.x->'raw_payload')::text) > 102400
+              then jsonb_build_object('truncated', true, 'size', octet_length((i.x->'raw_payload')::text))
+              else nullif(i.x->'raw_payload', 'null'::jsonb) end,
+         case when i.x->>'status' <> 'pending' then now() end,
+         coalesce((i.x->>'created_at')::timestamptz, now())
+    from items i
+    left join public.simulations s on s.id = i.simulation_id;
+  get diagnostics v_saved = row_count;
+
+  return jsonb_build_object('ok', true, 'saved', v_saved);
+exception when others then
+  return jsonb_build_object('ok', false, 'error', 'database_error');
+end;
+$$;
+
+
+ALTER FUNCTION public.save_simulation_events(jsonb) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION public.save_simulation_events(jsonb) IS 'Jornada: grava os eventos das simulações em simulation_events (até 50 por chamada), completando a visita pela simulação. Número que não é um id nosso é gravado vazio. Só db_edge_worker (financial-gateway e financial-gateway-webhook).';
+
+
 CREATE OR REPLACE FUNCTION "public"."screening_default_email_alerts"() RETURNS "jsonb"
     LANGUAGE "sql" IMMUTABLE
     SET "search_path" TO 'public', 'pg_temp'
@@ -8448,6 +8613,73 @@ COMMENT ON COLUMN "public"."simulation_consults"."last_installment_value" IS 'Ú
 
 
 
+CREATE TABLE IF NOT EXISTS "public"."simulation_events" (
+    "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "visit_id" "uuid",
+    "visit_update_id" "uuid",
+    "simulation_id" "uuid",
+    "simulation_update_id" "uuid",
+    "origin" "text" NOT NULL,
+    "event" "text" NOT NULL,
+    "status" "text" NOT NULL,
+    "reason" "text",
+    "error_message" "text",
+    "ip_address" "text",
+    "country" "text",
+    "state" "text",
+    "city" "text",
+    "user_agent" "text",
+    "device_type" "text",
+    "operating_system" "text",
+    "origin_details" "jsonb",
+    "raw_payload" "jsonb",
+    "processed_at" timestamp with time zone,
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    CONSTRAINT "simulation_events_status_check" CHECK (("status" = ANY (ARRAY['pending'::"text", 'success'::"text", 'failed'::"text", 'refused'::"text", 'ignored'::"text"])))
+);
+
+
+ALTER TABLE "public"."simulation_events" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."simulation_events" IS 'Registro das simulações passo a passo: pedido, parceiro, gravação, webhooks e falhas, com a origem de cada um. Sem acesso direto: só pelas RPCs save_simulation_events, claim_pending_simulation_events e finish_simulation_event. Os eventos são apagados junto com a simulação ou a visita (gatilhos trg_delete_events_simulations e trg_delete_events_visits).';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."visit_id" IS 'Visita da simulação. Sem chave estrangeira: o evento pode chegar antes de a simulação existir. Ao apagar a visita, o gatilho trg_delete_events_visits apaga os eventos dela.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."visit_update_id" IS 'Atualização da visita no momento do evento. Ao salvar a simulação ela pode mudar: eventos anteriores ficam com o número antigo.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."simulation_id" IS 'Número da simulação. Sem ligação obrigatória: ela pode ainda não existir (aviso adiantado) ou ser inventada (aviso falso).';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."simulation_update_id" IS 'Registro de simulation_updates criado no evento. Vazio antes de a simulação ser salva.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."origin" IS 'Quem fez o evento: wallet, fandi ou flowcredi.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."event" IS 'Etapa: simulation_requested, partner_session, simulation_result, simulation_saved, condition_chosen, proposal_requested, terms_accepted, proposal_sent, proposal_saved, webhook_received ou email_queued.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."status" IS 'Se a etapa funcionou: pending (aviso esperando a simulação), success, failed, refused (barrado por nós) ou ignored. Negado e sem ofertas são success: a resposta do crédito fica em simulation_updates.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."reason" IS 'Categoria da falha, em texto fixo (ex.: partner_error, timeout, invalid_signature). Vazio quando deu certo.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."error_message" IS 'Detalhe do erro, sem dados pessoais nem segredos. Vazio quando deu certo.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."raw_payload" IS 'Conteúdo da etapa, sem segredos e com os dados pessoais mascarados. No aviso pendente vai inteiro, para poder ser aplicado.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."processed_at" IS 'Quando o evento foi fechado. No pendente, quando alguém começou a aplicar.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."simulation_offers" (
     "id" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
     "simulation_id" "uuid" NOT NULL,
@@ -8959,6 +9191,11 @@ ALTER TABLE ONLY "public"."simulation_consults"
 
 
 
+ALTER TABLE ONLY "public"."simulation_events"
+    ADD CONSTRAINT "simulation_events_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."simulation_offers"
     ADD CONSTRAINT "simulation_offers_pkey1" PRIMARY KEY ("id");
 
@@ -9220,6 +9457,26 @@ CREATE INDEX "idx_simulation_consults_status_id" ON "public"."simulation_consult
 
 
 
+CREATE INDEX "idx_simulation_events_created_at_desc" ON "public"."simulation_events" USING "btree" ("created_at" DESC);
+
+
+
+CREATE INDEX "idx_simulation_events_failures" ON "public"."simulation_events" USING "btree" ("created_at" DESC) WHERE ("status" = ANY (ARRAY['failed'::"text", 'refused'::"text"]));
+
+
+
+CREATE INDEX "idx_simulation_events_pending" ON "public"."simulation_events" USING "btree" ("created_at") WHERE ("status" = 'pending'::"text");
+
+
+
+CREATE INDEX "idx_simulation_events_simulation_id" ON "public"."simulation_events" USING "btree" ("simulation_id", "created_at" DESC);
+
+
+
+CREATE INDEX "idx_simulation_events_visit_id" ON "public"."simulation_events" USING "btree" ("visit_id");
+
+
+
 CREATE INDEX "idx_simulation_offers_category_id" ON "public"."simulation_offers" USING "btree" ("category_id");
 
 
@@ -9412,6 +9669,14 @@ CREATE OR REPLACE TRIGGER "trg_backoffice_user_details" AFTER INSERT OR UPDATE O
 
 
 
+CREATE OR REPLACE TRIGGER "trg_delete_events_simulations" AFTER DELETE ON "public"."simulations" FOR EACH ROW EXECUTE FUNCTION "public"."delete_simulation_events"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_delete_events_visits" AFTER DELETE ON "public"."visits" FOR EACH ROW EXECUTE FUNCTION "public"."delete_simulation_events"();
+
+
+
 CREATE OR REPLACE TRIGGER "trg_inactivate_alerts_backoffice_users" AFTER UPDATE OF "is_active" ON "public"."backoffice_users" FOR EACH ROW WHEN (("old"."is_active" AND (NOT "new"."is_active"))) EXECUTE FUNCTION "public"."inactivate_user_alerts"();
 
 
@@ -9525,6 +9790,10 @@ CREATE OR REPLACE TRIGGER "trg_updated_at_simulation_consents" BEFORE UPDATE ON 
 
 
 CREATE OR REPLACE TRIGGER "trg_updated_at_simulation_consults" BEFORE UPDATE ON "public"."simulation_consults" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
+CREATE OR REPLACE TRIGGER "trg_updated_at_simulation_events" BEFORE UPDATE ON "public"."simulation_events" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
 
 
 
@@ -9960,6 +10229,10 @@ CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_users" AS RESTRICTIVE T
 
 
 
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."simulation_events" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
 ALTER TABLE "public"."allowed_email_domains" ENABLE ROW LEVEL SECURITY;
 
 
@@ -10055,6 +10328,9 @@ ALTER TABLE "public"."simulation_consents" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."simulation_consults" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."simulation_events" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."simulation_offers" ENABLE ROW LEVEL SECURITY;
@@ -10311,6 +10587,11 @@ GRANT ALL ON FUNCTION "public"."check_user_role"("required_roles" "text"[]) TO "
 
 
 
+REVOKE ALL ON FUNCTION public.claim_pending_simulation_events(uuid, text) FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION public.claim_pending_simulation_events(uuid, text) TO "db_edge_worker";
+
+
+
 REVOKE ALL ON FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text) TO "service_role";
 GRANT ALL ON FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text) TO "db_edge_worker";
@@ -10378,6 +10659,10 @@ GRANT ALL ON FUNCTION "public"."delete_backoffice_alert"("p_id" "uuid") TO "auth
 
 
 
+REVOKE ALL ON FUNCTION public.delete_simulation_events() FROM PUBLIC, "anon", "authenticated", "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) TO "db_edge_worker";
 GRANT ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) TO "service_role";
@@ -10395,6 +10680,11 @@ REVOKE ALL ON FUNCTION "public"."document_sha256"("p" "text") FROM PUBLIC;
 REVOKE ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") TO "db_edge_worker";
 GRANT ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) TO "db_edge_worker";
 
 
 
@@ -10821,6 +11111,11 @@ GRANT ALL ON FUNCTION "public"."save_screening_user"(p_payload jsonb) TO "authen
 
 
 
+REVOKE ALL ON FUNCTION public.save_simulation_events(jsonb) FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION public.save_simulation_events(jsonb) TO "db_edge_worker";
+
+
+
 REVOKE ALL ON FUNCTION "public"."screening_default_email_alerts"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."screening_default_email_alerts"() TO "authenticated";
 
@@ -11118,6 +11413,10 @@ GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_consents" TO "db_edge_w
 
 GRANT ALL ON TABLE "public"."simulation_consults" TO "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_consults" TO "db_edge_worker";
+
+
+
+REVOKE ALL ON TABLE "public"."simulation_events" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 

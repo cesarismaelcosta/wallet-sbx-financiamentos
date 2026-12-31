@@ -1,21 +1,25 @@
 // @vitest-environment node
 /**
- * @fileoverview Testes dos avisos novos: e-mail descartado pela fila, lista de ofertas sem login e retorno da Fandi recusado (sem e-mail)
+ * @fileoverview Testes dos avisos novos: e-mail descartado pela fila, lista de ofertas sem login e retorno da Fandi recusado
  * @path src/test/alertas-novos.test.ts
  *
  * Cobre `notification-dispatcher/index.ts`, `public-gateway/index.ts` (`alertOfferSearch`) e
  * `financial-gateway-webhook/fandi-service.ts` (`tratarWebhookFandi`). Banco, envio e rede simulados; nenhum dado real.
  *
  * Histórico:
+ * - 31/12/2026: retorno da Fandi com assinatura ausente ou falsa avisa a Segurança, no máximo um por hora (v215).
  * - 29/12/2026: o retorno recusado da Fandi não manda e-mail (v201).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: criação (v190).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+/** Tratador de uma Edge Function. */
 type Handler = (req: Request) => Promise<{ status: number; data: Record<string, unknown> }>;
+/** O que interessa de um alerta enviado. */
 type Alert = { alert: string; visitId?: string; details: { rows: [string, unknown][] } };
 
+/** O que cada teste simula e o que foi enviado ou gravado. */
 const state = vi.hoisted(() => ({
   handlers: {} as Record<string, unknown>,
   alert: vi.fn(), queryOffers: vi.fn(), claim: true,
@@ -47,7 +51,10 @@ vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: s
 vi.mock("../../supabase/functions/_shared/alert-request.ts", () => ({
   requestDetails: async () => ({ ids: { visitId: "visita" }, details: { origin: { ip: "192.0.2.1" } } }),
 }));
-vi.mock("../../supabase/functions/_shared/infrastructure.ts", () => ({ captureInfrastructure: async () => ({ ip_address: "192.0.2.1" }) }));
+vi.mock("../../supabase/functions/_shared/infrastructure.ts", () => ({
+  captureInfrastructure: async () => ({ ip_address: "192.0.2.1" }),
+  captureInfrastructureSync: () => ({ ip_address: "192.0.2.1", geoPending: false }),
+}));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "chave-de-teste" }));
 vi.mock("../../supabase/functions/_shared/internal-signature.ts", () => ({ signInternalCall: async () => ({}) }));
 vi.mock("../../supabase/functions/_shared/s2s.ts", () => ({ signSigninParameters: vi.fn() }));
@@ -140,10 +147,17 @@ describe("retorno da Fandi recusado", () => {
 
   it.each([
     [[SIM], "Parâmetros de segurança"],
-    [[SIM, "u", String(Date.now() - 6 * 60_000), "x"], "Janela de validade"],
     [[SIM, "u", String(Date.now()), "x"], "Assinatura digital"],
-  ])("continua recusando, sem mandar e-mail (%#)", async (params, error) => {
+    [[SIM, "u", String(Date.now() - 6 * 60_000), "x"], "Assinatura digital"], // a assinatura é conferida antes do prazo
+  ])("assinatura ausente ou falsa: recusa e avisa a Segurança (%#)", async (params, error) => {
     await expect(send(params)).rejects.toThrow(error);
+    await vi.waitFor(() => expect(alerts().map((alert) => alert.alert)).toEqual(["webhook_unknown_simulation"]));
+  });
+
+  it("já avisou na última hora: recusa sem outro e-mail", async () => {
+    state.claim = false;
+    await expect(send([SIM])).rejects.toThrow("Parâmetros de segurança");
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(alerts()).toHaveLength(0);
   });
 });

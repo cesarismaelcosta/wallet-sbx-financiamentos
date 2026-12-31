@@ -469,6 +469,9 @@ Regras:
 
 - **Extensões** ficam no esquema `extensions`, nunca em `public` (migração de 23/11/2026:
   `pg_trgm`, `pg_net`). Funções usam `search_path` fixo (`public, pg_temp`).
+- **Trigger novo, alterado ou apagado** (obrigatório): atualizar na mesma entrega a aba "Triggers (gatilhos do banco)" da
+  Ajuda do Sandbox (a lista, o que a função faz e a quantidade). Nome: `trg_<acao>_<tabela>`. O teste
+  `eventos-das-simulacoes.test.ts` falha se faltar algum.
 - **pg_cron + pg_net**: `processar-notificacoes-pendentes` (a cada minuto → `notification-dispatcher`)
   e `resolver-geo-login-history` (a cada 5 min → `log-access`) chamam as funções por
   `net.http_post`. Sem a `pg_net`, os e-mails e a geolocalização param.
@@ -599,6 +602,24 @@ Todo arquivo começa com um cabeçalho:
   texto fixo para o cliente (a mensagem original só em `raw.detail` e nos alertas), parcelas do simulador pedidas com banco + produto, sem `idSeguradora` (com ela o staging não devolve a
   tabela; a seguradora só confere o retorno, e retorno de outra condição é descartado), webhook `bank.status_changed` confirmado na
   Process Bank API.
+
+### Webhooks de parceiros (obrigatório)
+
+Todo aviso de parceiro entra por `financial-gateway-webhook/<parceiro>`, um arquivo `<parceiro>-service.ts` por parceiro.
+Hoje: Fandi e FlowCredi. O passo a passo fica na Ajuda do Sandbox, aba "Webhooks".
+
+- **Assinatura primeiro:** conferida antes de qualquer outra coisa, com a chave num secret. Só o tamanho do
+  corpo pode ser barrado antes. Sem assinatura certa, nada é alterado.
+- **Chegou antes de a simulação ser salva:** guardar em `simulation_events` (`pending`, `simulation_not_found`), responder
+  sucesso e aplicar depois de salvar. Aplicado, fica `success` e mantém o motivo. Falhou ao aplicar: até 3
+  tentativas; depois, `failed`, sem e-mail, para o relatório de falhas.
+- **Repetido:** responde sucesso e não grava de novo (`ignored`, `duplicate`).
+- **Falso, vencido, quebrado ou de outro parceiro:** `refused`, com o motivo.
+- **Registro:** todo aviso vira um evento `webhook_received`, inclusive o recusado, com IP e motivo.
+- **Alerta por e-mail (grupo Segurança):** assinatura falsa, simulação de outro parceiro ou que continua sem existir depois de
+  1 minuto. No máximo um por hora por parceiro e motivo. Vencido e repetido não alertam.
+- **Webhook novo ou alterado:** atualizar na mesma entrega a aba "Webhooks" da Ajuda e os testes (certo, falso, repetido e
+  adiantado).
 
 ## 11. Screening (pré-seleção de lotes)
 

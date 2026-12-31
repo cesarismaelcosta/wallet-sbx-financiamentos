@@ -8,12 +8,14 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 31/12/2026: `simulation_events` entra nas tabelas que o usuário das Edge Functions não toca (v215).
  * - 30/12/2026: `profession_types` entra nas tabelas que o usuário das Edge Functions não lê (v209).
  * - 30/12/2026: criação (v208).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+/** Pasta do arquivo que cria o banco. */
 const MIGRATIONS = "supabase/migrations";
 /** Texto de todas as migrations, sem as linhas de comentário. */
 const sql = readdirSync(MIGRATIONS)
@@ -24,6 +26,7 @@ const sql = readdirSync(MIGRATIONS)
 
 /** Nomes das tabelas de `public` achados pelo padrão, sem repetir e em ordem. */
 const tables = (pattern: RegExp) => [...new Set([...sql.matchAll(pattern)].map((m) => m[1]))].sort();
+/** Tabelas criadas. */
 const created = tables(/^\s*CREATE TABLE(?: IF NOT EXISTS)? "?public"?\."?(\w+)"?/gim);
 
 /** Permissões dadas a um papel: o que pode fazer e em quê (`TABLE`, `FUNCTION`…). */
@@ -51,12 +54,19 @@ describe("acesso direto ao banco (baseline)", () => {
     for (const { rights } of direct) expect(rights).toBe("SELECT");
   });
 
+  it("eventos das simulações: ninguém tem permissão na tabela, nem a chave secreta", () => {
+    expect(created).toContain("simulation_events");
+    for (const role of ["anon", "authenticated", "service_role", "db_edge_worker"]) {
+      expect(grants(role).filter((g) => g.on.includes("simulation_events") && g.kind.includes("TABLE"))).toEqual([]);
+    }
+  });
+
   it("o usuário das Edge Functions não apaga nem lê tabela do backoffice, do rate limit e do Screening", () => {
     const direct = grants("db_edge_worker").filter((g) => g.kind.includes("TABLE"));
     expect(direct.length).toBeGreaterThan(10);
     for (const { rights, on } of direct) {
       expect(rights).toMatch(/^(SELECT|INSERT|UPDATE)(, ?(SELECT|INSERT|UPDATE))*$/);
-      expect(on).not.toMatch(/"(backoffice_\w+|login_history\w*|allowed_email_domains|orchestrator_configs|edge_rate\w+|screening_\w+|profession_types)"/);
+      expect(on).not.toMatch(/"(backoffice_\w+|login_history\w*|allowed_email_domains|orchestrator_configs|edge_rate\w+|screening_\w+|profession_types|simulation_events)"/);
     }
   });
 });

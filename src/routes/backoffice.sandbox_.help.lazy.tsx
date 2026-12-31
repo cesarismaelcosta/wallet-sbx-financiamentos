@@ -75,6 +75,10 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 31/12/2026: aba Falhas (eventos das simulações, `simulation_events`); aviso de parceiro que chega antes de a simulação ser
+ *   salva e aviso que não é nosso (abas Orquestrador e parceiros, Alertas, Segurança e Ambiente novo); tabela só do servidor
+ *   (Banco de dados, Gravação); teste eventos-das-simulacoes. Aba Triggers: os gatilhos do banco, um a um, e o que se apaga
+ *   junto. Aba Webhooks: quem manda avisos, como conferimos, guardamos, recusamos e alertamos (v215).
  * - 30/12/2026: Ambiente novo: resumo das etapas e domínio próprio da API; logo de banco também no domínio próprio; `wallet-session` e `profession-query` no lugar de `sbx-session` e `sbx-profession-query` (v214).
  * - 30/12/2026: bancos na lista de Simulações do backoffice (aba Front-end); teste bancos-na-lista (v213).
  * - 30/12/2026: trava de ambiente (`.env` nas telas de login e secret `ENVIRONMENT` nas Edge Functions): abas Segurança, Segredos, Login e sessão e Ambiente novo, e teste trava-de-ambiente (v212).
@@ -135,6 +139,7 @@ import {
   KeyRound,
   Layers,
   LifeBuoy,
+  ListChecks,
   Link2,
   Lock,
   Plug,
@@ -144,6 +149,8 @@ import {
   ShieldCheck,
   TerminalSquare,
   TriangleAlert,
+  Webhook,
+  Zap,
   Filter,
   FlaskConical,
   Braces,
@@ -171,6 +178,7 @@ import {
   SIMULATION_CALLS,
 } from "@/lib/sandbox-call-guides";
 
+/** Rota /backoffice/sandbox/help. */
 export const Route = createLazyFileRoute("/backoffice/sandbox_/help")({
   component: SandboxHelpPage,
 });
@@ -509,7 +517,7 @@ const RPC_GROUP_DESCRIPTIONS: Record<RpcGroup, string> = {
   Screening: "Módulo /backoffice/screening e o motor da busca na Superbid (Edge Functions do Screening).",
   Jornada: "Usadas pelas Edge Functions da jornada do cliente (db_edge_worker).",
   "Segurança": "Quem é o usuário, perfis, mascaramento de dados pessoais, registro de acesso e limites de chamadas.",
-  Sistema: "Gatilhos das tabelas.",
+  Sistema: "Gatilhos das tabelas (aba Triggers).",
 };
 
 /** Conteúdo da aba RPCs do banco: conferência com o banco e um bloco por grupo. */
@@ -554,7 +562,10 @@ const TABS = [
   { value: "images", label: "Imagens (bucket logos)", icon: ImageIcon },
   { value: "integrations", label: "Integrações externas", icon: Plug },
   { value: "crons", label: "Crons (rotinas agendadas)", icon: Clock },
+  { value: "triggers", label: "Triggers (gatilhos do banco)", icon: Zap },
+  { value: "webhooks", label: "Webhooks (avisos dos parceiros)", icon: Webhook },
   { value: "alerts", label: "Alertas", icon: TriangleAlert },
+  { value: "failures", label: "Falhas", icon: ListChecks },
   { value: "security", label: "Segurança", icon: ShieldAlert },
   { value: "auth", label: "Login e sessão", icon: KeyRound },
   { value: "public", label: "Páginas sem login", icon: Globe },
@@ -581,7 +592,7 @@ const SECURITY_ROWS: ReactNode[][] = [
   [<b>Rate limit</b>, "Robô ou tentativa em massa", <><Code>_shared/rate-limit.ts</Code></>, "Rate limit"],
   [<b>Dados que a tela manda</b>, "Mudar preço, regra ou dono de um registro pelo navegador", <><Code>src/features/financial-hub/core/services/gateway.ts</Code> <Code>_shared/gateKeeper.ts</Code></>, "Gravação e proteção dos dados"],
   [<b>Banco</b>, "Ler ou gravar direto, sem passar pelas funções", <>Permissões e RLS no baseline (<Code>supabase/migrations</Code>)</>, "Esta aba e Banco de dados"],
-  [<b>Avisos dos parceiros</b>, "Aviso falso mudar uma simulação", <><Code>financial-gateway-webhook</Code></>, "Orquestrador e parceiros"],
+  [<b>Avisos dos parceiros</b>, "Aviso falso mudar uma simulação", <><Code>financial-gateway-webhook</Code></>, "Webhooks e Falhas"],
   [<b>Rotinas agendadas</b>, "Alguém de fora disparar um cron", <><Code>_shared/hmac.ts</Code></>, "Crons (rotinas agendadas)"],
   [<b>Versões das bibliotecas</b>, "Falha conhecida ou versão trocada sem teste", <><Code>_shared/deps</Code> <Code>bun.lockb</Code> <Code>package-lock.json</Code></>, "Esta aba"],
   [<b>Segredos e logs</b>, "Chave ou dado pessoal vazar", <><Code>_shared/strip-secrets.ts</Code> <Code>_shared/logger.ts</Code></>, "Segredos"],
@@ -723,7 +734,7 @@ function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void })
 }
 
 /** Data da última revisão, mostrada no rodapé. Atualizar sempre que o texto da Ajuda mudar. */
-const REVIEWED_AT = "30/12/2026";
+const REVIEWED_AT = "31/12/2026";
 
 /** Classe do conteúdo de cada aba. */
 const tabContentClass = "space-y-6 animate-in fade-in duration-300";
@@ -763,9 +774,13 @@ interface GateDestination {
   withoutLogin: string;
 }
 
+/** Lista de ofertas aberta com o cliente logado: o que acontece. */
 const LIST_WITH_LOGIN = "abre a lista já logada; \"Simular\" vai direto para a simulação.";
+/** Lista de ofertas aberta sem login. */
 const LIST_WITHOUT_LOGIN = "abre a mesma lista sem login; o login só é pedido no \"Simular\", e depois dele a simulação do lote abre sozinha.";
+/** Formulário do produto aberto com o cliente logado. */
 const PRODUCT_WITH_LOGIN = "abre o formulário do produto já logado.";
+/** Formulário do produto aberto sem login. */
 const PRODUCT_WITHOUT_LOGIN = "abre o login da Wallet e, depois de entrar, o formulário do produto.";
 
 /** Lista de ofertas de um produto (`/produtos/ofertas?flow=`). */
@@ -871,6 +886,70 @@ const CRON_JOB_ROWS = [
   [<Code>limpar-logs-cron-diario</Code>, <Code>30 3 * * *</Code>, "Todo dia, 00:30", "Libera o espaço do histórico apagado"],
 ];
 
+/** Os gatilhos do banco (aba Triggers). Mesma lista do baseline; o teste eventos-das-simulacoes confere os nomes. */
+const TRIGGER_ROWS: ReactNode[][] = [
+  [<Code>{"trg_updated_at_<tabela>"}</Code>, "38 tabelas", "Antes de alterar uma linha", <Code>handle_updated_at</Code>, "Grava a data e a hora em updated_at"],
+  [<Code>trg_backoffice_user_details</Code>, "backoffice_users", "Depois de criar ou alterar", <Code>log_backoffice_user_change</Code>, "Guarda o histórico do usuário do backoffice"],
+  [<Code>trg_inactivate_alerts_backoffice_users</Code>, "backoffice_users", "Depois de inativar", <Code>inactivate_user_alerts</Code>, "Inativa os alertas do mesmo e-mail"],
+  [<Code>trg_inactivate_alerts_screening_users</Code>, "screening_users", "Depois de inativar", <Code>inactivate_user_alerts</Code>, "Inativa o e-mail diário do Screening do mesmo e-mail"],
+  [<Code>trg_delete_events_simulations</Code>, "simulations", "Depois de apagar", <Code>delete_simulation_events</Code>, "Apaga os eventos da simulação"],
+  [<Code>trg_delete_events_visits</Code>, "visits", "Depois de apagar", <Code>delete_simulation_events</Code>, "Apaga os eventos da visita"],
+];
+
+/** Lista os gatilhos que existem no banco (aba Triggers). */
+const TRIGGERS_LIST_SQL = `select c.relname as tabela, t.tgname as gatilho, p.proname as funcao,
+       case t.tgenabled when 'D' then 'desligado' else 'ligado' end as situacao,
+       pg_get_triggerdef(t.oid) as definicao
+  from pg_trigger t
+  join pg_class c on c.oid = t.tgrelid
+  join pg_proc p on p.oid = t.tgfoid
+ where c.relnamespace = 'public'::regnamespace
+   and not t.tgisinternal
+ order by p.proname, c.relname;`;
+
+/** Modelo de gatilho novo, no nosso padrão (aba Triggers). */
+const TRIGGER_TEMPLATE_SQL = `create or replace function public.<funcao>()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
+as $$
+begin
+  -- o que fazer
+  return null;
+end;
+$$;
+revoke execute on function public.<funcao>() from public, anon, authenticated, service_role;
+comment on function public.<funcao>() is 'Sistema: gatilho — <o que faz>.';
+
+create or replace trigger trg_<acao>_<tabela> after delete on public.<tabela>
+  for each row execute function public.<funcao>();`;
+
+/** Quem manda avisos e como (aba Webhooks). O teste eventos-das-simulacoes confere se todo parceiro do webhook está aqui. */
+const WEBHOOK_PARTNER_ROWS: ReactNode[][] = [
+  [<b>Endereço</b>, <><Code>{"/financial-gateway-webhook/fandi/<simulação>/<registro>/<horário>/<assinatura>"}</Code>. Um para cada simulação: nós criamos e mandamos no pedido.</>, <><Code>/financial-gateway-webhook/flowcredi</Code>. Um só para todos os avisos, cadastrado no Portal Parceiro.</>],
+  [<b>Quando manda</b>, "Quando o banco responde à proposta", "Sempre que o status da proposta muda em algum banco"],
+  [<b>Assinatura</b>, <>No próprio endereço, feita por nós com <Code>WEBHOOK_MASTER_SECRET</Code>. A Fandi só devolve o que mandamos.</>, <>Nos cabeçalhos <Code>X-Flowcredi-Timestamp</Code> e <Code>X-Flowcredi-Signature</Code>, feita pela FlowCredi com <Code>FLOWCREDI_WEBHOOK_SECRET</Code>.</>],
+  [<b>Prazo</b>, "5 minutos, contados da simulação", "Sem prazo"],
+  [<b>Como achamos a simulação</b>, "Pelo número que está no endereço", <>Pelo número do processo (<Code>data.processId</Code>)</>],
+  [<b>De onde vem o resultado</b>, "Do próprio aviso: com código do banco, Aprovada; sem ele, Recusada", "Não usamos o status do aviso: consultamos a API de Bancos da FlowCredi"],
+];
+
+/** O que fazemos com cada aviso (aba Webhooks). */
+const WEBHOOK_OUTCOME_ROWS: ReactNode[][] = [
+  ["Certo", "200", "200", <Code>success</Code>, "Não"],
+  ["A simulação ainda não existe", "200, e fica guardado", "200, e fica guardado", <><Code>pending</Code> <Code>simulation_not_found</Code></>, "Só se continuar sem existir depois de 1 minuto: Segurança"],
+  ["Sem assinatura ou assinatura que não confere", "500", "401", <><Code>refused</Code> <Code>missing_signature</Code> ou <Code>invalid_signature</Code></>, "Sim: Segurança"],
+  ["Fora do prazo", "500", "Não se aplica", <><Code>refused</Code> <Code>expired</Code></>, "Não"],
+  ["Simulação de outro parceiro", "500", "Não se aplica: só procura processos da FlowCredi", <><Code>refused</Code> <Code>access_denied</Code></>, "Sim: Segurança"],
+  ["Conteúdo quebrado ou maior que 64 KB", "500", "400", <><Code>refused</Code> <Code>invalid_payload</Code></>, "Não"],
+  ["Repetido", "200, sem gravar de novo", "200, sem gravar de novo", <><Code>ignored</Code> <Code>duplicate</Code></>, "Não"],
+  ["Sem mudança nos bancos ou de um tipo que não usamos", "Não se aplica", "200", <><Code>ignored</Code> <Code>no_change</Code> ou <Code>unsupported_event</Code></>, "Não"],
+  ["Erro nosso ou do parceiro ao tratar", "500", "503 (chave ausente ou recusada), 200 (a API de Bancos não achou o processo) ou 500", <Code>failed</Code>, "FlowCredi, chave da API ausente ou recusada: Integrações"],
+  ["Mais de 60 avisos por minuto do mesmo IP", "429", "429", "Não vira evento: fica na tela Rate limit", "Sim: o alerta de limite de chamadas"],
+];
+
+/** Últimas execuções de um job (aba Crons). */
 const CRON_HISTORY_SQL = `select j.jobname, d.status, d.return_message, d.start_time
 from cron.job_run_details d
 join cron.job j using (jobid)
@@ -878,11 +957,13 @@ where j.jobname = '<nome do job>'
 order by d.start_time desc
 limit 20;`;
 
+/** Respostas das chamadas que os jobs fizeram às Edge Functions (aba Crons). */
 const CRON_RESPONSE_SQL = `select created, status_code, timed_out, error_msg, content
 from net._http_response
 order by created desc
 limit 20;`;
 
+/** Roda um job agora, sem esperar o horário (aba Crons). */
 const CRON_RUN_NOW_SQL = `do $$ begin
   execute (select command from cron.job where jobname = '<nome do job>');
 end $$;`;
@@ -894,7 +975,7 @@ end $$;`;
 /** Roteiro de testes por produto: o que cada um confere e em qual arquivo (`src/test`). */
 const TEST_PRODUCT_ROWS: ReactNode[][] = [
   ["Cartão de Crédito", "Parcelas por prazo, Parcela Padrão da rota marcada (sem ela, o maior prazo), tarifa cadastrada na rota (sem conta) e igual à da /sbxpay, taxa ao mês, valor igual ao do lote, sem entrada, limite da rota, e-mail do resultado; saída do passo gravando a visita", <><Code>cartao-e-limites</Code> <Code>tarifa-do-cartao</Code> <Code>saida-da-jornada</Code></>],
-  ["Fin. Carros e Fin. Caminhões (Fandi)", "Pedido enviado à Fandi (cliente, veículo, lote), valor dentro da faixa, endereço de retorno aceito pelo webhook; no retorno: assinatura, prazo de 5 min, dono da simulação, aviso repetido, Aprovada/Recusada e banco fora do cadastro", <Code>fandi-webhook</Code>],
+  ["Fin. Carros e Fin. Caminhões (Fandi)", "Pedido enviado à Fandi (cliente, veículo, lote), valor dentro da faixa, endereço de retorno aceito pelo webhook; no retorno: assinatura, prazo de 5 min, dono da simulação, aviso repetido, aviso que chega antes de a simulação ser salva, Aprovada/Recusada e banco fora do cadastro", <Code>fandi-webhook</Code>],
   ["Fin. Imobiliário (FlowCredi)", "Até 80% do imóvel e 36 a 420 meses (padrão), limites por subcategoria, faixa de valor do imóvel, cidade e UF do lote, banco fixo só da rota, escolha da Taxa Balcão, regime e índice da taxa (IPCA, TR…)", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-balcao</Code> <Code>consulta-simulacoes</Code></>],
   ["Home Equity (FlowCredi)", "Tipo do imóvel, tipos bloqueados, % por tipo menos saldo devedor, estado, cidade, CEP e valor obrigatórios, prazo de 12 a 240 meses", <><Code>flowcredi-imobiliario-home-equity</Code> <Code>flowcredi-home-equity-term</Code></>],
   ["Car Equity (FlowCredi)", "Placa, ano, UF aceitas, % do veículo menos saldo, banco do financiamento, parcelas da lista, motivo, aceites obrigatórios, renda mínima, prazo pela idade; na simulação, só os produtos da rota (CGA_PRICE), pedidos sem o código e com as parcelas mês a mês; etapa de ofertas ligada por padrão", <Code>flowcredi-car-equity</Code>],
@@ -932,6 +1013,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção), rótulos e meses dos gráficos, nome das logos dos bancos; relatório Funil: passos e retornos de cada grupo, percentual sobre as consultas, colunas da tabela e do Excel, mensagem de erro; relatório Notificações: quadros, segundo nível de botões, situação, motivos dos alertas, período do calendário, perfil viewer e Excel; botão PDF: prepara a tela, espera os gráficos, imprime uma vez e volta ao normal", <><Code>backoffice-acesso-e-relatorios</Code> <Code>relatorio-funil</Code> <Code>relatorio-notificacoes</Code> <Code>pdf-dos-relatorios</Code></>],
   ["Simulações do cliente", "Tela em páginas (abrir, trocar de seção, aba e página, carregar mais no celular sem repetir, falha com nova tentativa), quantidades por seção, aba e vigentes, parâmetros inválidos sem chegar ao banco, lotes conferidos só ao abrir; validade, vigência das tarifas do cartão, aviso de valor alterado e rótulo do valor simulado por modalidade; contagem da home e do menu numa chamada só e nova a cada abertura; cards de empréstimo e de imóveis (valores, opções, resposta dos bancos, Ver detalhes carregando); carrossel de opções (caixas iguais, setas, centro) e a mesma ordem no painel Ver detalhes; opção marcada pelo cliente e recusa de dado inválido; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, telas do cliente sem acesso direto ao banco; valor atual do lote no card; painel do lote aberto pela linha do lote e da oferta nos cards; valores e WhatsApp da encerrada ainda na validade; regra lida do histórico da simulação e não da rota de hoje, contato de WhatsApp gravado, selo de parceria no alto (o mesmo na aba) ou em cada card; card de seguro (só consultou, foi ao parceiro, com e sem WhatsApp, Cotar novamente), box sem simulação apagado e tela sem nenhuma simulação; skeleton da foto até ela carregar, com as vizinhas depois; botões lado a lado em imóveis; situação do lote (offer_available), consulta em grupo de 60, falha ou demora da Superbid sem gravar, data de fim no horário de São Paulo e log de lotes não devolvidos", <><Code>minhas-simulacoes-paginas</Code> <Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code> <Code>card-emprestimo</Code> <Code>card-imoveis</Code> <Code>card-seguro</Code> <Code>card-valor-atual</Code> <Code>linha-do-lote</Code> <Code>valor-simulado-modalidade</Code> <Code>contagem-das-simulacoes</Code> <Code>carrossel-de-opcoes</Code> <Code>condicao-marcada</Code> <Code>regra-do-historico</Code> <Code>carrossel-de-fotos</Code></>],
   ["Rotas", "Pergunta ao salvar: só aparece o que mudou e atinge simulação, começa desmarcada, Voltar não salva, o que foi marcado vai na mesma gravação, quantidade com e sem repetição, textos da validade maior e menor, erro ao contar não salva; no SQL, quem executa cada função e só admin", <Code>rota-atualiza-simulacoes</Code>],
+  ["Eventos das simulações", "Cada etapa e o motivo de cada falha; Negado e sem ofertas não são falha; dado pessoal e segredo fora do registro; erro ao registrar não atrapalha a simulação; aviso que chega antes é guardado e aplicado uma vez só, na Fandi e na FlowCredi, e mantém o motivo; se falhar ao aplicar, tenta até 3 vezes; lead da FlowCredi separado da simulação; aviso falso, vencido e repetido; alerta depois de 1 minuto e no máximo um por hora; apagar a simulação ou a visita apaga os eventos; todo gatilho do banco está na aba Triggers e todo parceiro do webhook, na aba Webhooks", <Code>eventos-das-simulacoes</Code>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
   ["Acesso ao banco e mapa da segurança", "No arquivo que cria o banco: toda tabela com RLS e política, nada para a chave pública, só leitura para quem entra no backoffice; o usuário das Edge Functions não apaga nem lê tabela do backoffice; todo arquivo citado no mapa da aba Segurança existe", <Code>mapa-da-seguranca</Code>],
@@ -954,6 +1036,84 @@ const LOGO_FILE_ROWS: ReactNode[][] = [
 /** Ambiente novo, item 0.6: endereço das logos com o domínio próprio da API, em banco que acabou de receber o seed. */
 const API_DOMAIN_LOGOS_SQL = `update partners set logo_url = replace(logo_url, 'SEU-PROJETO.supabase.co', 'api-servicosfinanceiros.sbxos.com');
 update financial_institutions set logo_url = replace(logo_url, 'SEU-PROJETO.supabase.co', 'api-servicosfinanceiros.sbxos.com');`;
+
+/** Etapas de uma simulação, na ordem (aba Falhas). Mesma lista de `SimulationEventName`, em _shared/simulation-events.ts. */
+const EVENT_NAME_ROWS: ReactNode[][] = [
+  [<Code>simulation_requested</Code>, "O cliente pediu a simulação", <Code>wallet</Code>, "Todos, só ao simular"],
+  [<Code>partner_session</Code>, "Abertura da sessão no parceiro", <Code>fandi</Code>, "Carros e caminhões"],
+  [<Code>simulation_result</Code>, "Resposta da simulação", <><Code>wallet</Code> (cartão) <Code>fandi</Code> <Code>flowcredi</Code></>, "Todos"],
+  [<Code>simulation_saved</Code>, "Simulação salva no nosso banco", <Code>wallet</Code>, "Todos, só ao simular"],
+  [<Code>condition_chosen</Code>, "O cliente marcou uma oferta", <Code>wallet</Code>, "FlowCredi"],
+  [<Code>proposal_requested</Code>, "O cliente pediu o envio da proposta (o lead)", <Code>wallet</Code>, "FlowCredi, no envio"],
+  [<Code>terms_accepted</Code>, "Aceites gravados na API de Termos", <Code>flowcredi</Code>, "FlowCredi, no envio"],
+  [<Code>proposal_sent</Code>, "Proposta enviada ao parceiro", <><Code>fandi</Code> <Code>flowcredi</Code></>, "Fandi: logo após simular. FlowCredi: no envio"],
+  [<Code>proposal_saved</Code>, "Envio salvo no nosso banco", <Code>wallet</Code>, "FlowCredi, no envio"],
+  [<Code>email_queued</Code>, "E-mail do cliente na fila", <Code>wallet</Code>, "Quando a etapa tem e-mail"],
+  [<Code>webhook_received</Code>, "Chegou um aviso do parceiro", <><Code>fandi</Code> <Code>flowcredi</Code></>, "Fandi e FlowCredi"],
+];
+
+/** Situação de cada evento (aba Falhas). Mesma lista do CHECK da coluna `status`. */
+const EVENT_STATUS_ROWS: ReactNode[][] = [
+  [<Code>success</Code>, "A etapa funcionou, com qualquer resposta: aprovado, negado ou sem ofertas", "Não"],
+  [<Code>failed</Code>, "A etapa quebrou: erro do parceiro, demora ou erro nosso", "Sim"],
+  [<Code>refused</Code>, "Barrado por uma regra nossa ou aviso recusado", "Sim, separado: não é defeito"],
+  [<Code>ignored</Code>, "Aviso sem efeito: repetido, sem mudança ou de um tipo que não usamos", "Não"],
+  [<Code>pending</Code>, "Aviso guardado, esperando a simulação ser salva", "Só se continuar assim"],
+];
+
+/** Motivos (aba Falhas). Mesma lista de `SimulationEventReason`, em _shared/simulation-events.ts. */
+const EVENT_REASON_ROWS: ReactNode[][] = [
+  [<Code>partner_error</Code>, "O parceiro respondeu com erro ou não respondeu", "Ver error_message. Repetindo, falar com o parceiro"],
+  [<Code>timeout</Code>, "Demorou demais", "Ver se o parceiro está lento. Um caso isolado não pede ação"],
+  [<Code>save_error</Code>, "O parceiro respondeu e a gravação no nosso banco falhou", "Ver os Logs da financial-gateway. O cliente ficou sem o resultado"],
+  [<Code>internal_error</Code>, "Erro nosso, como uma secret que falta", "Ver os Logs da função"],
+  [<Code>validation_error</Code>, "Dado fora da regra (valor, prazo, idade, aceite)", "Normal em pouca quantidade. Muitos iguais: conferir a rota ou a tela"],
+  [<Code>access_denied</Code>, "A visita ou a simulação não é de quem pediu, ou a sessão não serve", "Muitos do mesmo IP: possível tentativa de fraude"],
+  [<Code>offer_unavailable</Code>, "O lote não existe mais ou foi encerrado", "Nada: o cliente chegou tarde"],
+  [<Code>missing_signature</Code>, "Aviso sem assinatura", "Aviso falso: nada foi alterado. Ver o IP"],
+  [<Code>invalid_signature</Code>, "Aviso com assinatura que não confere", "Aviso falso, ou a secret do aviso foi trocada"],
+  [<Code>expired</Code>, "Aviso da Fandi depois de 5 minutos", "A resposta não foi gravada. Conferir a proposta na Fandi"],
+  [<Code>invalid_payload</Code>, "Aviso com o conteúdo quebrado", "Falar com o parceiro"],
+  [<Code>simulation_not_found</Code>, "O aviso chegou e a simulação ainda não estava salva", "Com success: chegou antes e foi aplicado depois, nada a fazer. Com pending: ver \"Aviso que ficou pendente\", na aba Webhooks"],
+  [<Code>duplicate</Code>, "O mesmo aviso de novo", "Nada"],
+  [<Code>no_change</Code>, "Aviso sem nenhuma mudança nos bancos", "Nada"],
+  [<Code>unsupported_event</Code>, "Tipo de aviso que não usamos", "Nada"],
+];
+
+/** Uma simulação passo a passo (aba Falhas). */
+const EVENTS_OF_SIMULATION_SQL = `select created_at at time zone 'America/Sao_Paulo' as horario,
+       origin, event, status, reason, error_message
+  from public.simulation_events
+ where simulation_id = '<id da simulação>'
+ order by created_at;`;
+
+/** Falhas dos últimos 7 dias, por parceiro, etapa e motivo (aba Falhas). */
+const EVENTS_FAILURES_SQL = `select origin, event, status, reason, count(*) as quantidade,
+       max(created_at) at time zone 'America/Sao_Paulo' as ultima
+  from public.simulation_events
+ where status in ('failed', 'refused')
+   and event <> 'webhook_received'
+   and created_at >= now() - interval '7 days'
+ group by origin, event, status, reason
+ order by quantidade desc;`;
+
+/** Avisos guardados e ainda não aplicados (aba Webhooks). */
+const EVENTS_PENDING_SQL = `select created_at at time zone 'America/Sao_Paulo' as horario, origin, simulation_id,
+       raw_payload->>'external_operation_id' as processo, ip_address
+  from public.simulation_events
+ where status = 'pending'
+   and created_at < now() - interval '5 minutes'
+ order by created_at desc;`;
+
+/** Avisos recusados dos últimos 30 dias, por IP e motivo (aba Webhooks). */
+const EVENTS_FALSE_WEBHOOKS_SQL = `select ip_address, country, city, origin, reason, count(*) as quantidade,
+       max(created_at) at time zone 'America/Sao_Paulo' as ultimo
+  from public.simulation_events
+ where event = 'webhook_received'
+   and status = 'refused'
+   and created_at >= now() - interval '30 days'
+ group by ip_address, country, city, origin, reason
+ order by quantidade desc;`;
 
 /** Conferência do bucket logos, só leitura (abas Imagens e Ambiente novo). */
 const LOGOS_CHECK_SQL = `select b.public, b.file_size_limit, b.allowed_mime_types,
@@ -1650,6 +1810,203 @@ $$);`} />,
             </HelpTab>
 
             {/* ================================================================ */}
+            {/* TRIGGERS                                                         */}
+            {/* ================================================================ */}
+            <HelpTab value="triggers">
+              <HelpCard
+                title="Como os triggers funcionam"
+                description="Ações que o banco faz sozinho quando uma linha é criada, alterada ou apagada."
+                items={[
+                  {
+                    q: "O que são e quantos são?",
+                    a: <>São 43, com quatro funções. O cron roda pelo horário; o trigger roda na hora em que a tabela muda, venha a mudança de uma tela, de uma Edge Function ou do SQL Editor.</>,
+                    extra: <HelpTable head={["Trigger", "Tabela", "Quando", "Função", "O que faz"]} rows={TRIGGER_ROWS} />,
+                  },
+                  {
+                    q: "E se um trigger der erro?",
+                    a: <>A mudança que o disparou é desfeita por inteiro, e quem a pediu recebe o erro. Nada fica pela metade.</>,
+                  },
+                  {
+                    q: "Como ver os triggers do banco?",
+                    a: <>No SQL Editor do ambiente. A consulta mostra cada trigger, a tabela, a função e se está ligado. Só lê, não muda nada.</>,
+                    extra: <CodeBlock title="Triggers do banco" code={TRIGGERS_LIST_SQL} />,
+                  },
+                  {
+                    q: "Como criar um novo?",
+                    a: <>O SQL precisa de aprovação antes de rodar. O nome é <Code>{"trg_<acao>_<tabela>"}</Code>.</>,
+                    bullets: [
+                      <>A função fica sem <Code>execute</Code> para todos: quem a chama é o trigger, e não uma tela.</>,
+                      <>Tabela nova com <Code>updated_at</Code> recebe o <Code>{"trg_updated_at_<tabela>"}</Code>.</>,
+                      <>Atualize na mesma entrega: o baseline, a aba RPCs do banco, esta aba e o cabeçalho do arquivo que usa a tabela.</>,
+                    ],
+                    extra: <CodeBlock title="Modelo" code={TRIGGER_TEMPLATE_SQL} />,
+                  },
+                ]}
+              />
+              <HelpCard
+                title="O que cada função faz"
+                description="As quatro funções dos triggers. Nenhuma é chamada por tela."
+                items={[
+                  {
+                    q: "handle_updated_at (data da última alteração)",
+                    a: <>Antes de salvar a alteração, grava a hora atual em <Code>updated_at</Code>. Por isso nenhuma tela nem Edge Function precisa enviar essa data.</>,
+                  },
+                  {
+                    q: "log_backoffice_user_change (histórico do usuário)",
+                    a: <>Ao criar ou alterar um usuário do backoffice, grava em <Code>backoffice_user_details</Code> quem fez, o valor antigo e o novo.</>,
+                    bullets: [
+                      <>Registra criação, ativação, inativação, perfil, login, parceiros e produtos.</>,
+                      <>Outra alteração, como o nome, não gera linha no histórico.</>,
+                    ],
+                  },
+                  {
+                    q: "inactivate_user_alerts (alertas de quem saiu)",
+                    a: <>Ao inativar um usuário do backoffice ou do Screening, inativa também o e-mail dele nos envios.</>,
+                    bullets: [
+                      <><b>Usuário do Screening:</b> sai do e-mail diário do Screening.</>,
+                      <><b>Usuário do backoffice:</b> sai do e-mail diário do Screening e dos alertas do sistema.</>,
+                      <>O último destinatário ativo dos alertas do sistema continua ativo, para o alerta sempre chegar a alguém.</>,
+                      <>Ativar o usuário de novo não reativa os alertas.</>,
+                    ],
+                  },
+                  {
+                    q: "delete_simulation_events (eventos de quem foi apagado)",
+                    a: <>Ao apagar uma simulação ou uma visita, apaga os eventos dela em <Code>simulation_events</Code> (aba Falhas).</>,
+                    bullets: [
+                      <>São dois triggers porque o pedido recusado antes de existir simulação só tem a visita.</>,
+                      <>A tabela não tem chave estrangeira para a simulação, porque o aviso do parceiro pode chegar antes de ela existir. Por isso é um trigger.</>,
+                      <>O <Code>truncate</Code> não dispara trigger: use <Code>delete</Code>.</>,
+                    ],
+                  },
+                ]}
+              />
+              <HelpCard
+                title="O que o banco apaga junto"
+                description="Vem das chaves estrangeiras com on delete cascade, e não de trigger."
+                items={[
+                  {
+                    q: "O que some ao apagar uma visita?",
+                    a: <>A visita leva tudo o que é dela, sem volta:</>,
+                    bullets: [
+                      <>As atualizações, os termos, os dados da pessoa e as ofertas da visita.</>,
+                      <>As simulações da visita e, com cada uma, as atualizações, as ofertas, os termos, as consultas e os dados do imóvel ou do veículo.</>,
+                      <>Os eventos da visita e das simulações, pelos dois triggers.</>,
+                    ],
+                  },
+                  {
+                    q: "E ao apagar só uma simulação?",
+                    a: <>Somem os dados e os eventos dessa simulação. A visita e as outras simulações ficam.</>,
+                  },
+                  {
+                    q: "Alguma tela apaga visita ou simulação?",
+                    a: <>Não. Nenhuma tela, Edge Function ou cron faz isso: só quem tem acesso ao banco, pelo SQL Editor.</>,
+                  },
+                ]}
+              />
+            </HelpTab>
+
+            {/* ================================================================ */}
+            {/* WEBHOOKS                                                         */}
+            {/* ================================================================ */}
+            <HelpTab value="webhooks">
+              <HelpCard
+                title="Como os webhooks funcionam"
+                description="Avisos que os parceiros mandam para nós. Todos entram pela Edge Function financial-gateway-webhook."
+                items={[
+                  {
+                    q: "Quem manda e de que jeito?",
+                    a: <>Fandi e FlowCredi. O cartão não tem aviso: o cálculo é nosso.</>,
+                    extra: <HelpTable head={["", "Fandi", "FlowCredi"]} rows={WEBHOOK_PARTNER_ROWS} />,
+                  },
+                  {
+                    q: "O que acontece quando um aviso chega?",
+                    a: <>Nesta ordem. O que não passa em um passo para ali:</>,
+                    bullets: [
+                      <><b>1. Limite:</b> até 60 avisos por minuto do mesmo IP.</>,
+                      <><b>2. Parceiro:</b> o nome vem no endereço. Outro nome recebe 404.</>,
+                      <><b>3. Assinatura:</b> prova que o aviso é verdadeiro. Não há login: é ela que protege.</>,
+                      <><b>4. Prazo e conteúdo:</b> aviso vencido (só Fandi) ou quebrado é recusado.</>,
+                      <><b>5. Simulação:</b> tem de existir e ser do parceiro que avisou. Se ainda não existe, o aviso fica guardado.</>,
+                      <><b>6. Repetição:</b> aviso já tratado responde sucesso e não grava de novo.</>,
+                      <><b>7. Gravação:</b> o histórico em <Code>simulation_updates</Code> e o status em <Code>simulations</Code>, juntos: se um falhar, nenhum fica.</>,
+                      <><b>8. Registro:</b> todo aviso que passa dos passos 1 e 2, certo ou recusado, vira uma linha em <Code>simulation_events</Code>, com o resultado, o motivo e o IP (aba Falhas).</>,
+                    ],
+                  },
+                  {
+                    q: "O que acontece quando o aviso chega antes de a simulação ser salva?",
+                    a: <>É a chamada <b>race condition</b>: o parceiro responde tão rápido que o aviso chega enquanto ainda estamos salvando a simulação. O aviso não se perde:</>,
+                    bullets: [
+                      <><b>1.</b> A assinatura é conferida. Sem assinatura certa, o aviso é recusado.</>,
+                      <><b>2.</b> O aviso é guardado como <Code>pending</Code> e o parceiro recebe sucesso.</>,
+                      <><b>3.</b> Quando a simulação termina de ser salva, ela procura avisos guardados e aplica. O webhook também confere de novo, na hora e depois de 1 minuto.</>,
+                      <><b>4.</b> O banco deixa só um dos dois aplicar. O evento passa de <Code>pending</Code> para o resultado: aplicado, fica <Code>success</Code> com o motivo <Code>simulation_not_found</Code>, que mostra que ele chegou antes.</>,
+                      <><b>5.</b> Deu erro ao aplicar: tenta de novo, até 3 vezes, com 5 segundos entre elas. Falhou nas três, fica <Code>failed</Code> com o motivo e o erro, sem e-mail próprio: aparece nas consultas de falhas da aba Falhas.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Recusa e alerta por e-mail"
+                description="O que respondemos ao parceiro, o que fica registrado e quando a equipe é avisada."
+                items={[
+                  {
+                    q: "O que fazemos em cada caso?",
+                    a: <>Só o aviso certo muda a simulação. Nos outros casos, nada é alterado.</>,
+                    extra: <HelpTable head={["Aviso", "Resposta à Fandi", "Resposta à FlowCredi", "Evento", "E-mail para a equipe"]} rows={WEBHOOK_OUTCOME_ROWS} />,
+                  },
+                  {
+                    q: "Como é o e-mail de alerta?",
+                    a: <>Vai para quem recebe o grupo do alerta (tela Alertas do sistema). Traz o parceiro, o motivo, o número que veio no aviso, o IP e a hora.</>,
+                    bullets: [
+                      <>No máximo <b>um por hora</b> por parceiro e motivo, mesmo que cheguem mil avisos. O registro guarda todos.</>,
+                      <><b>"Webhook: aviso que não é de simulação nossa":</b> os casos da Fandi e a simulação que não existe, nos dois parceiros.</>,
+                      <><b>"FlowCredi (webhook): aviso com assinatura inválida":</b> assinatura da FlowCredi.</>,
+                      <>O texto de cada alerta e o que fazer estão na aba Alertas.</>,
+                    ],
+                  },
+                  {
+                    q: "Como ver os avisos falsos?",
+                    a: <>Aviso sem assinatura ou com assinatura que não confere é recusado, não altera nada e fica registrado com o IP e o conteúdo. A equipe de Segurança recebe um alerta, no máximo um por hora por parceiro e motivo; o registro guarda todos.</>,
+                    bullets: [
+                      <><Code>expired</Code> não é falso: a assinatura era nossa, mas a Fandi respondeu depois de 5 minutos.</>,
+                      <>Acima de 60 avisos por minuto do mesmo IP, a chamada é barrada antes: aparece na tela Rate limit, e não aqui.</>,
+                    ],
+                    extra: <CodeBlock title="Avisos recusados por IP, últimos 30 dias" code={EVENTS_FALSE_WEBHOOKS_SQL} />,
+                  },
+                  {
+                    q: "Aviso que ficou pendente",
+                    a: <>Aviso com assinatura certa e simulação que nunca foi salva. Depois de 1 minuto sai o alerta "Webhook: aviso que não é de simulação nossa":</>,
+                    bullets: [
+                      <><b>FlowCredi em dev e homologação:</b> esperado. A FlowCredi manda cada aviso de Staging para os dois ambientes, e um deles não tem a simulação.</>,
+                      <><b>Nos outros casos:</b> veja se a gravação daquela simulação falhou, com a consulta "Uma simulação, passo a passo".</>,
+                    ],
+                    extra: <CodeBlock title="Avisos ainda não aplicados" code={EVENTS_PENDING_SQL} />,
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Parceiro novo com webhook"
+                description="O padrão que todo webhook segue."
+                items={[
+                  {
+                    q: "O que não pode faltar?",
+                    a: <>Um arquivo <Code>{"financial-gateway-webhook/<parceiro>-service.ts"}</Code> e a entrada dele no <Code>index.ts</Code>, com:</>,
+                    bullets: [
+                      <>Assinatura conferida antes de tudo, com a chave num secret.</>,
+                      <>Aviso adiantado guardado com <Code>saveSimulationEvents</Code> (<Code>pending</Code>) e aplicado por <Code>watchPendingWebhook</Code> e pelo <Code>financial-gateway</Code>, depois de salvar.</>,
+                      <>Aviso repetido sem gravar de novo.</>,
+                      <>Um evento <Code>webhook_received</Code> para cada aviso, inclusive o recusado.</>,
+                      <>Aviso que não é nosso passa por <Code>alertForeignWebhook</Code>.</>,
+                      <>Parceiro nas tabelas desta aba e testes de aviso certo, falso, repetido e adiantado.</>,
+                    ],
+                  },
+                ]}
+              />
+            </HelpTab>
+
+            {/* ================================================================ */}
             {/* TELAS E ROTAS                                                    */}
             {/* ================================================================ */}
             <HelpTab value="frontend">
@@ -1819,7 +2176,7 @@ $$);`} />,
                     bullets: [
                       <><b>Pode:</b> ler, incluir e alterar visitas, simulações, ofertas, aceites e a fila de e-mails; ler as tabelas de domínio que a jornada usa e registrar banco ou resultado novo que o parceiro mandar; chamar as funções do banco liberadas para ele.</>,
                       <><b>Não pode:</b> apagar linha, criar ou mudar tabela, nem criar usuário.</>,
-                      <><b>Não enxerga:</b> cadastro e histórico de login do backoffice, <Code>orchestrator_configs</Code>, Screening nem rate limit. Quando a jornada precisa de algo de lá, uma função do banco devolve só o necessário. Exemplo: <Code>has_backoffice_access</Code> responde só sim ou não.</>,
+                      <><b>Não enxerga:</b> cadastro e histórico de login do backoffice, <Code>orchestrator_configs</Code>, Screening, rate limit nem os eventos das simulações (<Code>simulation_events</Code>). Quando a jornada precisa de algo de lá, uma função do banco devolve só o necessário. Exemplo: <Code>has_backoffice_access</Code> responde só sim ou não.</>,
                       <><b>Senha:</b> só na secret <Code>DB_POOLER_URL</Code>. Nunca no código.</>,
                       <><b>O RLS não vale para ele</b> (<Code>BYPASSRLS</Code>): a regra das tabelas depende do login do backoffice, que essa conexão não tem. Quem garante que um cliente não veja o dado de outro é a conferência do dono no código (<Code>_shared/gateKeeper.ts</Code>). Função nova que lê dado de cliente tem de conferir o dono.</>,
                       <>Nunca amplie as permissões dele para fazer uma função funcionar: crie uma função do banco que devolva só o necessário.</>,
@@ -1838,6 +2195,7 @@ $$);`} />,
                           [<><Code>orchestrator_configs</Code>, e-mails enviados e destinatários dos alertas</>, <Code>Leitura_Staff</Code>, "Sem permissão", "Nada"],
                           ["Histórico de login, auditoria de usuários e domínios de e-mail", <><Code>Acesso_Admin_Total</Code>, só admin</>, "Sem permissão. Só por função do banco", "Nada"],
                           ["Rate limit, pedidos de acesso, Profissões e Screening", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão", "Nada"],
+                          [<>Eventos das simulações (<Code>simulation_events</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só pelas 3 funções do banco dela (aba Falhas)"],
                         ]}
                       />
                     ),
@@ -2415,6 +2773,7 @@ $$);`} />,
                       <><Code>server.ts</Code> (CORS e <Code>withSecurity</Code>), <Code>registry.ts</Code>, <Code>session-guard.ts</Code> (sessão e destino do login), <Code>rate-limit.ts</Code>.</>,
                       <><Code>jwt.ts</Code> e <Code>auth.ts</Code> (emitir e conferir a sessão), <Code>s2s.ts</Code> (tokens entre funções e destino do login), <Code>visit-signature.ts</Code> (assinatura da visita anônima).</>,
                       <><Code>gateKeeper.ts</Code> e <Code>hydrate-data.ts</Code> (quem pode acessar o quê), <Code>db.ts</Code> (conexão com o banco), <Code>logger.ts</Code>.</>,
+                      <><Code>simulation-events.ts</Code> (registro das etapas das simulações e dos avisos dos parceiros; aba Falhas).</>,
                       <><Code>home-products.ts</Code> e <Code>offer-query.ts</Code> (botões da home e consulta de lotes, usados com e sem login).</>,
                       <><Code>deps/</Code> (bibliotecas externas, um arquivo por biblioteca, com a versão exata): <Code>supabase.ts</Code>, <Code>http.ts</Code>, <Code>jose.ts</Code>, <Code>postgres.ts</Code>, <Code>nodemailer.ts</Code> e <Code>encoding.ts</Code>. As funções importam daqui, nunca do endereço externo; o teste <Code>versoes-das-edge-functions</Code> confere.</>,
                       <>Mudou um arquivo de <Code>_shared</Code>: publique de novo as funções que o usam.</>,
@@ -2566,7 +2925,7 @@ $$);`} />,
                     a: <>Pela conexão do Transaction Pooler (<Code>DB_POOLER_URL</Code>, <Code>_shared/db.ts</Code>), com o papel <Code>db_edge_worker</Code>, que não é administrador:</>,
                     bullets: [
                       <>Permissão só de <Code>SELECT</Code>, <Code>INSERT</Code> e <Code>UPDATE</Code> nas tabelas das jornadas (visitas, simulações, consentimentos, notificações, domínio). Nunca <Code>DELETE</Code> nem <Code>ALL PRIVILEGES</Code>.</>,
-                      <>Não lê tabelas do backoffice, <Code>orchestrator_configs</Code> nem <Code>edge_rate_limits</Code>. Quando precisa de algo de lá, usa uma função <Code>security definer</Code> que devolve só o necessário (ex.: <Code>has_backoffice_access</Code>). Não ampliar essas permissões.</>,
+                      <>Não lê tabelas do backoffice, <Code>orchestrator_configs</Code>, <Code>edge_rate_limits</Code> nem <Code>simulation_events</Code>. Quando precisa de algo de lá, usa uma função <Code>security definer</Code> que devolve só o necessário (ex.: <Code>has_backoffice_access</Code>). Não ampliar essas permissões.</>,
                       <>Tem <Code>BYPASSRLS</Code> porque as políticas de RLS dependem do token de um usuário do backoffice, que uma conexão direta não tem. As permissões de tabela é que limitam o que ele faz.</>,
                     ],
                   },
@@ -2874,24 +3233,6 @@ $$);`} />,
               />
 
               <HelpCard
-                title="Avisos dos parceiros (webhooks)"
-                description="financial-gateway-webhook: recebe as atualizações dos parceiros e confere que vieram deles."
-                items={[
-                  {
-                    q: "Como um aviso da Fandi é conferido?",
-                    a: <>A função lê o parceiro na URL e passa para o módulo dele (<Code>fandi-service.ts</Code>, <Code>flowcredi-service.ts</Code>); parceiro desconhecido recebe 404. No caso da Fandi:</>,
-                    bullets: [
-                      <><b>Assinatura no caminho da URL:</b> <Code>{".../fandi/{simulationId}/{simulationUpdateId}/{timestamp}/{signature}"}</Code>. A função recalcula a assinatura com <Code>WEBHOOK_MASTER_SECRET</Code> e compara com <Code>safeCompare</Code>.</>,
-                      <><b>Validade de 5 minutos:</b> URL antiga reenviada é recusada mesmo com assinatura certa.</>,
-                      <><b>Parceiro certo:</b> a simulação precisa ser do parceiro 2 (MeResolve/Fandi).</>,
-                      <><b>Sem repetição:</b> <Code>simulationUpdateId</Code> já processado responde sucesso sem gravar de novo.</>,
-                      <><b>Gravação junta:</b> <Code>simulation_updates</Code> e o status em <Code>simulations</Code> numa transação; se uma falhar, nenhuma fica.</>,
-                    ],
-                  },
-                ]}
-              />
-
-              <HelpCard
                 title="Cartão (Parcelamento com cartão)"
                 description="Parceiro 1 (SBX Pay), produto 8. O cálculo é nosso: não há chamada a parceiro externo."
                 items={[
@@ -2964,7 +3305,7 @@ $$);`} />,
                       <><b>Negado (13):</b> a Fandi respondeu só com uma mensagem, sem condição.</>,
                       <><b>Falha (8):</b> erro de rede, erro na sessão ou na inclusão, ou resposta inesperada. O pedido e a resposta ficam em <Code>simulations.raw_payload.gateway_response</Code>, sem os segredos.</>,
                       <>A mensagem da Fandi fica em <Code>result_partner_types</Code> (<Code>partner_id</Code> 2). Mensagem nova é gravada sozinha, com o status acima, e entra em Configuração → Resultados, aba "Pendentes", com um alerta. Depois de associada, vale o status da tabela. A aprovação vem sempre do campo de aprovação da Fandi, nunca do texto.</>,
-                      <><b>Aviso de volta (webhook):</b> com código Bacen do banco, vira Aprovada (1); sem ele, Recusada (2). A URL do aviso vale 5 minutos a partir da simulação; depois disso o aviso é recusado. A conferência está no card "Avisos dos parceiros (webhooks)".</>,
+                      <><b>Aviso de volta (webhook):</b> com código Bacen do banco, vira Aprovada (1); sem ele, Recusada (2). A URL do aviso vale 5 minutos a partir da simulação; depois disso o aviso é recusado. Se ele chegar antes de a simulação ser salva, fica guardado e é aplicado em seguida. A conferência está no card "Avisos dos parceiros (webhooks)".</>,
                       <><b>Alertas internos por e-mail:</b> saem das respostas marcadas com "Avisa a equipe" em Configuração → Resultados. Já vêm marcadas: vendedor não cadastrado na Fandi e código FIPE ou Molicar inválido. O e-mail leva o cliente (mascarado), a visita, a oferta, o evento, o vendedor, as condições simuladas, a etapa, o status HTTP da Fandi quando há, o código FIPE e os anos do veículo.</>,
                     ],
                   },
@@ -3050,11 +3391,11 @@ $$);`} />,
                     a: <>Rota <Code>financial-gateway-webhook/flowcredi</Code>, evento <Code>bank.status_changed</Code>:</>,
                     bullets: [
                       <>Assinatura HMAC-SHA256 de <Code>{"{timestamp}.{corpo}"}</Code> com <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: horário em segundos e assinatura com o prefixo <Code>sha256=</Code>, como na doc (hexadecimal ou base64, a doc não diz). Limite: 60 chamadas por minuto por IP (429 acima disso; a FlowCredi reenvia). Sem prazo de validade (a doc não define). Inválida: 401 e alerta interno; segredo ausente: 503.</>,
-                      <>Respostas: aviso com defeito (corpo grande, JSON inválido, sem <Code>processId</Code>): 400. Tipo diferente de <Code>bank.status_changed</Code>: 200, ignorado. <Code>processId</Code> que não é nosso: 200 e log. Aviso repetido (mesmo <Code>id</Code>): 200, ignorado. Sem limite de avisos por hora e sem formato exigido para o <Code>processId</Code> (o exemplo da doc é "proc-1").</>,
+                      <>Respostas: aviso com defeito (corpo grande, JSON inválido, sem <Code>processId</Code>): 400. Tipo diferente de <Code>bank.status_changed</Code>: 200, ignorado. <Code>processId</Code> que ainda não é nosso: 200, e o aviso fica guardado; se a simulação for salva, ele é aplicado; se continuar sem existir depois de 1 minuto, sai um alerta de Segurança (no máximo um por hora). Aviso repetido (mesmo <Code>id</Code>): 200, ignorado. Sem limite de avisos por hora e sem formato exigido para o <Code>processId</Code> (o exemplo da doc é "proc-1").</>,
                       <>Não grava o status do aviso: confirma na Process Bank API. Nosso token ausente ou recusado (401/403): 503 e alerta interno; processo não encontrado (404): 200, ignorado.</>,
                       <>Só grava quando o quadro dos bancos muda (status, etapa, valores, taxas, proposta; a hora sozinha não conta): uma linha em <Code>simulation_updates</Code> e o status da simulação. Dois avisos ao mesmo tempo do mesmo processo são feitos um de cada vez. Erros vão ao log com <Code>logError</Code>.</>,
                       <>Consulta a Process Bank API no ambiente gravado na própria simulação (<Code>raw_payload.partner_environment</Code>, gravado no envio). Sem o campo: produção. A etapa do status vem de <Code>STAGE_OF_STATUS</Code> (<Code>_shared/types.ts</Code>). O webhook lê e grava <Code>simulations</Code> e <Code>simulation_updates</Code> e usa o de-para dos bancos (<Code>financial_institution_partners</Code>): o <Code>db_edge_worker</Code> não pode ler <Code>orchestrator_configs</Code> nem <Code>status_types</Code>.</>,
-                      <>A FlowCredi manda o aviso a todos os webhooks cadastrados (dev e homologação). O ambiente onde a simulação não existe responde 200 e ignora.</>,
+                      <>A FlowCredi manda o aviso a todos os webhooks cadastrados (dev e homologação). O ambiente onde a simulação não existe responde 200, guarda o aviso como pendente e, depois de 1 minuto, manda o alerta "Webhook: aviso que não é de simulação nossa". Entre dev e homologação isso é esperado: é a proposta do outro ambiente.</>,
                       <>De-para do status de cada banco: tabela <Code>result_partner_types</Code> (<Code>partner_id</Code> 3, <Code>description</Code> = código da FlowCredi). Cadastrados os 12 status que a FlowCredi informou: NAO_ENVIADO, ENVIANDO, ENVIADO e AGUARDANDO_RETORNO → Enviado; EM_ANALISE e APROVADO_CONDICIONAL → Em análise; PENDENTE → Com pendência (o banco apontou uma pendência na proposta, por exemplo de documentação; a FlowCredi não informa os tipos); PRE_APROVADO → Pré-aprovado; APROVADO → Aprovada; REPROVADO → Recusada; CANCELADO → Cancelada; ERRO → Falha. Código novo não conta para o status: entra em Configuração → Resultados, aba "Pendentes", e gera um alerta por e-mail, uma vez por código. Ao associar o status na tela, as simulações que esperavam são corrigidas, sem mudar código. O id da linha que decidiu o status vai em <Code>result_partner_id</Code>.</>,
                       <>Status da simulação = o mais avançado entre os bancos com de-para (ex.: um banco aprovado e outro com erro → Aprovada). Regra nossa: a FlowCredi mandou a lista de status, mas não define qual banco prevalece. Empate (ex.: dois aprovados): o de maior prazo e, nele, a menor taxa de juros; na simulação, a condição principal gravada segue a mesma regra. Provisório: o critério pedido é o CET, que vem na simulação, mas não no retorno dos bancos. Nenhum banco com de-para → a simulação fica com o status que tinha. A etapa da FlowCredi (<Code>stage</Code>) não é usada: a nossa etapa sai do nosso status.</>,
                       <>Retorno por banco: o detalhe da simulação (backoffice) mostra o quadro <b>Retorno dos bancos</b> com o último aviso: banco, <b>Status</b> (o nosso, pelo de-para <Code>result_partner_types</Code> → <Code>status_types</Code>, mesmo padrão da Fandi; código pendente ou ignorado → "Sem de-para"), <b>Status/Etapa parceiro</b> (o que a FlowCredi mandou, ex. APROVADO/PRE_ANALISE), valor aprovado, prazo, taxa, nº da proposta no banco, atualizado em e a caixa <b>Retorno do Parceiro / Motivo</b> (igual à Fandi). A tradução é feita na tela. O webhook grava a resposta inteira de cada banco e o aviso inteiro, sem segredos (<Code>raw_payload.event</Code>). Vem de <Code>simulation_updates.simulation_details.banks</Code>, que <Code>get_backoffice_simulation_details</Code> devolve no histórico (o de-para da FlowCredi está no <Code>seed.sql</Code>). Sem logo neste quadro.</>,
@@ -3123,7 +3464,7 @@ $$);`} />,
                     bullets: [
                       <><Code>Leitura_Staff</Code>: leitura para usuário logado no backoffice cujo cargo (<Code>backoffice_users.role</Code>) está na lista, conferido por <Code>check_user_role(ARRAY[...])</Code>.</>,
                       <><Code>Acesso_Admin_Total</Code>: só admin (domínios permitidos, auditoria de usuários, histórico de login).</>,
-                      <><Code>Sem_Acesso_Direto</Code>: nega o navegador nas tabelas só do servidor (ex.: <Code>edge_rate_limits</Code> e as <Code>screening_*</Code>). Tabela nova: nada para <Code>anon</Code>/<Code>authenticated</Code>; leitura do backoffice por RPC.</>,
+                      <><Code>Sem_Acesso_Direto</Code>: nega o navegador nas tabelas só do servidor (ex.: <Code>edge_rate_limits</Code>, <Code>simulation_events</Code> e as <Code>screening_*</Code>). Tabela nova: nada para <Code>anon</Code>/<Code>authenticated</Code>; leitura do backoffice por RPC.</>,
                     ],
                   },
                   {
@@ -3142,6 +3483,7 @@ $$);`} />,
                     bullets: [
                       <><b>Visitas:</b> <Code>visits</Code>, <Code>visit_updates</Code>, <Code>visit_entities</Code> (dono da visita, um só: índice único <Code>visit_entities_visit_id_key</Code>) e <Code>visit_consents</Code>. Guardam UTMs, IP, navegador e cada passo. Visita sem login fica sem linha em <Code>visit_entities</Code> até o login.</>,
                       <><b>Simulações:</b> <Code>simulations</Code> e as tabelas ligadas a ela (atualizações, garantias, auditoria).</>,
+                      <><b>Eventos:</b> <Code>simulation_events</Code>, uma linha por etapa da simulação e por aviso de parceiro (aba Falhas). Guarda os números da visita e da simulação sem ligação obrigatória, porque o aviso pode chegar antes delas ou ser falso.</>,
                     ],
                   },
                 ]}
@@ -3376,7 +3718,7 @@ $$);`} />,
                     a: <>Na ordem:</>,
                     bullets: [
                       <><b>Cadastro:</b> em Segurança → Alertas, se a pessoa está ativa e no grupo certo, e se o e-mail está correto.</>,
-                      <><b>Intervalo:</b> o alerta de limite de chamadas sai no 1º, 10º, 50º e 200º bloqueio da hora, para cada função e IP. Os do webhook da FlowCredi e o da busca de ofertas sem login saem no máximo um por hora de cada tipo, contado para todas as instâncias. O "Quando dispara" de cada um diz isso.</>,
+                      <><b>Intervalo:</b> o alerta de limite de chamadas sai no 1º, 10º, 50º e 200º bloqueio da hora, para cada função e IP. Os do webhook da FlowCredi, o do aviso que não é de simulação nossa e o da busca de ofertas sem login saem no máximo um por hora de cada tipo, contado para todas as instâncias. O "Quando dispara" de cada um diz isso.</>,
                       <><b>Fila:</b> em <Code>notification_outbox</Code>, <Code>pending</Code> é aguardando e <Code>dead_letter</Code> é falha em todas as tentativas, com o motivo em <Code>error_message</Code>. O que foi enviado fica em <Code>notifications</Code>.</>,
                       <>Nas duas tabelas, <Code>raw_payload</Code> traz <Code>alert_key</Code> (qual alerta) e <Code>alert_group</Code> (qual grupo).</>,
                       <><b>Caixa de spam</b> da pessoa.</>,
@@ -3409,6 +3751,121 @@ $$);`} />,
                   items={alertHelpItems(group)}
                 />
               ))}
+            </HelpTab>
+            {/* =========================================================
+                ABA: FALHAS
+            ========================================================= */}
+            <HelpTab value="failures">
+              <HelpCard
+                title="Registro das simulações"
+                description="Cada etapa de uma simulação e cada aviso de parceiro viram uma linha na tabela simulation_events."
+                items={[
+                  {
+                    q: "Para que serve?",
+                    a: <>Para saber onde uma simulação parou e por quê, contar as falhas por motivo e não perder o aviso do parceiro que chega antes da hora:</>,
+                    bullets: [
+                      <>Vale para cartão, Fandi (carros e caminhões) e FlowCredi (imóveis, Home Equity e Car Equity).</>,
+                      <>O cliente não vê nada disso. O registro é feito em segundo plano: se ele falhar, a simulação continua.</>,
+                      <>Não há limpeza automática. Apagar uma simulação ou uma visita apaga os eventos dela (aba Triggers).</>,
+                    ],
+                  },
+                  {
+                    q: "O que não é falha?",
+                    a: <><b>Negado</b> e <b>sem ofertas</b> são respostas normais do banco: a etapa fica como <Code>success</Code>. O resultado do crédito está na tela Simulações, e não aqui.</>,
+                  },
+                  {
+                    q: "Quais são as etapas?",
+                    a: <>Coluna <Code>event</Code>, na ordem em que acontecem. A coluna <Code>origin</Code> diz quem fez a etapa:</>,
+                    bullets: [
+                      <><b>Simulação ou lead, na FlowCredi:</b> simular grava <Code>simulation_requested</Code>, <Code>simulation_result</Code> e <Code>simulation_saved</Code>. Enviar o lead grava <Code>proposal_requested</Code>, <Code>terms_accepted</Code>, <Code>proposal_sent</Code> e <Code>proposal_saved</Code>.</>,
+                      <><b>Na Fandi não há lead separado:</b> a proposta segue sozinha depois da simulação pré-aprovada.</>,
+                      <>Ver as parcelas de outra oferta não é uma simulação nova: só aparece se falhar.</>,
+                    ],
+                    extra: <HelpTable head={["Evento", "O que é", "Origem", "Quando aparece"]} rows={EVENT_NAME_ROWS} />,
+                  },
+                  {
+                    q: "O que quer dizer cada situação?",
+                    a: <>Coluna <Code>status</Code>: diz se a etapa funcionou.</>,
+                    extra: <HelpTable head={["Situação", "O que é", "Conta como falha?"]} rows={EVENT_STATUS_ROWS} />,
+                  },
+                  {
+                    q: "Quais são os motivos e o que fazer?",
+                    a: <>Coluna <Code>reason</Code>: a categoria da falha. O texto original do erro fica em <Code>error_message</Code>.</>,
+                    extra: <HelpTable head={["Motivo", "O que aconteceu", "O que fazer"]} rows={EVENT_REASON_ROWS} />,
+                  },
+                  {
+                    q: "O que fica gravado em cada linha?",
+                    a: <>O suficiente para investigar, sem expor o cliente:</>,
+                    bullets: [
+                      <><b>De quem é:</b> <Code>visit_id</Code>, <Code>visit_update_id</Code>, <Code>simulation_id</Code> e <Code>simulation_update_id</Code>. Um número que ainda não existe fica vazio.</>,
+                      <><b>De onde veio:</b> IP, país, estado, cidade e aparelho. Na etapa da simulação, é o cliente; no aviso, é quem chamou o webhook.</>,
+                      <><b>Conteúdo</b> (<Code>raw_payload</Code>): o que foi pedido e respondido, sem chaves nem tokens e com nome, documento, e-mail, telefone, endereço e placa trocados por <Code>***</Code>.</>,
+                      <><b>Exceção:</b> o aviso que chegou antes da simulação fica inteiro, para poder ser aplicado.</>,
+                      <><b>Horários:</b> <Code>created_at</Code> é quando a etapa aconteceu; <Code>processed_at</Code>, quando o aviso foi tratado.</>,
+                    ],
+                  },
+                  {
+                    q: "Quais são os índices da tabela?",
+                    a: <>Cinco, um para cada tipo de busca. Consulta nova por outra coluna: confira antes se precisa de um índice.</>,
+                    bullets: [
+                      <><Code>idx_simulation_events_simulation_id</Code>: uma simulação, na ordem.</>,
+                      <><Code>idx_simulation_events_visit_id</Code>: uma visita, quando o pedido foi recusado antes de existir simulação.</>,
+                      <><Code>idx_simulation_events_created_at_desc</Code>: eventos de um período.</>,
+                      <><Code>idx_simulation_events_failures</Code>: só <Code>failed</Code> e <Code>refused</Code>, por data.</>,
+                      <><Code>idx_simulation_events_pending</Code>: só os avisos guardados.</>,
+                    ],
+                  },
+                  {
+                    q: "Quem acessa a tabela?",
+                    a: <>Ninguém direto: nem o navegador, nem o backoffice, nem a chave secreta do Supabase, nem o <Code>db_edge_worker</Code>. As Edge Functions <Code>financial-gateway</Code> e <Code>financial-gateway-webhook</Code> usam três funções do banco, liberadas só para o <Code>db_edge_worker</Code>:</>,
+                    bullets: [
+                      <><Code>save_simulation_events</Code>: grava as etapas.</>,
+                      <><Code>claim_pending_simulation_events</Code>: reserva o aviso pendente para um só processo aplicar.</>,
+                      <><Code>finish_simulation_event</Code>: fecha o aviso pendente com o resultado.</>,
+                      <>As consultas desta aba são rodadas no SQL Editor do Supabase, por quem tem acesso ao projeto.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Como investigar"
+                description="Consultas prontas, só de leitura, para o SQL Editor do Supabase."
+                items={[
+                  {
+                    q: "O que aconteceu com uma simulação?",
+                    a: <>Copie o id na tela Simulações do backoffice e rode a consulta. Leia de cima para baixo: a última linha mostra até onde ela foi.</>,
+                    bullets: [
+                      <><b>Tem o pedido e não tem mais nada:</b> a função foi interrompida no meio. Ver os Logs da <Code>financial-gateway</Code> naquele horário.</>,
+                      <><b>Tem a resposta e a gravação falhou</b> (<Code>simulation_saved</Code> ou <Code>proposal_saved</Code> com <Code>failed</Code>): o parceiro respondeu, mas o resultado não ficou no nosso banco.</>,
+                      <><b>Pedido recusado antes de simular:</b> não existe simulação. Procure pela visita, trocando <Code>simulation_id</Code> por <Code>visit_id</Code>.</>,
+                    ],
+                    extra: <CodeBlock title="Uma simulação, passo a passo" code={EVENTS_OF_SIMULATION_SQL} />,
+                  },
+                  {
+                    q: "Quais falhas mais acontecem?",
+                    a: <>Quantidade por parceiro, etapa e motivo nos últimos 7 dias. <Code>failed</Code> é defeito; <Code>refused</Code> é regra nossa que barrou.</>,
+                    extra: <CodeBlock title="Falhas dos últimos 7 dias" code={EVENTS_FAILURES_SQL} />,
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="Para quem desenvolve"
+                description="Onde fica o código e como incluir uma etapa nova."
+                items={[
+                  {
+                    q: "Como incluir uma etapa, um motivo ou uma origem?",
+                    a: <>Tudo em <Code>supabase/functions/_shared/simulation-events.ts</Code>:</>,
+                    bullets: [
+                      <>Inclua o nome em inglês e em minúsculas no tipo certo: <Code>SimulationEventName</Code>, <Code>SimulationEventReason</Code> ou <Code>SimulationEventOrigin</Code>. O banco não precisa mudar; só a lista de <Code>status</Code> é fechada nele.</>,
+                      <>Registre com <Code>events.success</Code> ou <Code>events.failure</Code>. A categoria da falha sai do erro (<Code>eventReason</Code>).</>,
+                      <>Atualize as tabelas desta aba e o teste <Code>eventos-das-simulacoes</Code>.</>,
+                      <>Nunca grave segredo nem dado do cliente em <Code>error_message</Code>. Campo novo com dado pessoal entra em <Code>PERSONAL_KEYS</Code>.</>,
+                    ],
+                  },
+                ]}
+              />
             </HelpTab>
             {/* =========================================================
                 ABA: AMBIENTE NOVO
@@ -3577,7 +4034,7 @@ $$);`} />,
                       <>Webhook: Documentação → Webhooks → Cadastrar webhook. URL <Code>{"https://<ref>.supabase.co/functions/v1/financial-gateway-webhook/flowcredi"}</Code>, ambiente do token e um segredo novo (mínimo de 16 caracteres). Gravar o mesmo segredo em <Code>FLOWCREDI_WEBHOOK_SECRET</Code>. O portal não mostra o segredo depois.</>,
                       <>Um webhook por projeto, cada um com o seu segredo: dev (<Code>ldzutiojmcawhwdhojlo</Code>) e homologação (<Code>qadgbfhjtgufioxtyamq</Code>) com ambiente <b>Staging</b>; produção, quando existir, com o ref do projeto de produção e ambiente <b>Produção</b>.</>,
                       <>Produção: token novo com ambiente Produção (o de Staging não serve) em <Code>FLOWCREDI_API_KEY</Code> do projeto de produção; webhook novo com a URL do projeto de produção, ambiente Produção e segredo próprio em <Code>FLOWCREDI_WEBHOOK_SECRET</Code> de produção. As rotas da FlowCredi em produção com <Code>integration_details.partner_environment = production</Code>.</>,
-                      <>Todo aviso de Staging vai para todos os webhooks de Staging (dev e homologação). Cada projeto só grava processos que ele mesmo criou (<Code>simulations.external_operation_id</Code>) e ignora os outros.</>,
+                      <>Todo aviso de Staging vai para todos os webhooks de Staging (dev e homologação). Cada projeto só grava processos que ele mesmo criou (<Code>simulations.external_operation_id</Code>). O aviso do outro projeto fica guardado como pendente, não altera nada e manda o alerta "Webhook: aviso que não é de simulação nossa", no máximo um por hora.</>,
                       <>A lista de webhooks fica na FlowCredi (aparece em qualquer navegador), ao contrário da de tokens. Pausar ou trocar URL e segredo: na própria lista.</>,
                       <>Conferir o nosso lado sem segredo: um POST sem assinatura na URL do webhook deve responder 401 "Assinatura inválida" (503 = falta o secret).</>,
                       <>Conferir o token: uma simulação de uma rota da FlowCredi, começando por um lote da vitrine, deve voltar com ofertas (gravada como "Com ofertas").</>,

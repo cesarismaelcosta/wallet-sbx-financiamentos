@@ -31,6 +31,8 @@
  *    corpo bruto — evita persistir PII/valores injetados pelo cliente.
  *
  * Histórico:
+ * - 31/12/2026: cada etapa da simulação vira um evento em simulation_events (`_shared/simulation-events.ts`), inclusive o
+ *   pedido recusado antes de simular. A resposta ao cliente não muda (v215).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: erro técnico responde como indisponibilidade (`_shared/customer-error.ts`); o original vai só para o log.
  * - 27/12/2026: step `CHOOSE_CONDITION`: grava a condição que o cliente marcou no passo de ofertas (`chosen-condition.ts`).
@@ -58,6 +60,8 @@ import { sql } from "../_shared/db.ts";
 import type { SimulationPayload } from "../_shared/types.ts";
 
 import { getSafeRedirectUrl } from "../_shared/security.ts";
+import { captureInfrastructureSync } from "../_shared/infrastructure.ts";
+import { createEventTrail, type SimulationEventName } from "../_shared/simulation-events.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestContext) => {
@@ -67,6 +71,13 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
 
   // Escopo amplo para acesso nos Catchs e tratamento de sessão
   let payload: SimulationPayload | null = null;
+
+  // Eventos desta simulação (simulation_events), gravados em segundo plano no fim. `stage`: etapa a que pertence um erro
+  // que ninguém registrou até o tratamento final.
+  const events = createEventTrail(sql);
+  let stage: SimulationEventName = "simulation_requested";
+  // Parceiro e produto pedidos: valem no evento enquanto o servidor não resolveu os de verdade
+  let asked: { partner_id?: unknown; product_id?: unknown } = {};
 
   try {
     // =========================================================================
@@ -116,6 +127,14 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
       }
       const thin = pickThin(rawClientPayload);
 
+      // Origem sem a consulta externa da cidade: o motor troca pela completa quando ela chega
+      const { geoPending: _geoPending, ...fastInfra } = captureInfrastructureSync(req);
+      events.infra = fastInfra;
+      events.ids = { visit_id: thin.visit_id, visit_update_id: thin.visit_update_id, simulation_id: thin.simulation_id };
+      asked = { partner_id: thin.partner_id, product_id: thin.product_id };
+      if (thin.step === "CHOOSE_CONDITION") stage = "condition_chosen";
+      else if (thin.step === "SUBMIT_LEAD") stage = "proposal_requested";
+
       if (!thin.visit_id || !thin.visit_update_id) {
         debugLog("🚨 [Gateway POST] Requisição recusada: visit_id e visit_update_id são estritamente obrigatórios.");
         throw new Error("PROFILE_UNAVAILABLE");
@@ -135,6 +154,8 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
         environment: auth?.environment as "staging" | "production",
         mode: "full",
       });
+      events.hidden = [ctx.trustedEntity?.name, ctx.trustedEntity?.email, ctx.trustedEntity?.document, ctx.trustedEntity?.phone]
+        .flatMap((text) => (text ? [String(text)] : []));
 
       // ⚙️ [CONFIG REHYDRATION]:
       // As regras de negócio NÃO vêm mais do cliente. Reconstruímos a config
@@ -227,7 +248,10 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
       if (thin.step === "CHOOSE_CONDITION") {
         const chosen = readChosenCondition(thin);
         if (!chosen) throw new Error("INVALID_PAYLOAD: Condição ausente ou inválida.");
-        return { status: 200, data: { success: await saveChosenCondition(sql, String(thin.simulation_id), chosen) } };
+        const saved = await saveChosenCondition(sql, String(thin.simulation_id), chosen);
+        if (saved) events.success("wallet", "condition_chosen", { ...chosen });
+        else events.failure("wallet", "condition_chosen", "A condição marcada não está na última simulação gravada.", { ...chosen }, "validation_error");
+        return { status: 200, data: { success: saved } };
       }
 
       // ---------------------------------------------------------------------
@@ -239,7 +263,7 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
       const step = thin.step === "SUBMIT_LEAD" ? "SUBMIT_LEAD" : "EXECUTE_SIMULATION";
 
       debugLog(`🚀 [Gateway POST] Repassando Payload Hidratado para o Motor de Simulação (Step: ${step} | Partner: ${trustedPartnerId})...`);
-      const result = await processSimulation(req, payload, step);
+      const result = await processSimulation(req, payload, step, events);
 
       return {
         status: 200,
@@ -249,6 +273,11 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
     } catch (caught: unknown) {
       const err = caught as Error;
       debugLog("[GATEWAY ERROR]:", err.message);
+
+      // Erro que o motor não registrou (pedido recusado antes de simular)
+      if (!events.hasFailure) {
+        events.failure("wallet", stage, err, { partner_id: payload?.partner_id ?? asked.partner_id ?? null, product_id: payload?.product_id ?? asked.product_id ?? null });
+      }
 
       let errorCode = "BUSINESS_ERROR";
       let userMessage = err.message;
@@ -293,6 +322,9 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
           fallback_url: finalFallback
         }
       };
+    }
+    finally {
+      events.flush();
     }
   } catch (caught: unknown) {
     const fatalError = caught as Error;

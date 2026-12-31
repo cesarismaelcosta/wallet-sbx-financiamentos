@@ -17,6 +17,9 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: quatro funções novas dos eventos das simulações, `save_simulation_events`, `claim_pending_simulation_events`,
+ *   `finish_simulation_event` e `delete_simulation_events` (gatilho); `claim_rate_limit_alert` também no alerta do aviso que
+ *   não é nosso (v215; 139 no total).
  * - 30/12/2026: cadastro e edição de banco aceitam logo no domínio próprio da API (v214).
  * - 30/12/2026: a Edge Function `sbx-profession-query` passa a se chamar `profession-query` (v214).
  * - 30/12/2026: get_backoffice_simulations devolve os bancos com condição (v213).
@@ -1187,6 +1190,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/features/screening/SearchPanel.tsx", "supabase/functions/_shared/screening-run.ts"],
   },
   {
+    name: "claim_pending_simulation_events",
+    group: "Jornada",
+    objective: "reserva os avisos de parceiro que chegaram antes de a simulação ser salva (simulation_events, status pending), pela simulação ou pelo número do processo no parceiro, para aplicar. Dois processos nunca recebem o mesmo aviso. Só db_edge_worker (financial-gateway e financial-gateway-webhook).",
+    args: "p_simulation_id uuid, p_external_operation_id text",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/simulation-events.ts"],
+  },
+  {
     name: "claim_rate_limit_alert",
     group: "Jornada",
     objective: "reserva o envio de um alerta repetível (no máximo um por hora por chave), em edge_rate_limits. Devolve true se pode enviar.",
@@ -1194,7 +1207,17 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "boolean",
     executors: ["db_edge_worker", "service_role"],
     securityDefiner: true,
-    usedBy: ["supabase/functions/_shared/alert-catalog.ts", "supabase/functions/_shared/rate-limit.ts", "supabase/functions/financial-gateway-webhook/flowcredi-service.ts", "supabase/functions/public-gateway/index.ts"],
+    usedBy: ["supabase/functions/_shared/alert-catalog.ts", "supabase/functions/_shared/rate-limit.ts", "supabase/functions/financial-gateway-webhook/flowcredi-service.ts", "supabase/functions/financial-gateway-webhook/foreign-webhook.ts", "supabase/functions/public-gateway/index.ts"],
+  },
+  {
+    name: "finish_simulation_event",
+    group: "Jornada",
+    objective: "fecha um aviso pendente de simulation_events com o resultado (aplicado, falhou ou ignorado) e completa a visita e a simulação. Sem motivo novo, mantém o que o aviso tinha. Devolve false se ele já estava fechado. Só db_edge_worker (financial-gateway e financial-gateway-webhook).",
+    args: "p_id uuid, p_status text, p_reason text, p_error_message text, p_simulation_id uuid, p_simulation_update_id uuid",
+    returns: "boolean",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/simulation-events.ts"],
   },
   {
     name: "get_customer_simulations",
@@ -1245,6 +1268,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["db_edge_worker"],
     securityDefiner: true,
     usedBy: ["supabase/functions/_shared/offer-status.ts"],
+  },
+  {
+    name: "save_simulation_events",
+    group: "Jornada",
+    objective: "grava os eventos das simulações em simulation_events (até 50 por chamada), completando a visita pela simulação. Número que não é um id nosso é gravado vazio. Só db_edge_worker (financial-gateway e financial-gateway-webhook).",
+    args: "p_events jsonb",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/simulation-events.ts"],
   },
   {
     name: "can_write_bank_logo",
@@ -1385,6 +1418,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["service_role"],
     securityDefiner: true,
     usedBy: [],
+  },
+  {
+    name: "delete_simulation_events",
+    group: "Sistema",
+    objective: "gatilho — ao apagar uma simulação ou uma visita, apaga os eventos dela em simulation_events. Sem execute para ninguém: só os gatilhos trg_delete_events_simulations e trg_delete_events_visits.",
+    args: "",
+    returns: "trigger",
+    executors: [],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/simulation-events.ts"],
   },
   {
     name: "handle_updated_at",

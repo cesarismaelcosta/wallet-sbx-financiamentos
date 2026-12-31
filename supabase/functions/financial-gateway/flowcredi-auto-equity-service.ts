@@ -37,6 +37,7 @@
  * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
  *
  * Histórico:
+ * - 31/12/2026: comentários nas funções e constantes que não tinham (v215). Nada muda no funcionamento.
  * - 29/12/2026: a visita e a simulação vão junto, para o alerta de banco novo (v190). A simulação não muda.
  * - 28/12/2026: comentários: a renda é pedida antes do crédito e chega já na simulação (v172). Nada muda no funcionamento.
  * - 28/12/2026: comentário do limite de 80% usado na rota (v170). Nada muda no funcionamento.
@@ -56,17 +57,24 @@ import {
   simulateConditions, detailCondition, sendLead, leadConsult, maskLead,
 } from "./flowcredi-service.ts";
 
+/** Nome do produto nas mensagens ao cliente. */
 const PRODUCT_LABEL = "O crédito com garantia de veículo";
 
+/** Estados aceitos no licenciamento do veículo. */
 const UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
 const TERMS = ["12", "24", "30", "36", "42", "48", "54", "60", "66", "70"]; // parcelas aceitas pela API (CGA); corte em rules.max_term_months
+/** Motivos do crédito aceitos pela API, enviados como escolhidos. */
 const PURPOSES = ["Pagamento de dívidas", "Refinanciamento de dívidas", "Reforma de casa", "Aquisição de Bens", "Outros"];
 // Tipo de renda: lista TipoRenda da Process API (process-api.yaml), enviada como escolhida
 const PROFESSIONAL_STATUS = ["Aposentado", "Assalariado", "Autônomo", "Empresário", "Outros"];
+/** Placa no formato antigo (ABC-1234) ou Mercosul (ABC1D23). */
 const PLATE_RE = /^[A-Z]{3}-?\d[A-Z0-9]\d{2}$/;
 
+/** Valor em reais, arredondado no centavo. */
 const money = (v: unknown) => Math.round(num(v) * 100) / 100;
+/** Texto sem espaços sobrando, até `max` caracteres. */
 const text = (v: unknown, max: number) => String(v ?? "").trim().replace(/\s+/g, " ").slice(0, max);
+/** Ano com quatro números, de 1950 até o ano que vem; fora disso, vazio. */
 const year = (v: unknown) => {
   const y = String(v ?? "").trim();
   const n = Number(y);

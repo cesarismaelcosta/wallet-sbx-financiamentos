@@ -30,6 +30,8 @@
  * - Checkout de teste:   https://checkout.fandi.com.br/test-drive
  * 
  * Histórico:
+ * - 31/12/2026: cada chamada à Fandi vira um evento em simulation_events (sessão, simulação e envio da proposta). O erro do envio,
+ *   que antes se perdia quando a chamada não se completava, fica gravado (v215). O que a Fandi recebe não muda.
  * - 30/12/2026: links da documentação da Fandi de volta ao cabeçalho (v203). Nada muda no funcionamento.
  * - 29/12/2026: a falha guarda o status HTTP da Fandi (`http_status`), que vai no alerta da resposta (v190).
  * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
@@ -53,6 +55,7 @@ import { generateUserEmailNotificationHtml } from "./fandi-notifications.ts";
 import { normalizeInstitution, resolveInstitutions } from "../_shared/financial-institutions.ts";
 import { debugLog } from "../_shared/logger.ts";
 import { validateOfferMarginBounds } from "../_shared/simulation-bounds.ts";
+import { createEventTrail, type EventTrail, eventReason } from "../_shared/simulation-events.ts";
 
 /**
  * ============================================================================
@@ -78,6 +81,9 @@ function generateCpfFromSellerId(sellerId: string | number): string {
   return base + dv1 + dv2;
 }
 
+/** Categoria da falha numa chamada à Fandi: sem resposta no tempo é `timeout`; o resto é erro do parceiro. */
+const fandiReason = (error: unknown) => (eventReason(error) === "timeout" ? "timeout" : "partner_error");
+
 
 /**
  * ============================================================================
@@ -87,6 +93,7 @@ function generateCpfFromSellerId(sellerId: string | number): string {
 export async function processSimulationFandi(
   payload: SimulationPayload,
   trustedRules: JourneyRules,
+  events: EventTrail = createEventTrail(),
 ): Promise<SimulationResponse> {
 
   // --------------------------------------------------------------------------
@@ -199,6 +206,7 @@ export async function processSimulationFandi(
     debugLog("[Fandi GUID] Resposta bruta recebida.", guidResult);
   } catch (error: unknown) {
     debugLog("Erro de comunicação com Fandi (GUID).", bodyGuid);
+    events.failure("fandi", "partner_session", error, { call: "guid", http_status: guidStatus }, fandiReason(error));
     return buildErrorResponse(8, "Erro de comunicação com Fandi (GUID).", simulation, { etapa: "guid", http_status: guidStatus, enviado: bodyGuid, erro: error });
   }
 
@@ -208,6 +216,7 @@ export async function processSimulationFandi(
     // ✨ [OBSERVABILIDADE]: captura o payload completo que enviamos e a resposta
     // completa que o Fandi devolveu, pra próxima falha vir com o motivo real.
     debugLog("[Fandi GUID] Rejeitado pelo Fandi (retorno falsy).", { bodyGuid, guidResult });
+    events.failure("fandi", "partner_session", apiMessage, { call: "guid", http_status: guidStatus, response: guidResult }, "partner_error");
     return buildErrorResponse(8, apiMessage, simulation, { etapa: "guid", http_status: guidStatus, enviado: bodyGuid, resposta: guidResult });
   }
 
@@ -229,16 +238,19 @@ export async function processSimulationFandi(
     if (!contextResponse.ok) throw new Error(`FANDI_HTTP_${contextResponse.status}: ${responseText}`);
     contextData = JSON.parse(responseText);
   } catch (error: unknown) {
+    events.failure("fandi", "partner_session", error, { call: "context", http_status: contextStatus }, fandiReason(error));
     return buildErrorResponse(8, "Erro de conexão ao recuperar contexto Fandi.", simulation, { etapa: "contexto", http_status: contextStatus, erro: error });
   }
   
   if (!contextData || !contextData.retorno) {
+    events.failure("fandi", "partner_session", contextData?.message || "Falha na estrutura de contexto da Fandi.", { call: "context", http_status: contextStatus, response: contextData }, "partner_error");
     return buildErrorResponse(8, "Falha na estrutura de contexto da Fandi.", simulation, { etapa: "contexto", http_status: contextStatus, resposta: contextData });
   }
 
   const dr = contextData.retorno;
   const urlFandi = dr.urlFandi; 
   const tokenAcesso = dr.tokenAcesso; 
+  events.success("fandi", "partner_session", { http_status: contextStatus });
 
   // ==========================================================================
   // ⚡ PASSO 4: SIMULAÇÃO (CÁLCULO REAL NO MOTOR FANDI)
@@ -291,10 +303,12 @@ export async function processSimulationFandi(
       simStatus = simResponse.status;
       simResult = await simResponse.json();
   } catch (error: unknown) {
+      events.failure("fandi", "simulation_result", error, { http_status: simStatus }, fandiReason(error));
       return buildErrorResponse(8, "Erro de rede na simulação", simulation, { etapa: "simulacao", http_status: simStatus, enviado: bodySimulacao, erro: error });
   }
 
   if (!simResult) {
+    events.failure("fandi", "simulation_result", "Resposta da Fandi vazia.", { http_status: simStatus }, "partner_error");
     return buildErrorResponse(8, "Resposta da Fandi vazia.", simulation, { etapa: "simulacao", http_status: simStatus, enviado: bodySimulacao, resposta: simResult });
   }
 
@@ -303,6 +317,9 @@ export async function processSimulationFandi(
   const hasRetorno = retSimulacao !== null && retSimulacao !== undefined;
   const isAprovada = retSimulacao?.preAprovado === true;
   const isNegadaNegocio = !hasRetorno && !!simResult.message;
+  // A etapa deu certo se a Fandi respondeu, aprovando ou negando: negado é resposta normal, não é falha
+  if (isAprovada || isNegadaNegocio) events.success("fandi", "simulation_result", { http_status: simStatus, response: simResult });
+  else events.failure("fandi", "simulation_result", simResult.message || "Resposta da Fandi sem aprovação nem motivo.", { http_status: simStatus, response: simResult }, "partner_error");
 
   // 4.2 Banco: o código da Fandi é dela (não é COMPE). O de-para diz qual é o nosso banco; sem associação, a
   // simulação é gravada com o banco vazio. O código original segue para a inclusão (instituicaoFinanceiraId).
@@ -418,7 +435,9 @@ export async function processSimulationFandi(
 
       if (incResponse.ok) {
           externalOperationId = incResult.retorno;
+          events.success("fandi", "proposal_sent", { http_status: incResponse.status, response: incResult });
       } else {
+          events.failure("fandi", "proposal_sent", incResult?.message || `HTTP ${incResponse.status}`, { http_status: incResponse.status, response: incResult }, "partner_error");
           // Fallback Técnico: Se Inclusão falhou, a simulação não é considerada concretizada.
           if (dadosSimulacao.status_id === STATUS.PRE_APROVADO) {
               dadosSimulacao.status_id = STATUS.FALHA;
@@ -426,6 +445,7 @@ export async function processSimulationFandi(
           }
       }
   } catch (error: unknown) {
+      events.failure("fandi", "proposal_sent", error, undefined, fandiReason(error));
       if (dadosSimulacao.status_id === STATUS.PRE_APROVADO) {
           dadosSimulacao.status_id = STATUS.FALHA;
           dadosSimulacao.mensagem = "Falha na inclusão na Fandi.";

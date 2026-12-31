@@ -21,6 +21,10 @@
  *  - `type` diferente de `bank.status_changed` (o único que assinamos) → 200, ignorado;
  *  - só processa `processId` que já existe em simulations.external_operation_id (FlowCredi);
  *    processo que não é nosso → 200 e log;
+ *  - o processo pode ainda não estar salvo (race condition): o aviso fica em simulation_events (`pending`) e quem chegar
+ *    depois aplica, este webhook, que confere de novo, ou o financial-gateway, depois de salvar (`applyFlowcrediPending`).
+ *    Passou 1 minuto e o processo não é nosso → alerta de Segurança (foreign-webhook.ts);
+ *  - todo aviso vira um evento em simulation_events, com o resultado, inclusive o recusado;
  *  - consulta a FlowCredi no ambiente gravado na própria simulação
  *    (`raw_payload.partner_environment`, "staging" | "production"; sem o campo → produção);
  *  - etapa do status por STAGE_OF_STATUS (_shared/types.ts, espelho de status_types.stage_id);
@@ -47,7 +51,12 @@
  * ausente ou recusada pela API de Bancos, 401/403, as duas com alerta) e 500 em outra falha
  * nossa (a FlowCredi tenta de novo). Erros no log com logError (sem dados pessoais).
  *
+ * [BANCO] `claim_rate_limit_alert`: SQL completo no cabeçalho de `_shared/rate-limit.ts`. Funções de simulation_events: SQL
+ * completo no cabeçalho de `_shared/simulation-events.ts`.
+ *
  * Histórico:
+ * - 31/12/2026: aviso que chega antes de o processo ser salvo é guardado e aplicado depois (antes era perdido); todo aviso é
+ *   registrado em simulation_events; processo que não é nosso avisa a equipe depois de 1 minuto (v215).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: os alertas dizem a visita, o cliente (mascarado) e a oferta da simulação; o de assinatura inválida, o IP e o
  *   motivo (v190).
@@ -76,14 +85,26 @@ import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { STATUS, STAGE, STAGE_OF_STATUS } from "../_shared/types.ts";
 import { generateSignature } from "../_shared/crypto.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
+import { captureInfrastructureSync } from "../_shared/infrastructure.ts";
+import type { OriginDetails } from "../_shared/types.ts";
+import {
+  applyPendingWebhooks, eventErrorText, eventReason, type PendingWebhook, runInBackground, saveSimulationEvents, type WebhookOutcome,
+} from "../_shared/simulation-events.ts";
+import { watchPendingWebhook } from "./foreign-webhook.ts";
 
+/** FlowCredi na tabela `partners`. */
 const FLOWCREDI_PARTNER_ID = 3;
+/** Tamanho máximo do aviso; maior que isso é recusado sem ser lido. */
 const MAX_BODY_BYTES = 64 * 1024;
+/** Marca dos registros deste webhook em `simulation_updates.raw_payload.source`. */
 const SOURCE = "flowcredi_webhook";
+/** Único tipo de aviso que assinamos na FlowCredi. */
 const EVENT_TYPE = "bank.status_changed";
 
+/** Endereço da FlowCredi por ambiente. */
 const HOSTS = { staging: "https://api.staging.flowcredi.com.br", production: "https://api.flowcredi.com.br" } as const;
 
+/** Banco de um processo, como a Process Bank API devolve. */
 type BankInProcess = {
   bankCode?: string;
   bankName?: string;
@@ -99,8 +120,10 @@ type BankInProcess = {
   updatedAt?: string;
 };
 
+/** Resposta 200 à FlowCredi: aviso processado ou ignorado. */
 const ok = (body: Record<string, unknown> = {}) =>
   new Response(JSON.stringify({ ok: true, ...body }), { status: 200, headers: { "Content-Type": "application/json" } });
+/** Resposta de erro à FlowCredi. 4xx encerra a entrega; 5xx faz ela tentar de novo. */
 const fail = (status: number, error: string) =>
   new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } });
 
@@ -119,6 +142,7 @@ const alertClient = (() => {
  * enxurrada de e-mails. A memória da instância é só o primeiro filtro. Falha no alerta não muda a resposta.
  */
 const lastAlertAttempt = new Map<string, number>();
+/** Manda o alerta, com o limite descrito acima. `kind`: tipo do alerta, a chave do limite. */
 async function alert(key: AlertKey, kind: string, subject: string, message: string, extra: { simulationId?: string | null; rawPayload?: unknown; details?: () => Promise<AlertDetails> } = {}) {
   if (!alertClient) return;
   const now = Date.now();
@@ -140,7 +164,9 @@ async function alert(key: AlertKey, kind: string, subject: string, message: stri
  * Resultados. Os 12 status que a FlowCredi informou em 21/12/2026 estão cadastrados. [2026-12-21] Antes era uma conversão por pedaço de
  * palavra no código, e o que não reconhecia virava "Em análise".
  */
+/** Linha confirmada do de-para, com a configuração do alerta da resposta. */
 type StatusMapRow = { id: string; status_id: number; alert_enabled: boolean; alert_group: string | null; alert_action: string | null };
+/** Lê o de-para da FlowCredi: código do parceiro → status nosso. */
 async function loadStatusMap(): Promise<Map<string, StatusMapRow>> {
   const rows = await sql`
     select id, status_id, description, alert_enabled, alert_group, alert_action from result_partner_types
@@ -204,6 +230,7 @@ const REFUSED: number[] = [STATUS.RECUSADA, STATUS.NEGADO, STATUS.CANCELADA, STA
 const bankKey = (b: { bankCode?: string | null; bankName?: string | null }) =>
   String(b.bankCode ?? "").trim() || String(b.bankName ?? "").trim();
 
+/** O que basta de um banco para comparar o status dele entre dois avisos. */
 type BankStatus = { bankCode?: string | null; bankName?: string | null; status?: string | null };
 /** Bancos com status diferente do último aviso gravado da simulação (banco que não estava nele também conta). */
 export function changedBanks<T extends BankStatus>(last: BankStatus[] | null, current: T[]): T[] {
@@ -221,6 +248,7 @@ function safeCompare(a: string, b: string): boolean {
   return result === 0;
 }
 
+/** A mesma assinatura em base64, para aceitar os dois formatos. */
 const hexToBase64 = (hex: string) =>
   btoa(String.fromCharCode(...(hex.match(/../g) ?? []).map((h) => parseInt(h, 16))));
 
@@ -238,16 +266,76 @@ async function signatureCheck(req: Request, raw: string, secret: string): Promis
   return valid ? "ok" : "invalid";
 }
 
+/** Simulação do processo avisado, com o ambiente da FlowCredi usado no envio. */
+type FlowSimulation = { id: string; status_id: number | null; result_partner_id: string | null; env: string | null };
+
+/** Busca a simulação pelo número do processo; null quando ele não é nosso (ou ainda não foi salvo). */
+async function findByProcess(processId: string): Promise<FlowSimulation | null> {
+  // `env`: ambiente da FlowCredi usado no envio (gravado por financial-gateway/persist-data.ts)
+  const [sim] = await sql`
+    select id, status_id, result_partner_id, raw_payload->>'partner_environment' as env from simulations
+    where external_operation_id = ${processId} and partner_id = ${FLOWCREDI_PARTNER_ID}
+    order by updated_at desc limit 1`;
+  return (sim as FlowSimulation | undefined) ?? null;
+}
+
+/** Aplica um aviso guardado. Chamada por este webhook e pelo financial-gateway, com a simulação já salva. */
+export async function applyFlowcrediPending(_simulationId: string, pending: PendingWebhook): Promise<WebhookOutcome> {
+  const processId = pending.raw_payload?.external_operation_id ?? "";
+  const sim = processId ? await findByProcess(processId) : null;
+  if (!sim) return { status: "failed", reason: "simulation_not_found", error_message: "O processo do aviso não está na simulação salva." };
+  return (await processNotice(sim, pending.raw_payload?.event ?? {}, processId, pending.origin_details ?? ({} as OriginDetails))).outcome;
+}
+
+/** Resposta à FlowCredi e como o aviso terminou. `outcome` null: já registrado (aviso guardado como pendente). */
+type HandledNotice = { response: Response; outcome: WebhookOutcome | null; simulationId?: string };
+
+/**
+ * Entrada do aviso da FlowCredi: trata (`handleNotice`) e registra em simulation_events como terminou. O registro nunca muda a
+ * resposta, e o erro nosso segue como 500, para a FlowCredi tentar de novo.
+ */
 export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   if (req.method !== "POST") return fail(405, "Método não permitido");
+  const { geoPending: _geoPending, ...infra } = captureInfrastructureSync(req);
+  const raw = await req.text();
+  const register = (outcome: WebhookOutcome, simulationId?: string) => runInBackground("flowcredi-webhook: evento", () =>
+    saveSimulationEvents(sql, [{
+      origin: "flowcredi", event: "webhook_received", simulation_id: simulationId, infra, ...outcome,
+      raw_payload: { event: parseEvent(raw) ?? raw.slice(0, 2000) },
+    }]));
+  try {
+    const { response, outcome, simulationId } = await handleNotice(req, raw);
+    if (outcome) register(outcome, simulationId);
+    return response;
+  } catch (err: unknown) {
+    register({ status: "failed", reason: eventReason(err), error_message: eventErrorText(err) });
+    throw err;
+  }
+}
+
+/** Aviso como objeto; null se não for um JSON de objeto. */
+function parseEvent(raw: string): Record<string, unknown> | null {
+  try {
+    const event = JSON.parse(raw);
+    return event && typeof event === "object" && !Array.isArray(event) ? event : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Confere o aviso (assinatura, corpo e processo) e passa adiante o que é nosso. */
+async function handleNotice(req: Request, raw: string): Promise<HandledNotice> {
+  /** Resposta de erro com o motivo do evento. */
+  const refuse = (status: number, error: string, reason: WebhookOutcome["reason"]): HandledNotice => ({
+    response: fail(status, error), outcome: { status: status >= 500 ? "failed" : "refused", reason, error_message: error },
+  });
 
   // 1) Assinatura sobre o corpo cru (antes de interpretar o JSON)
-  const raw = await req.text();
-  if (raw.length > MAX_BODY_BYTES) return fail(400, "Aviso grande demais");
+  if (raw.length > MAX_BODY_BYTES) return refuse(400, "Aviso grande demais", "invalid_payload");
   const secret = Deno.env.get("FLOWCREDI_WEBHOOK_SECRET") ?? "";
   if (!secret) {
     logError("flowcredi-webhook", "FLOWCREDI_WEBHOOK_SECRET ausente; aviso recusado.");
-    return fail(503, "Indisponível");
+    return { response: fail(503, "Indisponível"), outcome: { status: "failed", reason: "internal_error", error_message: "FLOWCREDI_WEBHOOK_SECRET ausente." } };
   }
   const check = await signatureCheck(req, raw, secret);
   if (check !== "ok") {
@@ -257,7 +345,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
       // Sem visita: o aviso pode ser falso, e nada do corpo dele é confiável
       // Buscado só quando o e-mail vai sair: um ataque de avisos falsos não gasta consulta de cidade
       { details: async () => ({ origin: await originFromRequest(req), rows: [["Motivo", check === "missing" ? "Assinatura ausente" : "Assinatura não confere"]] }) });
-    return fail(401, "Assinatura inválida");
+    return refuse(401, "Assinatura inválida", check === "missing" ? "missing_signature" : "invalid_signature");
   }
   debugLog("✅ [FlowCredi Webhook] Assinatura válida.");
 
@@ -266,28 +354,47 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   try {
     event = JSON.parse(raw);
   } catch (_) {
-    return fail(400, "JSON inválido");
+    return refuse(400, "JSON inválido", "invalid_payload");
   }
-  if (!event || typeof event !== "object" || Array.isArray(event)) return fail(400, "Aviso inválido");
+  if (!event || typeof event !== "object" || Array.isArray(event)) return refuse(400, "Aviso inválido", "invalid_payload");
   if (String(event.type ?? "") !== EVENT_TYPE) {
     debugLog(`🔕 [FlowCredi Webhook] Tipo de aviso ignorado: ${String(event.type ?? "").slice(0, 60)}`);
-    return ok({ ignored: "type" });
+    return { response: ok({ ignored: "type" }), outcome: { status: "ignored", reason: "unsupported_event" } };
   }
   const data = (event?.data ?? {}) as Record<string, unknown>;
   // A doc não define formato (o exemplo é "proc-1"): só não pode faltar
   const processId = typeof data.processId === "string" || typeof data.processId === "number" ? String(data.processId).trim() : "";
-  if (!processId || processId.length > 200) return fail(400, "Aviso sem processId");
+  if (!processId || processId.length > 200) return refuse(400, "Aviso sem processId", "invalid_payload");
 
   // 3) Só processos nossos (criados pela Wallet com a FlowCredi)
-  // `env`: ambiente da FlowCredi usado no envio (gravado por financial-gateway/persist-data.ts)
-  const [sim] = await sql`
-    select id, status_id, result_partner_id, raw_payload->>'partner_environment' as env from simulations
-    where external_operation_id = ${processId} and partner_id = ${FLOWCREDI_PARTNER_ID}
-    order by updated_at desc limit 1`;
+  const sim = await findByProcess(processId);
+  const infra = await captureInfrastructure(req);
   if (!sim) {
     debugLog("🔕 [FlowCredi Webhook] Processo que não é nosso; recebido e ignorado.", { processId });
-    return ok({ ignored: "unknown" });
+    // Pode ser só um aviso adiantado: guarda e confere de novo. Sem ter onde guardar, responde erro para ela tentar de novo
+    const saved = await saveSimulationEvents(sql, [{
+      origin: "flowcredi", event: "webhook_received", status: "pending", reason: "simulation_not_found", infra,
+      raw_payload: { external_operation_id: processId, event },
+    }]);
+    if (!saved) throw new Error("Aviso adiantado não foi guardado.");
+    watchPendingWebhook({
+      notice: { partner: "flowcredi", kind: "simulation", operationId: processId, infra },
+      exists: async () => !!(await findByProcess(processId)),
+      apply: async () => {
+        const found = await findByProcess(processId);
+        return found ? await applyPendingWebhooks(sql, found.id, processId, (pending) => applyFlowcrediPending(found.id, pending)) : 0;
+      },
+    });
+    return { response: ok({ ignored: "unknown" }), outcome: null };
   }
+  const { response, outcome } = await processNotice(sim, event, processId, infra);
+  return { response, outcome, simulationId: sim.id };
+}
+
+/** Processa o aviso de um processo nosso: consulta os bancos na FlowCredi e grava o que mudou. */
+async function processNotice(
+  sim: FlowSimulation, event: Record<string, unknown>, processId: string, infra: OriginDetails,
+): Promise<{ response: Response; outcome: WebhookOutcome }> {
 
   // 4) Retentativa do mesmo evento → ignora
   const eventId = String(event.id ?? "").slice(0, 100);
@@ -296,7 +403,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
       select 1 from simulation_updates
       where simulation_id = ${sim.id} and raw_payload->>'source' = ${SOURCE} and raw_payload->'event'->>'id' = ${eventId}
       limit 1`;
-    if (seen) return ok({ ignored: "duplicate" });
+    if (seen) return { response: ok({ ignored: "duplicate" }), outcome: { status: "ignored", reason: "duplicate" } };
   }
 
   // 5) Fonte da verdade: Process Bank API, no mesmo ambiente para onde a proposta foi.
@@ -313,7 +420,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     await alert("webhook_token_missing", "TOKEN_AUSENTE", "Alerta FlowCredi: token ausente no webhook ⚠️",
       "A secret FLOWCREDI_API_KEY não está cadastrada. Os status dos bancos não estão sendo atualizados até ela ser criada.",
       { simulationId: sim.id });
-    return fail(503, "Indisponível");
+    return { response: fail(503, "Indisponível"), outcome: { status: "failed", reason: "internal_error", error_message: "FLOWCREDI_API_KEY ausente." } };
   }
 
   const res = await fetch(`${HOSTS[env]}/process-bank/v1/processes/${encodeURIComponent(processId)}/banks`, {
@@ -326,11 +433,11 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     await alert("webhook_token_refused", "TOKEN_RECUSADO", "Alerta FlowCredi: token recusado na API de Bancos ⚠️",
       `A Process Bank API (${env}) respondeu HTTP ${res.status} com o token FLOWCREDI_API_KEY. Os status dos bancos não estão sendo atualizados até o token ser trocado.`,
       { simulationId: sim.id });
-    return fail(503, "Indisponível");
+    return { response: fail(503, "Indisponível"), outcome: { status: "failed", reason: "partner_error", error_message: `Process Bank API recusou o token (HTTP ${res.status}).` } };
   }
   if (res.status === 404) {
     debugLog("🔕 [FlowCredi Webhook] Process Bank API 404 (processo não encontrado); ignorado.");
-    return ok({ ignored: "bank-api-404" });
+    return { response: ok({ ignored: "bank-api-404" }), outcome: { status: "failed", reason: "partner_error", error_message: "Process Bank API respondeu 404: processo não encontrado." } };
   }
   if (!res.ok) throw new Error(`FLOWCREDI_BANK_API_ERROR: HTTP ${res.status}`); // 500 → a FlowCredi reenvia
   const body = await res.json().catch(() => ({}));
@@ -376,7 +483,6 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   const bankCode = winner && winner.bank && !REFUSED.includes(winner.status_id) ? winner.bank : null;
   const institutionId = bankCode ? institutions.get(normalizeInstitution(bankCode))?.id ?? null : null;
 
-  const infra = await captureInfrastructure(req);
   // Etapa do status (espelho de status_types.stage_id em STAGE_OF_STATUS; sem etapa própria → Proposta)
   const stageId = STAGE_OF_STATUS[statusId] ?? STAGE.PROPOSTA;
   const details = { processId, env, banks: fullBanks };
@@ -390,6 +496,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   // 7) Grava só se o quadro mudou. Lock por simulação: dois avisos ao mesmo tempo não gravam em dobro.
   // `movedBanks`: bancos que mudaram de status, para o alerta das respostas marcadas na tela Resultados.
   let movedBanks: typeof banks = [];
+  let updateId: string | null = null; // registro criado em simulation_updates, para o evento
   const changed: boolean = await sql.begin(async (t: typeof sql) => {
     await t`select pg_advisory_xact_lock(hashtext(${"flowcredi-webhook:" + sim.id}))`;
     const [last] = await t`
@@ -401,7 +508,7 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
     const isChanged = !lastBanks || JSON.stringify(lastBanks) !== JSON.stringify(banks) || Number(cur?.status_id) !== statusId;
     if (!isChanged) return false;
     movedBanks = changedBanks(lastBanks, banks);
-    await t`
+    const [update] = await t`
       insert into simulation_updates (
         simulation_id, operation, status_id, stage_id, result_partner_id,
         ip_address, country, state, city, user_agent, device_type, operating_system,
@@ -411,7 +518,8 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
         ${infra.ip_address}, ${infra.country}, ${infra.state}, ${infra.city}, ${infra.user_agent},
         ${infra.device_type}, ${infra.operating_system},
         ${infra}::jsonb, ${details}::jsonb, ${rawPayload}::jsonb
-      )`;
+      ) returning id`;
+    updateId = update?.id ?? null;
     await t`update simulations set status_id = ${statusId}, stage_id = ${stageId}, result_partner_id = ${resultPartnerId}, updated_at = now() where id = ${sim.id}`;
     if (bankCode) {
       await t`
@@ -440,5 +548,8 @@ export async function tratarWebhookFlowcredi(req: Request): Promise<Response> {
   }
 
   debugLog(`📬 [FlowCredi Webhook] ${changed ? "Status atualizado" : "Sem mudança"} (${banks.length} banco(s), status ${statusId}).`);
-  return ok({ updated: changed });
+  return {
+    response: ok({ updated: changed }),
+    outcome: changed ? { status: "success", simulation_update_id: updateId } : { status: "ignored", reason: "no_change" },
+  };
 }

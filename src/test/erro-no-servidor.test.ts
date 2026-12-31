@@ -8,6 +8,7 @@
  * banco, do parceiro ou de configuração. Banco, Superbid e contador simulados, sem rede.
  *
  * Histórico:
+ * - 31/12/2026: o banco simulado aceita os eventos da simulação (v215). O que é conferido não muda.
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: criação.
  */
@@ -21,7 +22,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: vi.fn(() => ({})) }));
-vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn(async () => [{ r: { ok: true } }]) }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "chave-de-teste", getSupabasePublishableKey: () => "chave-de-teste" }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: state.logError }));
 vi.mock("../../supabase/functions/_shared/rate-limit.ts", () => ({ checkRateLimit: state.limit, alertRateLimitExceeded: state.alert }));

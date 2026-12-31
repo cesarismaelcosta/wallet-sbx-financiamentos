@@ -9,6 +9,7 @@
  * feita na própria aba (`get_backoffice_rpc_catalog`).
  *
  * Histórico:
+ * - 31/12/2026: as três funções dos eventos das simulações, só do db_edge_worker (v215).
  * - 26/12/2026: criado com o catálogo das 126 funções.
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -45,8 +46,8 @@ describe("catálogo das RPCs: estrutura", () => {
 });
 
 describe("catálogo das RPCs: segurança das funções da jornada", () => {
-  it("as funções novas da tela Simulações só executam pelo db_edge_worker", () => {
-    for (const name of ["get_customer_simulations", "save_offer_statuses"]) {
+  it("as funções da tela Simulações e dos eventos das simulações só executam pelo db_edge_worker", () => {
+    for (const name of ["get_customer_simulations", "save_offer_statuses", "save_simulation_events", "claim_pending_simulation_events", "finish_simulation_event"]) {
       const rpc = RPC_CATALOG.find((entry) => entry.name === name);
       expect(rpc?.executors).toEqual(["db_edge_worker"]);
       expect(rpc?.securityDefiner).toBe(true);

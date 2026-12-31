@@ -28,11 +28,13 @@
  * - 2026-12-29: `fandi_callback_refused` (retorno da Fandi recusado); textos do limite de chamadas (degraus), do e-mail que
  *   falhou e da busca de ofertas sem login (v190).
  * - 2026-12-29: sai o `fandi_callback_refused` (v201).
+ * - 2026-12-31: `webhook_unknown_simulation`: aviso de parceiro que não é de simulação nossa (v215).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
 
+/** Grupos de alerta: nome e descrição na tela e na Ajuda. */
 export const ALERT_GROUPS = {
   ACCESS: {
     label: "Acesso",
@@ -52,8 +54,10 @@ export const ALERT_GROUPS = {
   },
 } as const;
 
+/** Código de um grupo. */
 export type AlertGroup = keyof typeof ALERT_GROUPS;
 
+/** Códigos dos grupos, na ordem da tela. */
 export const ALERT_GROUP_CODES = Object.keys(ALERT_GROUPS) as AlertGroup[];
 
 /**
@@ -62,6 +66,7 @@ export const ALERT_GROUP_CODES = Object.keys(ALERT_GROUPS) as AlertGroup[];
  */
 export const PARTNER_RESULT_ALERT_GROUPS = ["INTEGRATION", "OPERATION", "SECURITY"] as const satisfies readonly AlertGroup[];
 
+/** O que cada alerta informa: grupo, nome, origem, quando dispara e o que fazer. */
 type AlertDefinition = {
   group: AlertGroup;
   /** Nome do alerta na tela. */
@@ -74,6 +79,7 @@ type AlertDefinition = {
   action: string;
 };
 
+/** Todos os alertas, por grupo. A chave é a que vai em `sendSystemAlert`. */
 export const ALERTS = {
   // Acesso
   backoffice_user_changed: {
@@ -215,6 +221,13 @@ export const ALERTS = {
     when: "Chega um aviso com assinatura que não confere. No máximo um por hora, para todas as instâncias.",
     action: "Se o aviso for mesmo da FlowCredi, conferir se a secret FLOWCREDI_WEBHOOK_SECRET é igual à do Portal Parceiro. Se não for, o aviso já foi recusado.",
   },
+  webhook_unknown_simulation: {
+    group: "SECURITY",
+    name: "Webhook: aviso que não é de simulação nossa",
+    source: "financial-gateway-webhook/foreign-webhook.ts",
+    when: "Fandi: chega um aviso com assinatura ausente ou que não confere, ou de uma simulação de outro parceiro. Fandi e FlowCredi: chega um aviso com assinatura certa, mas a simulação continua sem existir depois de 1 minuto. No máximo um por hora por parceiro e motivo, para todas as instâncias.",
+    action: "O aviso não alterou nada. Ver no e-mail o motivo, o IP e o número que veio. Assinatura que não confere: alguém de fora tentou, ou a secret WEBHOOK_MASTER_SECRET foi trocada. Simulação que não existe: conferir com o parceiro se o aviso é de outro ambiente (DEV, homologação ou produção). Todos os avisos ficam em simulation_events (aba Webhooks da Ajuda).",
+  },
   rate_limit_exceeded: {
     group: "SECURITY",
     name: "Limite de chamadas ultrapassado",
@@ -224,6 +237,7 @@ export const ALERTS = {
   },
 } as const satisfies Record<string, AlertDefinition>;
 
+/** Chave de um alerta do catálogo. */
 export type AlertKey = keyof typeof ALERTS;
 
 /** Alertas de um grupo, na ordem do catálogo (painel da tela). */

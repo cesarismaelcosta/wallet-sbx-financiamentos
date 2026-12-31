@@ -8,11 +8,13 @@
  * Supabase, alerta e captura de IP simulados; a assinatura é calculada de verdade com um segredo falso.
  *
  * Histórico:
+ * - 31/12/2026: assinatura certa e simulação que ainda não existe: guarda o aviso e responde sucesso (v215).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: criado (estratégia de testes, produto Fandi, que não tinha teste).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+/** O que cada teste simula e o que foi gravado. */
 const state = vi.hoisted(() => ({
   simulations: [] as unknown[] | null,
   dbError: null as null | { message: string },
@@ -33,21 +35,28 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => {
     return Promise.resolve([{ id: values[0] }]);
   };
   const sql = Object.assign(
-    (strings: TemplateStringsArray, ..._values: unknown[]) =>
-      Promise.resolve(strings.join("").includes("financial_institutions") ? state.knownBanks : []),
+    (strings: TemplateStringsArray, ..._values: unknown[]) => {
+      const text = strings.join("");
+      if (text.includes("save_simulation_events")) return Promise.resolve([{ r: { ok: true } }]);
+      return Promise.resolve(text.includes("financial_institutions") ? state.knownBanks : []);
+    },
     { begin: async (cb: (t: typeof tx) => unknown) => cb(tx) },
   );
   return { sql };
 });
 vi.mock("../../supabase/functions/_shared/infrastructure.ts", () => ({
+  captureInfrastructureSync: () => ({ ip_address: "1.1.1.1", geoPending: false }),
   captureInfrastructure: async () => ({ ip_address: "1.1.1.1", country: "BR", state: "SP", city: "SP", user_agent: "t", device_type: "Desktop", operating_system: "Linux" }),
 }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: state.alert }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "sb_secret_teste" }));
 
+/** Segredo inventado da assinatura. */
 const SECRET = "segredo-falso-webhook";
+/** Simulação do teste. */
 const SIM = "sim-1";
+/** Registro a gravar, que vem no endereço do aviso. */
 const UPD = "upd-1";
 
 /** Monta os parâmetros da URL assinados como o financial-gateway assina para a Fandi. */
@@ -111,10 +120,17 @@ describe("tratarWebhookFandi: segurança", () => {
     await expect(fn(body("341"), await signedParams())).rejects.toThrow("WEBHOOK_MASTER_SECRET");
   });
 
-  it("recusa simulação que não existe ou que não é da Fandi", async () => {
+  it("simulação que ainda não existe: guarda o aviso, sem gravar nada na simulação", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] }); // a segunda conferência é só depois de 1 minuto
     const fn = await handler();
     state.simulations = [];
-    await expect(fn(body("341"), await signedParams())).rejects.toThrow("SIMULATION_NOT_FOUND");
+    await expect(fn(body("341"), await signedParams())).resolves.toMatchObject({ success: true, message: "Aviso recebido" });
+    expect(state.writes).toHaveLength(0);
+    vi.useRealTimers();
+  });
+
+  it("recusa simulação que não é da Fandi", async () => {
+    const fn = await handler();
     state.simulations = [{ id: SIM, partner_id: 5, simulation_updates: [] }];
     await expect(fn(body("341"), await signedParams())).rejects.toThrow("Cross-Tenant");
     expect(state.writes).toHaveLength(0);

@@ -29,6 +29,7 @@
  * dados_imovel: tipo_imovel (lista da API), cep/cidade/UF do imóvel, imovel_quitado, saldo_devedor.
  *
  * Histórico:
+ * - 31/12/2026: comentários nas constantes e no tipo que não tinham (v215). Nada muda no funcionamento.
  * - 29/12/2026: a visita e a simulação vão junto, para o alerta de banco novo (v190). A simulação não muda.
  * - 28/12/2026: a simulação não envia mais e-mail; ele sai no envio da solicitação (`flowcredi-lead-email.ts`) (v165).
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
@@ -43,6 +44,7 @@ import {
   simulateConditions, detailCondition, sendLead, leadConsult, maskLead,
 } from "./flowcredi-service.ts";
 
+/** Nome do produto nas mensagens ao cliente. */
 const PRODUCT_LABEL = "O crédito com garantia de imóvel";
 
 /** Limites publicados pela FlowCredi, quando `rules` não informa. */
@@ -54,8 +56,10 @@ const DEFAULTS: FlowRules = {
 /** Tipo do imóvel: lista TipoImovel da Process API (process-api.yaml), enviada como escolhida. */
 export const PROPERTY_TYPES = ["Apartamento", "Casa", "Casa Condomínio", "Casa não averbada", "Comercial", "Galpão", "Rural", "Terreno", "Outros"];
 
+/** Estados aceitos para o imóvel. */
 const UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
 
+/** Entradas do cliente já validadas e o pedido do simulador. */
 type HomeEquityInputs = {
   req: FlowSimRequest;
   tipo: string;

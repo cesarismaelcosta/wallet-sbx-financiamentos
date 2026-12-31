@@ -25,6 +25,7 @@
  * traz CEP). Banco escolhido não é enviado (a FlowCredi escolhe na análise).
  *
  * Histórico:
+ * - 31/12/2026: comentários nas constantes que não tinham (v215). Nada muda no funcionamento.
  * - 29/12/2026: a visita e a simulação vão junto, para o alerta de banco novo (v190). A simulação não muda.
  * - 28/12/2026: a simulação não envia mais e-mail; ele sai no envio da solicitação (`flowcredi-lead-email.ts`) (v165).
  * - 25/12/2026: descrição do arquivo no padrão (`@fileoverview`) (v112). Nada muda no funcionamento.
@@ -39,6 +40,7 @@ import {
   simulateConditions, detailCondition, sendLead, leadConsult, maskLead,
 } from "./flowcredi-service.ts";
 
+/** Nome do produto nas mensagens ao cliente. */
 const PRODUCT_LABEL = "O financiamento imobiliário";
 
 /**
@@ -72,6 +74,7 @@ export function resolveFixedBank(rules: FlowRules): string | null {
   return typeof rules?.fixed_bank === "string" && rules.fixed_bank.trim() ? rules.fixed_bank.trim() : null;
 }
 
+/** Estados aceitos para o imóvel. */
 const UFS = ["AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"];
 
 /**
