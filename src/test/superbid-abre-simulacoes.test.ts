@@ -8,6 +8,7 @@
  * resposta da Superbid, o banco (guarda o que seria gravado), as assinaturas e a camada de sessão. Pessoa e token fictícios.
  *
  * Histórico:
+ * - 29/12/2026: chamada com oferta que não existe: código, alerta e tela (v191).
  * - 28/12/2026: criado com a chamada de Minhas simulações pelo `?flow=`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +16,7 @@ import { buildBannerPath, SIMULATION_CALLS } from "@/lib/sandbox-call-guides";
 
 type Handler = (req: Request, ctx?: unknown) => Promise<unknown>;
 type Write = { text: string; values: unknown[] };
-const state = vi.hoisted(() => ({ handlers: {} as Record<string, unknown>, writes: [] as { text: string; values: unknown[] }[] }));
+const state = vi.hoisted(() => ({ handlers: {} as Record<string, unknown>, writes: [] as { text: string; values: unknown[] }[], alert: vi.fn() }));
 
 vi.mock("https://deno.land/std@0.168.0/http/server.ts", () => ({ serve: vi.fn() }));
 vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn(() => ({})) }));
@@ -31,7 +32,7 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => {
   return { sql: Object.assign(run, { begin: (work: (t: typeof run) => unknown) => work(run) }) };
 });
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
-vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: state.alert }));
 vi.mock("../../supabase/functions/_shared/infrastructure.ts", () => ({ captureInfrastructure: async () => ({}) }));
 vi.mock("../../supabase/functions/_shared/backoffice-access.ts", () => ({ hasBackofficeAccess: async () => false }));
 vi.mock("../../supabase/functions/_shared/client-ip.ts", () => ({ getEdgeClientIp: () => "192.0.2.1", signedClientIpHeaders: async () => ({}) }));
@@ -75,6 +76,7 @@ async function network(input: string | URL | Request, init?: RequestInit): Promi
       { status: superbidStatus },
     );
   }
+  if (url.includes("/offers")) return Response.json({ offers: [], total: 0 }); // a Superbid não tem a oferta
   if (url.endsWith("/functions/v1/financial-gateway-gate")) {
     headers.set("origin", APP); // o navegador informa a origem sozinho
     return (await (state.handlers["financial-gateway-gate"] as Handler)(new Request(url, { ...init, headers }))) as Response;
@@ -198,5 +200,30 @@ describe("Superbid chama Minhas simulações sem poder entrar direto", () => {
     expect(response.headers.get("Location")).toContain("GATE_ORIGIN_NOT_ALLOWED");
     expect(calls).toEqual([]);
     expect(tab.size).toBe(0);
+  });
+});
+
+describe("Superbid chama com uma oferta que não existe", () => {
+  /** Campos do botão de simular, com um lote inexistente. */
+  const fields = { environment: "production", auth_token: TOKEN, offer_id: "9999", product_id: "2", return_uri: "https://www.superbid.net/oferta/9999" };
+
+  it("a tela recebe OFFER_NOT_FOUND e o alerta vai para Operação, com a pessoa e a oferta", async () => {
+    await superbidCalls(fields);
+    expect(new URL(opened[0], APP).searchParams.get("code")).toBe("OFFER_NOT_FOUND");
+    expect(state.alert).toHaveBeenCalledTimes(1);
+    expect(state.alert.mock.calls[0][1]).toMatchObject({
+      alert: "gate_offer_error",
+      subject: "Erro de Jornada no Gate: OFFER_NOT_FOUND",
+      details: { who: { userId: USER, login: "login-teste" }, offer: { id: "9999" } },
+    });
+    expect(state.writes).toEqual([]);
+  });
+
+  it("outro erro do orquestrador continua genérico, no grupo Integração", async () => {
+    const real = state.handlers.orchestrator;
+    state.handlers.orchestrator = async () => ({ status: 400, data: { code: "UNKNOWN_ERROR", message: "Serviço indisponível no momento." } });
+    try { await superbidCalls(fields); } finally { state.handlers.orchestrator = real; }
+    expect(new URL(opened[0], APP).searchParams.get("code")).toBe("GENERIC_ERROR");
+    expect(state.alert.mock.calls[0][1]).toMatchObject({ alert: "gate_integration_error" });
   });
 });

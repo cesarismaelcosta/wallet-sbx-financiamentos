@@ -48,6 +48,8 @@
  * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
  * Histórico:
+ * - 29/12/2026: oferta inexistente ou indisponível sai como `OFFER_NOT_FOUND`, pelo código que o orquestrador devolve. Antes
+ *   virava `GENERIC_ERROR`: o alerta ia para o grupo errado e a tela pedia para tentar de novo (v191).
  * - 29/12/2026: o alerta diz quem foi (quando a Superbid confirmou), a oferta, o domínio que chamou, a cidade e as contas
  *   que usaram o IP em 24 h (v190). A resposta ao cliente não muda.
  * - 25/12/2026: lint sem erro: `const` no que nunca muda (v124). Nada muda no funcionamento.
@@ -480,7 +482,12 @@ serve(
       });
 
       const orchestratorData = await orchestratorResponse.json();
-      if (!orchestratorResponse.ok) throw new Error(`ORCHESTRATOR_FAIL: ${orchestratorData.message}`);
+      if (!orchestratorResponse.ok) {
+        // O código vai junto: a mensagem é o texto para o cliente e não diz qual foi o erro
+        throw Object.assign(new Error(`ORCHESTRATOR_FAIL: ${orchestratorData.message}`), {
+          orchestratorCode: String(orchestratorData.code ?? ""),
+        });
+      }
 
       // 🛡️ [SEGURANÇA]: Reforço (defesa em profundidade) — sanitiza de novo aqui,
       // mesmo já saneado na origem pelo orchestrator, para não depender de um
@@ -548,7 +555,7 @@ serve(
       return new Response(null, { status: 302, headers: responseHeaders });
 
     } catch (caught: unknown) {
-      const err = caught as Error;
+      const err = caught as Error & { orchestratorCode?: string };
       debugLog("🚨 [Edge Gateway] Erro interceptado:", err.message);
 
       const safeReturnUri = getSafeRedirectUrl(return_uri || originPath);
@@ -562,7 +569,7 @@ serve(
       } else if (msg.includes("SESSION_UPSTREAM_EXPIRED") || msg.includes("SESSION_EXPIRED")) {
         errorCode = "SESSION_EXPIRED";
         statusCode = 401;
-      } else if (msg.includes("OFFER_NOT_FOUND") || msg.includes("OFFER_NOT_AVAILABLE")) {
+      } else if ([msg, err.orchestratorCode].some((text) => text?.includes("OFFER_NOT_FOUND") || text?.includes("OFFER_NOT_AVAILABLE"))) {
         // OFFER_NOT_AVAILABLE: oferta inexistente/suprimida na API da Superbid (hydrate-data.ts)
         errorCode = "OFFER_NOT_FOUND";
         statusCode = 404;
