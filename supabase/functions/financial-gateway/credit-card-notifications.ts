@@ -7,6 +7,7 @@
  * Textos que vêm do cliente e da Superbid passam por `escapeHtml`. Os botões (oferta e Minhas simulações) vêm de email-offer-button.ts.
  *
  * Histórico:
+ * - 28/12/2026: linha "Lote" com o número do lote e o da oferta (v171).
  * - 28/12/2026: botão "Ver minhas simulações" ao lado de "Consultar oferta" (v161).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
@@ -23,6 +24,7 @@ import {
  */
 import { debugLog } from "../_shared/logger.ts";
 import { escapeHtml } from "../_shared/html-escape.ts";
+import { lotLine } from "../_shared/lot-text.ts";
 import { EMAIL_BUTTONS_CSS, OFFER_BUTTON_CSS, renderEmailButtons } from "./email-offer-button.ts";
 
 /**
@@ -67,7 +69,7 @@ export function generateUserEmailNotificationHtml(
 
   // Identificação do Evento e Lote conforme padrão solicitado
   const eventoTexto = escapeHtml(payload.event?.event_id ? `${payload.event.event_id} | ${payload.event.event_description || ""}` : (payload.event?.event_description || ""));
-  const loteTexto = escapeHtml(payload.offer?.offer_id ? `${payload.offer.offer_id} | ${payload.offer.offer_description || ""}` : (payload.offer?.offer_description || "N/A"));
+  const loteTexto = escapeHtml(lotLine(payload.offer) || "N/A");
 
   // Tokens de cor baseados no Tailwind Neutral
   const fontStack = "'Inter', Arial, sans-serif";

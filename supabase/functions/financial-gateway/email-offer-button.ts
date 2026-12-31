@@ -11,10 +11,11 @@
  * cliente nem da simulação. Base: `FRONTEND_URL`; sem ela, o botão não aparece.
  *
  * Uso: inclua `OFFER_BUTTON_CSS` e `EMAIL_BUTTONS_CSS` dentro de um <style> no <head> do e-mail e `renderEmailButtons(...)`
- * onde os botões devem aparecer. `renderOfferButton` e `renderOfferButtonCell`, só com o da oferta, são do
+ * onde os botões devem aparecer. `renderOfferButton` e `renderOfferButtonCell`, só com o da oferta, e `whatsappButtonCell` são do
  * partner-notifications.ts (sem uso hoje).
  *
  * Histórico:
+ * - 28/12/2026: botões todos da mesma largura (`BUTTON_WIDTH`), a do maior; um embaixo do outro em telas de até 560 px (v171).
  * - 28/12/2026: "Ver minhas simulações" e a montagem dos botões num lugar só (`renderEmailButtons`); no celular, os botões
  *   ocupam a largura toda (v161).
  * - 25/12/2026: @fileoverview no cabeçalho (v114). Nada muda no funcionamento.
@@ -38,9 +39,12 @@ export function superbidOfferUrl(offer: OfferLink): string | null {
 export const OFFER_BUTTON_CSS =
   "td.sbx-offer-btn:hover{background:#171717 !important;} td.sbx-offer-btn:hover a{color:#ffffff !important;}";
 
-/** Botões um embaixo do outro no celular, na largura toda (vai no `<style>` do e-mail). */
+/** Largura dos botões, em px: a que o maior texto ("Continuar pelo WhatsApp") precisa. Todos usam a mesma. */
+const BUTTON_WIDTH = 230;
+
+/** Botões um embaixo do outro no celular, na largura toda (vai no `<style>` do e-mail). Até 560 px: abaixo disso dois não cabem lado a lado. */
 export const EMAIL_BUTTONS_CSS =
-  "@media only screen and (max-width:480px) { td.btn-col { display:block !important; width:auto !important; } td.btn-gap { display:block !important; height:10px !important; } table.btn-row { width:100% !important; } }";
+  "@media only screen and (max-width:560px) { td.btn-col { display:block !important; width:auto !important; } td.btn-gap { display:block !important; height:10px !important; } table.btn-row { width:100% !important; } }";
 
 /** Nome do produto no `flow` de Minhas simulações. Os mesmos do site (`SIMULATION_FLOWS`, simulation-rules.ts): mudou lá, muda aqui. */
 export type EmailFlow = "Cartão" | "Veículos" | "Imóveis" | "Home Equity" | "Car Equity";
@@ -67,19 +71,19 @@ function simulationsButtonCell(flow: EmailFlow, fontStack: string): string {
   const url = simulationsPageUrl(flow);
   if (!url) return "";
   return `
-    <td align="center" class="sbx-offer-btn" bgcolor="#ffffff" style="background:#ffffff; border:1px solid #171717; border-radius:0;">
-      <a href="${escAttr(url)}" target="_blank" style="font-size:13px; font-family:${fontStack}; font-weight:600; color:#171717; text-decoration:none; padding:12px 24px; display:inline-block; border-radius:0;">
+    <td align="center" width="${BUTTON_WIDTH}" class="sbx-offer-btn" bgcolor="#ffffff" style="width:${BUTTON_WIDTH}px; background:#ffffff; border:1px solid #171717; border-radius:0;">
+      <a href="${escAttr(url)}" target="_blank" style="font-size:13px; font-family:${fontStack}; font-weight:600; color:#171717; text-decoration:none; padding:12px 0; line-height:18px; display:block; white-space:nowrap; border-radius:0;">
         Ver minhas simulações&nbsp;&rarr;
       </a>
     </td>`;
 }
 
 /** Célula do "Continuar pelo WhatsApp" (preto); sem endereço, vazia. */
-function whatsappButtonCell(url: string | null | undefined, fontStack: string): string {
+export function whatsappButtonCell(url: string | null | undefined, fontStack: string): string {
   if (!url) return "";
   return `
-    <td align="center" class="btn-col" style="background-color: #171717; border-radius: 0;">
-      <a href="${escAttr(url)}" target="_blank" style="font-size: 13px; font-family: ${fontStack}; font-weight: 600; color: #ffffff; text-decoration: none; padding: 12px 24px; display: inline-block; border-radius: 0;">
+    <td align="center" width="${BUTTON_WIDTH}" class="btn-col" style="width: ${BUTTON_WIDTH}px; background-color: #171717; border: 1px solid #171717; border-radius: 0;">
+      <a href="${escAttr(url)}" target="_blank" style="font-size: 13px; font-family: ${fontStack}; font-weight: 600; color: #ffffff; text-decoration: none; padding: 12px 0; line-height: 18px; display: block; white-space: nowrap; border-radius: 0;">
         💬 Continuar pelo WhatsApp
       </a>
     </td>`;
@@ -118,8 +122,8 @@ export function renderOfferButtonCell(offer: OfferLink, fontStack = "'Inter', Ar
   const url = superbidOfferUrl(offer);
   if (!url) return "";
   return `
-    <td align="center" class="sbx-offer-btn" bgcolor="#ffffff" style="background:#ffffff; border:1px solid #171717; border-radius:0;">
-      <a href="${url}" target="_blank" style="font-size:13px; font-family:${fontStack}; font-weight:600; color:#171717; text-decoration:none; padding:12px 24px; display:inline-block; border-radius:0;">
+    <td align="center" width="${BUTTON_WIDTH}" class="sbx-offer-btn" bgcolor="#ffffff" style="width:${BUTTON_WIDTH}px; background:#ffffff; border:1px solid #171717; border-radius:0;">
+      <a href="${url}" target="_blank" style="font-size:13px; font-family:${fontStack}; font-weight:600; color:#171717; text-decoration:none; padding:12px 0; line-height:18px; display:block; white-space:nowrap; border-radius:0;">
         Consultar oferta&nbsp;&rarr;
       </a>
     </td>`;

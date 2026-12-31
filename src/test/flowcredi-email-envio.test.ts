@@ -9,6 +9,7 @@
  * `simulation-handler.ts` só chama no envio. Banco simulado; não envia e-mail.
  *
  * Histórico:
+ * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
  * - 28/12/2026: criado (v165).
  */
 import { readFileSync } from "node:fs";
@@ -41,7 +42,7 @@ const SAVED = {
 const payload = (product_id: number, extra: Data = {}): Data => ({
   product_id, simulation_id: "00000000-0000-4000-8000-000000000001",
   entity: { name: "Cliente Teste", document: "00000000000", email: "cliente@exemplo.invalid" },
-  offer: { offer_id: 123, offer_description: "Apartamento", offer_value: 500000 },
+  offer: { offer_id: 123, lot_number: 45, offer_description: "Apartamento", offer_value: 500000 },
   event: { event_id: 9, event_description: "Leilão Teste" },
   integration_details: { urlWhatsApp: "https://wa.me/550000000000" },
   simulation_details: { property_type: "Casa", property_city: "São Paulo", property_state: "sp", vehicle_plate: "abc1d23", vehicle_year: "2021", vehicle_state: "sp" },
@@ -58,7 +59,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("E-mail do envio à FlowCredi", () => {
   it.each([
-    [1, "flowcredi-mortgage-lead-sent", "Sua solicitação de financiamento imobiliário foi enviada", "Lote: 123 | Apartamento"],
+    [1, "flowcredi-mortgage-lead-sent", "Sua solicitação de financiamento imobiliário foi enviada", "Lote: 45 · Oferta 123 | Apartamento"],
     [6, "flowcredi-home-equity-lead-sent", "Sua solicitação de crédito com garantia de imóvel foi enviada", "Imóvel: Casa · São Paulo/SP"],
     [7, "flowcredi-auto-equity-lead-sent", "Sua solicitação de crédito com garantia de veículo foi enviada", "Veículo: ABC1D23 · 2021 · SP"],
   ])("produto %i: um e-mail, com o protocolo, os valores enviados e as condições gravadas", async (product, slug, subject, collateral) => {

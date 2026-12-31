@@ -7,6 +7,7 @@
  * Só partner-service.ts usa este arquivo, e ele ainda não é chamado por nenhum parceiro em simulation-handler.ts.
  *
  * Histórico:
+ * - 28/12/2026: linha "Lote" e mensagem do WhatsApp com o número do lote e o da oferta; botão do WhatsApp de email-offer-button.ts, da mesma largura (v171).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
 
@@ -22,7 +23,8 @@ import {
  */
 import { debugLog } from "../_shared/logger.ts";
 import { escapeHtml } from "../_shared/html-escape.ts";
-import { OFFER_BUTTON_CSS, renderOfferButton, renderOfferButtonCell } from "./email-offer-button.ts";
+import { lotLine, lotText } from "../_shared/lot-text.ts";
+import { OFFER_BUTTON_CSS, renderOfferButton, renderOfferButtonCell, whatsappButtonCell } from "./email-offer-button.ts";
 
 /**
  * Gera o HTML completo de notificação de e-mail para o CLIENTE, no fluxo de
@@ -65,9 +67,7 @@ export function generateUserEmailNotificationHtml(
     ? `${payload.event.event_id} | ${payload.event.event_description || ""}`
     : (payload.event?.event_description || ""));
 
-  const loteTexto = escapeHtml(payload.offer?.offer_id
-    ? `${payload.offer.offer_id} | ${payload.offer.offer_description || ""}`
-    : (payload.offer?.offer_description || "N/A"));
+  const loteTexto = escapeHtml(lotLine(payload.offer) || "N/A");
 
   // Tokens de cor baseados no Tailwind Neutral
   const fontStack = "'Inter', Arial, sans-serif";
@@ -149,7 +149,7 @@ export function generateUserEmailNotificationHtml(
     const docInfo = payload.entity?.name ? ` (${payload.entity.name} | ${payload.entity.document || ""})` : "";
     const entradaStr = valorEntrada > 0 ? `com entrada de ${formatCurrency(valorEntrada)}` : "sem entrada";
 
-    const msg = `Olá! Fiz uma simulação de financiamento ${entradaStr} e valor financiado de ${formatCurrency(valorFinanciado)} do lote "${payload.offer?.offer_description || ""}" (Lote ${payload.offer?.offer_id || ""} / Valor Atual ${formatCurrency(valorOferta)}) do evento "${payload.event?.event_description || ""}". Gostaria de seguir com minha aprovação. Pode me ajudar?${docInfo}`;
+    const msg = `Olá! Fiz uma simulação de financiamento ${entradaStr} e valor financiado de ${formatCurrency(valorFinanciado)} do lote "${payload.offer?.offer_description || ""}" (${lotText(payload.offer)} / Valor Atual ${formatCurrency(valorOferta)}) do evento "${payload.event?.event_description || ""}". Gostaria de seguir com minha aprovação. Pode me ajudar?${docInfo}`;
 
     const numericContact = String(contact).replace(/[^0-9]/g, "");
     const whatsappUrl = String(contact).startsWith("http")
@@ -164,12 +164,8 @@ export function generateUserEmailNotificationHtml(
           <td align="center">
             <table border="0" cellspacing="0" cellpadding="0">
               <tr>
-                ${offerCell ? `${offerCell.replace('<td align="center" class="sbx-offer-btn"', '<td align="center" class="sbx-offer-btn btn-col"')}<td class="btn-gap" width="12" style="font-size:0; line-height:0;">&nbsp;</td>` : ""}
-                <td align="center" class="btn-col" style="background-color: ${ink}; border-radius: 0;">
-                  <a href="${whatsappUrl}" target="_blank" style="font-size: 13px; font-family: ${fontStack}; font-weight: 600; color: #ffffff; text-decoration: none; padding: 12px 24px; display: inline-block; border-radius: 0;">
-                    💬 Continuar pelo WhatsApp
-                  </a>
-                </td>
+                ${offerCell ? `${offerCell.replace('class="sbx-offer-btn"', 'class="sbx-offer-btn btn-col"')}<td class="btn-gap" width="12" style="font-size:0; line-height:0;">&nbsp;</td>` : ""}
+                ${whatsappButtonCell(whatsappUrl, fontStack)}
               </tr>
             </table>
           </td>
@@ -307,9 +303,7 @@ export function generatePartnerEmailNotificationHtml(
       })
     : "Não informada";
 
-  const loteTexto = escapeHtml(payload.offer?.offer_id 
-    ? `${payload.offer.offer_id} - ${payload.offer.offer_description || ""}` 
-    : (payload.offer?.offer_description || "N/A"));
+  const loteTexto = escapeHtml(lotLine(payload.offer, " - ") || "N/A");
     
   const valorOferta = payload.offer?.offer_value || 0;
   const valorEntrada = payload.simulation_details?.down_payment_amount || 0;

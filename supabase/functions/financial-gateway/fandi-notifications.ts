@@ -8,6 +8,7 @@
  * Os dados do cliente, do evento e do lote passam por `escapeHtml`.
  *
  * Histórico:
+ * - 28/12/2026: linha "Lote" e mensagem do WhatsApp com o número do lote e o da oferta (v171).
  * - 28/12/2026: botão "Ver minhas simulações"; os botões são montados por `renderEmailButtons` (v161).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
@@ -24,6 +25,7 @@ import {
  */
 import { debugLog } from "../_shared/logger.ts";
 import { escapeHtml } from "../_shared/html-escape.ts";
+import { lotLine, lotText } from "../_shared/lot-text.ts";
 import { EMAIL_BUTTONS_CSS, OFFER_BUTTON_CSS, renderEmailButtons } from "./email-offer-button.ts";
 
 /**
@@ -64,9 +66,7 @@ export function generateUserEmailNotificationHtml(
     ? `${payload.event.event_id} | ${payload.event.event_description || ""}` 
     : (payload.event?.event_description || ""));
     
-  const loteTexto = escapeHtml(payload.offer?.offer_id 
-    ? `${payload.offer.offer_id} | ${payload.offer.offer_description || ""}` 
-    : (payload.offer?.offer_description || "N/A"));
+  const loteTexto = escapeHtml(lotLine(payload.offer) || "N/A");
 
   // Tokens de cor baseados no Tailwind Neutral
   const fontStack = "'Inter', Arial, sans-serif";
@@ -168,7 +168,7 @@ export function generateUserEmailNotificationHtml(
     const encerramento = payload.event?.event_end_date ? new Date(payload.event.event_end_date).toLocaleString("pt-BR") : "";
     const textoEncerramento = encerramento ? ` (Encerramento ${encerramento})` : "";
 
-    const msg = `Olá! Fiz uma simulação ${entradaStr} e valor financiado de ${formatCurrency(valorFinanciado)} do lote "${payload.offer?.offer_description || ""}" (Lote ${payload.offer?.offer_id || ""}/ Valor Atual ${formatCurrency(valorOferta)}) do evento "${payload.event?.event_description || ""}"${textoEncerramento}. Gostaria de seguir com minha aprovação. Pode me ajudar?${docInfo}`;
+    const msg = `Olá! Fiz uma simulação ${entradaStr} e valor financiado de ${formatCurrency(valorFinanciado)} do lote "${payload.offer?.offer_description || ""}" (${lotText(payload.offer)}/ Valor Atual ${formatCurrency(valorOferta)}) do evento "${payload.event?.event_description || ""}"${textoEncerramento}. Gostaria de seguir com minha aprovação. Pode me ajudar?${docInfo}`;
 
     const numericContact = String(contact).replace(/[^0-9]/g, "");
     whatsappUrl = String(contact).startsWith("http")

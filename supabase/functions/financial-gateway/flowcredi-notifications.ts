@@ -11,6 +11,7 @@
  * Os três mostram "Ver minhas simulações" e, com WhatsApp na rota e protocolo, "Continuar pelo WhatsApp" (`flowcredi-whatsapp.ts`).
  *
  * Histórico:
+ * - 28/12/2026: linha "Lote" com o número do lote e o da oferta (v171).
  * - 28/12/2026: aviso do Car Equity com taxa, valor e prazo finais, igual ao da tela (v167).
  * - 28/12/2026: sai só no envio da solicitação, com o protocolo; antes saía a cada simulação (v165).
  * - 28/12/2026: botão "Ver minhas simulações" nos três (v161).
@@ -21,6 +22,7 @@
  */
 
 import { Consultation, SimulationPayload, EmailTemplateResult } from "../_shared/types.ts";
+import { lotLine } from "../_shared/lot-text.ts";
 import { EMAIL_BUTTONS_CSS, OFFER_BUTTON_CSS } from "./email-offer-button.ts";
 import type { FlowConsultation, FlowConditionDetails } from "./flowcredi-service.ts";
 import { isPosFixado, rateIndexSuffix } from "./flowcredi-rate.ts";
@@ -77,9 +79,7 @@ export function generateUserEmailNotificationHtml(
       ? `${payload.event.event_id} | ${payload.event.event_description || ""}`
       : payload.event?.event_description || "",
   );
-  const loteTexto = esc(
-    payload.offer?.offer_id ? `${payload.offer.offer_id} | ${payload.offer.offer_description || ""}` : payload.offer?.offer_description || "",
-  );
+  const loteTexto = esc(lotLine(payload.offer));
   // Entrada = a que a FlowCredi devolveu (imóvel − subsídio − financiado), quando é a mesma em
   // todas as condições do e-mail; se o subsídio muda por banco, o texto geral não mostra entrada.
   const entrada = commonValue(consults, "valorEntrada");

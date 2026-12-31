@@ -25,6 +25,7 @@
  * Usado por: card.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
  *
  * Histórico:
+ * - 28/12/2026: número do lote de `lot_number`, como em imóveis; antes aparecia sempre "Lote 1" (v171).
  * - 27/12/2026: nota do "*" depois dos botões; skeleton com as caixas do tamanho das parcelas, sem encolher.
  * - 27/12/2026: carrossel de parcelas no lugar da grade, com total pago e tarifa da parcela escolhida.
  * - 27/12/2026: fontes maiores, prazo escolhido em azul degradê, "/mês", e a tarifa gravada pela financial-gateway (`fee_percent`).
@@ -197,7 +198,7 @@ export function Step1Simulation() {
   }
 
   const simulationResult = state.data?.simulationResult;
-  const loteSubIndex = offer?.lote_index || offer?.lote_numero || "1";
+  const loteSubIndex = offer?.lote_index || offer?.lote_numero || offer?.lot_number || "1";
   const offerDescText = offer?.offer_description ? offer.offer_description.replace(/[.,]+$/, "") : "";
 
   return (

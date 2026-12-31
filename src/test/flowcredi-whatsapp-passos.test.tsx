@@ -8,6 +8,7 @@
  * continua com o texto de sempre.
  *
  * Histórico:
+ * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
  * - 28/12/2026: mensagem de solicitação enviada, com o produto e o protocolo; sem protocolo, sem botão (v165).
  * - 27/12/2026: criado (v150).
  */
@@ -46,7 +47,7 @@ const sent = (external_operation_id: string | null = PROTOCOL) => ({ success: tr
 const wizard = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   name: "Cliente Teste", document: "00000000000",
   entity: { name: "Cliente Teste", document: "00000000000" },
-  offer: { offer_id: 123, offer_description: "Apartamento", offer_value: 500000 },
+  offer: { offer_id: 123, lot_number: 45, offer_description: "Apartamento", offer_value: 500000 },
   event: { event_description: "Leilão Teste", event_end_date: "2026-12-30T14:00:00" },
   integration_details: { whatsapp_number: "550000000000" },
   flowSimulatedWith: { requested_value: 400000, installments: 360, monthly_income: 0 },
@@ -112,7 +113,7 @@ describe("Último passo da FlowCredi: botão do WhatsApp", () => {
 
   it("Imobiliário: entrada e financiado são os da FlowCredi, não o valor do lote inteiro", async () => {
     expect(await clickMessage(<Step4Confirm />)).toMatch(
-      /^Olá! Enviei uma solicitação de Financiamento Imobiliário pela Superbid\. Protocolo: \S+\. Entrada de R\$ 120\.000,00 e valor financiado de R\$ 380\.000,00 do lote "Apartamento" \(Lote 123\/ Valor Atual R\$ 500\.000,00\) do evento "Leilão Teste" \(Encerramento 30\/12\/2026, 14:00:00\)\. Gostaria de acompanhar o andamento\. Pode me ajudar\? \(Cliente Teste\)$/,
+      /^Olá! Enviei uma solicitação de Financiamento Imobiliário pela Superbid\. Protocolo: \S+\. Entrada de R\$ 120\.000,00 e valor financiado de R\$ 380\.000,00 do lote "Apartamento" \(Lote 45 · Oferta 123\/ Valor Atual R\$ 500\.000,00\) do evento "Leilão Teste" \(Encerramento 30\/12\/2026, 14:00:00\)\. Gostaria de acompanhar o andamento\. Pode me ajudar\? \(Cliente Teste\)$/,
     );
   });
 

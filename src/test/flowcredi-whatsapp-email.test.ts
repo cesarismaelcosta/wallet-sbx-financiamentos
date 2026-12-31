@@ -8,6 +8,7 @@
  * encerramento e texto do lote que não quebra o HTML. A mensagem do site está em `flowcredi-whatsapp-passos`.
  *
  * Histórico:
+ * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
  * - 28/12/2026: e-mail da solicitação enviada, com o protocolo; sem protocolo, sem botão (v165).
  * - 28/12/2026: o e-mail tem também "Ver minhas simulações", testado em `email-minhas-simulacoes.test.ts`.
  * - 27/12/2026: criado (v150).
@@ -35,7 +36,7 @@ const condition = (valorEntrada?: number, valorFinanciado?: number, banco = "Ban
 /** Pedido com o contato da rota; documento falso, para provar que não sai na mensagem. */
 const payload = (integration_details: Data = { whatsapp_number: "+55 (00) 0000-0000" }, extra: Data = {}): Data => ({
   entity: { name: "Cliente Teste", document: "00000000000" },
-  offer: { offer_id: 123, offer_description: "Apartamento", offer_value: 500000 },
+  offer: { offer_id: 123, lot_number: 45, offer_description: "Apartamento", offer_value: 500000 },
   event: { event_id: 9, event_description: "Leilão Teste", event_end_date: "2026-12-30T14:00:00" },
   integration_details, ...extra,
 });
@@ -77,7 +78,7 @@ describe("E-mails da FlowCredi: quando o botão aparece", () => {
 
   it("no celular, os botões ficam um embaixo do outro", async () => {
     const html = await emailOf("mortgage", payload());
-    expect(html).toMatch(/max-width:480px\) \{ td\.btn-col \{ display:block/);
+    expect(html).toMatch(/max-width:560px\) \{ td\.btn-col \{ display:block/);
     expect(html.match(/<td[^>]*class="[^"]*btn-col/g)).toHaveLength(3);
   });
 
@@ -90,7 +91,7 @@ describe("E-mails da FlowCredi: quando o botão aparece", () => {
 describe("E-mails da FlowCredi: mensagem", () => {
   it("imóveis: entrada e financiado devolvidos pela FlowCredi, lote, evento e nome", async () => {
     expect(messageOf(await emailOf("mortgage", payload()))).toBe(
-      `Olá! Enviei uma solicitação de Financiamento Imobiliário pela Superbid. Protocolo: ${PROTOCOL}. Entrada de R$ 120.000,00 e valor financiado de R$ 380.000,00 do lote "Apartamento" (Lote 123/ Valor Atual R$ 500.000,00) do evento "Leilão Teste" (Encerramento 30/12/2026, 14:00:00). Gostaria de acompanhar o andamento. Pode me ajudar? (Cliente Teste)`,
+      `Olá! Enviei uma solicitação de Financiamento Imobiliário pela Superbid. Protocolo: ${PROTOCOL}. Entrada de R$ 120.000,00 e valor financiado de R$ 380.000,00 do lote "Apartamento" (Lote 45 · Oferta 123/ Valor Atual R$ 500.000,00) do evento "Leilão Teste" (Encerramento 30/12/2026, 14:00:00). Gostaria de acompanhar o andamento. Pode me ajudar? (Cliente Teste)`,
     );
   });
 

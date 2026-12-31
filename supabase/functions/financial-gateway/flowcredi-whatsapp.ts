@@ -11,12 +11,14 @@
  * (`src/features/financial-hub/components/shared/flowcredi/whatsapp-message.ts`): mudou aqui, muda lá.
  *
  * Histórico:
+ * - 28/12/2026: mensagem de imóveis com o número do lote e o da oferta (v171).
  * - 28/12/2026: mensagem de solicitação enviada, com o produto e o protocolo; sem protocolo, não há botão (v165).
  * - 28/12/2026: botão "Ver minhas simulações"; o desenho dos botões e o CSS do celular passaram para `email-offer-button.ts` (v161).
  * - 27/12/2026: criado (v150).
  */
 
 import type { Consultation, SimulationPayload } from "../_shared/types.ts";
+import { lotText } from "../_shared/lot-text.ts";
 import { upstreamDateMs } from "../_shared/upstream-offer.ts";
 import { type EmailFlow, renderEmailButtons } from "./email-offer-button.ts";
 import type { FlowEmailProduct } from "./flowcredi-notifications.ts";
@@ -80,7 +82,7 @@ export function flowWhatsappMessage(
     const financed = `alor financiado de ${BRL(commonValue(consults, "valorFinanciado") ?? lead.valorFinanciado)}`;
     const values = downPayment === null ? `V${financed}` : `${downPayment > 0 ? `Entrada de ${BRL(downPayment)}` : "Sem entrada"} e v${financed}`;
     const end = eventEndText(payload.event?.event_end_date);
-    request = `${values} do lote "${offer?.offer_description || ""}" (Lote ${offer?.offer_id || ""}/ Valor Atual ${BRL(Number(offer?.offer_value))}) do evento "${payload.event?.event_description || ""}"${end ? ` (Encerramento ${end})` : ""}.`;
+    request = `${values} do lote "${offer?.offer_description || ""}" (${lotText(offer)}/ Valor Atual ${BRL(Number(offer?.offer_value))}) do evento "${payload.event?.event_description || ""}"${end ? ` (Encerramento ${end})` : ""}.`;
   }
   return `Olá! Enviei uma solicitação de ${PRODUCT_NAMES[product]} pela Superbid. Protocolo: ${protocol}. ${request} Gostaria de acompanhar o andamento. Pode me ajudar?${name ? ` (${name})` : ""}`;
 }

@@ -33,6 +33,7 @@
  * do Seguro Auto. O clique passa pelo useNavigation.
  *
  * Histórico:
+ * - 28/12/2026: texto padrão com o número do lote e o da oferta (v171).
  * - 27/12/2026: `message` opcional: a tela pode mandar o texto pronto (jornadas da FlowCredi). Sem ele, nada muda (v150).
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
@@ -44,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { formatDocument, BRL } from "../shared/formatters";
 import { useNavigation, NAVIGATION_INTENTS } from "../../core/hooks/useNavigation";
 import type { HubData } from "@/features/financial-hub/components/shared/types";
+import { lotText } from "../../../../../supabase/functions/_shared/lot-text";
 
 // =========================================================================
 // [CONTRATOS E INTERFACES TIPADAS]
@@ -108,7 +110,7 @@ export function ButtonWhatsApp({
 
       return `Olá! Fiz uma simulação ${entradaStr} e valor financiado de ${BRL(financiado)} do lote "${
         data.offer.offer_description || ""
-      }" (Lote ${data.offer.offer_id}/ Valor Atual ${BRL(data.offer.offer_value || 0)}) do evento "${
+      }" (${lotText(data.offer)}/ Valor Atual ${BRL(data.offer.offer_value || 0)}) do evento "${
         data.event?.event_description || ""
       }" (Encerramento ${
         data.event?.event_end_date ? new Date(data.event.event_end_date).toLocaleString("pt-BR") : ""

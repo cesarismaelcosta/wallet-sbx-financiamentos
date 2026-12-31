@@ -9,6 +9,7 @@
  * (`supabase/functions/financial-gateway/flowcredi-whatsapp.ts`): mudou aqui, muda lá.
  *
  * Histórico:
+ * - 28/12/2026: mensagem de imóveis com o número do lote e o da oferta (v171).
  * - 28/12/2026: mensagem de solicitação enviada, com o produto e o protocolo, também em Minhas simulações; sem o envio, não
  *   há WhatsApp (v165). Antes, Home e Car Equity só pediam informações.
  * - 27/12/2026: criado (v150). Antes o Imobiliário dizia "sem entrada" e o valor do lote inteiro como financiado.
@@ -18,6 +19,7 @@ import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 import { proposalStage, type CustomerSimulation } from "@/features/financial-hub/simulations/simulation-rules";
 import { commonDownPayment, type FlowCondition, type FlowProduct, type FlowWizardData } from "./flowcredi.types";
+import { lotText } from "../../../../../../supabase/functions/_shared/lot-text";
 
 /** Nome do produto na mensagem. */
 const PRODUCT_NAMES: Record<FlowProduct, string> = {
@@ -35,7 +37,7 @@ interface SentRequest {
   installments?: number | null;
   /** Só imóveis: 0 = sem entrada; nulo = não aparece. */
   downPayment?: number | null;
-  offer?: { id: string | number | null | undefined; description: string | null | undefined; value: number | null | undefined };
+  offer?: { id: string | number | null | undefined; lot: string | number | null | undefined; description: string | null | undefined; value: number | null | undefined };
   event?: { description: string | null | undefined; endDate: string | null | undefined };
 }
 
@@ -48,7 +50,7 @@ const mortgageText = ({ value, downPayment, offer, event }: SentRequest): string
   }
   const endDate = event?.endDate ? new Date(event.endDate) : null;
   const end = endDate && !Number.isNaN(endDate.getTime()) ? ` (Encerramento ${endDate.toLocaleString("pt-BR")})` : "";
-  return `${values} do lote "${offer?.description || ""}" (Lote ${offer?.id || ""}/ Valor Atual ${BRL(Number(offer?.value || 0))}) do evento "${event?.description || ""}"${end}.`;
+  return `${values} do lote "${offer?.description || ""}" (${lotText({ lot_number: offer?.lot, offer_id: offer?.id })}/ Valor Atual ${BRL(Number(offer?.value || 0))}) do evento "${event?.description || ""}"${end}.`;
 };
 
 /** Mensagem da solicitação enviada; sem protocolo → `null`. */
@@ -85,7 +87,7 @@ export const flowWhatsappMessage = (product: FlowProduct, data: FlowWizardData):
     value: (product === "mortgage" ? commonFinanced(conditions.map((c) => c.valorFinanciado)) : null) ?? inputs?.requested_value,
     installments: inputs?.installments,
     downPayment: conditions.length > 0 ? commonDownPayment(conditions) : null,
-    offer: { id: data.offer?.offer_id, description: data.offer?.offer_description, value: data.offer?.offer_value },
+    offer: { id: data.offer?.offer_id, lot: data.offer?.lot_number, description: data.offer?.offer_description, value: data.offer?.offer_value },
     event: { description: data.event?.event_description, endDate: data.event?.event_end_date },
   });
 };
@@ -102,7 +104,7 @@ export const simulationWhatsappMessage = (product: FlowProduct, simulation: Cust
     name,
     value: product === "mortgage" ? commonFinanced((banks ?? []).map((b) => b.financed_amount)) : credit?.requested_credit ?? simulation.financed_amount,
     installments: simulation.installments,
-    offer: { id: offer?.offer_id, description: offer?.offer_description, value: offer?.offer_current_value ?? offer?.offer_value },
+    offer: { id: offer?.offer_id, lot: offer?.lot_number, description: offer?.offer_description, value: offer?.offer_current_value ?? offer?.offer_value },
     event: { description: offer?.event_description, endDate: offer?.event_end_date },
   });
 };

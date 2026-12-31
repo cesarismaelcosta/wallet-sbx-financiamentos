@@ -7,6 +7,7 @@
  * "Sem ofertas" da simulação e lote encerrado (dentro e fora da validade). O serviço é simulado, sem rede.
  *
  * Histórico:
+ * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
  * - 28/12/2026: WhatsApp só depois do envio, com o produto e o protocolo (v165).
  * - 27/12/2026: lote encerrado mostra os bancos enquanto a simulação está na validade.
  * - 27/12/2026: criação.
@@ -166,8 +167,8 @@ describe("card de imóveis: WhatsApp", () => {
   const sent = { status_id: 11, whatsapp: "https://wa.me/550000000000", protocol: "p-1" };
 
   it("enviada: produto, protocolo, valor financiado, lote com o valor de hoje e evento", async () => {
-    await show(simulation({ ...sent, offer: { ...OFFER, offer_current_value: 310000, event_description: "Leilão Teste" } }));
-    expect(whatsapp()).toBe('Olá! Enviei uma solicitação de Financiamento Imobiliário pela Superbid. Protocolo: p-1. Valor financiado de R$ 240.000,00 do lote "Apartamento" (Lote 1/ Valor Atual R$ 310.000,00) do evento "Leilão Teste". Gostaria de acompanhar o andamento. Pode me ajudar? (Cliente Teste)');
+    await show(simulation({ ...sent, offer: { ...OFFER, lot_number: 45, offer_current_value: 310000, event_description: "Leilão Teste" } }));
+    expect(whatsapp()).toBe('Olá! Enviei uma solicitação de Financiamento Imobiliário pela Superbid. Protocolo: p-1. Valor financiado de R$ 240.000,00 do lote "Apartamento" (Lote 45 · Oferta 1/ Valor Atual R$ 310.000,00) do evento "Leilão Teste". Gostaria de acompanhar o andamento. Pode me ajudar? (Cliente Teste)');
   });
 
   it("valor financiado diferente por banco não aparece", async () => {

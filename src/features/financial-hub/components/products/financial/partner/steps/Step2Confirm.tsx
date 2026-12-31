@@ -12,6 +12,7 @@
  * Usado por: simulacao.manifest.ts.
  *
  * Histórico:
+ * - 28/12/2026: número do lote de `lot_number`, como em imóveis; antes aparecia sempre "Lote 1" (v171).
  * - 27/12/2026: nota do "*" depois dos botões. Texto igual.
  * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
@@ -55,7 +56,7 @@ export function Step2Confirm() {
   const offer = state.data?.offer;
   
   // Atributos ajustados do lote e valor
-  const loteSubIndex = offer?.lote_index || offer?.lote_numero || "1";
+  const loteSubIndex = offer?.lote_index || offer?.lote_numero || offer?.lot_number || "1";
   const offerDescText = offer?.offer_description ? offer.offer_description.replace(/[.,]+$/, "") : "";
   
   const valorOferta = state.data?.valorOferta || offer?.offer_value || 0;
