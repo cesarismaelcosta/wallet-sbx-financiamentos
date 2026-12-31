@@ -3,15 +3,18 @@
  * @path src/test/flowcredi-botao-ofertas.test.tsx
  *
  * Cobre `FlowOffersStep` na tela: "Solicitar análise" nos três produtos; o clique, que leva ao próximo passo sem enviar
- * a solicitação; e, no Car Equity, o aviso do rodapé e a caixa única no meio do carrossel.
+ * a solicitação; e, no Car Equity, o aviso do rodapé e a opção única, sem carrossel. No passo
+ * do crédito do Car Equity (`Step2Credit`), o texto do botão com e sem a etapa de ofertas.
  *
  * Histórico:
+ * - 28/12/2026: opção única sem carrossel e botão "Consultar condições" do Car Equity (v169).
  * - 28/12/2026: Car Equity também com "Solicitar análise", aviso e caixa única (v167).
  * - 28/12/2026: criado (v166).
  */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Step2Credit } from "@/features/financial-hub/components/products/credit/auto-equity/steps/Step2Credit";
 import { FlowOffersStep } from "@/features/financial-hub/components/shared/flowcredi/FlowOffersStep";
 import type { FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
@@ -45,6 +48,9 @@ const show = (flowProduct: FlowProduct) => {
 const button = (text: string) => Array.from(box.querySelectorAll("button")).find((b) => b.textContent?.trim() === text);
 
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // O jsdom não mede tela: o controle deslizante do valor só precisa que o ResizeObserver exista
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   mocks.update.mockClear();
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
@@ -52,6 +58,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   box.remove();
+  vi.unstubAllGlobals();
 });
 
 describe("botão do passo de ofertas", () => {
@@ -70,11 +77,20 @@ describe("botão do passo de ofertas", () => {
     expect(box.textContent).toContain("A taxa, o valor e o prazo finais dependem da análise e da política de cada banco.");
   });
 
-  it("uma opção só: a caixa fica no meio, sem ocupar a linha toda", async () => {
+  it("uma opção só: sem carrossel, com as parcelas, a taxa e \"Ver detalhes\"", async () => {
     await show("auto_equity");
-    const options = box.querySelectorAll("[data-option]");
-    expect(options).toHaveLength(1);
-    expect(options[0].parentElement?.className).toContain("mx-auto");
-    expect(options[0].parentElement?.className).not.toContain("min-w-full");
+    expect(box.querySelectorAll("[data-option]")).toHaveLength(0);
+    const text = (box.textContent ?? "").replace(/\u00a0/g, " ");
+    expect(text).toContain("R$ 3.000,00");
+    expect(text).toContain("R$ 1.500,00");
+    expect(text).toContain("Taxa de juros");
+    expect(button("Ver detalhes →")).toBeDefined();
+  });
+
+  it.each([[true, "Consultar condições"], [false, "Continuar"]])("Car Equity, passo do crédito com a etapa de ofertas %s: botão \"%s\"", async (on, label) => {
+    mocks.data = { rules: { show_offers_step: on }, flowInputs: { vehicle_value: 80000, vehicle_paid: true } };
+    await act(async () => root.render(<Step2Credit />));
+    expect(button(label)).toBeDefined();
+    expect(button("Simular crédito")).toBeUndefined();
   });
 });

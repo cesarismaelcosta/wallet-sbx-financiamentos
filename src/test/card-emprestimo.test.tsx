@@ -8,6 +8,7 @@
  * simulado, sem rede; quem deixa de fora o empréstimo expirado e mascara a placa é a RPC, que não é testada aqui.
  *
  * Histórico:
+ * - 28/12/2026: opção única sem carrossel (v169).
  * - 28/12/2026: WhatsApp só depois do envio, com o produto e o protocolo (v165).
  * - 27/12/2026: opções em carrossel e logos dos bancos que responderam.
  * - 27/12/2026: criação, com o card vertical.
@@ -178,6 +179,14 @@ describe("card de empréstimo: car equity", () => {
     await show(simulation({ product_id: 7, status_id: 11, credit: VEHICLE, banks }));
     expect([...box.querySelectorAll("[data-option]")].map((b) => b.getAttribute("aria-label"))).toEqual(["CGA Price", "Crédito Pessoal SAC", "Cheque Especial SAC"]);
     expect(text()).not.toContain("Aguardando a resposta dos bancos");
+  });
+
+  it("com uma opção só: sem carrossel, com as parcelas, a taxa e Ver detalhes", async () => {
+    await show(simulation({ product_id: 7, credit: VEHICLE, banks: [option("CGA_PRICE", "CGA (Price)", "PRICE", 1.85, 1303.46)] }));
+    expect(box.querySelectorAll("[data-option]")).toHaveLength(0);
+    expect(text()).toContain("R$ 1.303,46");
+    expect(text()).toContain("1,85% a.m.");
+    expect(text()).toContain("Ver detalhes");
   });
 
   it("veículo de terceiro", async () => {

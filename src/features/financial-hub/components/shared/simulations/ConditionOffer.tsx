@@ -5,9 +5,11 @@
  * Usado no passo de ofertas (`flowcredi/FlowOffersStep.tsx`, `large`) e no card de Minhas simulações
  * (`CreditSimulationCard.tsx`). Em cima, uma caixa por opção no `OptionCarousel`; embaixo, o prazo com a 1ª e a última
  * parcela, a taxa de juros e, por último, o "Ver detalhes" de cada tela (`children`).
+ * Com uma opção só não há o que escolher: sem carrossel, os valores ficam no meio e a altura é a mesma de quando há mais.
  * As opções vêm prontas de `condition-options.ts`.
  *
  * Histórico:
+ * - 28/12/2026: com uma opção só, o carrossel não aparece e a altura não muda (v169).
  * - 28/12/2026: com uma opção só, a caixa fica no meio, sem ocupar a linha toda (v167).
  * - 27/12/2026: criação.
  */
@@ -29,7 +31,10 @@ function Installment({ label, value, large }: { label: string; value: number; la
   );
 }
 
-/** Caixas das opções e os valores da escolhida. `large`: fontes maiores (passo de ofertas). */
+/**
+ * Caixas das opções e os valores da escolhida; com uma opção só, apenas os valores. `large`: fontes maiores (passo de
+ * ofertas).
+ */
 export function ConditionOffer({
   options,
   selected,
@@ -45,34 +50,40 @@ export function ConditionOffer({
 }) {
   const current = options[selected] ?? options[0];
   if (!current) return null;
+  const single = options.length === 1;
+  // Sem o carrossel, a altura dele e o espaço até as parcelas (56 + 20 px; no card, 48 + 12 px) ficam metade em cima e
+  // metade embaixo: o box não muda de altura
+  const spacing = single ? (large ? "py-[38px]" : "py-[30px]") : "";
   return (
     // @container: numa coluna estreita (tablet), a letra das parcelas diminui para as duas caberem na mesma linha
-    <div className="@container">
-      <OptionCarousel
-        fill={options.length > 1}
-        gap="gap-1.5 sm:gap-2"
-        height={large ? "h-14" : "h-12"}
-        selected={options.indexOf(current)}
-        onSelect={onSelect}
-        options={options.map((option) => ({
-          key: option.id,
-          label: `${option.title} ${option.subtitle}`.trim(),
-          // A escolhida é mais alta e azul; a letra é do mesmo tamanho nas duas, para a caixa não mudar de largura
-          render: (active) => (
-            <span
-              className={`flex w-full flex-col items-center justify-center whitespace-nowrap rounded-[4px] border px-1.5 leading-tight sm:px-2.5 transition-colors ${
-                active
-                  ? `${large ? "h-14" : "h-12"} border-transparent [background-image:var(--gradient-accent)] text-white`
-                  : `${large ? "h-[46px]" : "h-10"} border-neutral-300 bg-neutral-50 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:hover:bg-neutral-700`
-              }`}
-            >
-              <span className={`font-bold ${large ? "text-sm" : "text-[12.5px]"} ${active ? "" : "text-brand-accent/65"}`}>{option.title}</span>
-              <span className={`${large ? "text-[10px] sm:text-[11px]" : "text-[9.5px]"} ${active ? "text-white/85" : "text-neutral-500 dark:text-neutral-400"}`}>{option.subtitle}</span>
-            </span>
-          ),
-        }))}
-      />
-      <div className={`flex flex-wrap items-end justify-center text-neutral-500 dark:text-neutral-400 ${large ? "mt-5 gap-x-2 text-[13px] sm:gap-x-2.5 sm:text-[15px]" : "mt-3 gap-x-2 text-sm @max-[275px]:gap-x-1.5 @max-[275px]:text-xs"}`}>
+    <div className={`@container ${spacing}`}>
+      {!single && (
+        <OptionCarousel
+          fill
+          gap="gap-1.5 sm:gap-2"
+          height={large ? "h-14" : "h-12"}
+          selected={options.indexOf(current)}
+          onSelect={onSelect}
+          options={options.map((option) => ({
+            key: option.id,
+            label: `${option.title} ${option.subtitle}`.trim(),
+            // A escolhida é mais alta e azul; a letra é do mesmo tamanho nas duas, para a caixa não mudar de largura
+            render: (active) => (
+              <span
+                className={`flex w-full flex-col items-center justify-center whitespace-nowrap rounded-[4px] border px-1.5 leading-tight sm:px-2.5 transition-colors ${
+                  active
+                    ? `${large ? "h-14" : "h-12"} border-transparent [background-image:var(--gradient-accent)] text-white`
+                    : `${large ? "h-[46px]" : "h-10"} border-neutral-300 bg-neutral-50 hover:bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800 dark:hover:bg-neutral-700`
+                }`}
+              >
+                <span className={`font-bold ${large ? "text-sm" : "text-[12.5px]"} ${active ? "" : "text-brand-accent/65"}`}>{option.title}</span>
+                <span className={`${large ? "text-[10px] sm:text-[11px]" : "text-[9.5px]"} ${active ? "text-white/85" : "text-neutral-500 dark:text-neutral-400"}`}>{option.subtitle}</span>
+              </span>
+            ),
+          }))}
+        />
+      )}
+      <div className={`flex flex-wrap items-end justify-center text-neutral-500 dark:text-neutral-400 ${single ? "" : large ? "mt-5" : "mt-3"} ${large ? "gap-x-2 text-[13px] sm:gap-x-2.5 sm:text-[15px]" : "gap-x-2 text-sm @max-[275px]:gap-x-1.5 @max-[275px]:text-xs"}`}>
         <span className="leading-6">{current.installments}x</span>
         <Installment label="1ª parcela" value={current.first} large={large} />
         {current.last != null && (

@@ -7,12 +7,13 @@
  * rules.min_loan_amount), parcelas (até rules.max_term_months e, com rules.max_age_at_term_end_months,
  * pela idade) e motivo. Ficam em `data.flowInputs`.
  * Etapa de ofertas (rules.show_offers_step, offersStepOn) [21/12/2026]:
- * - ligada (padrão): "Simular crédito" chama o gateway (step EXECUTE_SIMULATION, simulador CGA da FlowCredi)
+ * - ligada (padrão): "Consultar condições" chama o gateway (step EXECUTE_SIMULATION, simulador CGA da FlowCredi)
  *   e avança para "Ofertas" (FlowOffersStep), como no home equity;
  * - desligada: "Continuar" guarda os dados e avança para "Sua renda", sem simulação
  *   (os dados seguem no envio do processo).
  *
  * Histórico:
+ * - 28/12/2026: botão "Consultar condições", no lugar de "Simular crédito" (v169).
  * - 28/12/2026: etapa de ofertas ligada por padrão (v167).
  */
 
@@ -320,7 +321,7 @@ export function Step2Credit() {
                 <Loader2 className="h-4 w-4 animate-spin" /> {loadingMessage}
               </span>
             ) : withOffers ? (
-              "Simular crédito"
+              "Consultar condições"
             ) : (
               "Continuar"
             )}
