@@ -8,6 +8,7 @@
  * (`get_screening_daily_digest`, `get_screening_digest_sections`, fila e marca de envio) devolve o dado do teste.
  *
  * Histórico:
+ * - 28/12/2026: assunto e 1ª frase com nenhum, um e vários lotes novos (v174).
  * - 25/12/2026: criado (estratégia de testes, Screening, que não tinha teste).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,6 +103,18 @@ describe("queueScreeningDailyEmail: quem recebe", () => {
     await send();
     expect(state.outbox.map((o) => [o.recipient, o.meta.type])).toEqual([["a@superbid.net", "run_no_changes"]]);
     expect(state.marked).toHaveLength(0);
+  });
+
+  it.each([
+    [0, "sem novos pré-selecionados", "sem lotes novos pré-selecionados"],
+    [1, "1 novo pré-selecionado", "1 lote novo pré-selecionado"],
+    [5, "5 novos pré-selecionados", "5 lotes novos pré-selecionados"],
+  ])("%i lote(s) novo(s), com um pré-selecionado aberto: texto do assunto e da 1ª frase", async (total, subject, intro) => {
+    state.sections = { ok: true, searches: [search({ new_preselected: [], new_preselected_total: total, open_preselected: [card()], open_preselected_total: 1 })] };
+    state.digest = { ok: true, run, recipients: [person("a", { new_preselected: { format: "cards", limit: 30 } })] };
+    await send();
+    expect(state.outbox[0].subject).toBe(`Screening 25/12/2026: ${subject}`);
+    expect(state.outbox[0].html).toContain(`Resultado da busca diária na Superbid: ${intro} desde o último e-mail.`);
   });
 
   it("resumo indisponível no banco: não envia e não lança", async () => {

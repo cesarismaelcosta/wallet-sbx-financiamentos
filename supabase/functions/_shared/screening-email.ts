@@ -26,6 +26,7 @@
  * Não lança: falha no e-mail não desfaz a busca. Logs sem e-mail de ninguém.
  *
  * [HISTÓRICO]
+ * - 2026-12-28: sem lote novo, o assunto e a 1ª frase dizem "sem novos", e não "0 novos" (v174).
  * - 2026-12-25: só `screening_recipients`; sai o tipo "usuário" (rodapé, agrupamento e envio marcado).
  * - 2026-12-25: comentários nas funções que não tinham (v111). Nada muda no funcionamento.
  *
@@ -488,19 +489,19 @@ function hasNews(searches: DigestSearch[]): boolean {
     + (s.new_excluded_total || 0) + (s.enabled_new_total || 0) > 0);
 }
 
-/** Resumo com só os alertas de lote ligados, no formato e limite de cada um. */
+/** Resumo com só os alertas de lote ligados, no formato e limite de cada um. Sem lote novo, o texto diz "sem novos", e não "0 novos". */
 function renderDigest(run: DigestRun, startedAt: string, searches: DigestSearch[], alerts: Alerts): { subject: string; html: string } {
   const on = LOT_ALERTS.filter((a) => alerts[a.key]);
   const totalNew = searches.reduce((n, s) => n + (s.new_preselected_total || 0), 0);
   const day = new Date(startedAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
   const found = Number(run.found || 0);
   const runLine = `<p style="font-size:13px;color:#171717;margin:0 0 8px;"><strong>Busca completa às ${esc(brParts(run.started_at).hhmm)} · ${found} ${found === 1 ? "lote lido" : "lotes lidos"} · terminou sem erro</strong></p>`;
-  const intro = para(`Resultado da busca diária na Superbid${alerts.new_preselected ? `: ${totalNew} ${totalNew === 1 ? "lote novo pré-selecionado" : "lotes novos pré-selecionados"} desde o último e-mail` : ""}.`);
+  const intro = para(`Resultado da busca diária na Superbid${alerts.new_preselected ? `: ${totalNew || "sem"} ${totalNew === 1 ? "lote novo pré-selecionado" : "lotes novos pré-selecionados"} desde o último e-mail` : ""}.`);
   const sections = searches.map((s) =>
     `<h3 style="margin:30px 0 4px;font-size:18px;color:#2246A7">${esc(s.name)}</h3>` +
     on.map((a) => groupHtml(a.key, a.label, alerts[a.key] as AlertSetting, s)).join("")).join("");
   const subject = alerts.new_preselected
-    ? `Screening ${day}: ${totalNew} ${totalNew === 1 ? "novo pré-selecionado" : "novos pré-selecionados"}`
+    ? `Screening ${day}: ${totalNew || "sem"} ${totalNew === 1 ? "novo pré-selecionado" : "novos pré-selecionados"}`
     : `Screening ${day}`;
   return { subject, html: frame(`Screening de ${day}`, runLine + intro + sections) };
 }

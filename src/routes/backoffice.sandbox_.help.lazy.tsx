@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 28/12/2026: e-mail do Screening com "sem novos" no lugar de "0 novos" (v174).
  * - 28/12/2026: valores alinhados nos cards também no Home Equity (v173).
  * - 28/12/2026: Car Equity: renda antes do crédito, uma parcela só, valores alinhados nos cards e e-mail no centro; "*" no fim do "Ver detalhes" de Home e Car Equity; teste car-equity-parcela (v172).
  * - 28/12/2026: número do lote e da oferta nas telas, nos e-mails e no WhatsApp; botões dos e-mails da mesma largura; teste numero-do-lote (v171).
@@ -3406,6 +3407,7 @@ $$);`} />,
                       <><b>Novos desde o último envio</b> da pessoa (<Code>last_digest_sent_at</Code>); no primeiro, desde o início da execução.</>,
                       <><b>Busca com falha</b>: sai todo dia, mesmo fora dos dias marcados, e não conta como envio.</>,
                       <><b>Sem nada novo e sem pré-selecionado aberto</b>: com o aviso Busca sem alterações ligado, sai esse aviso; sem ele, nada. Não conta como envio.</>,
+                      <>O assunto e a primeira frase trazem quantos pré-selecionados são novos, ex. <i>5 novos pré-selecionados</i>; quando não há nenhum, <i>sem novos pré-selecionados</i>.</>,
                       <>Grupo com fotos que não cabe: a contagem vai no título, ex. <i>Pré-selecionados novos (10 de 47)</i>; quando cabe, <i>Habilitados novos (3)</i>.</>,
                       <>Card igual ao da tela (modalidade, encerramento, lote, título, busca, ano, visitas, cidade, vendedor, evento, valor, FIPE, agente, motivos e "Falta"), com <b>Ver na Superbid</b>. <b>Abrir no Screening</b> só aparece se o secret <Code>FRONTEND_URL</Code> (https) existir no projeto.</>,
                     ],
