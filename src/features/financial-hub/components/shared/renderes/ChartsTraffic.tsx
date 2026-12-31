@@ -15,7 +15,10 @@
  *    a `neutral-300` para consistência analítica no painel administrativo.
  * 4. Margens Dinâmicas (`right`): Ajustadas dinamicamente para não cortar labels.
  *
+ * Barras: ponta com canto de 4 px, igual às dos relatórios (`report-ui.tsx`). Os cartões continuam retos.
+ *
  * Histórico:
+ * - 30/12/2026: ponta das barras levemente arredondada, no padrão dos relatórios (v212).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  */
 
@@ -97,7 +100,7 @@ export default function TrafficCharts({
                 <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} interval="preserveStartEnd" />
                 <YAxis hide />
                 <ChartTooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.8 }} content={<ChartTooltipContent className="rounded-none shadow-md border-border" />} />
-                <Bar dataKey="count" fill={darkInk} radius={[0, 0, 0, 0]}>
+                <Bar dataKey="count" fill={darkInk} radius={[4, 4, 0, 0]}>
                   <LabelList dataKey="count" position="top" offset={6} className="fill-foreground" fontSize={11} fontWeight={700} formatter={(v: unknown) => (Number(v) > 0 ? (v as number | string) : "")} />
                 </Bar>
               </BarChart>
@@ -150,7 +153,7 @@ export default function TrafficCharts({
                   />
                   
                   <ChartTooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.8 }} content={<ChartTooltipContent className="rounded-none shadow-md border-border" />} />
-                  <Bar dataKey="count" radius={[0, 0, 0, 0]} maxBarSize={28}>
+                  <Bar dataKey="count" radius={[0, 4, 4, 0]} maxBarSize={28}>
                     {chart.data.map((_: unknown, i: number) => (
                       <Cell key={i} fill={chartBlues[(i + chart.colorOffset) % chartBlues.length]} />
                     ))}

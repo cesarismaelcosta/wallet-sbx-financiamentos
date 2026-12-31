@@ -24,12 +24,14 @@
  *
  * Histórico:
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
+ * - 30/12/2026: trava de ambiente: com a secret `ENVIRONMENT`, login de outro ambiente não é criado nem aceito (v212).
  * - 30/12/2026: a leitura do login devolve também se a pessoa vê o link do backoffice, para a `sbx-session` (v211).
  */
 
 import { jwtVerify, SignJWT } from "./deps/jose.ts";
 import { getSigningSecret } from "./signing-secret.ts";
-import { debugLog } from "./logger.ts";
+import { debugLog, logError } from "./logger.ts";
+import { isEnvironmentAllowed, type SbxEnvironment } from "./sbx-environment.ts";
 
 /**
  * [CONTRATO FRONTEND]
@@ -58,7 +60,7 @@ export interface SessionValidationResult {
   /** Ambiente seguro extraído do selo criptográfico. Impossível de ser adulterado pelo Client. */
   environment?: "staging" | "production";
   errorMessage?: string;
-  errorCode?: "JWT_INVALID_SIGNATURE" | "JWT_EXPIRED_SESSION" | "JWT_MALFORMED_TOKEN" | "JWT_UNKNOWN_ERROR";
+  errorCode?: "JWT_INVALID_SIGNATURE" | "JWT_EXPIRED_SESSION" | "JWT_MALFORMED_TOKEN" | "JWT_ENVIRONMENT_NOT_ALLOWED" | "JWT_UNKNOWN_ERROR";
 }
 
 /**
@@ -72,6 +74,21 @@ const getJwtSecret = (): Uint8Array => {
   }
   return new TextEncoder().encode(secret);
 };
+
+/** Ambiente gravado no token. Token antigo ou sem o dado vale `staging`. */
+const tokenEnvironment = (value: unknown): SbxEnvironment => (value === "production" ? "production" : "staging");
+
+/**
+ * Impede criar um login de ambiente que este servidor não aceita (secret `ENVIRONMENT`, `sbx-environment.ts`).
+ * Erro em JSON, o formato que a `sbx-auth` já lê: a tela mostra só a `message`. O `SESSION_EXPIRED` faz a ponte da Superbid
+ * levar a pessoa para o login. O motivo fica só no log.
+ */
+function assertEnvironmentAllowed(environment: unknown): void {
+  const requested = tokenEnvironment(environment);
+  if (isEnvironmentAllowed(requested)) return;
+  logError("Login recusado pela trava de ambiente", new Error("ENVIRONMENT_NOT_ALLOWED"), { requested });
+  throw new Error(JSON.stringify({ code: "SESSION_EXPIRED", message: "Não foi possível entrar com esta conta.", status: 401 }));
+}
 
 /**
  * @function generateSessionToken
@@ -96,6 +113,8 @@ export async function generateSessionToken(
   expiresInSeconds: number = 7200,
   options: { backofficeAccess?: boolean } = {},
 ): Promise<SessionData> {
+  assertEnvironmentAllowed(environment);
+
   // [PLANO 1a]: O payload interno sela a identidade, o ambiente, tipagem e dados do usuário.
   // Qualquer tentativa de mudar o environment no Client invalidará a assinatura.
   const internalPayload = {
@@ -173,7 +192,16 @@ export async function verifySessionToken(token: string): Promise<SessionValidati
     });
 
     // Assegura a tipagem estrita do ambiente extraído da memória criptografada
-    const safeEnv = payload.environment === "production" ? "production" : "staging";
+    const safeEnv = tokenEnvironment(payload.environment);
+
+    // Trava de ambiente: login de outro ambiente não vale aqui, mesmo com a assinatura certa
+    if (!isEnvironmentAllowed(safeEnv)) {
+      return {
+        valid: false,
+        errorCode: "JWT_ENVIRONMENT_NOT_ALLOWED",
+        errorMessage: "Sessão de um ambiente que este servidor não aceita.",
+      };
+    }
 
     return {
       valid: true,
@@ -255,6 +283,8 @@ export async function generateExchangeToken({
   aud: string;
   uah: string;
 }): Promise<string> {
+  assertEnvironmentAllowed(environment);
+
   const payload: ExchangeClaims = {
     typ: "exchange",
     environment,
@@ -289,7 +319,7 @@ export interface ExchangeValidationResult {
   userId?: string;
   userName?: string;
   login?: string;
-  errorCode?: "EXCHANGE_INVALID_SIGNATURE" | "EXCHANGE_INVALID_TYPE" | "EXCHANGE_HIJACK_DETECTED" | "EXCHANGE_EXPIRED";
+  errorCode?: "EXCHANGE_INVALID_SIGNATURE" | "EXCHANGE_INVALID_TYPE" | "EXCHANGE_HIJACK_DETECTED" | "EXCHANGE_EXPIRED" | "EXCHANGE_ENVIRONMENT_NOT_ALLOWED";
   errorMessage?: string;
 }
 
@@ -336,9 +366,18 @@ export async function verifyExchangeToken(
     };
   }
 
+  const environment = tokenEnvironment(payload.environment);
+  if (!isEnvironmentAllowed(environment)) {
+    return {
+      valid: false,
+      errorCode: "EXCHANGE_ENVIRONMENT_NOT_ALLOWED",
+      errorMessage: "Token de transição inválido.",
+    };
+  }
+
   return {
     valid: true,
-    environment: payload.environment === "production" ? "production" : "staging",
+    environment,
     userId: String(payload.userId || ""),
     userName: String(payload.userName || ""),
     login: String(payload.login || ""),

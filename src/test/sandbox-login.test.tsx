@@ -6,6 +6,7 @@
  * quando o token da Superbid vence. Sem rede: a sessão, as ofertas e o banco são simulados. O login de verdade não é testado aqui.
  *
  * Histórico:
+ * - 30/12/2026: ambiente fixo pelo `.env`: sem a escolha (v212).
  * - 28/12/2026: criado ao tirar a etiqueta STAGE repetida.
  */
 import { act, type ComponentType, type ReactNode } from "react";
@@ -39,6 +40,7 @@ const times = (label: string) => [...box.querySelectorAll("*")].filter((e) => e.
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubEnv("VITE_SBX_ENVIRONMENT", ""); // Sem depender do .env do ambiente
   sessionStorage.clear();
   state.logout.mockReset();
   state.fetchOffer.mockReset();
@@ -50,6 +52,7 @@ afterEach(async () => {
   box.remove();
   sessionStorage.clear();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("login do Sandbox: ambiente", () => {
@@ -73,5 +76,15 @@ describe("login do Sandbox: ambiente", () => {
     expect(sessionStorage.getItem("access_token_sbx")).toBeNull();
     expect(marked()).toEqual([label]);
     expect(sessionStorage.getItem("sandbox_active_env")).toBe(env);
+  });
+
+  it("com VITE_SBX_ENVIRONMENT preenchida (produção): sem a escolha, e o ambiente guardado na aba não vale", async () => {
+    vi.stubEnv("VITE_SBX_ENVIRONMENT", "production");
+    sessionStorage.setItem("sandbox_active_env", "staging");
+    await open();
+    expect(button("STAGE")).toBeUndefined();
+    expect(button("PRODUÇÃO")).toBeUndefined();
+    expect(box.querySelector("input[type=password]")).not.toBeNull();
+    expect(sessionStorage.getItem("sandbox_active_env")).toBe("production");
   });
 });

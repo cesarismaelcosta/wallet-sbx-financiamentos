@@ -132,6 +132,7 @@
  * CSP e o iframe do ambiente aberto (o que tem de passar e o que tem de falhar). Fica em `src/features/sandbox/`.
  *
  * Histórico:
+ * - 30/12/2026: com `VITE_SBX_ENVIRONMENT` preenchida (homologação e produção), o login não mostra a escolha do ambiente (v212).
  * - 30/12/2026: bloco "Proteção das páginas" no fim da tela (v208).
  * - 28/12/2026: bloco "Minhas simulações" depois dos banners, com a chamada sem parâmetro e uma por produto.
  * - 28/12/2026: login sem a etiqueta STAGE, que repetia o ambiente já marcado no seletor, e sem o espaço extra acima do box.
@@ -172,7 +173,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { FinancialAuthProvider, useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { fetchEventDetails } from "@/services/event";
 import { fetchOfferDetails, fetchOffersQuery } from "@/services/offer";
-import { getDefaultSbxEnvironment } from "@/services/session";
+import { getDefaultSbxEnvironment, isEnvironmentLocked } from "@/services/session";
 import { HOME_ROUTE } from "@/config/routes";
 import {
   BANNER_UTM_MEDIUM,
@@ -587,7 +588,8 @@ function SandboxPage() {
   }, []);
 
   const [ambienteAtivo, setAmbienteAtivo] = useState<"staging" | "production">(() => {
-    if (typeof window !== "undefined") {
+    // Ambiente fixo pelo `.env`: o guardado na aba não vale
+    if (typeof window !== "undefined" && !isEnvironmentLocked()) {
       const savedEnv = sessionStorage.getItem("sandbox_active_env");
       if (savedEnv === "staging" || savedEnv === "production") {
         return savedEnv;
@@ -1758,35 +1760,37 @@ function SandboxPage() {
         {!activeToken ? (
           <div className="flex items-center justify-center pb-10">
             <div className="w-full max-w-[440px] bg-white dark:bg-neutral-950 rounded-none shadow-sm border border-neutral-200 dark:border-neutral-800 p-8 sm:p-10">
-              <div className="mb-4">
-                <p className="text-[11px] uppercase font-bold text-neutral-500 dark:text-neutral-400 mb-2 text-center tracking-wide">
-                  Selecione o ambiente de destino:
-                </p>
-                <div className="flex bg-neutral-100 dark:bg-neutral-800 p-1 rounded-none border border-neutral-200 dark:border-neutral-800">
-                  <button
-                    type="button"
-                    onClick={() => setAmbienteAtivo("staging")}
-                    className={`flex-1 py-1.5 text-xs font-bold rounded-none transition-all border ${
-                      ambienteAtivo === "staging"
-                        ? "bg-white dark:bg-neutral-950 text-[#2246A7] border-[#2246A7] shadow-sm"
-                        : "text-neutral-500 dark:text-neutral-400 border-transparent hover:text-neutral-700 dark:hover:text-neutral-300"
-                    }`}
-                  >
-                    STAGE
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAmbienteAtivo("production")}
-                    className={`flex-1 py-1.5 text-xs font-bold rounded-none transition-all border ${
-                      ambienteAtivo === "production"
-                        ? "bg-white dark:bg-neutral-950 text-[#2246A7] border-[#2246A7] shadow-sm"
-                        : "text-neutral-500 dark:text-neutral-400 border-transparent hover:text-neutral-700 dark:hover:text-neutral-300"
-                    }`}
-                  >
-                    PRODUÇÃO
-                  </button>
+              {!isEnvironmentLocked() && (
+                <div className="mb-4">
+                  <p className="text-[11px] uppercase font-bold text-neutral-500 dark:text-neutral-400 mb-2 text-center tracking-wide">
+                    Selecione o ambiente de destino:
+                  </p>
+                  <div className="flex bg-neutral-100 dark:bg-neutral-800 p-1 rounded-none border border-neutral-200 dark:border-neutral-800">
+                    <button
+                      type="button"
+                      onClick={() => setAmbienteAtivo("staging")}
+                      className={`flex-1 py-1.5 text-xs font-bold rounded-none transition-all border ${
+                        ambienteAtivo === "staging"
+                          ? "bg-white dark:bg-neutral-950 text-[#2246A7] border-[#2246A7] shadow-sm"
+                          : "text-neutral-500 dark:text-neutral-400 border-transparent hover:text-neutral-700 dark:hover:text-neutral-300"
+                      }`}
+                    >
+                      STAGE
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAmbienteAtivo("production")}
+                      className={`flex-1 py-1.5 text-xs font-bold rounded-none transition-all border ${
+                        ambienteAtivo === "production"
+                          ? "bg-white dark:bg-neutral-950 text-[#2246A7] border-[#2246A7] shadow-sm"
+                          : "text-neutral-500 dark:text-neutral-400 border-transparent hover:text-neutral-700 dark:hover:text-neutral-300"
+                      }`}
+                    >
+                      PRODUÇÃO
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <form onSubmit={handleSandboxLogin} className="flex flex-col gap-5" noValidate>
                 <div className="flex w-full border-b border-neutral-200 dark:border-neutral-800 mb-2">

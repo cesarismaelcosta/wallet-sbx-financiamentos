@@ -48,6 +48,7 @@
  *   cadastro ativo em backoffice_users; SQL no topo de screening-run/index.ts)
  *
  * Histórico:
+ * - 30/12/2026: com a secret `ENVIRONMENT`, só o Webdesk do ambiente dela é aceito (v212).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: supabase-js 2.45.0 → 2.103.3, a mesma do site (alerta de segurança) (v118).
  * - 25/12/2026: comentário na função `isEnv` (v112). Nada muda no funcionamento.
@@ -58,6 +59,7 @@
 
 import { createClient } from "../_shared/deps/supabase.ts";
 import { serve } from "../_shared/deps/http.ts";
+import { isEnvironmentAllowed } from "../_shared/sbx-environment.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { sql } from "../_shared/db.ts";
 import { logError } from "../_shared/logger.ts";
@@ -101,8 +103,8 @@ async function ensureReviewer(authHeader: string | null) {
   return { ok: true as const, email };
 }
 
-/** O ambiente informado é um dos dois aceitos (staging ou production). Qualquer outro valor é recusado. */
-const isEnv = (v: unknown): v is SuperbidEnv => v === "staging" || v === "production";
+/** O ambiente informado é staging ou production e este servidor o aceita (secret `ENVIRONMENT`). Qualquer outro valor é recusado. */
+const isEnv = (v: unknown): v is SuperbidEnv => (v === "staging" || v === "production") && isEnvironmentAllowed(v);
 
 /** Endereço de volta do login: só a rota do Screening, num domínio da lista única (_shared/allowed-domains.ts). */
 function validRedirect(uri: unknown): uri is string {
@@ -160,7 +162,7 @@ serve(withSecurity("screening-financing", async (req: Request) => {
     if (!UUID_RE.test(id) || reason.length > 500) return { status: 400, data: { error: "invalid_payload" } };
     if (action === "reject" && !reason) return { status: 400, data: { error: "reason_required" } };
     const info = token ? envFromToken(token) : null;
-    if (!info) return { status: 401, data: { error: "superbid_login_required" } };
+    if (!info || !isEnv(info.env)) return { status: 401, data: { error: "superbid_login_required" } };
     if (info.exp * 1000 < Date.now()) return { status: 401, data: { error: "superbid_session_expired" } };
 
     const [row] = await sql`select public.get_screening_financing_target(${id}::uuid) as r`;

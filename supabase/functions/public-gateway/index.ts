@@ -34,6 +34,7 @@
  * Erros: código para a tela; detalhe só no log (`logError`).
  *
  * Histórico:
+ * - 30/12/2026: com a secret `ENVIRONMENT`, a home e as ofertas vêm só do ambiente dela (v212).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: a lista de ofertas que falha para quem está sem login avisa a equipe, no máximo um por hora por código de
  *   erro (`alertOfferSearch`) (v190). A resposta à tela não muda.
@@ -45,6 +46,7 @@
 
 import { serve } from "../_shared/deps/http.ts";
 import { createClient } from "../_shared/deps/supabase.ts";
+import { fixedEnvironment } from "../_shared/sbx-environment.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { logError } from "../_shared/logger.ts";
 import { sql } from "../_shared/db.ts";
@@ -97,9 +99,9 @@ interface PublicSigninBody {
   journey_link?: boolean;
 }
 
-/** Ambiente pedido pela tela: só `production` ou `staging`; qualquer outro valor vira `production`. */
+/** Ambiente da secret `ENVIRONMENT`; sem ela, o pedido pela tela: só `production` ou `staging`, qualquer outro valor vira `production`. */
 function readEnvironment(searchParams: URLSearchParams): "production" | "staging" {
-  return searchParams.get("environment") === "staging" ? "staging" : "production";
+  return fixedEnvironment() ?? (searchParams.get("environment") === "staging" ? "staging" : "production");
 }
 
 /** Texto limpo e limitado (UTMs e URLs vindas da tela). */

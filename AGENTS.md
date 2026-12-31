@@ -97,6 +97,7 @@ Edge Functions principais:
 | `financial-gateway-webhook` | Recebe avisos dos parceiros (`/financial-gateway-webhook/<parceiro>`). |
 | `sbx-simulation-query` | Simulações do cliente logado (tela `/produtos/simulacoes` e botão "Minhas simulações" da home): RPC `get_customer_simulations` e conferência dos lotes na Superbid (`_shared/offer-status.ts`). Mesma segurança da `sbx-offer-query`. |
 | `sbx-profession-query` | Profissões sugeridas no campo Profissão do Car Equity: RPC `get_profession_types`. Mesma segurança da `sbx-offer-query`. |
+| `sbx-session` | Só no login por cookie (site e API no mesmo domínio). Diz ao site se há alguém logado (nome, login e link do backoffice) e faz o "Sair". Sem o cookie, responde "não". |
 | `public-gateway` | Páginas sem login (home, ofertas, `/sbxpay`): botões da home, lotes, visita anônima e login com o destino assinado. `authMode: 'public'`, limite por IP. |
 | `screening-daily` | Busca do Screening pelo pg_cron (todo dia, completa), com assinatura HMAC (`CRON_SIGNING_SECRET`, chave única dos jobs do cron). |
 | `screening-run` | Busca manual do Screening (botão "Buscar na Superbid"; manager e admin). |

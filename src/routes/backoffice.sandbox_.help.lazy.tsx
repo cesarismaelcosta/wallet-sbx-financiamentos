@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 30/12/2026: trava de ambiente (`.env` nas telas de login e secret `ENVIRONMENT` nas Edge Functions): abas Segurança, Segredos, Login e sessão e Ambiente novo, e teste trava-de-ambiente (v212).
  * - 30/12/2026: Alertas do sistema agora fica no menu Segurança (v211).
  * - 30/12/2026: login por cookie, quando o site e a API estão no mesmo domínio: aba Segurança, login do cliente, `sbx-session` e testes login-por-cookie (v211).
  * - 30/12/2026: cadastro de Profissões: tela, `sbx-profession-query`, carga inicial (item 1.6 do ambiente novo), sugestões no Car Equity e teste profissoes (v209).
@@ -570,6 +571,7 @@ const SECURITY_ROWS: ReactNode[][] = [
   [<b>Domínios aceitos</b>, "Outro site chamar as funções ou receber a pessoa de volta", <><Code>_shared/allowed-domains.ts</Code> <Code>_shared/security.ts</Code></>, "Esta aba e Segredos"],
   [<b>Sessão do cliente</b>, "Token inventado ou vencido", <><Code>_shared/jwt.ts</Code> <Code>_shared/auth.ts</Code> <Code>_shared/session-guard.ts</Code></>, "Login e sessão"],
   [<b>Login por cookie</b>, "Script da página copiar o login; outro site ou subdomínio usar o login da pessoa", <><Code>_shared/session-cookie.ts</Code> <Code>_shared/security.ts</Code> <Code>sbx-session</Code></>, "Esta aba"],
+  [<b>Trava de ambiente</b>, "Conta de teste da Superbid entrar em produção e ver a simulação de um cliente real", <><Code>_shared/sbx-environment.ts</Code> <Code>_shared/jwt.ts</Code> <Code>src/services/session.ts</Code></>, "Esta aba e Segredos"],
   [<b>Acesso ao backoffice</b>, "Entrar sem cadastro ativo ou ver tela de outro perfil", <><Code>backoffice.lazy.tsx</Code> <Code>_shared/backoffice-access.ts</Code></>, "Login e sessão"],
   [<b>Páginas sem login</b>, "Usar ou copiar a visita de outra pessoa", <><Code>public-gateway</Code> <Code>_shared/visit-signature.ts</Code></>, "Páginas sem login"],
   [<b>Ponte da Superbid</b>, "Site de fora fingir ser a Superbid", <><Code>src/routes/gate.ts</Code> <Code>financial-gateway-gate</Code></>, "Como a Superbid chama a Wallet"],
@@ -914,6 +916,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Fontes do site", "Todo arquivo declarado existe, com a licença; nenhuma chamada ao Google Fonts; texto visível enquanto a fonte carrega; prioridade só para as do alto da página", <Code>fontes-do-site</Code>],
   ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"; o botão Simulações trava junto com os de produto, grava a visita e abre pelo nome do produto; falha ao gravar não impede de abrir", <><Code>botao-aguarde</Code> <Code>abrir-minhas-simulacoes</Code></>],
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita; login certo no \"Voltar\" do navegador e mantido em falha de rede", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code> <Code>voltar-do-navegador</Code></>],
+  ["Trava de ambiente", "Com e sem a secret: login, sessão e chegada da Superbid de cada ambiente; valor com maiúsculas ou desconhecido; .env e secret iguais, diferentes ou faltando; home, ofertas e Webdesk; Sandbox sem a escolha quando o .env está preenchido", <Code>trava-de-ambiente</Code>],
   ["Login por cookie", "Quem está logado: só nome, login e link do backoffice, e \"não\" para quem não entrou, login falso, vencido ou chamada de outro endereço; token fora do corpo da resposta; aba nova já logada; chegada da Superbid; \"Sair\" em todas as abas, mesmo com queda de rede", <><Code>login-por-cookie</Code> <Code>login-por-cookie-servidor</Code></>],
   ["E-mail da FlowCredi no envio", "Um e-mail por solicitação enviada nos três produtos, com o protocolo, os valores e as condições gravadas; sem condições ou com falha no banco sai assim mesmo; a simulação não manda e-mail; falha aqui não derruba o envio", <Code>flowcredi-email-envio</Code>],
   ["Número do lote", "Telas, e-mails e WhatsApp com o número do lote e o da oferta, cada um com o seu nome; sem número, nada quebrado no texto; botões de cada e-mail com a mesma largura", <Code>numero-do-lote</Code>],
@@ -1934,6 +1937,79 @@ $$);`} />,
                 ]}
               />
               <HelpCard
+                title="Trava de ambiente: .env nas telas e secret nas Edge Functions"
+                description="Qual login da Superbid cada ambiente aceita: produção, staging ou os dois."
+                items={[
+                  {
+                    q: "Por que existe a trava?",
+                    a: <>A Superbid tem dois ambientes, <b>produção</b> e <b>staging</b> (teste), com contas separadas. As simulações são ligadas ao cliente pelo número da conta. Se produção aceitasse uma conta de teste com o mesmo número de um cliente real, essa pessoa veria as simulações dele.</>,
+                  },
+                  {
+                    q: "São duas configurações: o que cada uma faz?",
+                    a: <>Uma cuida da tela, a outra do servidor. Quem protege de verdade é a do servidor, porque dá para chamar a API sem passar pela tela.</>,
+                    extra: (
+                      <HelpTable
+                        head={["", ".env do site (React)", "Secret das Edge Functions"]}
+                        rows={[
+                          [<b>Nome</b>, <Code>VITE_SBX_ENVIRONMENT</Code>, <Code>ENVIRONMENT</Code>],
+                          [<b>Onde vale</b>, "Telas de login: cliente, Sandbox e Webdesk do Screening", "Criação e leitura do login, home e ofertas sem login, e Webdesk"],
+                          [<b>Não existe</b>, "A tela mostra a escolha STAGE ou PRODUÇÃO", "O servidor aceita o ambiente que a tela mandar"],
+                          [<><b>Existe com</b> <Code>production</Code></>, "A escolha some e a tela usa produção", "Só login de produção; o que a tela mandar não muda isso"],
+                          [<b>Quando muda</b>, "Só depois de publicar o site de novo", "Na próxima chamada, sem publicar"],
+                          [<b>Dev</b>, "Não preencher, para testar os dois", "Não criar"],
+                          [<b>Homologação</b>, <><Code>production</Code>: o <Code>.env</Code> é o mesmo que sobe para produção</>, "Não criar"],
+                          [<b>Produção</b>, <Code>production</Code>, <Code>production</Code>],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "E se só uma das duas existir, ou se forem diferentes?",
+                    a: <>Vale sempre a secret: o servidor nunca aceita outro ambiente por causa da tela. Em produção, as duas têm de estar preenchidas e iguais.</>,
+                    extra: (
+                      <HelpTable
+                        head={[".env do site", "Secret", "O que acontece"]}
+                        rows={[
+                          [<Code>production</Code>, <Code>production</Code>, "Certo para produção: a tela não pergunta e o servidor só aceita produção"],
+                          ["Não existe", "Não existe", "Certo para dev: a tela pergunta e o servidor aceita os dois"],
+                          [<Code>production</Code>, "Não existe", <>Certo para homologação. <b>Em produção, fica sem proteção:</b> a tela parece certa, mas o servidor aceita staging de quem chamar a API direto</>],
+                          ["Não existe", <Code>production</Code>, "Protegido, mas a tela mostra a escolha. Quem marcar STAGE não consegue entrar"],
+                          [<Code>staging</Code>, <Code>production</Code>, <><b>Ninguém entra:</b> a tela só pede staging e o servidor recusa. Home e ofertas sem login mostram produção</>],
+                          [<Code>production</Code>, <Code>staging</Code>, <><b>Ninguém entra:</b> a tela só pede produção e o servidor recusa. Home e ofertas sem login mostram lotes de teste</>],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Como o servidor aplica a trava?",
+                    a: <>A regra está em <Code>_shared/sbx-environment.ts</Code> e é usada em três lugares:</>,
+                    bullets: [
+                      <><b>Login do cliente</b> (<Code>_shared/jwt.ts</Code>): o ambiente fica gravado no token assinado. Com a secret, o servidor não cria token de outro ambiente nem aceita um que já exista. Vale para <Code>sbx-auth</Code>, <Code>financial-gateway-gate</Code>, <Code>sbx-auth-exchange</Code> e para toda função que exige login.</>,
+                      <><b>Home e ofertas sem login</b> (<Code>public-gateway</Code>): os lotes vêm só do ambiente da secret.</>,
+                      <><b>Webdesk do Screening</b> (<Code>screening-financing</Code>): só aceita o login do ambiente da secret.</>,
+                      <><b>Quem é recusado:</b> vindo da Superbid, cai no login da Wallet e a equipe recebe o alerta do gate. Na tela de login, vê "Não foi possível entrar com esta conta.". Com a sessão já aberta, entra de novo. O motivo fica só no log.</>,
+                      <><b>Valores:</b> <Code>production</Code> ou <Code>staging</Code>, maiúsculas ou minúsculas. Outro valor (<Code>prod</Code>, <Code>stage</Code>) vale <Code>production</Code>.</>,
+                      <><b>Parceiros ficam de fora:</b> o ambiente da FlowCredi vem da rota (<Code>integration_details.partner_environment</Code>).</>,
+                    ],
+                  },
+                  {
+                    q: "O domínio também decide alguma coisa?",
+                    a: <>Sim, mas são outras decisões. O domínio não diz qual login é aceito, e a secret não diz onde o login fica guardado:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Decisão", "Quem decide", "Como"]}
+                        rows={[
+                          ["Qual ambiente da Superbid é aceito", <><Code>VITE_SBX_ENVIRONMENT</Code> e <Code>ENVIRONMENT</Code></>, "Existem ou não, e o valor. Este card"],
+                          ["Onde o login do cliente fica guardado", "Domínio do site e da API", "Mesmo domínio principal: cookie. Diferentes: na aba. Card 'Login por cookie'"],
+                          ["Quais sites podem chamar a Wallet", <Code>FRONTEND_URL</Code>, <>Em <Code>sbxos.com</Code>, o Lovable deixa de ser aceito. Card "Endereços autorizados"</>],
+                        ]}
+                      />
+                    ),
+                  },
+                ]}
+              />
+
+              <HelpCard
                 title="Endereços autorizados"
                 description="Que sites podem chamar a Wallet e para onde ela pode mandar a pessoa."
                 items={[
@@ -2100,7 +2176,7 @@ $$);`} />,
                     bullets: [
                       <><b>1. Login na Superbid:</b> a <Code>sbx-auth</Code> envia usuário e senha ao OAuth da Superbid (<Code>/account/oauth/token</Code>). O token que volta é da Superbid e só prova que o login bateu.</>,
                       <><b>2. Nosso token de sessão:</b> a função monta o perfil e chama <Code>generateSessionToken()</Code> (<Code>_shared/jwt.ts</Code>), que assina com HS256 e o segredo <Code>SIGNING_SECRET</Code> os dados <Code>{"{ typ: 'session', environment, userId, userName, login, backofficeAccess? }"}</Code>. Vale 2 horas (<Code>7200s</Code>).</>,
-                      <><b>3. Ambiente lacrado:</b> o <Code>environment</Code> (staging ou production) vai dentro da assinatura. Mudar o ambiente por fora invalida o token.</>,
+                      <><b>3. Ambiente lacrado:</b> o <Code>environment</Code> (staging ou production) vai dentro da assinatura. Mudar o ambiente por fora invalida o token. Em produção, a secret <Code>ENVIRONMENT</Code> só deixa criar e usar token de produção (aba Segurança, card "Trava de ambiente").</>,
                       <><b>4. Onde o token fica:</b> em produção, quando site e API estão no mesmo domínio (<Code>isSameSite()</Code> em <Code>src/services/session.ts</Code>), vai num cookie <b>HttpOnly</b>, que o JavaScript não lê (detalhe: aba "Segurança", card "Login por cookie"). Fora disso (dev, preview do Lovable), fica no <Code>sessionStorage</Code> da aba e vai no header <Code>x-session-token</Code>.</>,
                       <><b>5. Conferência em cada chamada:</b> <Code>_shared/auth.ts</Code> lê o token (<Code>x-session-token</Code>, depois <Code>Authorization: Bearer</Code>, depois o cookie, só em chamada do endereço da Wallet) e <Code>verifySessionToken()</Code> confere a assinatura e a validade em memória, sem consultar o banco.</>,
                       <><b>Chave pública não é sessão:</b> toda chamada leva a chave pública do projeto em <Code>Authorization</Code>. A <Code>_shared/auth.ts</Code> a reconhece (JWT com <Code>role: "anon"</Code> ou chave <Code>sb_publishable_</Code>) e ignora. Sem sessão, a resposta é <Code>UNAUTHORIZED</Code> (sem login), não <Code>SESSION_EXPIRED</Code>.</>,
@@ -2586,6 +2662,7 @@ $$);`} />,
                     a: <>Ficam no mesmo cofre, mas o valor pode ser visto:</>,
                     bullets: [
                       <><Code>FRONTEND_URL</Code>: endereço do front (sem barra no fim). Usado pelo <Code>financial-gateway-gate</Code> (origem permitida e redirecionamento), pelos links dos e-mails de acesso ao backoffice e pelo botão "Ver minhas simulações" dos e-mails de simulação. <b>Obrigatória em produção:</b> é ela que tira o Lovable dos domínios aceitos (<Code>_shared/allowed-domains.ts</Code>). Em dev e homologação é opcional: sem ela, o gate usa as outras origens e os e-mails saem sem link. Tem que ser exatamente o domínio do front do ambiente.</>,
+                      <><Code>ENVIRONMENT</Code> (<Code>_shared/sbx-environment.ts</Code>): trava o ambiente da Superbid no servidor. <b>Produção: obrigatória, com <Code>production</Code>. Dev e homologação: não criar.</b> Par da <Code>VITE_SBX_ENVIRONMENT</Code>, que trava as telas. Tabelas com todos os casos: aba Segurança, card "Trava de ambiente".</>,
                       <><Code>DEBUG_MODE</Code>: liga os logs detalhados (<Code>_shared/logger.ts</Code>). Desligado em produção.</>,
                     ],
                   },
@@ -2602,20 +2679,20 @@ $$);`} />,
                     a: <>Configuração pública, lida no build do Vite:</>,
                     bullets: [
                       <><Code>VITE_SUPABASE_URL</Code>, <Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code>: projeto do ambiente (painel: Project Settings → API Keys). A chave é a publishable (<Code>sb_publishable_...</Code>, a <Code>"default"</Code>), lida só por <Code>src/lib/supabase-public-key.ts</Code>. Nome próprio porque o Lovable grava a chave antiga em <Code>VITE_SUPABASE_PUBLISHABLE_KEY</Code> e <Code>VITE_SUPABASE_ANON_KEY</Code>, que não são mais usadas.</>,
-                      <><Code>VITE_SBX_ENVIRONMENT</Code>: trava o ambiente da Superbid. <b>Dev e homologação: não usar. Produção: obrigatória, com <Code>production</Code>.</b> Detalhes na próxima pergunta.</>,
+                      <><Code>VITE_SBX_ENVIRONMENT</Code>: trava o ambiente da Superbid. <b>Dev: não usar. Homologação e produção: <Code>production</Code></b> (o <Code>.env</Code> de homologação é o que sobe para produção). Detalhes na próxima pergunta.</>,
                     ],
                   },
                   {
                     q: "VITE_SBX_ENVIRONMENT: o que faz e como conferir?",
                     a: <>Diz ao front qual ambiente da Superbid usar, sem deixar a pessoa escolher:</>,
                     bullets: [
-                      <><b>Onde vale:</b> no login do cliente (<Code>getDefaultSbxEnvironment</Code> e <Code>isEnvironmentLocked</Code>, <Code>src/services/session.ts</Code>), nas buscas de ofertas e da home sem login, na ponte <Code>/gate</Code> quando a chamada não traz <Code>environment</Code>, e no Webdesk do Screening (<Code>WebdeskSession.tsx</Code>).</>,
-                      <><b>Sem ela:</b> o login do cliente mostra a escolha do ambiente e a aba guarda o escolhido; sem escolha, vale produção. O Screening mostra "Ambiente do Webdesk". É o certo em dev e homologação, para testar os dois.</>,
-                      <><b>Se esquecer em produção:</b> o cliente real vê a escolha de ambiente no login e pode entrar no staging da Superbid.</>,
+                      <><b>Onde vale:</b> nas telas de login do cliente e do Sandbox (<Code>getDefaultSbxEnvironment</Code> e <Code>isEnvironmentLocked</Code>, <Code>src/services/session.ts</Code>), nas buscas de ofertas e da home sem login, na ponte <Code>/gate</Code> quando a chamada não traz <Code>environment</Code>, e no Webdesk do Screening (<Code>WebdeskSession.tsx</Code>).</>,
+                      <><b>Sem ela:</b> o login do cliente mostra a escolha do ambiente e a aba guarda o escolhido; sem escolha, vale produção. O Screening mostra "Ambiente do Webdesk". É o certo em dev, para testar os dois.</>,
+                      <><b>Se esquecer em produção:</b> o cliente real vê a escolha de ambiente no login. Com a secret <Code>ENVIRONMENT</Code>, o servidor recusa quem marcar STAGE; sem ela, a pessoa entra no staging da Superbid.</>,
                       <><b>Como preencher:</b> no <Code>.env</Code> do front, <Code>VITE_SBX_ENVIRONMENT=production</Code>, e publicar de novo, porque é lida no build.</>,
-                      <><b>Como conferir:</b> numa aba anônima, abra <Code>/accounts/signin</Code>; no Screening, abra a janela que entra no Webdesk. A escolha de ambiente aparece em dev e homologação e nunca em produção.</>,
-                      <><b>Link do login com <Code>?env=</Code>:</b> <Code>/accounts/signin?env=staging</Code> abre o login em staging só sem a variável. Com ela preenchida, o <Code>?env=</Code> é ignorado. A trava é da tela: a Edge Function <Code>sbx-auth</Code> continua aceitando os dois ambientes.</>,
-                      <>O Sandbox sempre pergunta o ambiente, de propósito: é a ferramenta de teste.</>,
+                      <><b>Como conferir:</b> numa aba anônima, abra <Code>/accounts/signin</Code>; no Screening, abra a janela que entra no Webdesk; e abra o Sandbox. A escolha de ambiente aparece só em dev.</>,
+                      <><b>Link do login com <Code>?env=</Code>:</b> <Code>/accounts/signin?env=staging</Code> abre o login em staging só sem a variável. Com ela preenchida, o <Code>?env=</Code> é ignorado. Esta trava é só da tela; a do servidor é a secret <Code>ENVIRONMENT</Code> (aba Segurança, card "Trava de ambiente").</>,
+                      <><b>Sandbox:</b> segue a mesma regra. Em dev pergunta o ambiente; em homologação e produção, usa produção sem perguntar.</>,
                     ],
                   },
                 ]}
@@ -3436,6 +3513,7 @@ $$);`} />,
                       <>Formato: <Code>SIGNING_SECRET</Code>, <Code>WEBHOOK_MASTER_SECRET</Code> e <Code>CRON_SIGNING_SECRET</Code>: gerar cada um com <Code>{"select encode(gen_random_bytes(32), 'hex');"}</Code> (64 letras e números), um valor diferente para cada. A <Code>CRON_SIGNING_SECRET</Code> é a única com espelho no Vault (item 3).</>,
                       <><Code>DB_POOLER_URL</Code>: item 1.1. <Code>FANDI_API_KEY</Code>: chave que a Fandi entrega para o ambiente. <Code>FLOWCREDI_API_KEY</Code> e <Code>FLOWCREDI_WEBHOOK_SECRET</Code>: item 2.1. <Code>IP_GEOLOCATION_API_KEY</Code>: item 2.2.</>,
                       <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: item 2.3.</>,
+                      <><Code>ENVIRONMENT</Code>: <b>só em produção</b>, com o valor <Code>production</Code>. Em dev e homologação, não criar. O valor aceita maiúsculas. Faz par com a <Code>VITE_SBX_ENVIRONMENT=production</Code> do <Code>.env</Code> (item 6): a secret trava as Edge Functions, o <Code>.env</Code> trava as telas de login.</>,
                       <><Code>FRONTEND_URL</Code>: <Code>{"https://<domínio-do-front>"}</Code>, sem barra no fim. <b>Obrigatória em produção:</b> é ela que tira o Lovable dos domínios aceitos. O domínio precisa estar em <Code>_shared/allowed-domains.ts</Code>; se não estiver, inclua antes de publicar o site e as funções. <Code>DEBUG_MODE</Code>: <Code>true</Code> liga os logs detalhados; sem a secret (ou com outro valor) fica desligado. Em produção, não criar.</>,
                     ],
                   },
@@ -3547,10 +3625,11 @@ $$);`} />,
                       <>6.4. Não usar <Code>VITE_SUPABASE_PUBLISHABLE_KEY</Code> nem <Code>VITE_SUPABASE_ANON_KEY</Code>: o Lovable regrava as duas com a chave antiga.</>,
                       <>6.5. Conferir: publicar, abrir o site, F12 → Rede. As chamadas ao Supabase devem levar <Code>apikey: sb_publishable_...</Code>.</>,
                       <>6.6. Conferir a proteção das páginas (iframe e CSP): no fim do Sandbox, "Testar proteção das páginas". Todas as linhas devem dar "Certo". Não há nada a configurar: o ambiente é reconhecido pelo endereço do site e pelo <Code>VITE_SUPABASE_URL</Code>. Detalhe na aba Segurança.</>,
-                      <>Demais itens do <Code>.env</Code>: seção ".env do front" (card "Lista completa"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>: sem ela, o cliente vê a escolha de ambiente no login.</>,
+                      <>Demais itens do <Code>.env</Code>: seção ".env do front" (card "Lista completa"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>: sem ela, o cliente vê a escolha de ambiente no login. E a secret <Code>ENVIRONMENT=production</Code> (item 2): sem ela, o servidor aceita conta de teste.</>,
                       <>Endereços: passar pelo checklist do card "Domínios e rotas cadastrados", na aba Segredos.</>,
                       <>Cadastrar as rotas da jornada em <Code>orchestrator_configs</Code> (card "Domínios e rotas cadastrados").</>,
                       <>Publicar todas as Edge Functions e regenerar <Code>src/integrations/supabase/types.ts</Code>.</>,
+                      <>Conferir a trava em produção: as telas de login não mostram STAGE, e uma conta de teste não entra.</>,
                       <>Conferir: login do cliente e do backoffice, uma simulação com e-mail, o Sandbox e uma busca do Screening.</>,
                     ],
                   },
