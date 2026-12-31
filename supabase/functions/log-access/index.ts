@@ -38,7 +38,7 @@
  * Este worker varre periodicamente as linhas com `city = 'N/A'`, resolve o
  * geo com `resolveGeoFallback` (`_shared/infrastructure.ts`, item 3: ipgeolocation.io,
  * secret `IP_GEOLOCATION_API_KEY`) e
- * atualiza o banco — de forma DURÁVEL: se uma execução falhar ou a instância
+ * atualiza o banco (RPCs `get_pending_login_locations` e `save_login_location`, pelo `db_edge_worker`) — de forma DURÁVEL: se uma execução falhar ou a instância
  * for reciclada no meio do caminho, a linha continua "N/A" e é pega de novo na
  * próxima execução do cron. Visitas, simulações e consentimentos NÃO passam por
  * aqui: são resolvidos na própria gravação (`captureInfrastructure`).
@@ -58,6 +58,53 @@
  * de autenticação de usuário aqui.
  *
  * ============================================================================
+ * [BANCO] RPCs do worker — só db_edge_worker, chamadas só por esta Edge Function
+ * ============================================================================
+ * `login_history` e `login_history_details` não têm acesso direto, nem pela chave secreta: ninguém altera nem apaga a trilha por
+ * fora das funções do banco. O worker só vê o id e o IP do que falta e só grava país, estado e cidade.
+ *
+ * create or replace function public.get_pending_login_locations(p_limit integer)
+ *  returns jsonb
+ *  language sql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ *   select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'ip_address', p.ip_address) order by p.created_at), '[]'::jsonb)
+ *     from (
+ *       select id, ip_address, created_at
+ *         from public.login_history
+ *        where city = 'N/A'
+ *        order by created_at
+ *        limit least(greatest(coalesce(p_limit, 30), 1), 100)
+ *     ) p;
+ * $function$;
+ * revoke execute on function public.get_pending_login_locations(p_limit integer) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_pending_login_locations(p_limit integer) to db_edge_worker;
+ *
+ * create or replace function public.save_login_location(p_id uuid, p_country text, p_state text, p_city text)
+ *  returns boolean
+ *  language plpgsql
+ *  security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ * begin
+ *   if p_country is null or p_country !~ '^[A-Z]{2}$' then
+ *     return false;
+ *   end if;
+ *
+ *   update public.login_history
+ *      set country = p_country,
+ *          state = coalesce(left(nullif(btrim(p_state), ''), 120), 'N/A'),
+ *          city = coalesce(left(nullif(btrim(p_city), ''), 120), 'N/A')
+ *    where id = p_id
+ *      and city = 'N/A';
+ *   return found;
+ * end;
+ * $function$;
+ * revoke execute on function public.save_login_location(p_id uuid, p_country text, p_state text, p_city text) from public, anon, authenticated, service_role;
+ * grant execute on function public.save_login_location(p_id uuid, p_country text, p_state text, p_city text) to db_edge_worker;
+ *
+ * ============================================================================
  * [HISTÓRICO DO GEO]
  * ============================================================================
  * De 2026-11-29 a 2026-12-17 ficou desativado: o serviço anterior (gratuito) não
@@ -69,6 +116,7 @@
  * @author Claude
  *
  * Histórico:
+ * - 31/12/2026: lê e grava só pelas RPCs, com o db_edge_worker; a chave secreta não toca mais no histórico de acessos (v222).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
@@ -139,12 +187,11 @@
  * apagar e recriar com `cron.schedule`.
  */
 
-import { createClient } from "../_shared/deps/supabase.ts";
 import { serve } from "../_shared/deps/http.ts";
 import { withSecurity } from "../_shared/server.ts";
+import { sql } from "../_shared/db.ts";
 import { resolveGeoFallback } from "../_shared/infrastructure.ts";
-import { debugLog } from "../_shared/logger.ts";
-import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
+import { debugLog, logError } from "../_shared/logger.ts";
 
 // Teto de linhas processadas por execução (roda a cada 5 min — não precisa
 // tentar drenar uma fila acumulada inteira numa única chamada).
@@ -153,7 +200,8 @@ const BATCH_LIMIT = 30;
 // notification-dispatcher: nem serializa tudo, nem estoura em rajada).
 const CONCURRENCY = 5;
 
-const supabaseAdmin = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
+/** Acesso sem cidade: o que a consulta de geo precisa. */
+type PendingAccess = { id: string; ip_address: string | null };
 
 /** Executa `worker` sobre `items` respeitando um teto de concorrência. */
 async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
@@ -177,19 +225,16 @@ serve(
     // Filtra por `city`, não por `country` — o país já vem do `cf-ipcountry`
     // no insert (ver `log_access_event` na migration). O que fica pendente é
     // cidade/estado.
-    const { data: pending, error: fetchError } = await supabaseAdmin
-      .from("login_history")
-      .select("id, ip_address")
-      .eq("city", "N/A")
-      .order("created_at", { ascending: true })
-      .limit(BATCH_LIMIT);
-
-    if (fetchError) {
-      debugLog("Erro ao buscar linhas pendentes:", fetchError);
+    let pending: PendingAccess[];
+    try {
+      const [row] = await sql`select public.get_pending_login_locations(${BATCH_LIMIT}) as result`;
+      pending = row.result as PendingAccess[];
+    } catch (err) {
+      logError("log-access: busca dos acessos sem cidade", err);
       return { status: 500, data: { error: "fetch_failed" } };
     }
 
-    if (!pending || pending.length === 0) {
+    if (pending.length === 0) {
       debugLog("Nenhuma linha com geo pendente.");
       return { status: 200, data: { message: "sem_pendencias" } };
     }
@@ -199,8 +244,8 @@ serve(
     let resolved = 0;
     let stillPending = 0;
 
-    await runWithConcurrency(pending as { id: string | number; ip_address: string }[], CONCURRENCY, async (row) => {
-      const geo = await resolveGeoFallback(row.ip_address);
+    await runWithConcurrency(pending, CONCURRENCY, async (row) => {
+      const geo = await resolveGeoFallback(row.ip_address ?? "");
 
       if (!geo) {
         // Continua "N/A" — pega de novo na próxima execução do cron.
@@ -208,18 +253,14 @@ serve(
         return;
       }
 
-      const { error: updateError } = await supabaseAdmin
-        .from("login_history")
-        .update({ country: geo.country, state: geo.state, city: geo.city })
-        .eq("id", row.id);
-
-      if (updateError) {
-        debugLog(`Falha ao atualizar geo da linha ${row.id}:`, updateError);
+      try {
+        const [saved] = await sql`select public.save_login_location(${row.id}, ${geo.country}, ${geo.state}, ${geo.city}) as result`;
+        if (saved.result === true) resolved++;
+        else stillPending++;
+      } catch (err) {
+        logError(`log-access: gravação da cidade do acesso ${row.id}`, err);
         stillPending++;
-        return;
       }
-
-      resolved++;
     });
 
     debugLog(`Concluído: ${resolved} resolvidas, ${stillPending} ainda pendentes.`);

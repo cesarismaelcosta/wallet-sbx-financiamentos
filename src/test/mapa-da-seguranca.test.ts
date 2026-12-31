@@ -8,6 +8,7 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 31/12/2026: ninguém tem permissão nas tabelas do histórico de acessos nem na `register_access_log` (v222).
  * - 31/12/2026: ninguém tem permissão na tabela de domínios de e-mail do backoffice (v221).
  * - 31/12/2026: ninguém tem permissão nas tabelas de usuários do backoffice; as funções de gravação, só o db_edge_worker (v220).
  * - 31/12/2026: ninguém tem permissão nas tabelas do Screening, e a chave secreta não executa função dele (v219).
@@ -88,6 +89,20 @@ describe("acesso direto ao banco (baseline)", () => {
       const allowed = ["anon", "authenticated", "service_role", "db_edge_worker"].filter((role) => grants(role).some((g) => g.kind === "FUNCTION" && g.on.includes(`"${name}"`)));
       expect(allowed).toEqual(["db_edge_worker"]);
     }
+  });
+
+  it("histórico de acessos: ninguém tem permissão nas tabelas; a cidade, só pelo servidor", () => {
+    const history = ["login_history", "login_history_details"];
+    expect(created).toEqual(expect.arrayContaining(history));
+    const roles = ["anon", "authenticated", "service_role", "db_edge_worker"];
+    for (const role of roles) {
+      const direct = grants(role).filter((g) => g.kind.includes("TABLE"));
+      expect(direct.filter((g) => history.some((table) => g.on.includes(`"${table}"`)))).toEqual([]);
+    }
+    const allowed = (name: string) => roles.filter((role) => grants(role).some((g) => g.kind === "FUNCTION" && g.on.includes(`"${name}"`)));
+    expect(allowed("get_pending_login_locations")).toEqual(["db_edge_worker"]);
+    expect(allowed("save_login_location")).toEqual(["db_edge_worker"]);
+    expect(allowed("register_access_log")).toEqual([]);
   });
 
   it("o usuário das Edge Functions não apaga nem lê tabela do backoffice, do rate limit e do Screening", () => {

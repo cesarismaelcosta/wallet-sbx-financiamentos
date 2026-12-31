@@ -65,6 +65,9 @@
 -- create_backoffice_access_request, get_backoffice_access_requests, reject_backoffice_access_request e save_backoffice_user).
 -- 31/12/2026: allowed_email_domains sem acesso direto, nem pela chave secreta; get_backoffice_access_state diz também se o domínio
 -- do e-mail é permitido.
+-- 31/12/2026: histórico de acessos ao backoffice: login_history e login_history_details sem acesso direto, nem pela chave secreta; duas
+-- funções novas, só para o db_edge_worker (get_pending_login_locations e save_login_location). register_access_log, sem uso, fica sem
+-- permissão para ninguém.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -5473,6 +5476,59 @@ COMMENT ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid"
 
 
 
+create or replace function public.get_pending_login_locations(p_limit integer)
+ returns jsonb
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'ip_address', p.ip_address) order by p.created_at), '[]'::jsonb)
+    from (
+      select id, ip_address, created_at
+        from public.login_history
+       where city = 'N/A'
+       order by created_at
+       limit least(greatest(coalesce(p_limit, 30), 1), 100)
+    ) p;
+$function$;
+
+
+ALTER FUNCTION "public"."get_pending_login_locations"("p_limit" integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_pending_login_locations"("p_limit" integer) IS 'Segurança: acessos ao backoffice que ainda estão sem cidade, do mais antigo para o mais novo: só o id e o IP, no máximo 100 por vez. Usada pelo job que completa a cidade. Só db_edge_worker.';
+
+
+
+create or replace function public.save_login_location(p_id uuid, p_country text, p_state text, p_city text)
+ returns boolean
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+begin
+  if p_country is null or p_country !~ '^[A-Z]{2}$' then
+    return false;
+  end if;
+
+  update public.login_history
+     set country = p_country,
+         state = coalesce(left(nullif(btrim(p_state), ''), 120), 'N/A'),
+         city = coalesce(left(nullif(btrim(p_city), ''), 120), 'N/A')
+   where id = p_id
+     and city = 'N/A';
+  return found;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."save_login_location"("p_id" "uuid", "p_country" "text", "p_state" "text", "p_city" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."save_login_location"("p_id" "uuid", "p_country" "text", "p_state" "text", "p_city" "text") IS 'Segurança: completa país, estado e cidade de um acesso ao backoffice que ainda está sem cidade; não muda mais nada nem acesso já completo. Devolve false se não gravou. Só db_edge_worker.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") RETURNS "void"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -5498,7 +5554,7 @@ $$;
 ALTER FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") IS 'Segurança: grava uma linha em login_history (e-mail, evento, sucesso, motivo, origem).';
+COMMENT ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") IS 'Segurança: grava uma linha em login_history (e-mail, evento, sucesso, motivo, origem). Sem uso: ninguém tem permissão de chamar.';
 
 
 
@@ -10446,14 +10502,6 @@ ALTER TABLE ONLY "public"."visit_updates"
 
 
 
-CREATE POLICY "Acesso_Admin_Total" ON "public"."login_history" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
-
-
-
-CREATE POLICY "Acesso_Admin_Total" ON "public"."login_history_details" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
-
-
-
 CREATE POLICY "Leitura_Staff" ON "public"."category_types" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
 
 
@@ -10575,6 +10623,14 @@ CREATE POLICY "Sem_Acesso_Direto" ON "public"."edge_rate_limit_blocks" AS RESTRI
 
 
 CREATE POLICY "Sem_Acesso_Direto" ON "public"."edge_rate_limits" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."login_history" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."login_history_details" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
 
 
 
@@ -11436,8 +11492,17 @@ REVOKE ALL ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uu
 
 
 
-REVOKE ALL ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."get_pending_login_locations"("p_limit" integer) FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_pending_login_locations"("p_limit" integer) TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."save_login_location"("p_id" "uuid", "p_country" "text", "p_state" "text", "p_city" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."save_login_location"("p_id" "uuid", "p_country" "text", "p_state" "text", "p_city" "text") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."register_access_log"("_email" "text", "_event" "text", "_success" boolean, "_failure_reason" "text", "_origin_details" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
@@ -11713,11 +11778,11 @@ GRANT SELECT ON TABLE "public"."financial_institutions" TO "authenticated";
 
 
 
-GRANT ALL ON TABLE "public"."login_history" TO "service_role";
+REVOKE ALL ON TABLE "public"."login_history" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."login_history_details" TO "service_role";
+REVOKE ALL ON TABLE "public"."login_history_details" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 

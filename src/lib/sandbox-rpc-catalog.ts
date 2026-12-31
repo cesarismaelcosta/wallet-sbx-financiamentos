@@ -17,6 +17,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: `get_pending_login_locations` e `save_login_location`, da `log-access`; `register_access_log` sem permissão para ninguém (v222; 148 no
+ *   total).
  * - 31/12/2026: `get_backoffice_access_state` devolve também se o domínio do e-mail é permitido; `check_user_role` não vale mais para a tabela
  *   `allowed_email_domains` (v221; seguem 146 no total).
  * - 31/12/2026: seis funções novas dos usuários e pedidos de acesso do backoffice, chamadas só pela `manage-backoffice-users`;
@@ -1408,6 +1410,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.audit.lazy.tsx"],
   },
   {
+    name: "get_pending_login_locations",
+    group: "Segurança",
+    objective: "acessos ao backoffice que ainda estão sem cidade, do mais antigo para o mais novo: só o id e o IP, no máximo 100 por vez. Usada pelo job que completa a cidade. Só db_edge_worker.",
+    args: "p_limit integer",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/log-access/index.ts"],
+  },
+  {
     name: "is_backoffice_admin",
     group: "Segurança",
     objective: "o e-mail é de um admin ativo do backoffice. Base das RPCs de usuários e pedidos de acesso. Só true/false; só db_edge_worker.",
@@ -1490,12 +1502,22 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "register_access_log",
     group: "Segurança",
-    objective: "grava uma linha em login_history (e-mail, evento, sucesso, motivo, origem).",
+    objective: "grava uma linha em login_history (e-mail, evento, sucesso, motivo, origem). Sem uso: ninguém tem permissão de chamar.",
     args: "_email text, _event text, _success boolean, _failure_reason text, _origin_details jsonb",
     returns: "void",
-    executors: ["service_role"],
+    executors: [],
     securityDefiner: true,
     usedBy: [],
+  },
+  {
+    name: "save_login_location",
+    group: "Segurança",
+    objective: "completa país, estado e cidade de um acesso ao backoffice que ainda está sem cidade; não muda mais nada nem acesso já completo. Devolve false se não gravou. Só db_edge_worker.",
+    args: "p_id uuid, p_country text, p_state text, p_city text",
+    returns: "boolean",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/log-access/index.ts"],
   },
   {
     name: "delete_simulation_events",

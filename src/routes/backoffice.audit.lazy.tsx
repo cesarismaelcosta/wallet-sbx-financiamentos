@@ -99,9 +99,15 @@
  *
  * [LGPD] RPC get_backoffice_access_summary(p_detail_id uuid) -> jsonb: só admin. Lê login_history_details
  *   (record_type/record_id) e devolve o resumo MASCARADO do registro acessado (mask_document/mask_phone/mask_email),
- *   usado pelo AccessDetailPanel. Tabela login_history_details: FK login_history_id, RLS admin.
+ *   usado pelo AccessDetailPanel. Tabela login_history_details: FK login_history_id.
+ *
+ * [BANCO] Permissões de login_history e login_history_details: ninguém acessa direto, nem a chave secreta; só por função do banco.
+ *   create policy "Sem_Acesso_Direto" on public.<tabela> as restrictive for all to anon, authenticated using (false) with check (false);
+ *   revoke all on table public.<tabela> from public, anon, authenticated, service_role, db_edge_worker;
+ *   Gravam: log_access_event (src/lib/login-history.ts), log_pii_view (telas Simulações e Consultas) e save_login_location (log-access).
  *
  * Histórico:
+ * - 31/12/2026: permissões das duas tabelas: só por função do banco (v222). Nada muda na tela.
  * - 25/12/2026: no período personalizado, o último dia entra inteiro (v108).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL de get_backoffice_audit igual ao do banco (v104).
