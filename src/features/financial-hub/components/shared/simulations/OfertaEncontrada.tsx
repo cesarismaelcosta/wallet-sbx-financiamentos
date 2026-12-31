@@ -10,6 +10,7 @@
  * (o card base esconde o `extra` nos outros casos).
  *
  * Histórico:
+ * - 29/12/2026: comentário do rótulo da taxa (veículos usa "CET"). Nada muda no funcionamento (v200).
  * - 27/12/2026: comentário acima atualizado (lote encerrado com a simulação na validade mostra os valores).
  * - 27/12/2026: rótulo do valor da esquerda configurável e sufixo opcional, para as parcelas do cartão ("Total pago", sem "/mês").
  * - 27/12/2026: "Ver detalhes" saiu daqui e virou o `SavedDetailLink`, usado também nos cards de crédito.
@@ -45,7 +46,7 @@ export function OfertaEncontrada({
   /** Rótulo do valor da esquerda. Padrão "Valor financiado"; no cartão, "Total pago". */
   financedLabel?: string;
   rate: number | null;
-  /** Rótulo da taxa (ex.: "Taxa de juros (SAC)"). Padrão "Taxa de juros". */
+  /** Rótulo da taxa (ex.: "Taxa de juros (SAC)"; em veículos, "CET"). Padrão "Taxa de juros". */
   rateLabel?: string;
   /** Valor da taxa já formatado (ex.: "9,99% a.a. + IPCA"), como no step. Quando presente, substitui a taxa ao mês. */
   rateText?: ReactNode;

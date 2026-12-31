@@ -8,6 +8,7 @@
  * Os dados do cliente, do evento e do lote passam por `escapeHtml`.
  *
  * Histórico:
+ * - 29/12/2026: a taxa da Fandi aparece como CET, que é o que ela é, e com vírgula; antes, "Taxa de Juros" (v200).
  * - 28/12/2026: linha "Lote" e mensagem do WhatsApp com o número do lote e o da oferta (v171).
  * - 28/12/2026: botão "Ver minhas simulações"; os botões são montados por `renderEmailButtons` (v161).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
@@ -56,6 +57,10 @@ export function generateUserEmailNotificationHtml(
   
   const formatCurrency = (value: number) => 
     value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+  /** Percentual em português ("2,07%"). */
+  const formatPercent = (value: number) =>
+    `${value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 
   const valorOferta = payload.offer?.offer_value || 0;
   const valorEntrada = payload.simulation_details?.down_payment_amount || 0;
@@ -120,7 +125,7 @@ export function generateUserEmailNotificationHtml(
   if (mainConsult) {
     const parcelas = mainConsult.installments;
     const valorParcela = formatCurrency(mainConsult.installment_value || 0);
-    const cetRate = Number(mainConsult.cet_rate || 0).toFixed(2);
+    const cetRate = formatPercent(Number(mainConsult.cet_rate || 0));
 
     htmlFinanciamento = `
       <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top: 12px;">
@@ -145,8 +150,8 @@ export function generateUserEmailNotificationHtml(
                     <div style="font-weight: 600; font-size: 13px; color: ${ink};">${formatCurrency(valorFinanciado)}</div>
                   </td>
                   <td align="center" width="50%">
-                    <div style="color: ${muted}; font-size: 11px; margin-bottom: 4px; font-weight: 500;">Taxa de Juros</div>
-                    <div style="font-weight: 600; font-size: 13px; color: ${ink};">${cetRate}% a.m.</div>
+                    <div style="color: ${muted}; font-size: 11px; margin-bottom: 4px; font-weight: 500;">CET</div>
+                    <div style="font-weight: 600; font-size: 13px; color: ${ink};">${cetRate} a.m.</div>
                   </td>
                 </tr>
               </table>

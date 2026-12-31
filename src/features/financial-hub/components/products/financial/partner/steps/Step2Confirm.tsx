@@ -12,6 +12,7 @@
  * Usado por: simulacao.manifest.ts.
  *
  * Histórico:
+ * - 29/12/2026: taxa com vírgula (v200).
  * - 28/12/2026: número do lote de `lot_number`, como em imóveis; antes aparecia sempre "Lote 1" (v171).
  * - 27/12/2026: nota do "*" depois dos botões. Texto igual.
  * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
@@ -21,7 +22,7 @@ import { useWizard } from "@/features/financial-hub/components/shared/WizardProv
 import { Button } from "@/components/ui/button";
 import { ButtonWhatsApp } from "@/features/financial-hub/components/layout/ButtonWhatsApp";
 import { ThumbsUp, ShieldCheck, ArrowLeft, ExternalLink } from "lucide-react";
-import { BRL } from "@/features/financial-hub/components/shared/formatters";
+import { BRL, formatPercent } from "@/features/financial-hub/components/shared/formatters";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
 import type { SimulacaoWizardData } from "../simulacao.types";
@@ -162,7 +163,7 @@ export function Step2Confirm() {
 
               {/* Escala neutral na taxa de juros */}
               <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-3 pt-3 border-t border-neutral-200 dark:border-neutral-800">
-                Taxa de juros de <span className="font-bold text-neutral-900 dark:text-neutral-100">{Number(mainConsult?.cet_rate || 0).toFixed(2)}%</span> a.m.
+                Taxa de juros de <span className="font-bold text-neutral-900 dark:text-neutral-100">{formatPercent(mainConsult?.cet_rate || 0)}</span> a.m.
               </div>
             </div>
 

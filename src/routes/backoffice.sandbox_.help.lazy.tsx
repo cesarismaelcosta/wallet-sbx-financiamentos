@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 29/12/2026: CET ao mês da Fandi em veículos (bloco da Fandi, item CET da FlowCredi e teste taxa-e-cet) (v200).
  * - 29/12/2026: bibliotecas das Edge Functions em `_shared/deps/` (item "O que fica em _shared?" e 5.1 do roteiro; teste
  *   versoes-das-edge-functions) (v195).
  * - 29/12/2026: efeito da seta e do cadeado dos botões (item Cards de lote) (v194).
@@ -878,6 +879,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita; login certo no \"Voltar\" do navegador e mantido em falha de rede", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code> <Code>voltar-do-navegador</Code></>],
   ["E-mail da FlowCredi no envio", "Um e-mail por solicitação enviada nos três produtos, com o protocolo, os valores e as condições gravadas; sem condições ou com falha no banco sai assim mesmo; a simulação não manda e-mail; falha aqui não derruba o envio", <Code>flowcredi-email-envio</Code>],
   ["Número do lote", "Telas, e-mails e WhatsApp com o número do lote e o da oferta, cada um com o seu nome; sem número, nada quebrado no texto; botões de cada e-mail com a mesma largura", <Code>numero-do-lote</Code>],
+  ["Taxa e CET", "Veículos (Fandi) com o nome CET no resultado, no card, no e-mail e no backoffice; parceiros e cartão continuam com o nome de taxa; sempre com vírgula", <Code>taxa-e-cet</Code>],
   ["E-mails de simulação", "Botão \"Ver minhas simulações\" nos cinco e-mails: abre o produto certo, sem dado do cliente no endereço, no domínio de FRONTEND_URL (sem ela, não aparece); posição com e sem oferta e WhatsApp; nomes iguais aos do site", <Code>email-minhas-simulacoes</Code>],
   ["Parceiros", "Texto da resposta sem CPF, CNPJ e e-mail, status da tabela Resultados, nome do banco, código FIPE", <Code>parceiros-dados</Code>],
   ["Screening", "Quem recebe o e-mail diário (falha, novidade, sem alterações), e-mail único por configuração, HTML sem código injetado e só fotos da Superbid, textos da tela de alertas", <Code>screening-email-diario</Code>],
@@ -2472,6 +2474,7 @@ $$);`} />,
                       <><b>1. Sessão:</b> <Code>POST /v2/checkout/obter-guid</Code>, com o CNPJ da loja, a URL assinada para o aviso de volta, o cliente, a entrada, as parcelas, o ano e o código FIPE do veículo. O código do parceiro é <Code>evento/oferta</Code>. O CPF do vendedor não é enviado.</>,
                       <><b>2. Contexto:</b> <Code>GET /v2/checkout</Code> devolve o endereço da Fandi para os próximos passos, o token da sessão, a empresa, o ponto de venda e o modelo do veículo.</>,
                       <><b>3. Simulação:</b> <Code>POST /v2/checkout/simulacao</Code> devolve a pré-análise, o banco, a parcela e a taxa.</>,
+                      <><b>Taxa mostrada:</b> é o CET ao mês da Fandi (<Code>taxaCetMes</Code>), gravado em <Code>cet_rate</Code>. Aparece como "CET" no resultado, no card de Minhas simulações, no e-mail e no detalhe do backoffice. A taxa de juros (<Code>taxaJuroMes</Code>) fica só em <Code>simulations.raw_payload</Code>.</>,
                       <><b>4. Inclusão:</b> só com pré-aprovação, <Code>POST /v2/checkout/inclusao</Code> registra a proposta no CRM da Fandi antes de responder ao cliente. O número fica em <Code>external_operation_id</Code>.</>,
                       <>O cliente recebe e-mail só quando há pré-aprovação e a inclusão deu certo (<Code>fandi-notifications.ts</Code>).</>,
                     ],

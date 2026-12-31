@@ -7,6 +7,7 @@
  * Só partner-service.ts usa este arquivo, e ele ainda não é chamado por nenhum parceiro em simulation-handler.ts.
  *
  * Histórico:
+ * - 29/12/2026: taxa com vírgula nos dois e-mails (v200).
  * - 28/12/2026: linha "Lote" e mensagem do WhatsApp com o número do lote e o da oferta; botão do WhatsApp de email-offer-button.ts, da mesma largura (v171).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
@@ -25,6 +26,10 @@ import { debugLog } from "../_shared/logger.ts";
 import { escapeHtml } from "../_shared/html-escape.ts";
 import { lotLine, lotText } from "../_shared/lot-text.ts";
 import { OFFER_BUTTON_CSS, renderOfferButton, renderOfferButtonCell, whatsappButtonCell } from "./email-offer-button.ts";
+
+/** Percentual em português ("2,07%"). */
+const formatPercent = (value: number) =>
+  `${value.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 
 /**
  * Gera o HTML completo de notificação de e-mail para o CLIENTE, no fluxo de
@@ -103,7 +108,7 @@ export function generateUserEmailNotificationHtml(
   if (mainConsult) {
     const parcelas = mainConsult.installments;
     const valorParcela = formatCurrency(mainConsult.installment_value || 0);
-    const cetRate = Number(mainConsult.cet_rate || 0).toFixed(2);
+    const cetRate = formatPercent(Number(mainConsult.cet_rate || 0));
 
     htmlFinanciamento = `
       <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-top: 12px;">
@@ -129,7 +134,7 @@ export function generateUserEmailNotificationHtml(
                   </td>
                   <td align="center" width="50%">
                     <div style="color: ${muted}; font-size: 11px; margin-bottom: 4px; font-weight: 500;">Taxa de Juros</div>
-                    <div style="font-weight: 600; font-size: 13px; color: ${ink};">${cetRate}% a.m.</div>
+                    <div style="font-weight: 600; font-size: 13px; color: ${ink};">${cetRate} a.m.</div>
                   </td>
                 </tr>
               </table>
@@ -366,7 +371,7 @@ export function generatePartnerEmailNotificationHtml(
         </tr>
         <tr>
           <td style="${cellStyle} ${labelStyle}; border-bottom: none;">Taxa de Referência</td>
-          <td style="${cellStyle}; border-bottom: none;">${Number(mainConsult.cet_rate || 0).toFixed(2)}% a.m.</td>
+          <td style="${cellStyle}; border-bottom: none;">${formatPercent(Number(mainConsult.cet_rate || 0))} a.m.</td>
         </tr>
       ` : `
         <tr>

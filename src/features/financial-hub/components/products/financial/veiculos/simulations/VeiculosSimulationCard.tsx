@@ -4,10 +4,11 @@
  *
  * Usa o card base `shared/simulations/SimulationCard.tsx` e as regras de `simulations/simulation-rules.ts`.
  * Mostra só o que foi gravado na simulação (AGENTS.md §6), no bloco centralizado `OfertaEncontrada` (como o
- * passo de ofertas / e-mail de pré-aprovado): Nx R$ Y /mês + Valor financiado + Taxa de juros.
+ * passo de ofertas / e-mail de pré-aprovado): Nx R$ Y /mês + Valor financiado + CET ao mês.
  * Veículos NÃO mostra o banco (decisão do produto); o logo só aparece no financiamento imobiliário.
  *
  * Histórico:
+ * - 29/12/2026: a taxa da Fandi aparece como CET, que é o que ela é; antes, "Taxa de juros" (v200).
  * - 28/12/2026: repassa o selo de parceria (`partnership`) ao card base.
  * - 27/12/2026: WhatsApp também na encerrada ainda na validade (`showClosedValues`).
  * - 27/12/2026: lote encerrado mostra os valores enquanto a simulação está na validade, sem botão (antes, nunca mostrava).
@@ -69,6 +70,7 @@ export function VeiculosSimulationCard({
             installmentValue={instVal}
             financed={financed}
             rate={simulation.cet_rate}
+            rateLabel="CET"
           />
         ) : null
       }

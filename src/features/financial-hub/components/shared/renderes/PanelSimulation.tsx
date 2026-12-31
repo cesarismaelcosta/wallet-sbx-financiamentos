@@ -16,13 +16,15 @@
  * Usado por: Auditoria e Simulações do backoffice. Em Simulações, a FlowCredi usa o PanelFlowcredi no lugar deste.
  *
  * Histórico:
+ * - 29/12/2026: taxa com vírgula e, na Fandi (veículos), com o nome CET; comentário na função (v200).
  * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
 import { Building2 } from "lucide-react";
-import { BRL } from "@/features/financial-hub/components/shared/formatters";
+import { BRL, formatPercent } from "@/features/financial-hub/components/shared/formatters";
 import type { ConsultRow, FinancialInstitutionRef, SimulationRow } from "@/features/financial-hub/components/shared/types";
 
+/** Condições da simulação: uma oferta (banco, valor financiado, parcelas e taxa) ou a lista de opções. */
 export function PanelSimulation({ 
   simulation, 
   bank, 
@@ -36,6 +38,8 @@ export function PanelSimulation({
 
   const listConsults = consults || simulation?.simulation_consults || simulation?.consults || [];
   const hasMultiple = listConsults.length > 1;
+  // A Fandi (parceiro 2) manda o CET; nos outros parceiros é a taxa
+  const isCet = Number(simulation?.partner_id) === 2;
   const hasInstallments = simulation?.installments && simulation?.installment_value;
   
   if (!bank?.name && !simulation?.financed_amount && !hasInstallments && !simulation?.result_partner_types?.description && listConsults.length === 0) {
@@ -67,7 +71,7 @@ export function PanelSimulation({
             const decreasing = item.last_installment_value != null && Number(item.last_installment_value) !== Number(item.installment_value);
             const itemTotal = decreasing ? null : (item.installments as number) * (item.installment_value as number);
             const label = item.financial_institutions?.name || item.financial_institution_name || item.description || `Opção ${idx + 1}`;
-            const cet = item.cet_rate ? Number(item.cet_rate).toFixed(2) : null;
+            const cet = item.cet_rate ? formatPercent(item.cet_rate) : null;
 
             return (
               <div key={idx} className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-none p-3 space-y-2 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors shadow-xs">
@@ -77,7 +81,7 @@ export function PanelSimulation({
                   </span>
                   {cet && (
                     <span className="text-[10px] font-medium bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 px-2 py-0.5 rounded-none border border-neutral-200 dark:border-neutral-800">
-                      {cet}% a.m.
+                      {isCet ? "CET " : ""}{cet} a.m.
                     </span>
                   )}
                 </div>
@@ -116,7 +120,7 @@ export function PanelSimulation({
             </span>
             {simulation?.cet_rate && (
               <span className="text-[11px] text-neutral-400 dark:text-neutral-500 mt-0.5">
-                Taxa: {Number(simulation.cet_rate).toFixed(2)}% a.m.
+                {isCet ? "CET" : "Taxa"}: {formatPercent(simulation.cet_rate)} a.m.
               </span>
             )}
           </div>
