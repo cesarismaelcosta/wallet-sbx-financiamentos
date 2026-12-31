@@ -1,6 +1,6 @@
 /**
- * @fileoverview Edge Function: SBX-PROFESSION-QUERY — profissões sugeridas no Car Equity (campo Profissão do passo Sua renda)
- * @path supabase/functions/sbx-profession-query/index.ts
+ * @fileoverview Edge Function: PROFESSION-QUERY — profissões sugeridas no Car Equity (campo Profissão do passo Sua renda)
+ * @path supabase/functions/profession-query/index.ts
  *
  * Devolve a lista inteira das profissões ativas, com os sinônimos: a busca a cada letra é feita na tela, sem nova
  * chamada. A lista vem da CBO (Ministério do Trabalho) e do que foi cadastrado à mão na tela Profissões do backoffice.
@@ -35,6 +35,7 @@
  * grant execute on function public.get_profession_types() to db_edge_worker;
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-profession-query` passa a se chamar `profession-query` (v214).
  * - 30/12/2026: criação (v209).
  */
 
@@ -44,13 +45,13 @@ import { sql } from "../_shared/db.ts";
 import { logError } from "../_shared/logger.ts";
 
 serve(
-  withSecurity("sbx-profession-query", async (_req: Request, ctx?: RequestContext) => {
+  withSecurity("profession-query", async (_req: Request, ctx?: RequestContext) => {
     try {
       if (!ctx?.auth?.user_id) return { status: 401, data: { success: false, code: "UNAUTHORIZED" } };
       const [row] = await sql`select public.get_profession_types() as professions`;
       return { status: 200, data: { success: true, professions: row?.professions ?? [] } };
     } catch (err) {
-      logError("sbx-profession-query", err);
+      logError("profession-query", err);
       return { status: 500, data: { success: false, code: "database_error" } };
     }
   }),

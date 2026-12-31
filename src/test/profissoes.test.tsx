@@ -2,11 +2,12 @@
  * @fileoverview Testes do cadastro de Profissões: arquivos da CBO, sugestões do Car Equity, Edge Function e tela
  * @path src/test/profissoes.test.tsx
  *
- * Cobre `src/lib/cbo-csv.ts`, `src/services/profession.ts`, `ProfessionInput.tsx`, a `sbx-profession-query` e
+ * Cobre `src/lib/cbo-csv.ts`, `src/services/profession.ts`, `ProfessionInput.tsx`, a `profession-query` e
  * `src/routes/backoffice.professions.lazy.tsx`. Confere no baseline quem executa as funções do banco e, na carga
  * inicial, o formato. Rede e RPCs são simuladas: o que a importação grava é conta do banco e não é testado aqui.
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-profession-query` passa a se chamar `profession-query` (v214).
  * - 30/12/2026: criação (v209).
  */
 import { readFileSync } from "node:fs";
@@ -187,7 +188,7 @@ describe("campo Profissão do Car Equity", () => {
     expect(options()).toEqual([]);
     await fill(input, "lar");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toMatch(/\/functions\/v1\/sbx-profession-query$/);
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/functions\/v1\/profession-query$/);
   });
 
   it("o Enter sem escolher nenhuma mantém o que o cliente escreveu", async () => {
@@ -213,17 +214,17 @@ describe("campo Profissão do Car Equity", () => {
   });
 });
 
-describe("sbx-profession-query", () => {
+describe("profession-query", () => {
   /** Chama a função com a sessão informada. */
   async function call(ctx: unknown) {
-    const path = "../../supabase/functions/sbx-profession-query/index.ts";
+    const path = "../../supabase/functions/profession-query/index.ts";
     await import(/* @vite-ignore */ path);
     return (h.handler as Handler)(new Request("https://funcao.test/?mode=x"), ctx);
   }
 
   it("com sessão, devolve a lista da RPC; passa pelo wrapper de segurança", async () => {
     const result = await call({ auth: { user_id: "cliente-1" } });
-    expect(h.secured).toBe("sbx-profession-query");
+    expect(h.secured).toBe("profession-query");
     expect(result).toEqual({ status: 200, data: { success: true, professions: [{ name: "Do lar", synonyms: [], is_featured: true }] } });
     expect(h.queries).toEqual(["select public.get_profession_types() as professions"]);
   });
@@ -237,7 +238,7 @@ describe("sbx-profession-query", () => {
 
   it("no registro: só GET, sessão validada pelo wrapper e limite por minuto", async () => {
     const registry = readFileSync("supabase/functions/_shared/registry.ts", "utf8");
-    const entry = registry.slice(registry.indexOf("'sbx-profession-query': {"), registry.indexOf("5. ADMINISTRAÇÃO E LOGS"));
+    const entry = registry.slice(registry.indexOf("'profession-query': {"), registry.indexOf("5. ADMINISTRAÇÃO E LOGS"));
     expect(entry).toContain("methods: ['GET']");
     expect(entry).toMatch(/type: 'session',\s+enforcement: 'wrapper'/);
     expect(entry).toContain("maxRequests: 10");

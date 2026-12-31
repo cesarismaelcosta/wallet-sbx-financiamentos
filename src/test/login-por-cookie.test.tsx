@@ -7,6 +7,7 @@
  * `credentials: "include"`. Sem rede.
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: criado com o login por cookie (v211).
  */
 import { act } from "react";
@@ -47,11 +48,11 @@ async function network(input: string | URL | Request, init?: RequestInit): Promi
     failures--;
     throw new TypeError("sem rede");
   }
-  if (name === "sbx-session" && init?.method === "POST") {
+  if (name === "wallet-session" && init?.method === "POST") {
     cookieOwner = null;
     return Response.json({ success: true });
   }
-  if (name === "sbx-session") {
+  if (name === "wallet-session") {
     return Response.json(cookieOwner ? { success: true, authenticated: true, user: { name: cookieOwner, login: cookieOwner.toLowerCase(), backoffice_access: backoffice } } : { success: true, authenticated: false });
   }
   if (name === "sbx-auth-exchange") {
@@ -212,6 +213,6 @@ describe("Sair", () => {
     const tab = await openTab();
     await tab.click("Vencer");
     expect(tab.text()).toBe("sem login");
-    expect(calls).not.toContain("POST sbx-session");
+    expect(calls).not.toContain("POST wallet-session");
   });
 });

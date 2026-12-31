@@ -653,7 +653,8 @@ begin
   if v_id is not null and v_id not between 1 and 999 then
     raise exception 'invalid_code';
   end if;
-  if v_logo is not null and v_logo !~ '^https://[a-z0-9-]+\.supabase\.co/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
+  -- Logo só do nosso bucket: endereço do projeto no Supabase ou domínio próprio da API
+  if v_logo is not null and v_logo !~ '^https://([a-z0-9-]+\.supabase\.co|[a-z0-9.-]+\.(sbxos\.com|superbid\.net))/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
     raise exception 'invalid_logo';
   end if;
 
@@ -677,7 +678,7 @@ $function$;
 ALTER FUNCTION "public"."create_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."create_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) IS 'Backoffice: Bancos — cadastra um banco (COMPE ou 9001+ sem COMPE). Só admin.';
+COMMENT ON FUNCTION "public"."create_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) IS 'Backoffice: Bancos — cadastra um banco (COMPE ou 9001+ sem COMPE), com logo só do bucket logos (supabase.co, sbxos.com ou superbid.net). Só admin.';
 
 
 CREATE OR REPLACE FUNCTION "public"."create_backoffice_financial_institution_partner"(p_partner_id bigint, p_description text, p_partner_name text, p_financial_institution_id integer)
@@ -7160,7 +7161,8 @@ begin
   if length(v_name) not between 1 and 120 then
     raise exception 'invalid_name';
   end if;
-  if v_logo is not null and v_logo !~ '^https://[a-z0-9-]+\.supabase\.co/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
+  -- Logo só do nosso bucket: endereço do projeto no Supabase ou domínio próprio da API
+  if v_logo is not null and v_logo !~ '^https://([a-z0-9-]+\.supabase\.co|[a-z0-9.-]+\.(sbxos\.com|superbid\.net))/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
     raise exception 'invalid_logo';
   end if;
 
@@ -7175,7 +7177,7 @@ $function$;
 ALTER FUNCTION "public"."update_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."update_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) IS 'Backoffice: Bancos — altera um banco (nome, logo). Só admin.';
+COMMENT ON FUNCTION "public"."update_backoffice_financial_institution"(p_id integer, p_name text, p_logo_url text) IS 'Backoffice: Bancos — altera um banco (nome, logo), com logo só do bucket logos (supabase.co, sbxos.com ou superbid.net). Só admin.';
 
 
 CREATE OR REPLACE FUNCTION "public"."update_backoffice_financial_institution_partner"(p_id uuid, p_partner_name text, p_financial_institution_id integer)

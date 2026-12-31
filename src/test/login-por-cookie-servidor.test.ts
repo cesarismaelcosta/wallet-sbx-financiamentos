@@ -3,12 +3,13 @@
  * @fileoverview Testes do login por cookie no servidor: quem está logado, "Sair" e quem pode usar o cookie
  * @path src/test/login-por-cookie-servidor.test.ts
  *
- * Cobre `supabase/functions/sbx-session/index.ts` com a camada de segurança real (`_shared/server.ts`, `registry.ts`,
+ * Cobre `supabase/functions/wallet-session/index.ts` com a camada de segurança real (`_shared/server.ts`, `registry.ts`,
  * `security.ts`, `jwt.ts` e `session-cookie.ts`), `_shared/auth.ts` (cookie só do endereço da Wallet), o token fora do
  * corpo na `sbx-auth-exchange` e na `sbx-auth`, e a aba nova já logada (`orchestrator/own-entity.ts`). A biblioteca de
  * assinatura, o banco e o limite por IP são simulados, sem rede.
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: criado com o login por cookie (v211).
  */
 import { readFileSync } from "node:fs";
@@ -57,7 +58,7 @@ const { generateSessionToken } = await load("_shared/jwt.ts");
 const { validateRequest } = await load("_shared/auth.ts");
 const { FUNCTION_CONFIGS } = await load("_shared/registry.ts");
 const { findOwnEntity } = await load("orchestrator/own-entity.ts");
-await load("sbx-session/index.ts");
+await load("wallet-session/index.ts");
 const session = h.served.at(-1) as Handler;
 
 /** Token assinado de uma pessoa. */
@@ -66,7 +67,7 @@ const tokenOf = async (backofficeAccess = false): Promise<string> =>
 
 /** Chamada do navegador: o cookie e a origem vão sozinhos. */
 const request = (method: string, cookie?: string, origin: string | null = WALLET) =>
-  new Request(`${API}/sbx-session`, { method, headers: { ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}) } });
+  new Request(`${API}/wallet-session`, { method, headers: { ...(cookie ? { cookie } : {}), ...(origin ? { origin } : {}) } });
 const ask = async (cookie?: string, origin?: string | null) => (await session(request("GET", cookie, origin))).json();
 
 beforeEach(() => {
@@ -74,7 +75,7 @@ beforeEach(() => {
   ENV.FRONTEND_URL = WALLET;
 });
 
-describe("sbx-session: quem está logado", () => {
+describe("wallet-session: quem está logado", () => {
   const NO = { success: true, authenticated: false };
 
   it("sem cookie (outra máquina, outro navegador ou aba anônima): não", async () => {
@@ -109,12 +110,12 @@ describe("sbx-session: quem está logado", () => {
   });
 
   it("token no cabeçalho não vale aqui: só o cookie", async () => {
-    const reply = await session(new Request(`${API}/sbx-session`, { headers: { origin: WALLET, "x-session-token": await tokenOf() } }));
+    const reply = await session(new Request(`${API}/wallet-session`, { headers: { origin: WALLET, "x-session-token": await tokenOf() } }));
     expect(await reply.json()).toEqual(NO);
   });
 });
 
-describe("sbx-session: Sair", () => {
+describe("wallet-session: Sair", () => {
   it("apaga o cookie do navegador que chamou", async () => {
     const reply = await session(request("POST", `session_token=${await tokenOf()}`));
     expect(reply.status).toBe(200);
@@ -129,7 +130,7 @@ describe("sbx-session: Sair", () => {
 
   it("só GET e POST, com limite por IP", async () => {
     expect((await session(request("DELETE"))).status).toBe(405);
-    expect(FUNCTION_CONFIGS["sbx-session"].rateLimit).toEqual({ maxRequests: 30, windowSeconds: 60 });
+    expect(FUNCTION_CONFIGS["wallet-session"].rateLimit).toEqual({ maxRequests: 30, windowSeconds: 60 });
   });
 });
 

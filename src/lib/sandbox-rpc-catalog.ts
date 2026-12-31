@@ -17,6 +17,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 30/12/2026: cadastro e edição de banco aceitam logo no domínio próprio da API (v214).
+ * - 30/12/2026: a Edge Function `sbx-profession-query` passa a se chamar `profession-query` (v214).
  * - 30/12/2026: get_backoffice_simulations devolve os bancos com condição (v213).
  * - 30/12/2026: seis funções novas do cadastro de Profissões (v209; 135 no total).
  * - 30/12/2026: `get_backoffice_report_notifications` usa o produto do e-mail quando a simulação não tem (v206).
@@ -127,7 +129,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_financial_institution",
     group: "Backoffice",
-    objective: "Bancos — cadastra um banco (COMPE ou 9001+ sem COMPE). Só admin.",
+    objective: "Bancos — cadastra um banco (COMPE ou 9001+ sem COMPE), com logo só do bucket logos (supabase.co, sbxos.com ou superbid.net). Só admin.",
     args: "p_id integer, p_name text, p_logo_url text",
     returns: "integer",
     executors: ["authenticated"],
@@ -597,7 +599,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "update_backoffice_financial_institution",
     group: "Backoffice",
-    objective: "Bancos — altera um banco (nome, logo). Só admin.",
+    objective: "Bancos — altera um banco (nome, logo), com logo só do bucket logos (supabase.co, sbxos.com ou superbid.net). Só admin.",
     args: "p_id integer, p_name text, p_logo_url text",
     returns: "void",
     executors: ["authenticated"],
@@ -1212,7 +1214,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "jsonb",
     executors: ["db_edge_worker"],
     securityDefiner: true,
-    usedBy: ["supabase/functions/sbx-profession-query/index.ts"],
+    usedBy: ["supabase/functions/profession-query/index.ts"],
   },
   {
     name: "has_backoffice_access",

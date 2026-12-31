@@ -6,7 +6,10 @@
  * (96x96); duas antigas têm 1 pixel a menos num lado, e por isso a folga de 1. Confere também que todo código de parceiro do seed aponta para um banco que está nele, sem código repetido,
  * e que as respostas de parceiro (`result_partner_types`) não repetem id nem texto no mesmo parceiro.
  *
+ * O cadastro do banco só aceita logo do nosso bucket: `supabase.co` ou o domínio próprio da API.
+ *
  * Histórico:
+ * - 30/12/2026: endereços de logo aceitos no cadastro do banco (v214).
  * - 29/12/2026: dez bancos novos da FlowCredi e as respostas de parceiro do seed, sem id nem texto repetido (v193).
  * - 29/12/2026: banco Volpi Tech e os códigos novos da Fandi e da FlowCredi (v179).
  * - 28/12/2026: criação.
@@ -59,5 +62,16 @@ describe("logos dos bancos do seed", () => {
     expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
     expect(new Set(rows.map((r) => `${r.partner}:${r.text}`)).size).toBe(rows.length);
     expect(rows.find((r) => r.text === "FLOWCREDI_SIMULATOR_ERROR: HTTP 400")?.status).toBe("8");
+  });
+
+  it("cadastro e edição do banco aceitam logo do Supabase e do domínio próprio da API, e recusam o resto", () => {
+    const baseline = readFileSync("supabase/migrations/20261217210000_baseline.sql", "utf8");
+    const rules = [...baseline.matchAll(/v_logo !~ '([^']+)'/g)].map((m) => m[1]);
+    expect(rules).toHaveLength(2);
+    expect(rules[0]).toBe(rules[1]);
+    const accepts = (host: string, file = "itau_400_400.png") => new RegExp(rules[0]).test(`https://${host}/storage/v1/object/public/logos/${file}`);
+    for (const host of ["abc123.supabase.co", "api-servicosfinanceiros.sbxos.com", "api.superbid.net"]) expect(accepts(host), host).toBe(true);
+    for (const host of ["sbxos.com.exemplo.com", "exemplosbxos.com", "exemplo.com/api.sbxos.com", "a@exemplo.com", "exemplo.com"]) expect(accepts(host), host).toBe(false);
+    expect(accepts("api.sbxos.com", "itau_email_96.png")).toBe(false);
   });
 });

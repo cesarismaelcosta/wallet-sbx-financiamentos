@@ -1,6 +1,6 @@
 /**
- * @fileoverview Edge Function: SBX-SESSION — diz ao site se há alguém logado neste navegador e faz o "Sair"
- * @path supabase/functions/sbx-session/index.ts
+ * @fileoverview Edge Function: WALLET-SESSION — diz ao site se há alguém logado neste navegador e faz o "Sair"
+ * @path supabase/functions/wallet-session/index.ts
  *
  * Só é chamada quando o site e a API estão no mesmo domínio principal (`USE_COOKIE`, `src/services/session.ts`). Aí o
  * login fica num cookie que o JavaScript não lê, e o site precisa perguntar ao servidor. Fora disso (login na aba), não é
@@ -22,6 +22,7 @@
  * Quem chama: `src/services/cookie-session.ts`.
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: criação (v211).
  */
 
@@ -34,7 +35,7 @@ import { expiredSessionCookie, readSessionCookie } from "../_shared/session-cook
 const NO_STORE = { "Cache-Control": "no-store" };
 
 serve(
-  withSecurity("sbx-session", async (req: Request) => {
+  withSecurity("wallet-session", async (req: Request) => {
     const fromWallet = isWalletOrigin(req);
 
     if (req.method === "POST") {

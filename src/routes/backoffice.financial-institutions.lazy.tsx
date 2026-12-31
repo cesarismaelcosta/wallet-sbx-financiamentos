@@ -48,11 +48,14 @@
  * depois o cadastro é salvo. O nome do arquivo não muda quando o banco é renomeado; logo trocada pode levar até
  * 1 hora para aparecer (cache). Dois bancos podem usar o mesmo logo (ex.: BV
  * 413 e 655); ao trocar a imagem de um, ele ganha um arquivo só dele e o outro não muda.
+ * O endereço gravado é o da API do ambiente (VITE_SUPABASE_URL): supabase.co ou o domínio próprio, em sbxos.com ou
+ * superbid.net. Outro endereço é recusado (invalid_logo).
  *
  * [REGRAS] Banco não é apagado, só inativado (há simulações ligadas a ele); o código não muda depois de
  * cadastrado. O salvar grava primeiro o banco e depois os códigos; se um código falhar, o painel fica aberto.
  *
  * [HISTÓRICO]
+ * - 2026-12-30: o logo aceita também o domínio próprio da API (sbxos.com ou superbid.net), além de supabase.co (v214).
  * - 2026-12-25: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 2026-12-24: criada; abas com contador, painel "Associar", created_by e updated_by.
  * - 2026-12-25: comentários passam a citar o baseline (supabase/migrations/20261217210000_baseline.sql), versão única do banco, no lugar das migrations apagadas (v95).
@@ -210,7 +213,8 @@
  *   if v_id is not null and v_id not between 1 and 999 then
  *     raise exception 'invalid_code';
  *   end if;
- *   if v_logo is not null and v_logo !~ '^https://[a-z0-9-]+\.supabase\.co/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
+ *   -- Logo só do nosso bucket: endereço do projeto no Supabase ou domínio próprio da API
+ *   if v_logo is not null and v_logo !~ '^https://([a-z0-9-]+\.supabase\.co|[a-z0-9.-]+\.(sbxos\.com|superbid\.net))/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
  *     raise exception 'invalid_logo';
  *   end if;
  *
@@ -247,7 +251,8 @@
  *   if length(v_name) not between 1 and 120 then
  *     raise exception 'invalid_name';
  *   end if;
- *   if v_logo is not null and v_logo !~ '^https://[a-z0-9-]+\.supabase\.co/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
+ *   -- Logo só do nosso bucket: endereço do projeto no Supabase ou domínio próprio da API
+ *   if v_logo is not null and v_logo !~ '^https://([a-z0-9-]+\.supabase\.co|[a-z0-9.-]+\.(sbxos\.com|superbid\.net))/storage/v1/object/public/logos/[a-z0-9_]+_400_400\.png$' then
  *     raise exception 'invalid_logo';
  *   end if;
  *

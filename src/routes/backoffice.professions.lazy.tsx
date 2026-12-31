@@ -7,7 +7,7 @@
  * Categorias.
  *
  * [PARA QUE SERVE] Sugestões do campo Profissão do passo "Sua renda" do Car Equity (`ProfessionInput.tsx`), lidas pela
- * Edge Function `sbx-profession-query`. O cliente pode escrever outra: o texto dele vai para a FlowCredi e não entra
+ * Edge Function `profession-query`. O cliente pode escrever outra: o texto dele vai para a FlowCredi e não entra
  * aqui. O código da CBO fica só no nosso banco.
  *
  * [ORIGEM] CBO, a Classificação Brasileira de Ocupações, do Ministério do Trabalho: dois arquivos CSV (ocupações e
@@ -33,7 +33,7 @@
  * =========================================================================
  * [BANCO] nenhuma tabela é lida direto pela tela; só as RPCs abaixo
  * Estrutura em supabase/migrations/20261217210000_baseline.sql. Abaixo, o resultado final. A RPC da jornada
- * (get_profession_types) está em supabase/functions/sbx-profession-query/index.ts.
+ * (get_profession_types) está em supabase/functions/profession-query/index.ts.
  * =========================================================================
  * -- Tabela
  * create table public.profession_types (
@@ -326,6 +326,7 @@
  * ============================================================================
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-profession-query` passa a se chamar `profession-query` (v214).
  * - 30/12/2026: criação (v209).
  *
  * @author César Ismael Pereira da Costa

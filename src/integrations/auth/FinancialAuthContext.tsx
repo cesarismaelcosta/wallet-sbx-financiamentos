@@ -18,12 +18,13 @@
  *   do jeito que estava antes do login ou da saída. O contexto lê de novo a sessão guardada na aba: com outro
  *   login, atualiza a tela; sem sessão, limpa. Vale para todas as páginas do cliente.
  * - Login por cookie (`USE_COOKIE`: site e API no mesmo domínio principal): o JavaScript não lê o login, então o contexto
- *   pergunta à `sbx-session` quem está logado (`cookie-session.ts`) ao abrir a página, na chegada com `#xt=` e no
+ *   pergunta à `wallet-session` quem está logado (`cookie-session.ts`) ao abrir a página, na chegada com `#xt=` e no
  *   "Voltar". `isLoading` segue true até a resposta. Com login, `sessionToken` recebe o marcador `COOKIE_SESSION`: as
  *   telas usam `sessionToken` só para saber se há login e funcionam iguais nos dois modos. "Sair" apaga o cookie no
  *   servidor e vale para todas as abas; a sessão vencida só limpa a tela.
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: login por cookie completo: quem está logado, segunda aba, chegada com `#xt=` e "Sair" (v211).
  * - 27/12/2026: "Voltar" do navegador lê a sessão de novo; antes, a lista aberta sem login voltava com "Entrar".
  * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.

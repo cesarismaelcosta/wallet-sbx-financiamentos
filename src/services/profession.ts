@@ -1,5 +1,5 @@
 /**
- * @fileoverview Serviço: profissões sugeridas no Car Equity (Edge Function `sbx-profession-query`)
+ * @fileoverview Serviço: profissões sugeridas no Car Equity (Edge Function `profession-query`)
  * @path src/services/profession.ts
  *
  * - `fetchProfessions`: busca a lista inteira uma vez por visita e a guarda em memória. Mesma chamada GET dos outros
@@ -9,13 +9,14 @@
  *   nem maiúscula, e com o feminino ("advogada" acha "Advogado"). Tudo na tela, sem chamada a cada letra.
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-profession-query` passa a se chamar `profession-query` (v214).
  * - 30/12/2026: criação (v209).
  */
 
 import { fetchOptions, authHeaders } from "@/services/session";
 import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
-/** Profissão, como a `sbx-profession-query` devolve. */
+/** Profissão, como a `profession-query` devolve. */
 export interface Profession {
   name: string;
   synonyms: string[];
@@ -53,10 +54,10 @@ const dropFeminine = (query: string) => query.replace(/([a-z0-9]{4,})a\b/g, "$1"
 export const indexProfessions = (list: Profession[]): IndexedProfession[] =>
   list.map((p) => ({ ...p, search: normalize(p.name), searchSynonyms: p.synonyms.map(normalize) }));
 
-/** Chama a `sbx-profession-query`. Item sem nome é descartado. */
+/** Chama a `profession-query`. Item sem nome é descartado. */
 async function requestProfessions(): Promise<IndexedProfession[]> {
   const currentUrl = window.location.href;
-  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/sbx-profession-query`, {
+  const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/profession-query`, {
     method: "GET",
     signal: AbortSignal.timeout(6000),
     ...fetchOptions,

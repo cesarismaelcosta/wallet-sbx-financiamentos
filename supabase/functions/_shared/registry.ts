@@ -170,6 +170,8 @@
  *   proteção real.
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
+ * - 30/12/2026: a Edge Function `sbx-profession-query` passa a se chamar `profession-query` (v214).
  * - 30/12/2026: `sbx-profession-query` (sugestões do campo Profissão do Car Equity), com a mesma segurança da `sbx-offer-query` (v209).
  * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  * - 29/12/2026: `notification-gateway` (era 10) e `financial-gateway-webhook` (era 20) aceitam 60 chamadas por minuto por IP;
@@ -412,7 +414,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     },
   },
 
-  'sbx-session': {
+  'wallet-session': {
     // 🛡️ [RATE LIMIT] 30 req/min por IP -- ver _shared/rate-limit.ts. Uma chamada por página aberta, com ou sem login
     rateLimit: { maxRequests: 30, windowSeconds: 60 },
     methods: ['GET', 'POST'],
@@ -476,7 +478,7 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     },
   },
 
-  'sbx-profession-query': {
+  'profession-query': {
     // 🛡️ [RATE LIMIT] 10 req/min por IP -- ver _shared/rate-limit.ts. A lista vem inteira, uma vez por visita
     rateLimit: { maxRequests: 10, windowSeconds: 60 },
     methods: ['GET'],

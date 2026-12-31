@@ -11,10 +11,11 @@
  *   chamada do endereço da Wallet (`isWalletOrigin`, `security.ts`).
  * - Sem `Domain`: só volta para o endereço da API que o gravou.
  *
- * Quem usa: `_shared/auth.ts` (lê), `sbx-auth` e `sbx-auth-exchange` (gravam) e `sbx-session` (lê e apaga).
+ * Quem usa: `_shared/auth.ts` (lê), `sbx-auth` e `sbx-auth-exchange` (gravam) e `wallet-session` (lê e apaga).
  * A `financial-gateway-gate` grava com os mesmos atributos.
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: criação (v211).
  */
 

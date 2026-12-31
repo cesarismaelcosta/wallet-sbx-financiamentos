@@ -1,5 +1,5 @@
 /**
- * @fileoverview Serviço: sessão do cliente no login por cookie (Edge Function `sbx-session`)
+ * @fileoverview Serviço: sessão do cliente no login por cookie (Edge Function `wallet-session`)
  * @path src/services/cookie-session.ts
  *
  * Só no login por cookie (`USE_COOKIE`, `session.ts`), em que o JavaScript não lê o login:
@@ -13,6 +13,7 @@
  * Quem usa: `FinancialAuthContext.tsx`.
  *
  * Histórico:
+ * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: criação (v211).
  */
 
@@ -26,9 +27,9 @@ export interface CookieSessionUser {
   backofficeAccess: boolean;
 }
 
-/** Chama a `sbx-session`, com o cookie. `keepalive`: a saída termina mesmo com a página recarregando. */
+/** Chama a `wallet-session`, com o cookie. `keepalive`: a saída termina mesmo com a página recarregando. */
 const callSession = (method: "GET" | "POST") =>
-  fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/sbx-session`, {
+  fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/wallet-session`, {
     method,
     credentials: "include",
     cache: "no-store",

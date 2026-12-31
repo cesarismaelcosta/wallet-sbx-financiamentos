@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 30/12/2026: Ambiente novo: resumo das etapas e domínio próprio da API; logo de banco também no domínio próprio; `wallet-session` e `profession-query` no lugar de `sbx-session` e `sbx-profession-query` (v214).
  * - 30/12/2026: bancos na lista de Simulações do backoffice (aba Front-end); teste bancos-na-lista (v213).
  * - 30/12/2026: trava de ambiente (`.env` nas telas de login e secret `ENVIRONMENT` nas Edge Functions): abas Segurança, Segredos, Login e sessão e Ambiente novo, e teste trava-de-ambiente (v212).
  * - 30/12/2026: Alertas do sistema agora fica no menu Segurança (v211).
@@ -571,7 +572,7 @@ const SECURITY_ROWS: ReactNode[][] = [
   [<b>Iframe e CSP</b>, "Outro site abrir a Wallet escondida; script estranho rodar na página", <><Code>src/lib/security-headers.ts</Code> <Code>src/server.ts</Code></>, "Esta aba"],
   [<b>Domínios aceitos</b>, "Outro site chamar as funções ou receber a pessoa de volta", <><Code>_shared/allowed-domains.ts</Code> <Code>_shared/security.ts</Code></>, "Esta aba e Segredos"],
   [<b>Sessão do cliente</b>, "Token inventado ou vencido", <><Code>_shared/jwt.ts</Code> <Code>_shared/auth.ts</Code> <Code>_shared/session-guard.ts</Code></>, "Login e sessão"],
-  [<b>Login por cookie</b>, "Script da página copiar o login; outro site ou subdomínio usar o login da pessoa", <><Code>_shared/session-cookie.ts</Code> <Code>_shared/security.ts</Code> <Code>sbx-session</Code></>, "Esta aba"],
+  [<b>Login por cookie</b>, "Script da página copiar o login; outro site ou subdomínio usar o login da pessoa", <><Code>_shared/session-cookie.ts</Code> <Code>_shared/security.ts</Code> <Code>wallet-session</Code></>, "Esta aba"],
   [<b>Trava de ambiente</b>, "Conta de teste da Superbid entrar em produção e ver a simulação de um cliente real", <><Code>_shared/sbx-environment.ts</Code> <Code>_shared/jwt.ts</Code> <Code>src/services/session.ts</Code></>, "Esta aba e Segredos"],
   [<b>Acesso ao backoffice</b>, "Entrar sem cadastro ativo ou ver tela de outro perfil", <><Code>backoffice.lazy.tsx</Code> <Code>_shared/backoffice-access.ts</Code></>, "Login e sessão"],
   [<b>Páginas sem login</b>, "Usar ou copiar a visita de outra pessoa", <><Code>public-gateway</Code> <Code>_shared/visit-signature.ts</Code></>, "Páginas sem login"],
@@ -600,10 +601,10 @@ const RATE_LIMIT_ROWS: ReactNode[][] = [
   [<Code>financial-gateway-webhook</Code>, "60 por minuto", "Retornos da Fandi e da FlowCredi"],
   [<Code>notification-gateway</Code>, "60 por minuto", "Envio dos e-mails da fila (até 30 por minuto)"],
   [<Code>public-gateway</Code>, "30 por minuto", "Home e ofertas sem login"],
-  [<Code>sbx-session</Code>, "30 por minuto", "Só no login por cookie: uma chamada por página aberta"],
+  [<Code>wallet-session</Code>, "30 por minuto", "Só no login por cookie: uma chamada por página aberta"],
   [<Code>fipe-lookup</Code>, "30 por minuto", "Screening (a FIPE gratuita aceita 500 por dia)"],
   [<Code>screening-financing</Code>, "20 por minuto", "Screening"],
-  [<Code>sbx-profession-query</Code>, "10 por minuto", "Car Equity: a lista de profissões vem inteira, uma vez por visita"],
+  [<Code>profession-query</Code>, "10 por minuto", "Car Equity: a lista de profissões vem inteira, uma vez por visita"],
   [<Code>screening-run</Code>, "5 por minuto", "Botão de busca do Screening"],
   [<>As demais (<Code>financial-gateway</Code>, <Code>orchestrator</Code>, <Code>sbx-auth</Code>, <Code>sbx-offer</Code>…)</>, "10 por minuto", "—"],
 ];
@@ -950,6 +951,10 @@ const LOGO_FILE_ROWS: ReactNode[][] = [
   [<b>{"<banco>"}</b>, "Os 33 nomes na pasta", "banco_do_brasil, bari, bbc, bradesco, bv, c6, caixa, carbank, cashme, crediblue, creditas, daycoval, galleria, guardian, inter, itau, kavak, kuna, libra, omni, oncar, oxy, pan, paulista, pontte, porto_bank, rodobens, safra, santander, solve, stellantis, volpi_tech, zilicred (o BV e o BV (Votorantim) usam a mesma imagem)", "—"],
 ];
 
+/** Ambiente novo, item 0.6: endereço das logos com o domínio próprio da API, em banco que acabou de receber o seed. */
+const API_DOMAIN_LOGOS_SQL = `update partners set logo_url = replace(logo_url, 'SEU-PROJETO.supabase.co', 'api-servicosfinanceiros.sbxos.com');
+update financial_institutions set logo_url = replace(logo_url, 'SEU-PROJETO.supabase.co', 'api-servicosfinanceiros.sbxos.com');`;
+
 /** Conferência do bucket logos, só leitura (abas Imagens e Ambiente novo). */
 const LOGOS_CHECK_SQL = `select b.public, b.file_size_limit, b.allowed_mime_types,
        (select count(*) from storage.objects o where o.bucket_id = b.id and o.name like '%.png') as imagens
@@ -1241,7 +1246,7 @@ function SandboxHelpPage() {
                     q: "Para que serve e onde é usado?",
                     a: <>Sugere as profissões e mantém a lista atualizada:</>,
                     bullets: [
-                      <><b>Campo Profissão do Car Equity:</b> sugere enquanto o cliente digita. A lista vem do nosso banco (<Code>profession_types</Code>), pela <Code>sbx-profession-query</Code>. O site do Ministério não é consultado.</>,
+                      <><b>Campo Profissão do Car Equity:</b> sugere enquanto o cliente digita. A lista vem do nosso banco (<Code>profession_types</Code>), pela <Code>profession-query</Code>. O site do Ministério não é consultado.</>,
                       <><b>Tela Profissões do backoffice:</b> botão "Importar CBO".</>,
                     ],
                   },
@@ -1909,7 +1914,7 @@ $$);`} />,
                     ],
                   },
                   {
-                    q: "O que é a sbx-session?",
+                    q: "O que é a wallet-session?",
                     a: <>Como o site não lê o cookie, ele pergunta ao servidor se há alguém logado. Só é chamada no login por cookie:</>,
                     bullets: [
                       <><b>Quem está logado (GET):</b> sem login, com login falso ou vencido, responde só "não". Com login, devolve o nome, o login de usuário e se mostra o link do backoffice. São os dados que o site já lê no login na aba.</>,
@@ -2393,13 +2398,13 @@ $$);`} />,
                     q: "Quais tipos de autenticação existem?",
                     a: <>Cada <Code>authMode.type</Code> cobre um caso real:</>,
                     bullets: [
-                      <><Code>session</Code>: cliente logado, pelo token de sessão. Ex.: <Code>orchestrator</Code>, <Code>sbx-offer</Code>, <Code>sbx-offer-query</Code>, <Code>sbx-simulation-query</Code>, <Code>sbx-profession-query</Code>.</>,
+                      <><Code>session</Code>: cliente logado, pelo token de sessão. Ex.: <Code>orchestrator</Code>, <Code>sbx-offer</Code>, <Code>sbx-offer-query</Code>, <Code>sbx-simulation-query</Code>, <Code>profession-query</Code>.</>,
                       <><Code>secret</Code>: outra função com segredo fixo no próprio ambiente. Hoje nenhuma função usa.</>,
                       <><Code>hmac</Code>: chamador que não pode guardar segredo em texto (job do <Code>pg_cron</Code>). Ex.: <Code>notification-dispatcher</Code>, <Code>log-access</Code>. Também a <Code>notification-gateway</Code>, chamada só pela <Code>notification-dispatcher</Code> com assinatura <Code>notify:</Code> do <Code>SIGNING_SECRET</Code> sobre a hora e o corpo, conferida no próprio handler.</>,
                       <><Code>sbx-access-token</Code>: recebe o token da Superbid e emite a nossa sessão. Ex.: <Code>sbx-auth</Code>, <Code>financial-gateway-gate</Code>.</>,
                       <><Code>staff-google-auth</Code>: funcionário do backoffice pelo Google. Ex.: <Code>manage-backoffice-users</Code>.</>,
                       <><Code>public</Code>: sem credencial, com o motivo (<Code>reason</Code>) escrito. Ex.: <Code>public-gateway</Code>.</>,
-                      <><Code>custom</Code>: mecanismo único de uma função só, também com <Code>reason</Code>. Ex.: <Code>sbx-session</Code>.</>,
+                      <><Code>custom</Code>: mecanismo único de uma função só, também com <Code>reason</Code>. Ex.: <Code>wallet-session</Code>.</>,
                       <><Code>enforcement</Code> diz quem confere: <Code>wrapper</Code> (o <Code>withSecurity</Code>, preferido) ou <Code>manual</Code> (o próprio <Code>index.ts</Code>).</>,
                     ],
                   },
@@ -2731,7 +2736,7 @@ $$);`} />,
                       <HelpTable
                         head={["Front (React)", "O que colocar", "Se esquecer"]}
                         rows={[
-                          [<><Code>.env</Code>: <Code>VITE_SUPABASE_URL</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code></>, <>O projeto Supabase do ambiente.</>, <>O app grava e lê no banco de outro ambiente.</>],
+                          [<><Code>.env</Code>: <Code>VITE_SUPABASE_URL</Code> e <Code>VITE_SUPABASE_PROJECT_ID</Code></>, <>O projeto Supabase do ambiente. Em produção, a URL é o domínio próprio da API (aba Ambiente novo, item 0).</>, <>O app grava e lê no banco de outro ambiente.</>],
                           [<><Code>src/lib/sandbox-call-guides.ts</Code>: <Code>PRODUCTION_ORIGIN</Code></>, <>O endereço de produção, igual em todos os ambientes.</>, <>O "ver código" do Sandbox e a aba "Como a Superbid chama a Wallet" ensinam o endereço errado.</>],
                           [<><Code>canonical</Code> em <Code>produtos.tsx</Code>, <Code>financiamentos.tsx</Code>, <Code>parcelamento.tsx</Code>, <Code>emprestimos.tsx</Code>, <Code>seguros.tsx</Code> e <Code>sbxpay.tsx</Code></>, <>O endereço de produção, igual em todos os ambientes.</>, <>O Google indexa o endereço antigo.</>],
                           [<><Code>_shared/allowed-domains.ts</Code> (o mesmo arquivo das Edge Functions)</>, <>Só se o domínio do front não estiver na lista, ou se o de produção ou o do parceiro mudar (pergunta anterior). Em dev, conferir o <Code>localhost</Code>.</>, <>A página de erro não volta para a origem, ou a ponte recusa a chamada.</>],
@@ -3010,7 +3015,7 @@ $$);`} />,
                       <>Todas as condições (banco × produto × seguradora) são gravadas; a tela mostra uma por banco (imóveis) ou todas (Home Equity e Car Equity).</>,
                       <>Car Equity: a etapa de ofertas vem <b>ligada</b> e pode ser desligada no backoffice (Rotas › Regras & Integração › Jornada › "Etapa de ofertas", chave <Code>show_offers_step</Code>; sem a chave = ligada). Ligada: Seu veículo · Sua renda · Seu crédito (botão "Consultar condições") · Ofertas (botão "Solicitar análise") · Seus dados · Solicitação enviada. Simula com <Code>tipoCredito</Code> CGA e o valor do veículo no lugar do valor do imóvel, como no exemplo da doc; a renda vai na simulação e no envio; o e-mail do envio traz as condições simuladas. Sem condição, o cliente vê "Nenhuma oferta disponível" e não envia. Desligada: Seu veículo · Sua renda · Seu crédito (botão "Continuar") · Seus dados · Solicitação enviada, sem simulação; o servidor recusa simulação, e o e-mail traz só os valores enviados.</>,
                       <><b>Produtos do Car Equity:</b> só os da chave <Code>visible_bank_conditions</Code> da rota (Rotas › Regras & Integração › "Condições exibidas por banco"), hoje <Code>{"Flow = CGA_PRICE"}</Code>. A simulação é pedida sem o código do produto (<Code>idProduto</Code>), e o filtro é feito aqui: o que vier fora da lista não é gravado nem mostrado. O código só vai no pedido das parcelas, junto com o banco. Sem a chave, aparecem também Crédito Pessoal e Cheque Especial, que são só referência do site da FlowCredi. Com uma opção só, o carrossel não aparece.</>,
-                      <><b>Profissão no Car Equity:</b> o campo mostra todas as profissões que combinam com o que o cliente digita, com rolagem, também pelos sinônimos ("carreteiro" traz o motorista de caminhão) e no feminino ("advogada" traz Advogado). "engenh" traz mais de 60; "engenheiro e" diminui a lista. A lista vem inteira da <Code>sbx-profession-query</Code> uma vez por visita, e a busca é na tela (<Code>src/services/profession.ts</Code>). Quem não acha a sua continua com o que escreveu, e sem a lista o campo é de texto comum. A FlowCredi recebe o texto do campo, com até 80 letras; o código da CBO não é enviado.</>,
+                      <><b>Profissão no Car Equity:</b> o campo mostra todas as profissões que combinam com o que o cliente digita, com rolagem, também pelos sinônimos ("carreteiro" traz o motorista de caminhão) e no feminino ("advogada" traz Advogado). "engenh" traz mais de 60; "engenheiro e" diminui a lista. A lista vem inteira da <Code>profession-query</Code> uma vez por visita, e a busca é na tela (<Code>src/services/profession.ts</Code>). Quem não acha a sua continua com o que escreveu, e sem a lista o campo é de texto comum. A FlowCredi recebe o texto do campo, com até 80 letras; o código da CBO não é enviado.</>,
                       <>Limite do Car Equity: até 80% do valor do veículo, menos o saldo devedor, em até 60 meses. Valor em <Code>rules.max_loan_percentage</Code> (Rotas › Regras & Integração › "Máx. do crédito sobre o bem"); sem a chave, vale 100%. O simulador da FlowCredi recusa crédito perto ou acima do valor do veículo, e o cliente vê "Serviço indisponível". Ao trocar o número, trocar também a 1ª pergunta frequente da rota.</>,
                       <>Limite de Imóveis: até 80% do valor do imóvel no geral e no residencial, em até 420 meses (site da FlowCredi). Comercial, terreno e demais: 70%, a confirmar com a FlowCredi. Valores em <Code>rules.max_financing_percentage</Code> e <Code>rules.subcategory_limits</Code> (Rotas › Regras & Integração); sem a chave, vale 80%.</>,
                       <>Parcelas mês a mês: pedidas com banco + produto, sem a seguradora (com ela a FlowCredi não devolve a tabela). Se a resposta vier de outra condição (outro banco, produto ou seguradora), é descartada: no card o banco fica sem a tabela; na gaveta de detalhe aparece o erro.</>,
@@ -3227,7 +3232,7 @@ $$);`} />,
                       <><b>Associar:</b> na aba "Pendentes", clique em "Associar" na linha. No painel, escolha um banco já cadastrado ou use "Cadastrar banco novo", que abre o cadastro com o código preenchido. Ao salvar, as simulações e consultas que já chegaram com aquele código recebem o banco, e a tela mostra quantas.</>,
                       <><b>Ignorar:</b> para o que não é banco. O código sai da contagem e vai para o fim da lista; "Voltar" desfaz. Novas simulações com ele continuam sem banco.</>,
                       <><b>Quem cadastrou e quem alterou:</b> o cadastro pela tela grava o e-mail de quem criou (<Code>created_by</Code>). A edição do banco mostra a data e o e-mail de quem salvou por último (<Code>updated_by</Code>). Sem e-mail: nunca alterado pela tela.</>,
-                      <><b>Logo:</b> uma imagem PNG, JPG ou WebP (até 5 MB) gera duas versões no bucket <Code>logos</Code>: <Code>{"<banco>_400_400.png"}</Code> para as telas e <Code>{"<banco>_email_96.png"}</Code> para os e-mails. Tamanho, borda e cor de fundo são ajustados com a prévia ao lado. O arquivo das telas é quadrado (a tela arredonda o canto); o de e-mail já sai com o canto arredondado e transparente. Logo trocada pode levar até 1 hora para aparecer.</>,
+                      <><b>Logo:</b> uma imagem PNG, JPG ou WebP (até 5 MB) gera duas versões no bucket <Code>logos</Code>: <Code>{"<banco>_400_400.png"}</Code> para as telas e <Code>{"<banco>_email_96.png"}</Code> para os e-mails. Tamanho, borda e cor de fundo são ajustados com a prévia ao lado. O arquivo das telas é quadrado (a tela arredonda o canto); o de e-mail já sai com o canto arredondado e transparente. Logo trocada pode levar até 1 hora para aparecer. O endereço gravado é o da API do ambiente: <Code>supabase.co</Code> ou o domínio próprio, em <Code>sbxos.com</Code> ou <Code>superbid.net</Code>. Outro endereço é recusado.</>,
                       <><b>Retorno da FlowCredi (webhook):</b> a simulação recebe o banco de status mais avançado, o mesmo que define o status. Só recusas: o banco não muda.</>,
                       <><b>Retorno da Fandi (webhook):</b> o <Code>CodigoBacen</Code> só é gravado se for de um banco cadastrado; senão, a simulação fica sem banco e sai um alerta.</>,
                       <>O SQL da tabela, das RPCs e das políticas do bucket, explicado, fica no topo de <Code>backoffice.financial-institutions.lazy.tsx</Code>. O de-para nas funções fica em <Code>_shared/financial-institutions.ts</Code>.</>,
@@ -3474,6 +3479,48 @@ $$);`} />,
                 description="O que configurar fora do código, na ordem. Nenhum valor real aparece aqui: gere cada um na hora."
                 items={[
                   {
+                    q: "Resumo: as etapas na ordem",
+                    a: <>Uma linha por etapa. O número no fim é o item deste roteiro com o detalhe:</>,
+                    bullets: [
+                      <><b>1. Domínio da API</b> (só produção): colocar <Code>api-servicosfinanceiros.sbxos.com</Code> no projeto Supabase. Vem primeiro porque o login do backoffice e as logos usam esse endereço. Item 0.</>,
+                      <><b>2. Banco:</b> criar a estrutura, dar a senha ao <Code>db_edge_worker</Code>, carregar os dados iniciais e enviar as imagens. Item 1.</>,
+                      <><b>3. Secrets:</b> <Code>DB_POOLER_URL</Code> e as demais da lista. Em produção, também a <Code>ENVIRONMENT</Code>. Itens 1.1 e 2 a 2.4.</>,
+                      <><b>4. Edge Functions:</b> publicar todas. Item 6.</>,
+                      <><b>5. Vault e crons:</b> gravar os dois valores no Vault e criar os 7 crons. Precisa das funções publicadas. Itens 3 e 4.</>,
+                      <><b>6. Login do backoffice:</b> Google Admin, Supabase e endereços de volta. Item 5.</>,
+                      <><b>7. Pacotes de terceiros:</b> conferir falhas conhecidas. Item 5.1.</>,
+                      <><b>8. Site:</b> preencher o <Code>.env</Code>, cadastrar as rotas e publicar. Item 6.</>,
+                      <><b>9. Conferir:</b> login do cliente e do backoffice, uma simulação com e-mail, o Sandbox e o Screening. Item 6.</>,
+                    ],
+                  },
+                  {
+                    q: "0. Domínio próprio da API (só produção)",
+                    a: <>Troca o endereço <Code>{"<ref>.supabase.co"}</Code> por <Code>api-servicosfinanceiros.sbxos.com</Code>. Com o site em <Code>servicosfinanceiros.sbxos.com</Code>, os dois ficam no mesmo domínio e o login do cliente passa a ir por cookie (aba Segurança). O endereço <Code>supabase.co</Code> continua funcionando.</>,
+                    bullets: [
+                      <>Precisa de plano pago no Supabase. O domínio é um adicional cobrado à parte, um por projeto. Quem faz precisa ser Owner ou Admin.</>,
+                      <>0.1. Supabase, no projeto de produção: Settings → Add-ons, contratar o domínio. Depois, Settings → General → Custom Domains e informar <Code>api-servicosfinanceiros.sbxos.com</Code>.</>,
+                      <>0.2. Na Cloudflare, que cuida do DNS de <Code>sbxos.com</Code>: criar os dois registros do quadro abaixo.</>,
+                      <>0.3. Supabase: clicar em verificar. O certificado pode levar até 30 minutos. Depois, ativar.</>,
+                      <>0.4. <Code>.env</Code> do site de produção: <Code>VITE_SUPABASE_URL=https://api-servicosfinanceiros.sbxos.com</Code>, só depois de ativar. A chave pública não muda. Cada ambiente tem o seu valor: com o de produção, homologação gravaria no banco de produção.</>,
+                      <>0.5. Login do backoffice (item 5): no app SAML do Google, usar o domínio novo nos dois endereços. Entity ID <Code>https://api-servicosfinanceiros.sbxos.com/auth/v1/sso/saml/metadata</Code> e ACS <Code>https://api-servicosfinanceiros.sbxos.com/auth/v1/sso/saml/acs</Code>. Se o login já existir com <Code>supabase.co</Code>, trocar no Google antes de ativar o domínio: ele pode parar até as duas pontas combinarem.</>,
+                      <>0.6. Logos (item 1.7): gravar os <Code>logo_url</Code> já com o domínio novo, usando o SQL abaixo no lugar do que está no <Code>supabase/seed.sql</Code>. Com <Code>supabase.co</Code>, o navegador bloqueia as imagens (CSP, aba Segurança).</>,
+                      <><b>Não precisa mudar:</b> a <Code>SUPABASE_URL</Code> das Edge Functions, que o Supabase preenche sozinho, a <Code>project_self_url</Code> do Vault e o webhook da FlowCredi.</>,
+                      <>Conferir depois de publicar: aba Segurança, card "Login por cookie", pergunta "O que conferir ao colocar o domínio próprio na API?".</>,
+                    ],
+                    extra: (
+                      <>
+                        <HelpTable
+                          head={["Tipo", "Nome", "Valor"]}
+                          rows={[
+                            ["CNAME", <Code>api-servicosfinanceiros</Code>, <><Code>{"<ref>.supabase.co"}</Code>, com a nuvem cinza ("DNS only")</>],
+                            ["TXT", <Code>_acme-challenge.api-servicosfinanceiros</Code>, "O código que o Supabase mostrar"],
+                          ]}
+                        />
+                        <CodeBlock title="Logos com o domínio da API (item 0.6)" code={API_DOMAIN_LOGOS_SQL} />
+                      </>
+                    ),
+                  },
+                  {
                     q: "1. Banco: estrutura e usuário das funções (db_edge_worker)",
                     a: <>Todo SQL deste roteiro roda no <b>SQL Editor do projeto do ambiente</b>: menu lateral → SQL Editor → New query → colar → Run. Antes de rodar, confira se o endereço do navegador mostra o ref do ambiente certo. Não salve como snippet as consultas que têm senha ou chave, e apague o texto depois.</>,
                     bullets: [
@@ -3486,7 +3533,7 @@ $$);`} />,
                       <>1.6. Cidades do Screening: rodar <Code>supabase/seed_municipalities.sql</Code> logo depois (5.571 cidades do IBGE em <Code>screening_municipalities</Code>). Se o SQL Editor recusar pelo tamanho, rode pelo <Code>psql</Code>. Sem elas, a distância até a capital fica vazia. Profissões do Car Equity: rodar também <Code>supabase/seed_professions.sql</Code> (2.694 ocupações da CBO e 13 cadastradas à mão, em <Code>profession_types</Code>). Sem elas, o campo Profissão fica sem sugestões.</>,
                       <>1.7. Imagens: o seed cria o bucket <Code>logos</Code> vazio. Conferir com a consulta no fim deste item: <Code>public</Code> = true, <Code>file_size_limit</Code> = 1048576 e <Code>allowed_mime_types</Code> = image/png.</>,
                       <>Subir as imagens: no painel do Supabase, menu Storage → bucket <Code>logos</Code> → Upload files → selecionar os 75 arquivos da pasta <Code>supabase/storage/logos/</Code> do repositório, sem mudar o nome e sem criar subpasta. Rodar a consulta de novo: <Code>imagens</Code> = 75. Sem elas, nenhum e-mail sai (aba Imagens).</>,
-                      <>Trocar <Code>SEU-PROJETO</Code> pelo ref do ambiente nos <Code>logo_url</Code> de <Code>partners</Code> e <Code>financial_institutions</Code>: item 5 do topo do <Code>supabase/seed.sql</Code>, com o SQL pronto logo abaixo dele. Depois, abrir a tela Bancos e ver se as logos aparecem. Banco que ficar sem logo: enviar por essa tela.</>,
+                      <>Trocar <Code>SEU-PROJETO</Code> pelo ref do ambiente nos <Code>logo_url</Code> de <Code>partners</Code> e <Code>financial_institutions</Code>: item 5 do topo do <Code>supabase/seed.sql</Code>, com o SQL pronto logo abaixo dele. Com o domínio próprio da API, usar o SQL do item 0. Depois, abrir a tela Bancos e ver se as logos aparecem. Banco que ficar sem logo: enviar por essa tela.</>,
                       <>1.8. Primeiros administradores: o seed já cria <b>Cesar Costa</b> e <b>João Pedro de Freitas Viana</b> como administradores do backoffice, com todos os parceiros e produtos, e do Screening. Os dois também já recebem os alertas do sistema (os quatro grupos) e o e-mail diário do Screening. São eles que cadastram as demais pessoas. O login deles também depende do grupo <b>Wallet Produtos</b> e do domínio ativo em <Code>allowed_email_domains</Code>.</>,
                       <>1.9. Cadastrar à mão, pelas telas: os demais usuários (Usuários e Screening → Usuários), os demais destinatários dos alertas (Alertas), os logos que faltam (Bancos) e, no Screening, buscas, gestores, demais destinatários do e-mail diário (Alertas) e vendedores bloqueados.</>,
                       <>Chaves do Supabase: não criar nada. Todo projeto já traz <Code>SUPABASE_SECRET_KEYS</Code> e <Code>SUPABASE_PUBLISHABLE_KEYS</Code> (chaves novas, que as funções usam). Conferir: painel → Project Settings → API Keys mostra uma chave publishable e uma secret chamadas <Code>default</Code>, e <Code>{"supabase secrets list --project-ref <ref>"}</Code> mostra os dois nomes. Sem elas as funções param com erro claro (não voltam para as chaves antigas).</>,
