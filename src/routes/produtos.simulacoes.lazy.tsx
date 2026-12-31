@@ -26,6 +26,7 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 29/12/2026: carrossel de produtos no computador: o escolhido também fica 10% maior, sem empurrar os outros (v176).
  * - 29/12/2026: carrossel de produtos na faixa do carrossel de opções (`DragStrip`): no celular, o escolhido vai para o meio e fica
  *   maior na mesma proporção, com setas quando não cabe; cantos levemente arredondados (v175).
  * - 28/12/2026: passa o nome do cliente aos cards (`customerName`), para a mensagem do WhatsApp da FlowCredi (v165).
@@ -422,10 +423,11 @@ function SimulationsPage() {
 
   /** Lista de seções: horizontal no celular (topo), coluna vertical no desktop (esquerda). No celular usa a faixa do carrossel
    *  de opções: a escolhida vai para o meio e fica 10% maior (box, desenho e nome). A altura da faixa é fixa, para as abas não
-   *  se mexerem ao trocar. No desktop todos os boxes têm o mesmo tamanho. */
+   *  se mexerem ao trocar. No desktop todos já aparecem, então nada rola: a escolhida cresce os mesmos 10% com `scale`, que
+   *  não muda o espaço ocupado, e as outras não se mexem. */
   const selectedIndex = sections.findIndex((sec) => sec.key === selectedSection?.key);
   const productBoxes = (
-    <DragStrip selected={selectedIndex >= 0 ? selectedIndex : undefined} className="flex h-[131px] items-center gap-3 md:h-auto md:flex-col md:items-start md:gap-2 md:overflow-x-visible">
+    <DragStrip selected={selectedIndex >= 0 ? selectedIndex : undefined} className="flex h-[131px] items-center gap-3 md:h-auto md:flex-col md:gap-3 md:overflow-x-visible md:py-[5px]">
       {sections.map((sec) => {
         const active = selectedSection?.key === sec.key;
         return (
@@ -436,9 +438,9 @@ function SimulationsPage() {
             onClick={() => setRequest({ sectionKey: sec.key, product: null, tab: null, page: 1 })}
             aria-pressed={active}
             disabled={sec.total === 0}
-            className={`carousel-box group/box relative flex shrink-0 flex-col items-center overflow-hidden rounded-[4px] border bg-white dark:bg-neutral-900 transition-colors ${
+            className={`carousel-box group/box relative flex shrink-0 flex-col items-center overflow-hidden rounded-[4px] border bg-white dark:bg-neutral-900 transition-[color,background-color,border-color,scale] duration-200 md:h-[105px] ${
               active
-                ? "w-[141px] border-2 border-[#64A1E7] md:w-32"
+                ? "w-[141px] border-2 border-[#64A1E7] md:w-32 md:scale-110"
                 : `w-32 border border-neutral-200 dark:border-neutral-700 ${sec.total === 0 ? "cursor-not-allowed opacity-40" : "hover:border-[#64A1E7]/60"}`
             }`}
           >
@@ -484,7 +486,7 @@ function SimulationsPage() {
           <aside className="mb-2 md:mb-0 md:col-start-1 md:row-start-2">
               <div className="carousel-scroll-fade">
                 {!data ? (
-                  <div className="flex h-[131px] items-center gap-3 overflow-hidden animate-pulse md:h-auto md:flex-col md:items-start md:gap-2">
+                  <div className="flex h-[131px] items-center gap-3 overflow-hidden animate-pulse md:h-auto md:flex-col md:gap-3 md:py-[5px]">
                     {SECTIONS.map((sec) => (
                       <div
                         key={sec.key}

@@ -7,6 +7,7 @@
  * sem simulações. O serviço e os cards são simulados, sem rede; a conta das abas é da RPC e não é testada aqui.
  *
  * Histórico:
+ * - 29/12/2026: carrossel de produtos no computador: só o escolhido cresce, e todos ocupam a mesma altura (v176).
  * - 29/12/2026: carrossel de produtos: o escolhido vai para o meio e fica maior; setas quando não cabe (v175).
  * - 28/12/2026: seguros com uma aba por produto; box sem simulação apagado e sem clique; aviso e "Ver produtos" para quem não tem nenhuma.
  * - 28/12/2026: a tela abre pelo `?flow=`: cada nome, sem parâmetro, nome desconhecido e produto sem simulação.
@@ -243,6 +244,14 @@ describe("Minhas simulações: carrossel de produtos", () => {
     state.search = { flow: "Home Equity" };
     await open();
     expect(scrollTo).toHaveBeenLastCalledWith({ left: 3 * 140 - (343 - 141) / 2, behavior: "auto" });
+  });
+
+  it("computador: só o escolhido cresce, e todos ocupam o mesmo espaço", async () => {
+    await open();
+    await click("32Empréstimos");
+    const all = [...box.querySelectorAll(".carousel-box")];
+    expect(all.map((b) => b.className.includes("md:scale-110"))).toEqual([false, false, false, true, false]);
+    expect(all.every((b) => b.className.includes("md:h-[105px]") && /(^| )(md:)?w-32( |$)/.test(b.className))).toBe(true);
   });
 
   it("cabe tudo: sem setas e a faixa não se mexe", async () => {
