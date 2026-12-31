@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (42 tabelas, 128 funções, 42 políticas de RLS,
+-- O que tem: tudo do schema public (42 tabelas, 129 funções, 42 políticas de RLS,
 -- 39 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql e supabase/seed_municipalities.sql), senhas, Secrets, Vault,
@@ -14,7 +14,7 @@
 -- - DEV e HOMOLOGAÇÃO: NÃO executar (a estrutura já existe). Só registrar como
 --   aplicada: supabase migration repair 20261217210000 --status applied
 --
--- Igual à estrutura do banco de homologação em 29/12/2026.
+-- Igual à estrutura do banco de homologação em 30/12/2026.
 -- 25/12/2026: 15 funções do Screening (12 RPCs de tela, current_screening_actor e as duas do e-mail diário)
 -- ficam só com postgres e authenticated; handle_updated_at (função de gatilho) só com postgres.
 -- 25/12/2026: apagada log_simulation_status_change (função de gatilho sem lógica e sem gatilho; o histórico de
@@ -47,6 +47,7 @@
 -- 28/12/2026: get_customer_simulations devolve o protocolo da solicitação enviada à FlowCredi (protocol).
 -- 29/12/2026: result_partner_types com alert_group (grupo que recebe o alerta da resposta) e sem result_id; apagada a tabela
 -- result_types, que nunca foi usada: a resposta do parceiro aponta direto para status_types.
+-- 30/12/2026: função nova get_backoffice_report_notifications (relatório Notificações do backoffice).
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -1865,6 +1866,162 @@ ALTER FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period te
 
 
 COMMENT ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) IS 'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês. Só contagens.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_notifications"(p_month date DEFAULT NULL::date, p_period text DEFAULT 'day'::text, p_alert_from date DEFAULT NULL::date, p_alert_to date DEFAULT NULL::date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  c_tz constant text := 'America/Sao_Paulo';
+  v_actor record;
+  v_partners jsonb;
+  v_products jsonb;
+  v_full boolean;
+  v_month date := date_trunc('month', coalesce(p_month, (now() at time zone c_tz)::date))::date;
+  v_last_week timestamp := date_trunc('week', least(v_month::timestamp + interval '1 month' - interval '1 day', now() at time zone c_tz));
+  v_result jsonb;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null then
+    raise exception 'forbidden';
+  end if;
+  -- viewer vê só os e-mails de simulação dos parceiros e produtos liberados, sem alerta nem Screening
+  v_full := v_actor.role in ('admin', 'manager');
+  if not v_full then
+    v_partners := v_actor.allowed_partners;
+    v_products := v_actor.allowed_products;
+  end if;
+  if p_period is null or p_period not in ('day', 'week', 'month') then
+    raise exception 'invalid_period';
+  end if;
+  if p_alert_from > p_alert_to then
+    raise exception 'invalid_range';
+  end if;
+
+  with bars as (
+    -- dia: o mês; semana: 30 semanas (segunda a domingo) até a última do mês, ou até a atual; mês: 24 meses até o escolhido
+    select g::date as bar_start,
+           case p_period when 'day' then g::date when 'week' then g::date + 6
+                else (g + interval '1 month')::date - 1 end as bar_end
+      from generate_series(
+        case p_period when 'day' then v_month::timestamp when 'week' then v_last_week - interval '29 weeks'
+             else v_month::timestamp - interval '23 months' end,
+        case p_period when 'month' then v_month::timestamp when 'week' then v_last_week
+             else v_month::timestamp + interval '1 month' - interval '1 day' end,
+        case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
+      ) g
+  ),
+  -- Produtos (product_types) de cada grupo: os do Funil e o Cartão de Crédito (8)
+  product_groups as (
+    select t.id as product_id, t.name, x.grp
+      from (values (2, 'vehicles'), (3, 'vehicles'), (4, 'vehicles'), (5, 'vehicles'),
+                   (1, 'realestate'), (6, 'realestate'), (7, 'realestate'),
+                   (8, 'card'), (9, 'insurance'), (10, 'insurance')) x(id, grp)
+      join public.product_types t on t.id = x.id
+  ),
+  -- Uma linha por e-mail, mesmo com vários destinatários: enviado (notifications) ou com as tentativas esgotadas
+  -- (notification_outbox, dead_letter). O que ainda está na fila não entra
+  emails as (
+    select n.context_type, (n.created_at at time zone c_tz)::date as day, false as failed,
+           n.simulation_id, n.template_slug, n.recipient, n.subject, n.raw_payload
+      from public.notifications n
+    union all
+    select o.context_type, (o.created_at at time zone c_tz)::date, true,
+           o.simulation_id, o.template_slug, o.recipient, o.subject, o.raw_payload
+      from public.notification_outbox o
+     where o.status = 'dead_letter'
+  ),
+  -- Transacional: e-mail da simulação. Simulação sem produto gravado: o grupo vem do modelo do e-mail
+  transactional as (
+    select e.day, e.failed, g.product_id,
+           coalesce(g.grp, case when e.template_slug like 'fandi-%' then 'vehicles' when e.template_slug like 'flowcredi-%' then 'realestate'
+                                when e.template_slug = 'simulation-result' then 'card' else 'other' end) as grp
+      from emails e
+      left join public.simulations s on s.id = e.simulation_id
+      left join product_groups g on g.product_id = s.product_id
+     where e.context_type in ('SIMULATION', 'VISIT')
+       and e.day between (select min(bar_start) from bars) and (select max(bar_end) from bars)
+       and (v_partners is null or v_partners ? '*' or v_partners ? s.partner_id::text)
+       and (v_products is null or v_products ? '*' or v_products ? s.product_id::text)
+  ),
+  -- Alerta: tipo e motivo gravados no envio (alert_group e alert_key, chaves do catálogo de alertas). E-mail de antes dos tipos:
+  -- os dois vêm do assunto e, quando ele é genérico, da mensagem, pela mesma regra dos alertas de hoje (gateAlertKey)
+  alerts as materialized (
+    select e.day, e.failed,
+           coalesce(e.raw_payload ->> 'alert_group', case
+             when e.context_type = 'BACKOFFICE_ACCESS' then 'ACCESS'
+             when k.reason in ('gate_integration_error', 'offer_search_error', 'email_dead_letter') then 'INTEGRATION'
+             when k.reason in ('gate_offer_error', 'fandi_model_code') then 'OPERATION'
+             when k.reason = 'gate_session_expired' then 'SECURITY'
+             else 'NONE' end) as type,
+           k.reason
+      from emails e
+      cross join lateral (select coalesce(e.raw_payload ->> 'alert_key', case
+             when e.context_type = 'BACKOFFICE_ACCESS' then 'backoffice_access'   -- pedido, liberação ou recusa de acesso
+             when e.subject like '%Código do modelo%' then 'fandi_model_code'
+             when e.subject like 'Erro na Busca%' then 'offer_search_error'
+             when e.subject like '%Dead Letter%' then 'email_dead_letter'
+             when e.subject like '%SESSION_EXPIRED%' then 'gate_session_expired'
+             when e.subject like '%OFFER_NOT_FOUND%' or e.raw_payload ->> 'message' like 'Oferta não encontrada%' then 'gate_offer_error'
+             when e.subject like 'Erro de Jornada%' or e.subject like 'Alerta de Erro no Gateway%' then 'gate_integration_error'
+             else 'other' end) as reason) k
+     where v_full and e.context_type in ('SYSTEM_ERROR', 'BACKOFFICE_ACCESS')
+  ),
+  -- Screening: Externo quando algum destinatário não é de um domínio ativo do cadastro Domínios
+  screening as (
+    select e.day, e.failed,
+           case when exists (
+             select 1 from unnest(string_to_array(e.recipient, ';')) r(email)
+              where btrim(r.email) <> ''
+                and not exists (select 1 from public.allowed_email_domains d
+                                 where d.is_active and lower(btrim(d.domain)) = lower(split_part(btrim(r.email), '@', 2)))
+           ) then 'external' else 'internal' end as audience
+      from emails e
+     where v_full and e.context_type = 'SCREENING'
+       and e.day between (select min(bar_start) from bars) and (select max(bar_end) from bars)
+  )
+  select jsonb_build_object(
+    'month', v_month,
+    -- meses com e-mail, do primeiro ao atual (lista Mês de referência)
+    'first_month', (select date_trunc('month', coalesce(min(created_at), now()) at time zone c_tz)::date from public.notifications),
+    'current_month', date_trunc('month', now() at time zone c_tz)::date,
+    -- false = viewer: a tela mostra só o Transacional
+    'full_access', v_full,
+    'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) order by g.product_id)
+                            from product_groups g
+                           where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
+    -- cada barra: quantidade enviada e com erro, por produto, tipo de alerta e destino do Screening
+    'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
+        'transactional', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+            select t.grp as "group", t.product_id, count(*) filter (where not t.failed) as sent, count(*) filter (where t.failed) as failed
+              from transactional t where t.day between b.bar_start and b.bar_end group by t.grp, t.product_id order by t.grp, t.product_id) x),
+        'alerts', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+            select a.type, count(*) filter (where not a.failed) as sent, count(*) filter (where a.failed) as failed
+              from alerts a where a.day between b.bar_start and b.bar_end group by a.type order by a.type) x),
+        'screening', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+            select s.audience, count(*) filter (where not s.failed) as sent, count(*) filter (where s.failed) as failed
+              from screening s where s.day between b.bar_start and b.bar_end group by s.audience order by s.audience) x)
+      ) order by b.bar_start) from bars b),
+    -- motivos dos alertas no período do quadro (nulo = desde o primeiro, ou até o último)
+    'reasons', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+        select a.type, a.reason, count(*) filter (where not a.failed) as sent, count(*) filter (where a.failed) as failed
+          from alerts a
+         where (p_alert_from is null or a.day >= p_alert_from) and (p_alert_to is null or a.day <= p_alert_to)
+         group by a.type, a.reason order by a.type, a.reason) x)
+  ) into v_result;
+  return v_result;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_report_notifications"(p_month date, p_period text, p_alert_from date, p_alert_to date) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_report_notifications"(p_month date, p_period text, p_alert_from date, p_alert_to date) IS 'Backoffice: Relatório Notificações (/backoffice/reports) — e-mails enviados e com erro: transacionais por produto, alertas por tipo e motivo e Screening interno e externo, por dia, semana ou mês. Só contagens.';
 
 
 
@@ -9909,6 +10066,11 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" inte
 
 REVOKE ALL ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_report_notifications"(p_month date, p_period text, p_alert_from date, p_alert_to date) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_report_notifications"(p_month date, p_period text, p_alert_from date, p_alert_to date) TO "authenticated";
 
 
 

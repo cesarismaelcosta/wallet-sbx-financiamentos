@@ -17,6 +17,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 30/12/2026: função nova `get_backoffice_report_notifications`, do relatório Notificações (v202; 129 no total).
  * - 29/12/2026: `claim_rate_limit_alert` deixa de ser usada pelo webhook da Fandi (v201).
  * - 29/12/2026: `claim_rate_limit_alert` com quem passou a usá-la (v190).
  * - 29/12/2026: `p_alert_group` no cadastro e na edição dos Resultados (v180).
@@ -299,6 +300,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/features/reports/FunnelReport.tsx"],
+  },
+  {
+    name: "get_backoffice_report_notifications",
+    group: "Backoffice",
+    objective: "Relatório Notificações (/backoffice/reports) — e-mails enviados e com erro: transacionais por produto, alertas por tipo e motivo e Screening interno e externo, por dia, semana ou mês. Só contagens.",
+    args: "p_month date, p_period text, p_alert_from date, p_alert_to date",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/features/reports/NotificationsReport.tsx"],
   },
   {
     name: "get_backoffice_report_publications",

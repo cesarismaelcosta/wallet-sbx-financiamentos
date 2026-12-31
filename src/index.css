@@ -1009,3 +1009,19 @@
 .dark .menu-zebra [role="menuitemradio"]:nth-of-type(even):not([data-highlighted]) {
   background-color: hsl(var(--muted) / 0.35);
 }
+
+/* PDF dos relatórios e do Dashboard (src/features/reports/PdfButton.tsx). Vale só com a classe "printing" no <html>, que o
+   botão PDF põe durante a impressão: as outras impressões do backoffice não mudam. Conteúdo na largura da folha (1400 px
+   menos as margens), sem menu e sem cortar quadro entre páginas. 30/12/2026 (v202) */
+html.printing main > div { width: 1352px; max-width: none; }
+
+@media print {
+  html.printing * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html.printing, html.printing body { background: hsl(var(--background)); }
+  html.printing .h-dvh, html.printing .h-dvh > div, html.printing main { display: block; height: auto; overflow: visible; }
+  html.printing main { padding: 0; }
+  html.printing aside, html.printing .h-dvh > div > header, html.printing [data-no-print] { display: none; }
+  html.printing main .overflow-x-auto { overflow: visible; }
+  html.printing main .border.bg-card, html.printing tr { break-inside: avoid; }
+  html.printing [data-print-page] { break-before: page; }
+}

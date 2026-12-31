@@ -2,9 +2,10 @@
  * @fileoverview Partes comuns dos relatórios do Backoffice (moldura, filtros e gráfico de barras)
  * @path src/features/reports/report-ui.tsx
  *
- * Usado por FunnelReport.tsx e PublicationsReport.tsx: mudou aqui, muda nos dois.
+ * Usado por FunnelReport.tsx, NotificationsReport.tsx e PublicationsReport.tsx: mudou aqui, muda nos três.
  *
  * Histórico:
+ * - 30/12/2026: botão PDF ao lado do Excel (PdfButton.tsx) e uso também por NotificationsReport.tsx (v202).
  * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
  * - 25/12/2026: criação (v97): moldura, filtros e gráfico de barras tirados de PublicationsReport.tsx, para servir
  *   também ao Funil.
@@ -21,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
+import { PdfButton } from "./PdfButton";
 
 export type Period = "day" | "week" | "month";
 /** Barra do gráfico; `start` e `end` em AAAA-MM-DD; `by` = o total dividido pelas partes. */
@@ -174,7 +176,7 @@ export function ChartPanel({ title, hint, controls, empty, bars, categories, per
   );
 }
 
-/** Moldura do relatório: título, Excel e filtros. Computador: filtros numa linha. Celular e telas estreitas: botão Filtros e gaveta. */
+/** Moldura do relatório: título, Excel, PDF e filtros. Computador: filtros numa linha. Celular e telas estreitas: botão Filtros e gaveta. */
 export function ReportFrame({ title, description, onBack, onExport, exporting, ready, loading, filters, children }: {
   title: string; description: string; onBack: () => void; onExport: () => void;
   exporting: boolean; ready: boolean; loading: boolean; filters: ReactNode; children: ReactNode;
@@ -184,14 +186,17 @@ export function ReportFrame({ title, description, onBack, onExport, exporting, r
     <div className="space-y-6 font-sans">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2 mb-1 h-8 rounded-none px-2 text-xs"><ChevronLeft className="mr-1 h-3.5 w-3.5" /> Relatórios</Button>
+          <Button variant="ghost" size="sm" onClick={onBack} data-no-print className="-ml-2 mb-1 h-8 rounded-none px-2 text-xs"><ChevronLeft className="mr-1 h-3.5 w-3.5" /> Relatórios</Button>
           <h1 className="page-header-title">{title}</h1>
           <p className="text-sm text-muted-foreground">{description}</p>
         </div>
-        <button type="button" onClick={onExport} disabled={exporting || loading || !ready} className={LINK_ACTION}>
-          {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
-          Excel
-        </button>
+        <div data-no-print className="flex items-center gap-4">
+          <button type="button" onClick={onExport} disabled={exporting || loading || !ready} className={LINK_ACTION}>
+            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
+            Excel
+          </button>
+          <PdfButton disabled={loading || !ready} />
+        </div>
       </div>
 
       <div className="border-b border-border pb-4">

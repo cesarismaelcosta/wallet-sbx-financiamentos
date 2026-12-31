@@ -154,6 +154,7 @@
  * [LGPD] Nas duas RPCs de lista, 'document' é document_fingerprint (md5 dos dígitos), só para contar CPFs únicos.
  *
  * Histórico:
+ * - 30/12/2026: botão PDF no título (src/features/reports/PdfButton.tsx); o bloco 2 começa numa página nova do arquivo (v202).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL das três RPCs igual ao do banco (v104).
  */
@@ -182,6 +183,7 @@ import {
 // Componentes da Interface (Design System)
 import { Button } from "@/components/ui/button";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
+import { PdfButton } from "@/features/reports/PdfButton";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { Command, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
@@ -711,11 +713,12 @@ function DashboardPage() {
   return (
     <div className="p-6 space-y-10">
       <div className="space-y-6">
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="page-header-title">Visão geral</h1>
             <p className="text-sm text-muted-foreground">Métricas integradas de acessos e concessão de crédito.</p>
           </div>
+          <PdfButton disabled={loading} />
         </div>
 
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border border-border p-4 bg-muted/50 shadow-xs">
@@ -984,7 +987,7 @@ function DashboardPage() {
       </div>
 
       {/* BLOCO 2: TOPO DE FUNIL */}
-      <div className="space-y-6 pt-6">
+      <div data-print-page className="space-y-6 pt-6">
         <div className="border-b border-border pb-2">
           <div className="flex items-center gap-2">
             <GradientIcon icon={Funnel} size={20} />

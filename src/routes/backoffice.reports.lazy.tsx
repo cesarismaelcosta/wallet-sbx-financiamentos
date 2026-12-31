@@ -3,8 +3,8 @@
  * @path src/routes/backoffice.reports.lazy.tsx
  * @route /backoffice/reports
  *
- * Cada cartão abre o relatório na própria tela: Funil (src/features/reports/FunnelReport.tsx) e
- * Publicações (src/features/reports/PublicationsReport.tsx).
+ * Cada cartão abre o relatório na própria tela: Funil (src/features/reports/FunnelReport.tsx),
+ * Notificações (src/features/reports/NotificationsReport.tsx) e Publicações (src/features/reports/PublicationsReport.tsx).
  * Só entra cartão de relatório que existe.
  *
  * =========================================================================
@@ -20,10 +20,11 @@
  *    (ex: ícone inverte de fundo cinza para fundo preto).
  * =========================================================================
  *
- * [BANCO] Nenhuma RPC é chamada aqui. O SQL de cada relatório está no comentário do arquivo dele: FunnelReport.tsx e
- * PublicationsReport.tsx.
+ * [BANCO] Nenhuma RPC é chamada aqui. O SQL de cada relatório está no comentário do arquivo dele: FunnelReport.tsx,
+ * NotificationsReport.tsx e PublicationsReport.tsx.
  *
  * Histórico:
+ * - 30/12/2026: cartão Notificações, entre Funil e Publicações (v202).
  * - 25/12/2026: caminho do arquivo no cabeçalho (v114). Nada muda no funcionamento.
  * - 25/12/2026: SQL da RPC de Publicações passa para PublicationsReport.tsx, que a chama (v104).
  * - 25/12/2026: cartão Funil, antes de Publicações (v97); RPC do Funil documentada em
@@ -32,9 +33,10 @@
 
 import { useState } from "react";
 import { createLazyFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Filter, Tags, type LucideIcon } from "lucide-react";
+import { ArrowRight, Filter, Mail, Tags, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FunnelReport } from "@/features/reports/FunnelReport";
+import { NotificationsReport } from "@/features/reports/NotificationsReport";
 import { PublicationsReport } from "@/features/reports/PublicationsReport";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 
@@ -42,15 +44,17 @@ export const Route = createLazyFileRoute("/backoffice/reports")({
   component: RelatoriosPage,
 });
 
-type Report = "funnel" | "publications";
+type Report = "funnel" | "notifications" | "publications";
 const REPORTS: { key: Report; icon: LucideIcon; title: string; text: string }[] = [
   { key: "funnel", icon: Filter, title: "Funil", text: "Da visita ao resultado, por grupo de produto." },
+  { key: "notifications", icon: Mail, title: "Notificações", text: "E-mails enviados e com erro, por tipo." },
   { key: "publications", icon: Tags, title: "Publicações", text: "Ofertas e eventos com financiamento no ar e com simulação." },
 ];
 
 function RelatoriosPage() {
   const [open, setOpen] = useState<Report | null>(null);
   if (open === "funnel") return <FunnelReport onBack={() => setOpen(null)} />;
+  if (open === "notifications") return <NotificationsReport onBack={() => setOpen(null)} />;
   if (open === "publications") return <PublicationsReport onBack={() => setOpen(null)} />;
 
   return (
