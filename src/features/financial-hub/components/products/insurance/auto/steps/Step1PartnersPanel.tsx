@@ -19,6 +19,7 @@
  * Usado por: seguro-auto.manifest.ts.
  *
  * Histórico:
+ * - 29/12/2026: mancha cinza da home atrás do desenho (v182).
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -31,6 +32,7 @@ import { useMemo, useState, useEffect } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
+import { ArtBlob } from "@/features/financial-hub/components/shared/ArtBlob";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
 
 export function Step1PartnersPanel() {
@@ -117,7 +119,8 @@ export function Step1PartnersPanel() {
        * ========================================================================= */}
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="shrink-0 w-16 h-16 overflow-hidden flex items-center justify-center dark:bg-black">
+          <div className="relative shrink-0 w-16 h-16 flex items-center justify-center">
+            <ArtBlob art="seguros" />
             <img
               src={nightMode ? "/assets/home/seguros-dark-240.webp" : "/assets/home/seguros-240.webp"}
               alt="Segurança"

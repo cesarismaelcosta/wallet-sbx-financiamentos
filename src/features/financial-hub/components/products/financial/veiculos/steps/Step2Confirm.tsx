@@ -26,6 +26,7 @@
  * Usado por: veiculos.manifest.ts.
  *
  * Histórico:
+ * - 29/12/2026: mancha cinza da home atrás do desenho (v182).
  * - 28/12/2026: número do lote de `lot_number`, como em imóveis; antes aparecia sempre "Lote 1" (v171).
  * - 27/12/2026: nota do "*" depois dos botões. Texto igual.
  * - 25/12/2026: caminho e nome da jornada corrigidos no cabeçalho (v114). Nada muda no funcionamento.
@@ -37,6 +38,7 @@ import { ButtonWhatsApp } from "@/features/financial-hub/components/layout/Butto
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
+import { ArtBlob } from "@/features/financial-hub/components/shared/ArtBlob";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
 import type { VeiculosWizardData } from "../veiculos.types";
@@ -106,7 +108,8 @@ export function Step2Confirm() {
             <div className="flex items-start gap-4">
               
               {/* Box com a Ilustração Fixa - Simetria 1:1 com o Step 1 */}
-              <div className="hidden sm:flex shrink-0 items-center justify-center w-20 h-20 dark:bg-black">
+              <div className="relative hidden sm:flex shrink-0 items-center justify-center w-20 h-20">
+                <ArtBlob art="financiamentoveiculos" />
                 <img
                   src={nightMode ? "/assets/home/financiamentoveiculossimulacao-dark-240.webp" : "/assets/home/financiamentoveiculossimulacao-240.webp"}
                   alt="Veículos"
@@ -231,7 +234,8 @@ export function Step2Confirm() {
            * ========================================================================= */
           <div className="text-center py-8 space-y-6 flex flex-col items-center">
             
-            <div className="w-36 h-36 flex items-center justify-center dark:bg-black">
+            <div className="relative w-36 h-36 flex items-center justify-center">
+              <ArtBlob art="financiamentoveiculos" />
               <img
                 src={nightMode ? "/assets/home/financiamentocreditonegada-dark-320.webp" : "/assets/home/financiamentocreditonegada-320.webp"}
                 alt="Nenhuma oferta disponível"

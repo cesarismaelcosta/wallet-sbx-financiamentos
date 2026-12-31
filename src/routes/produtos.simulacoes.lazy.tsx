@@ -26,6 +26,7 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 29/12/2026: mancha cinza da home atrás dos desenhos dos quadros e de "Você ainda não tem simulações" (v182).
  * - 29/12/2026: carrossel de produtos no computador: o escolhido também fica 10% maior, sem empurrar os outros (v176).
  * - 29/12/2026: carrossel de produtos na faixa do carrossel de opções (`DragStrip`): no celular, o escolhido vai para o meio e fica
  *   maior na mesma proporção, com setas quando não cabe; cantos levemente arredondados (v175).
@@ -108,6 +109,7 @@ import { CardSimulationCardSkeleton } from "@/features/financial-hub/components/
 import { HomeEquitySimulationCardSkeleton } from "@/features/financial-hub/components/products/credit/home-equity/simulations/HomeEquitySimulationCardSkeleton";
 import { AutoEquitySimulationCardSkeleton } from "@/features/financial-hub/components/products/credit/auto-equity/simulations/AutoEquitySimulationCardSkeleton";
 import { SeguroAutoSimulationCardSkeleton } from "@/features/financial-hub/components/products/insurance/auto/simulations/SeguroAutoSimulationCardSkeleton";
+import { ArtBlob, type ArtBlobName } from "@/features/financial-hub/components/shared/ArtBlob";
 import type { ProductSimulationCardProps } from "@/features/financial-hub/components/shared/simulations/types";
 
 export const Route = createLazyFileRoute("/produtos/simulacoes")({
@@ -118,7 +120,7 @@ export const Route = createLazyFileRoute("/produtos/simulacoes")({
  * Seções do carrossel = as mesmas da página /produtos (ordem e agrupamento), com a ilustração da home.
  * Vários produtos numa seção (Veículos = carros/caminhões/máquinas; Empréstimos = home e car equity) para simplificar.
  */
-const SECTIONS: { key: number; name: string; products: number[]; image: string }[] = [
+const SECTIONS: { key: number; name: string; products: number[]; image: ArtBlobName }[] = [
   { key: 8, name: "Cartão", products: [8], image: "cartao" },
   { key: 2, name: "Veículos", products: [2, 3, 4, 5], image: "financiamentoveiculos" },
   { key: 1, name: "Imóveis", products: [1], image: "financiamentoimoveis" },
@@ -447,12 +449,13 @@ function SimulationsPage() {
             <span className={`absolute right-1.5 top-1.5 z-10 min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums transition-colors ${active ? "fill-gradient text-white" : "carousel-pill-idle bg-neutral-200 text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300"}`}>
               {sec.total.toLocaleString("pt-BR")}
             </span>
-            <div className={`flex w-full items-center justify-center ${active ? "h-[87px] p-[13px] md:h-20 md:p-3" : "h-20 p-3"}`}>
+            <div className={`relative flex w-full items-center justify-center ${active ? "h-[87px] p-[13px] md:h-20 md:p-3" : "h-20 p-3"}`}>
+              <ArtBlob art={sec.image} className="h-[105%]" />
               <img
                 src={nightMode ? `/assets/home/${sec.image}-dark-240.webp` : `/assets/home/${sec.image}-240.webp`}
                 alt=""
                 loading="lazy"
-                className={`max-h-full w-auto object-contain transition-all duration-300 ${active ? "" : `grayscale ${sec.total === 0 ? "" : "group-hover/box:grayscale-0"}`}`}
+                className={`relative max-h-full w-auto object-contain transition-all duration-300 ${active ? "" : `grayscale ${sec.total === 0 ? "" : "group-hover/box:grayscale-0"}`}`}
               />
             </div>
             <span className={`w-full px-2 pb-2 text-center font-semibold leading-tight ${active ? "text-[13px] text-[#2246A7] md:text-xs dark:text-neutral-100" : "text-xs text-neutral-700 dark:text-neutral-300"}`}>
@@ -555,11 +558,12 @@ function SimulationsPage() {
         ) : data && owned.length === 0 ? (
           // Mesmo desenho do "Nenhuma oferta disponível" dos passos: ilustração, título, texto e botão
           <div className="flex flex-col items-center space-y-6 py-8 text-center md:py-16">
-            <div className="flex h-36 w-36 items-center justify-center dark:bg-black">
+            <div className="relative flex h-36 w-36 items-center justify-center">
+              <ArtBlob art="financiamentoveiculos" />
               <img
                 src={nightMode ? "/assets/home/financiamentocreditonegada-dark-320.webp" : "/assets/home/financiamentocreditonegada-320.webp"}
                 alt=""
-                className="h-full w-full object-contain"
+                className="relative h-full w-full object-contain"
               />
             </div>
             <div className="mx-auto max-w-xs space-y-2">

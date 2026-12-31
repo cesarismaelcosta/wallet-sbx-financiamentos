@@ -7,6 +7,7 @@
  * como no Step2Confirm de Veículos. Ações: Voltar + WhatsApp (quando configurado).
  *
  * Histórico:
+ * - 29/12/2026: mancha cinza da home atrás do desenho (v182).
  * - 28/12/2026: WhatsApp só com o protocolo do envio, que vai na mensagem com o produto (v165).
  * - 27/12/2026: mensagem do WhatsApp com a entrada e o valor financiado devolvidos pela FlowCredi e sem o CPF (`whatsapp-message.ts`) (v150).
  *
@@ -20,6 +21,7 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { flowWhatsappMessage } from "@/features/financial-hub/components/shared/flowcredi/whatsapp-message";
+import { ArtBlob } from "@/features/financial-hub/components/shared/ArtBlob";
 import type { FlowWizardData } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
 
@@ -84,7 +86,8 @@ export function Step4Confirm() {
 
     <div className="flex flex-col items-center justify-center py-4 text-center w-full max-w-lg mx-auto">
       <div className="flex flex-col items-center w-full space-y-6">
-        <div className="w-36 h-36 flex items-center justify-center">
+        <div className="relative w-36 h-36 flex items-center justify-center">
+          <ArtBlob art="financiamentoimoveis" />
           <img
             src={nightMode ? "/assets/home/financiamentoimoveis-dark-240.webp" : "/assets/home/financiamentoimoveis-240.webp"}
             alt="Solicitação enviada"

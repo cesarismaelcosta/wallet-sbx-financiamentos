@@ -24,6 +24,7 @@
  * Usado por: veiculos.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
  *
  * Histórico:
+ * - 29/12/2026: mancha cinza da home atrás do desenho (v182).
  * - 28/12/2026: número do lote de `lot_number`, como em imóveis; antes aparecia sempre "Lote 1" (v171).
  * - 27/12/2026: seleção de parcelas com cantos levemente arredondados e a escolhida um pouco maior, como no cartão.
  * - 25/12/2026: caminho do arquivo corrigido e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
@@ -43,6 +44,7 @@ import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
+import { ArtBlob } from "@/features/financial-hub/components/shared/ArtBlob";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
 import type { VeiculosWizardData } from "../veiculos.types";
 
@@ -231,7 +233,8 @@ export function Step1Simulation() {
          * 🤖 [PROGRESSIVE DISCLOSURE ARCHITECTURE]: Header Síncrono da Oferta
          * ========================================================================= */}
         <div className="flex items-start gap-4">
-          <div className="hidden sm:flex shrink-0 items-center justify-center w-20 h-20 dark:bg-black">
+          <div className="relative hidden sm:flex shrink-0 items-center justify-center w-20 h-20">
+            <ArtBlob art="financiamentoveiculos" />
             <img
               src={nightMode ? "/assets/home/financiamentoveiculossimulacao-dark-240.webp" : "/assets/home/financiamentoveiculossimulacao-240.webp"}
               alt="Veículos"

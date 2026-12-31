@@ -14,6 +14,7 @@
  * Sem condição: mesmo estado de recusa de Veículos (Step2Confirm).
  *
  * Histórico:
+ * - 29/12/2026: mancha cinza da home atrás do desenho (v182).
  * - 28/12/2026: Car Equity com uma parcela só e com a frase dos seguros no aviso (v172).
  * - 28/12/2026: Car Equity também com "Solicitar análise"; aviso com taxa, valor e prazo finais, pedido pela FlowCredi (v167).
  * - 28/12/2026: botão "Solicitar análise" no lugar de "Continuar" em imóveis e Home Equity (v166).
@@ -39,6 +40,7 @@ import { saveChosenCondition } from "@/features/financial-hub/core/services/gate
 import { OfertaEncontrada } from "@/features/financial-hub/components/shared/simulations/OfertaEncontrada";
 import { commonDownPayment, FlowCondition, FlowConsult, FlowInputs, flowProductOf, propertyValueOf, selectionOf, rateIndexSuffix, costOf, FlowWizardData, FlowParcela } from "./flowcredi.types";
 import { autoEquityNote, HOME_EQUITY_NOTE } from "./offer-notes";
+import { ArtBlob } from "@/features/financial-hub/components/shared/ArtBlob";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
 
 /** Passo de ofertas das jornadas FlowCredi. */
@@ -115,7 +117,8 @@ export function FlowOffersStep() {
     return (
       <div className="w-full max-w-lg mx-auto space-y-10 animate-in fade-in duration-500">
         <div className="text-center py-8 space-y-6 flex flex-col items-center">
-          <div className="w-36 h-36 flex items-center justify-center dark:bg-black">
+          <div className="relative w-36 h-36 flex items-center justify-center">
+            <ArtBlob art="financiamentoveiculos" />
             <img
               src={
                 nightMode

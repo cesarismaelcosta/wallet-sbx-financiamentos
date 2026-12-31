@@ -25,6 +25,7 @@
  * Usado por: card.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
  *
  * Histórico:
+ * - 29/12/2026: mancha cinza da home atrás do desenho (v182).
  * - 28/12/2026: número do lote de `lot_number`, como em imóveis; antes aparecia sempre "Lote 1" (v171).
  * - 27/12/2026: nota do "*" depois dos botões; skeleton com as caixas do tamanho das parcelas, sem encolher.
  * - 27/12/2026: carrossel de parcelas no lugar da grade, com total pago e tarifa da parcela escolhida.
@@ -48,6 +49,7 @@ import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { defaultInstallment } from "@/features/financial-hub/simulations/simulation-rules";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
+import { ArtBlob } from "@/features/financial-hub/components/shared/ArtBlob";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
 
 // =========================================================================
@@ -210,7 +212,8 @@ export function Step1Simulation() {
          * ========================================================================= */}
         <div className="flex items-start gap-4">
           {/* Imagem totalmente solta sem nenhum box */}
-          <div className="hidden sm:flex shrink-0 items-center justify-center w-20 h-20 -ml-6 dark:bg-black">
+          <div className="relative hidden sm:flex shrink-0 items-center justify-center w-20 h-20 -ml-6">
+            <ArtBlob art="cartao" />
             <img src={nightMode ? "/assets/home/cartao-dark-240.webp" : "/assets/home/cartao-240.webp"} alt="Cartão" className="w-full h-full object-contain relative" />
           </div>
 
