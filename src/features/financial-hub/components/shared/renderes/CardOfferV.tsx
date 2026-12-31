@@ -27,7 +27,10 @@
  * @author Gemini Pro
  * @author Claude
  *
+ * [PAINEL DO LOTE]: com `onOpenDetail`, a linha "Lote # · Oferta" (`OfferLotLink`, com setinha) e o título abrem o painel lateral.
+ *
  * Histórico:
+ * - 29/12/2026: a linha "Lote # · Oferta" também abre o painel lateral, com setinha (v192).
  * - 25/12/2026: caminho do arquivo corrigido no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -47,6 +50,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { OfferLotLink } from "@/features/financial-hub/components/shared/renderes/OfferLotLink";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
 
 // =========================================================================
@@ -99,7 +103,7 @@ interface CardOfferVProps {
   valueRange?: { min?: number; max?: number };
   /** Sem login: cadeado no lugar da seta do botão de simular. */
   requiresLogin?: boolean;
-  /** Abre o painel lateral com o detalhe da oferta (clique no título). Sem ela, o card fica como antes. */
+  /** Abre o painel lateral com o detalhe da oferta (clique na linha do lote ou no título). Sem ela, o card fica como antes. */
   onOpenDetail?: (item: CardOfferItem, idx: number) => void;
 }
 
@@ -359,10 +363,10 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
 
             {/* Lote e oferta logo acima da descrição (sem número de lote: só a oferta) */}
             <div className="space-y-1">
-              <div className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 truncate">
+              <OfferLotLink onOpen={onOpenDetail ? () => onOpenDetail(item, idx) : undefined}>
                 {offerData.lot_number ? `Lote #${offerData.lot_number} · ` : ""}Oferta {offerData.offer_id}
-              </div>
-              {/* Com onOpenDetail, o título abre o painel lateral; a foto continua só com as setas e o arraste */}
+              </OfferLotLink>
+              {/* Com onOpenDetail, a linha do lote e o título abrem o painel lateral; a foto continua só com as setas e o arraste */}
               <h3
                 onClick={onOpenDetail ? () => onOpenDetail(item, idx) : undefined}
                 className={`font-normal text-[13px] md:text-sm text-neutral-900 dark:text-neutral-100 leading-snug line-clamp-2 uppercase min-h-[2.75em] ${onOpenDetail ? "cursor-pointer hover:underline" : ""}`}

@@ -25,7 +25,10 @@
  *
  * Rótulo do valor simulado: muda com a modalidade do lote (`simulatedValueLabel`), igual ao do painel do lote.
  *
+ * Painel do lote: com `onOpenDetail`, a linha "Lote # · Oferta" (`OfferLotLink`, com setinha) e o título abrem o painel.
+ *
  * Histórico:
+ * - 29/12/2026: a linha "Lote # · Oferta" também abre o painel do lote, com setinha (v192).
  * - 28/12/2026: `whatsappMessage`: texto pronto do WhatsApp (imóveis) (v165).
  * - 28/12/2026: rótulo do valor simulado por modalidade do lote (antes, "Valor simulado" em todas).
  * - 28/12/2026: comentários: o seguro tem card próprio (`SeguroAutoSimulationCard`) e não usa mais este.
@@ -65,6 +68,7 @@ import {
   type CardEventData,
 } from "@/features/financial-hub/components/shared/renderes/CardOfferV";
 import { BRL, formatDate } from "@/features/financial-hub/components/shared/formatters";
+import { OfferLotLink } from "@/features/financial-hub/components/shared/renderes/OfferLotLink";
 import { SimulationActions } from "@/features/financial-hub/components/shared/simulations/SimulationActions";
 import {
   offerValueChanged,
@@ -101,7 +105,7 @@ export interface SimulationCardProps {
   simulating?: boolean;
   /** Erro da última tentativa, mostrado dentro do card. */
   error?: string | null;
-  /** Abre o painel lateral do lote (foto e título viram clicáveis). Só nas publicadas, com lote. */
+  /** Abre o painel lateral do lote (linha do lote e título viram clicáveis; a foto, não). Só nas publicadas, com lote. */
   onOpenDetail?: () => void;
   /** Esconde os valores da simulação (sem alterar o status): ex.: "Sem ofertas". Mostra só status + botão. */
   noValues?: boolean;
@@ -280,11 +284,11 @@ export function SimulationCard({
         <div className="mt-2 space-y-1">
           {/* Lote · Oferta · Encerra numa linha só (como no card do screening). */}
           {hasOffer && (offer?.lot_number || offer?.offer_id) && (
-            <div className="truncate text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+            <OfferLotLink onOpen={onOpenDetail}>
               {offer?.lot_number ? `Lote #${offer.lot_number}` : ""}
               {offer?.offer_id ? `${offer?.lot_number ? " · " : ""}Oferta ${offer.offer_id}` : ""}
               {!isLeilao && formattedDate !== "—" ? ` · Encerra ${formattedDate}` : ""}
-            </div>
+            </OfferLotLink>
           )}
           <h3
             onClick={onOpenDetail}

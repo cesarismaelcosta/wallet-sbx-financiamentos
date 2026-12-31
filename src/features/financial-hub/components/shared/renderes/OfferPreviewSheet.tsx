@@ -2,7 +2,7 @@
  * @fileoverview Vitrine — painel lateral com o detalhe da oferta (lista de ofertas)
  * @path src/features/financial-hub/components/shared/renderes/OfferPreviewSheet.tsx
  *
- * Abre pelo clique no título do card (`CardOfferV` com `onOpenDetail`). A foto do card
+ * Abre pelo clique na linha "Lote # · Oferta" (`OfferLotLink`) ou no título do card (`CardOfferV` com `onOpenDetail`). A foto do card
  * continua só com as setas e o arraste. Mesmo formato dos painéis do backoffice (cabeçalho fixo, corpo
  * com rolagem, ação no rodapé fixo), mas só com o que o cliente pode ver: nada de dados internos.
  * 1. Cabeçalho: Lote · Oferta e o título;
@@ -18,6 +18,7 @@
  * diz isso (`simulatedValueLabel`); na lista de ofertas, os rótulos são os do card de ofertas.
  *
  * Histórico:
+ * - 29/12/2026: comentário: abre também pela linha "Lote # · Oferta" (v192).
  * - 28/12/2026: rótulo do valor simulado, por modalidade, quando aberto por Minhas simulações (`simulated`).
  * - 26/12/2026: bloco "Dados da oferta" com a categoria sozinha na 1ª linha e encerramento + evento na linha de baixo.
  *
