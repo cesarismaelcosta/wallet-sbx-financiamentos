@@ -128,7 +128,11 @@
  * revoke execute on function public.get_backoffice_route_config(text, text, text, text, text) from public, anon, service_role;
  * grant execute on function public.get_backoffice_route_config(text, text, text, text, text) to authenticated;
  *
+ * [PROTEÇÃO DAS PÁGINAS]: no fim da tela, com ou sem o login da Superbid, o bloco `PageProtectionTest` testa no navegador a
+ * CSP e o iframe do ambiente aberto (o que tem de passar e o que tem de falhar). Fica em `src/features/sandbox/`.
+ *
  * Histórico:
+ * - 30/12/2026: bloco "Proteção das páginas" no fim da tela (v208).
  * - 28/12/2026: bloco "Minhas simulações" depois dos banners, com a chamada sem parâmetro e uma por produto.
  * - 28/12/2026: login sem a etiqueta STAGE, que repetia o ambiente já marcado no seletor, e sem o espaço extra acima do box.
  * - 25/12/2026: a RPC get_backoffice_route_config deixa de aceitar service_role (v100).
@@ -209,6 +213,7 @@ import { PanelFooter } from "@/features/financial-hub/components/shared/renderes
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import type { BFFOfferDetails, ConsentConfig, FaqItem, IntegrationDetails, PageConfigs, ProductRules } from "@/features/financial-hub/components/shared/types";
 import { PhotoCarousel } from "@/components/PhotoCarousel";
+import { PageProtectionTest } from "@/features/sandbox/PageProtectionTest";
 import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
 /** Cards de fluxo: sem foto ou foto com erro. */
@@ -2776,6 +2781,9 @@ function SandboxPage() {
             </div>
           </>
         )}
+
+        {/* SEÇÃO: PROTEÇÃO DAS PÁGINAS (CSP e iframe), com ou sem login */}
+        <PageProtectionTest />
       </main>
 
       {/* PAINEL LATERAL (DRAWER) DE CONSULTA DE OFERTA */}

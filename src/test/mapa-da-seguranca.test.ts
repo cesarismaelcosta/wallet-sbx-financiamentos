@@ -1,0 +1,74 @@
+// @vitest-environment node
+/**
+ * @fileoverview Testes do acesso ao banco e do mapa da aba Segurança da Ajuda
+ * @path src/test/mapa-da-seguranca.test.ts
+ *
+ * O acesso direto ao banco é conferido no baseline (`supabase/migrations`), o arquivo que cria um ambiente novo: RLS em
+ * toda tabela, nada para `anon`, só leitura para `authenticated` e o `db_edge_worker` só na jornada. Só lê os arquivos do projeto: não prova o que está no
+ * banco de um ambiente. Sem rede.
+ *
+ * Histórico:
+ * - 30/12/2026: criação (v208).
+ */
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const MIGRATIONS = "supabase/migrations";
+/** Texto de todas as migrations, sem as linhas de comentário. */
+const sql = readdirSync(MIGRATIONS)
+  .filter((file) => file.endsWith(".sql"))
+  .map((file) => readFileSync(`${MIGRATIONS}/${file}`, "utf8"))
+  .join("\n")
+  .replace(/^\s*--.*$/gm, "");
+
+/** Nomes das tabelas de `public` achados pelo padrão, sem repetir e em ordem. */
+const tables = (pattern: RegExp) => [...new Set([...sql.matchAll(pattern)].map((m) => m[1]))].sort();
+const created = tables(/^\s*CREATE TABLE(?: IF NOT EXISTS)? "?public"?\."?(\w+)"?/gim);
+
+/** Permissões dadas a um papel: o que pode fazer e em quê (`TABLE`, `FUNCTION`…). */
+const grants = (role: string) =>
+  [...sql.matchAll(/^\s*GRANT ([^;]+?) ON (?:(SCHEMA|TABLE|SEQUENCE|FUNCTION|ALL \w+ IN SCHEMA) )?([^;]+?) TO ([^;]+);/gim)]
+    .filter((m) => new RegExp(`\\b${role}\\b`).test(m[4]))
+    .map((m) => ({ rights: m[1].toUpperCase(), kind: (m[2] ?? "TABLE").toUpperCase(), on: m[3] }));
+
+describe("acesso direto ao banco (baseline)", () => {
+  it("toda tabela tem RLS ligado e ao menos uma política", () => {
+    expect(created.length).toBeGreaterThan(30);
+    expect(tables(/ALTER TABLE(?: ONLY)? "?public"?\."?(\w+)"? ENABLE ROW LEVEL SECURITY/gi)).toEqual(created);
+    expect(tables(/CREATE POLICY "[^"]+"\s+ON "?public"?\."?(\w+)"?/gi)).toEqual(created);
+  });
+
+  it("a chave pública (anon) não recebe tabela nem função", () => {
+    expect(grants("anon").map((g) => g.kind)).toEqual(["SCHEMA"]);
+    // PUBLIC vale para todo papel, inclusive o anon
+    expect(grants("PUBLIC")).toEqual([]);
+  });
+
+  it("quem entra no backoffice só lê tabela direto, nunca grava", () => {
+    const direct = grants("authenticated").filter((g) => g.kind.includes("TABLE"));
+    expect(direct.length).toBeGreaterThan(0);
+    for (const { rights } of direct) expect(rights).toBe("SELECT");
+  });
+
+  it("o usuário das Edge Functions não apaga nem lê tabela do backoffice, do rate limit e do Screening", () => {
+    const direct = grants("db_edge_worker").filter((g) => g.kind.includes("TABLE"));
+    expect(direct.length).toBeGreaterThan(10);
+    for (const { rights, on } of direct) {
+      expect(rights).toMatch(/^(SELECT|INSERT|UPDATE)(, ?(SELECT|INSERT|UPDATE))*$/);
+      expect(on).not.toMatch(/"(backoffice_\w+|login_history\w*|allowed_email_domains|orchestrator_configs|edge_rate\w+|screening_\w+)"/);
+    }
+  });
+});
+
+describe("mapa da aba Segurança", () => {
+  it("todo arquivo citado no mapa existe", () => {
+    const help = readFileSync("src/routes/backoffice.sandbox_.help.lazy.tsx", "utf8");
+    const map = help.slice(help.indexOf("const SECURITY_ROWS"), help.indexOf("];", help.indexOf("const SECURITY_ROWS")));
+    const cited = [...map.matchAll(/<Code>([^<]+)<\/Code>/g)].map((m) => m[1]);
+    expect(cited.length).toBeGreaterThan(15);
+    const missing = cited.filter((path) =>
+      [path, `supabase/functions/${path}`, `src/routes/${path}`, `src/lib/${path}`].every((candidate) => !existsSync(candidate)),
+    );
+    expect(missing).toEqual([]);
+  });
+});

@@ -2,11 +2,10 @@
  * @fileoverview Cabeçalhos de proteção das páginas: quem pode abrir o site em iframe e o que a página pode carregar
  * @path src/lib/security-headers.ts
  *
- * O servidor do site (src/server.ts) manda dois cabeçalhos em toda página HTML:
- * 1. `Content-Security-Policy` só com `frame-ancestors`: VALE de verdade. Nenhum outro site abre a Wallet em iframe, nem
- *    a Superbid. Fora de produção, só o editor do Lovable, para a prévia funcionar.
- * 2. `Content-Security-Policy-Report-Only`: a lista do que a página pode carregar, em MODO DE AVISO. Nada é bloqueado; o
- *    navegador escreve no console o que seria.
+ * O servidor do site (src/server.ts) manda o cabeçalho `Content-Security-Policy` em toda página HTML, com duas partes:
+ * 1. A lista do que a página pode carregar. Fora dela, o navegador BLOQUEIA e escreve o motivo no console.
+ * 2. `frame-ancestors`: nenhum outro site abre a Wallet em iframe, nem a Superbid. Fora de produção, só o editor do
+ *    Lovable, para a prévia funcionar.
  *
  * Scripts escritos dentro da página só são aceitos com o código do pedido (nonce), sorteado a cada página. O código vai
  * do servidor às rotas no cabeçalho interno `CSP_NONCE_HEADER`, sempre trocado aqui: o que vier do navegador não vale.
@@ -19,6 +18,7 @@
  * Usado por: src/server.ts, src/router.tsx, src/routes/gate.ts.
  *
  * Histórico:
+ * - 30/12/2026: a lista passa a bloquear, no mesmo cabeçalho do iframe (v208).
  * - 30/12/2026: criação (v207).
  */
 
@@ -76,7 +76,7 @@ export function contentPolicy(nonce: string, supabaseUrl: string): string {
 }
 
 /**
- * Resposta com os dois cabeçalhos. Só páginas HTML; o resto (arquivos, redirecionamento) passa sem mudança.
+ * Resposta com o cabeçalho. Só páginas HTML; o resto (arquivos, redirecionamento) passa sem mudança.
  * Página que já proíbe todo iframe (`X-Frame-Options: DENY`, a ponte) continua proibindo: no navegador, o
  * `frame-ancestors` vale no lugar dele.
  */
@@ -84,7 +84,7 @@ export function withSecurityHeaders(response: Response, page: { hostname: string
   if (!(response.headers.get("content-type") ?? "").includes("text/html")) return response;
   const headers = new Headers(response.headers);
   const denied = headers.get("X-Frame-Options") === "DENY";
-  headers.set("Content-Security-Policy", denied ? "frame-ancestors 'none'" : frameAncestors(page.hostname));
-  headers.set("Content-Security-Policy-Report-Only", contentPolicy(page.nonce, page.supabaseUrl));
+  const frames = denied ? "frame-ancestors 'none'" : frameAncestors(page.hostname);
+  headers.set("Content-Security-Policy", `${contentPolicy(page.nonce, page.supabaseUrl)}; ${frames}`);
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

@@ -7,6 +7,7 @@
  * erro. No fim, lê os arquivos do site e recusa script sem o código do pedido e evento escrito no HTML.
  *
  * Histórico:
+ * - 30/12/2026: a lista passa a bloquear, no mesmo cabeçalho do iframe (v208).
  * - 30/12/2026: criação (v207).
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -48,7 +49,7 @@ describe("quem pode abrir em iframe", () => {
 
   it("a ponte, que já proíbe iframe, continua fechada até para o Lovable", () => {
     const response = withSecurityHeaders(html({ "X-Frame-Options": "DENY" }), { ...page, hostname: STAGING });
-    expect(response.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'none'");
+    expect(response.headers.get("Content-Security-Policy")).toMatch(/; frame-ancestors 'none'$/);
   });
 });
 
@@ -81,10 +82,10 @@ describe("o que a página pode carregar", () => {
 });
 
 describe("cabeçalhos na resposta", () => {
-  it("a lista sai em modo de aviso; o iframe, valendo", () => {
+  it("a lista e o iframe valem juntos, sem modo de aviso", () => {
     const { headers } = withSecurityHeaders(html(), page);
-    expect(headers.get("Content-Security-Policy")).toBe("frame-ancestors 'self'");
-    expect(headers.get("Content-Security-Policy-Report-Only")).toBe(contentPolicy(page.nonce, SUPABASE));
+    expect(headers.get("Content-Security-Policy")).toBe(`${contentPolicy(page.nonce, SUPABASE)}; frame-ancestors 'self'`);
+    expect(headers.has("Content-Security-Policy-Report-Only")).toBe(false);
   });
 
   it("mantém corpo, status e os outros cabeçalhos", async () => {

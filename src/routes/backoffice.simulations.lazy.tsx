@@ -209,6 +209,7 @@
  *   evento 'pii_view', quando não há nenhum 'page_view' da pessoa.
  *
  * Histórico:
+ * - 30/12/2026: a impressão não copia mais os scripts da página (v208).
  * - 25/12/2026: o filtro Situação passa a ser feito no banco (p_status em get_backoffice_simulations): vale para a lista
  *   inteira, e não só para a página aberta, e os cartões acompanham a escolha (v109).
  * - 25/12/2026: o filtro Período passa a valer também para a lista e o Excel (p_date_from e p_date_to em
@@ -258,6 +259,7 @@ import { PanelFAQ } from "@/features/financial-hub/components/shared/renderes/Pa
 import { supabase } from "@/integrations/supabase/client";
 import type { FaqItem, PageConfigs } from "@/features/financial-hub/components/shared/types";
 import type { RpcArgs } from "@/integrations/supabase/client";
+import { printHead } from "@/lib/print-head";
 
 // ============================================================================
 // [TIPAGENS FORTES - PREVENÇÃO DE ANY]
@@ -640,7 +642,7 @@ function SimulationsPage() {
     if (!printRef.current) return;
     const iframe = document.createElement("iframe");
     document.body.appendChild(iframe);
-    iframe.contentWindow?.document.write(`<html><head>${document.head.innerHTML}<style>@page{margin:15mm;}body{background:white!important;}</style></head><body>${printRef.current.innerHTML}</body></html>`);
+    iframe.contentWindow?.document.write(`<html><head>${printHead()}<style>@page{margin:15mm;}body{background:white!important;}</style></head><body>${printRef.current.innerHTML}</body></html>`);
     iframe.contentWindow?.document.close();
     setTimeout(() => { iframe.contentWindow?.focus(); iframe.contentWindow?.print(); setTimeout(() => document.body.removeChild(iframe), 1000); }, 500);
   };

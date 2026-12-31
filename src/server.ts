@@ -6,10 +6,11 @@
  * falha grave, o cliente veja a página de erro (lib/error-page.ts), e não um JSON técnico.
  * O detalhe do erro fica só no log do servidor. `lib/error-capture` vem primeiro para já escutar os erros da carga.
  *
- * Toda página sai com os cabeçalhos de proteção de lib/security-headers.ts (iframe e, em modo de aviso, o que a página
+ * Toda página sai com os cabeçalhos de proteção de lib/security-headers.ts (iframe e o que a página
  * pode carregar). No servidor de desenvolvimento (`vite dev`) eles não saem: o Vite usa scripts próprios.
  *
  * Histórico:
+ * - 30/12/2026: a lista do que a página pode carregar passa a bloquear; só o texto deste arquivo mudou (v208).
  * - 30/12/2026: cabeçalhos de proteção das páginas (v207).
  * - 25/12/2026: cabeçalho do arquivo e comentários nas funções (v110). Nada muda na tela.
  */

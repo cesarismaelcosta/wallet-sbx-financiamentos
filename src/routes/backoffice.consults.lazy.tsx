@@ -306,6 +306,7 @@
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
+ * - 30/12/2026: a impressão não copia mais os scripts da página (v208).
  * - 25/12/2026: o filtro Situação passa a ser feito no banco (p_status em get_backoffice_consults): vale para a lista
  *   inteira, e não só para a página aberta. Os cartões contam as mesmas linhas da lista e seguem todos os filtros,
  *   inclusive Situação e busca (visit_stats); "Total de visitas (filtro)" vira "Total (filtro)" (v113).
@@ -355,6 +356,7 @@ import { PanelVisit } from "@/features/financial-hub/components/shared/renderes/
 import { supabase } from "@/integrations/supabase/client";
 import type { FaqItem, PageConfigs } from "@/features/financial-hub/components/shared/types";
 import type { RpcArgs } from "@/integrations/supabase/client";
+import { printHead } from "@/lib/print-head";
 
 export type ConsultEntity = {
   name?: string | null;
@@ -879,7 +881,7 @@ function ConsultsPage() {
     const iframe = document.createElement("iframe");
     document.body.appendChild(iframe);
     iframe.contentWindow?.document.write(
-      `<html><head>${document.head.innerHTML}<style>@page{margin:15mm;}body{background:white!important;}</style></head><body>${printRef.current.innerHTML}</body></html>`,
+      `<html><head>${printHead()}<style>@page{margin:15mm;}body{background:white!important;}</style></head><body>${printRef.current.innerHTML}</body></html>`,
     );
     iframe.contentWindow?.document.close();
     setTimeout(() => {

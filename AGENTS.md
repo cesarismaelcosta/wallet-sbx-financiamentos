@@ -262,8 +262,8 @@ Toda página HTML sai com os cabeçalhos de `src/lib/security-headers.ts` (posto
 lista única: proibido criar outra, afrouxar ou tirar os cabeçalhos para uma tela funcionar.
 - **Iframe: nenhum outro site abre a Wallet**, nem a Superbid (`frame-ancestors`). Fora de produção, só o
   editor do Lovable. Não proponha integração por iframe: a chamada é pela ponte `/gate`, em aba.
-- **CSP: a página só carrega o que está na lista.** Hoje está em modo de aviso (`Report-Only`: o navegador só
-  escreve no console). Desenvolva como se já bloqueasse. Proibido:
+- **CSP: a página só carrega o que está na lista.** **Está bloqueando:** o que não está na lista
+  não carrega, e o navegador escreve o motivo no console. Proibido:
   - script dentro da página sem `nonce` (em rota React, `router.options.ssr?.nonce`; em resposta HTML própria,
     o cabeçalho `CSP_NONCE_HEADER`, como em `gate.ts`);
   - `onclick="…"` e outros eventos escritos no HTML, link `javascript:`, `eval` e `new Function`;
@@ -275,6 +275,9 @@ lista única: proibido criar outra, afrouxar ou tirar os cabeçalhos para uma te
   `cabecalhos-de-seguranca.test.ts` e na Ajuda, na mesma mudança.
 - **Antes de dizer "pronto"** em mudança de tela: abra a tela no site montado (`vite build`; no `vite dev` os
   cabeçalhos não saem) e confira o console sem aviso de `Content Security Policy`.
+- **Teste no navegador:** no fim do Sandbox, "Testar proteção das páginas" (`src/features/sandbox/`) mostra o que
+  passa e o que é bloqueado no ambiente aberto. Mudou a lista, rode depois de publicar.
+- O mapa de todas as proteções e seus arquivos fica na Ajuda do Sandbox, aba Segurança. Proteção nova entra lá.
 
 ### Páginas sem login
 - Só a home (`/produtos`), a lista de ofertas (`/produtos/ofertas`) e `/sbxpay` abrem sem login

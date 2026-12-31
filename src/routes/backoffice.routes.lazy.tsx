@@ -305,6 +305,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role); route_simulations_to_update é interna e ninguém executa direto.
  *
  * Histórico:
+ * - 30/12/2026: a impressão não copia mais os scripts da página (v208).
  * - 28/12/2026: Car Equity: Etapa de ofertas ligada por padrão e textos de ajuda dela e das Condições exibidas (v167).
  * - 28/12/2026: seguro: a mudança do WhatsApp e da validade vale também para as consultas já feitas; texto de ajuda da Validade.
  * - 28/12/2026: ao salvar, se o WhatsApp ou a validade mudou, pergunta se as simulações não expiradas também mudam
@@ -336,6 +337,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { UpdateSimulationsPanel } from "@/features/routes/UpdateSimulationsPanel";
 import { cardFeesError, isCardRoute } from "@/lib/card-fees";
+import { printHead } from "@/lib/print-head";
 import {
   changedInRoute, optionsToAsk, routeValidity, routeWhatsapp, savedMessage, type RouteImpact, type SimulationsToUpdate,
 } from "@/lib/route-simulations";
@@ -1610,7 +1612,7 @@ function OrchestratorConfigsBackofficePage() {
     document.body.appendChild(iframe);
     const iframeDoc = iframe.contentWindow?.document;
     if (!iframeDoc) return;
-    const headHTML = document.head.innerHTML;
+    const headHTML = printHead();
     const reportHTML = printRef.current.innerHTML;
     iframeDoc.open();
     iframeDoc.write(`<!DOCTYPE html><html lang="pt-BR"><head>${headHTML}<style>@page { margin: 15mm; } body { background-color: white !important; color: #0f172a !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }</style></head><body>${reportHTML}</body></html>`);

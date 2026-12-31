@@ -75,7 +75,8 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
- * - 30/12/2026: iframe e endereços que a página pode carregar (CSP), na aba Ambiente novo; teste cabecalhos-de-seguranca (v207).
+ * - 30/12/2026: a lista do que a página pode carregar passa a bloquear; o PDF da aba não copia os scripts; teste impressao-sem-scripts. Aba Segurança: mapa das proteções, proteção do banco, endereços autorizados, versões das bibliotecas, iframe, CSP e como testar no Sandbox; testes protecao-no-sandbox e mapa-da-seguranca (v208).
+ * - 30/12/2026: iframe e endereços que a página pode carregar (CSP), na aba Segredos; teste cabecalhos-de-seguranca (v207).
  * - 30/12/2026: relatório Notificações: de onde vem o produto do e-mail (v206).
  * - 30/12/2026: caixa única das ofertas, parcelas iguais e CET em Home e Car Equity (abas FlowCredi e Simulações do cliente,
  *   bloco da Fandi e teste caixa-de-oferta) (v204).
@@ -132,6 +133,7 @@ import {
   Plug,
   ServerCog,
   ServerCrash,
+  ShieldAlert,
   ShieldCheck,
   TerminalSquare,
   TriangleAlert,
@@ -147,6 +149,7 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { RPC_CATALOG, RPC_GROUPS, rpcComment, rpcsOfGroup, type RpcCatalogEntry, type RpcGroup } from "@/lib/sandbox-rpc-catalog";
+import { printHead } from "@/lib/print-head";
 import { ALERT_GROUP_CODES, ALERT_GROUPS, ALERTS, alertsOfGroup, type AlertGroup } from "../../supabase/functions/_shared/alert-catalog";
 import {
   BANNER_UTM_MEDIUM,
@@ -349,7 +352,7 @@ function HelpTab({ value, children }: { value: TabValue; children: ReactNode }) 
     const iframeDoc = iframe.contentWindow?.document;
     if (!iframeDoc) { document.body.removeChild(iframe); return; }
     iframeDoc.open();
-    iframeDoc.write(`<!DOCTYPE html><html lang="pt-BR"><head>${document.head.innerHTML}<style>@page { margin: 15mm; } body { background-color: white !important; color: #0f172a !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }</style></head><body>${reportHTML}</body></html>`);
+    iframeDoc.write(`<!DOCTYPE html><html lang="pt-BR"><head>${printHead()}<style>@page { margin: 15mm; } body { background-color: white !important; color: #0f172a !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }</style></head><body>${reportHTML}</body></html>`);
     iframeDoc.close();
     setTimeout(() => { if (iframe.contentWindow) { iframe.contentWindow.focus(); iframe.contentWindow.print(); } setTimeout(() => { document.body.removeChild(iframe); }, 1000); }, 500);
   };
@@ -545,6 +548,7 @@ const TABS = [
   { value: "integrations", label: "Integrações externas", icon: Plug },
   { value: "crons", label: "Crons (rotinas agendadas)", icon: Clock },
   { value: "alerts", label: "Alertas", icon: TriangleAlert },
+  { value: "security", label: "Segurança", icon: ShieldAlert },
   { value: "auth", label: "Login e sessão", icon: KeyRound },
   { value: "public", label: "Páginas sem login", icon: Globe },
   { value: "edge", label: "Edge Functions", icon: ServerCrash },
@@ -555,6 +559,24 @@ const TABS = [
   { value: "database", label: "Banco de dados", icon: Database },
   { value: "screening", label: "Screening", icon: Filter },
 ] as const;
+
+/** Mapa da segurança: cada proteção, contra o que protege, onde fica e a aba com o detalhe. */
+const SECURITY_ROWS: ReactNode[][] = [
+  [<b>Iframe e CSP</b>, "Outro site abrir a Wallet escondida; script estranho rodar na página", <><Code>src/lib/security-headers.ts</Code> <Code>src/server.ts</Code></>, "Esta aba"],
+  [<b>Domínios aceitos</b>, "Outro site chamar as funções ou receber a pessoa de volta", <><Code>_shared/allowed-domains.ts</Code> <Code>_shared/security.ts</Code></>, "Esta aba e Segredos"],
+  [<b>Sessão do cliente</b>, "Token inventado ou vencido", <><Code>_shared/jwt.ts</Code> <Code>_shared/auth.ts</Code> <Code>_shared/session-guard.ts</Code></>, "Login e sessão"],
+  [<b>Acesso ao backoffice</b>, "Entrar sem cadastro ativo ou ver tela de outro perfil", <><Code>backoffice.lazy.tsx</Code> <Code>_shared/backoffice-access.ts</Code></>, "Login e sessão"],
+  [<b>Páginas sem login</b>, "Usar ou copiar a visita de outra pessoa", <><Code>public-gateway</Code> <Code>_shared/visit-signature.ts</Code></>, "Páginas sem login"],
+  [<b>Ponte da Superbid</b>, "Site de fora fingir ser a Superbid", <><Code>src/routes/gate.ts</Code> <Code>financial-gateway-gate</Code></>, "Como a Superbid chama a Wallet"],
+  [<b>Entrada das Edge Functions</b>, "Chamar uma função sem sessão ou sem assinatura", <><Code>_shared/server.ts</Code> <Code>_shared/registry.ts</Code></>, "Edge Functions"],
+  [<b>Rate limit</b>, "Robô ou tentativa em massa", <><Code>_shared/rate-limit.ts</Code></>, "Rate limit"],
+  [<b>Dados que a tela manda</b>, "Mudar preço, regra ou dono de um registro pelo navegador", <><Code>src/features/financial-hub/core/services/gateway.ts</Code> <Code>_shared/gateKeeper.ts</Code></>, "Gravação e proteção dos dados"],
+  [<b>Banco</b>, "Ler ou gravar direto, sem passar pelas funções", <>Permissões e RLS no baseline (<Code>supabase/migrations</Code>)</>, "Esta aba e Banco de dados"],
+  [<b>Avisos dos parceiros</b>, "Aviso falso mudar uma simulação", <><Code>financial-gateway-webhook</Code></>, "Orquestrador e parceiros"],
+  [<b>Rotinas agendadas</b>, "Alguém de fora disparar um cron", <><Code>_shared/hmac.ts</Code></>, "Crons (rotinas agendadas)"],
+  [<b>Versões das bibliotecas</b>, "Falha conhecida ou versão trocada sem teste", <><Code>_shared/deps</Code> <Code>bun.lockb</Code> <Code>package-lock.json</Code></>, "Esta aba"],
+  [<b>Segredos e logs</b>, "Chave ou dado pessoal vazar", <><Code>_shared/strip-secrets.ts</Code> <Code>_shared/logger.ts</Code></>, "Segredos"],
+];
 
 /** Resumo das regras de Minhas simulações por produto (RPC `get_customer_simulations` e `simulation-rules.ts`). */
 const CUSTOMER_SIMULATION_ROWS: ReactNode[][] = [
@@ -898,7 +920,8 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Rotas", "Pergunta ao salvar: só aparece o que mudou e atinge simulação, começa desmarcada, Voltar não salva, o que foi marcado vai na mesma gravação, quantidade com e sem repetição, textos da validade maior e menor, erro ao contar não salva; no SQL, quem executa cada função e só admin", <Code>rota-atualiza-simulacoes</Code>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
-  ["Proteção das páginas", "Iframe: nenhum outro site em produção, só o editor do Lovable fora dela, nenhum na ponte /gate; lista do que a página pode carregar; código dos scripts novo a cada página e nunca o que veio do navegador; arquivos e redirecionamentos sem mudança; nenhuma página com script sem o código", <Code>cabecalhos-de-seguranca</Code>],
+  ["Acesso ao banco e mapa da segurança", "No arquivo que cria o banco: toda tabela com RLS e política, nada para a chave pública, só leitura para quem entra no backoffice; o usuário das Edge Functions não apaga nem lê tabela do backoffice; todo arquivo citado no mapa da aba Segurança existe", <Code>mapa-da-seguranca</Code>],
+  ["Proteção das páginas", "Iframe: nenhum outro site em produção, só o editor do Lovable fora dela, nenhum na ponte /gate; lista do que a página pode carregar; código dos scripts novo a cada página e nunca o que veio do navegador; arquivos e redirecionamentos sem mudança; nenhuma página com script sem o código; impressão e PDF sem os scripts da página; o teste do Sandbox acerta quando o navegador bloqueia e erra em modo de aviso", <><Code>cabecalhos-de-seguranca</Code> <Code>impressao-sem-scripts</Code> <Code>protecao-no-sandbox</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
 ];
 
@@ -1708,6 +1731,256 @@ $$);`} />,
               />
             </HelpTab>
 
+            <HelpTab value="security">
+              <HelpCard
+                title="Mapa da segurança"
+                description="Cada proteção, contra o que ela protege, em que arquivo fica e a aba com o detalhe."
+                items={[
+                  {
+                    q: "O que protege o quê?",
+                    a: <>Mexeu em um destes arquivos, confira a aba indicada e os testes automáticos:</>,
+                    extra: <HelpTable head={["Proteção", "Contra o quê", "Onde fica", "Detalhe na aba"]} rows={SECURITY_ROWS} />,
+                  },
+                ]}
+              />
+              <HelpCard
+                title="Proteção do banco"
+                description="Quem entra, o usuário próprio das Edge Functions e a regra de cada tabela."
+                items={[
+                  {
+                    q: "Quem acessa o quê?",
+                    a: <>O cliente nunca acessa o banco direto. São três caminhos:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Quem", "Por onde entra", "O que pode no banco"]}
+                        rows={[
+                          [<b>Cliente, com ou sem login</b>, <>O site só chama Edge Functions. Com login, leva o token da sessão, conferido a cada chamada. Sem login, só a <Code>public-gateway</Code></>, "Nada direto: nem tabela, nem função do banco"],
+                          [<b>Edge Functions, jornada do cliente</b>, <>Conexão do servidor com o usuário <Code>db_edge_worker</Code></>, "Lê, inclui e altera só as tabelas da jornada. Não apaga"],
+                          [<b>Edge Functions, tarefas internas</b>, <>Chave secreta do Supabase, que só existe no servidor</>, <>Quase tudo, sem passar pelo RLS. Usada em usuários do backoffice, configurações, rate limit e e-mails. Por isso nunca sai do servidor</>],
+                          [<b>Funcionário no backoffice</b>, <>Login SAML (Google em dev) e cadastro ativo em <Code>backoffice_users</Code></>, "Funções do banco, que conferem cadastro, perfil, parceiros e produtos. Direto, só leitura do cadastro e das tabelas de domínio"],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "O que é o usuário db_edge_worker?",
+                    a: <>É o usuário do banco criado só para as Edge Functions. Existe para não usarmos o <Code>postgres</Code>, que pode tudo. Mesmo com a senha dele, ninguém apaga dado nem chega ao cadastro do backoffice:</>,
+                    bullets: [
+                      <><b>Pode:</b> ler, incluir e alterar visitas, simulações, ofertas, aceites e a fila de e-mails; ler as tabelas de domínio que a jornada usa e registrar banco ou resultado novo que o parceiro mandar; chamar as funções do banco liberadas para ele.</>,
+                      <><b>Não pode:</b> apagar linha, criar ou mudar tabela, nem criar usuário.</>,
+                      <><b>Não enxerga:</b> cadastro e histórico de login do backoffice, <Code>orchestrator_configs</Code>, Screening nem rate limit. Quando a jornada precisa de algo de lá, uma função do banco devolve só o necessário. Exemplo: <Code>has_backoffice_access</Code> responde só sim ou não.</>,
+                      <><b>Senha:</b> só na secret <Code>DB_POOLER_URL</Code>. Nunca no código.</>,
+                      <><b>O RLS não vale para ele</b> (<Code>BYPASSRLS</Code>): a regra das tabelas depende do login do backoffice, que essa conexão não tem. Quem garante que um cliente não veja o dado de outro é a conferência do dono no código (<Code>_shared/gateKeeper.ts</Code>). Função nova que lê dado de cliente tem de conferir o dono.</>,
+                      <>Nunca amplie as permissões dele para fazer uma função funcionar: crie uma função do banco que devolva só o necessário.</>,
+                    ],
+                  },
+                  {
+                    q: "Como as tabelas são protegidas?",
+                    a: <>Com duas travas em todas as tabelas. A <b>permissão</b> diz quem pode tocar na tabela; o <b>RLS</b> diz que linhas essa pessoa vê. Sem permissão, nem chega no RLS:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Tabelas", "Regra do RLS", "Pelo navegador", "db_edge_worker"]}
+                        rows={[
+                          ["Visitas, simulações, ofertas, aceites e fila de e-mails", <Code>Leitura_Staff</Code>, "Sem permissão. O backoffice vê por função do banco", "Lê, inclui e altera"],
+                          ["Domínio: parceiros, produtos, etapas, status, bancos, categorias", <Code>Leitura_Staff</Code>, "Funcionário ativo só lê", "Só as que a jornada usa: categorias, bancos e resultados dos parceiros"],
+                          [<Code>backoffice_users</Code>, <Code>Leitura_Staff</Code>, "Funcionário ativo só lê", "Nada"],
+                          [<><Code>orchestrator_configs</Code>, e-mails enviados e destinatários dos alertas</>, <Code>Leitura_Staff</Code>, "Sem permissão", "Nada"],
+                          ["Histórico de login, auditoria de usuários e domínios de e-mail", <><Code>Acesso_Admin_Total</Code>, só admin</>, "Sem permissão. Só por função do banco", "Nada"],
+                          ["Rate limit, pedidos de acesso e Screening", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão", "Nada"],
+                        ]}
+                      />
+                    ),
+                    bullets: [
+                      <><b>Chave pública do site</b> (<Code>anon</Code>): qualquer pessoa consegue vê-la no navegador, e tudo bem. Ela não tem permissão em nenhuma tabela nem função do banco.</>,
+                      <><b>Leitura_Staff</b> confere, a cada consulta, o login da empresa, o cadastro ativo e o perfil (admin, manager ou viewer).</>,
+                      <><b>Ninguém grava tabela pelo navegador</b>, nem admin. Gravação é por função do banco ou Edge Function, que conferem quem pediu.</>,
+                    ],
+                  },
+                  {
+                    q: "Como as funções do banco são protegidas?",
+                    a: <>Elas rodam com permissão maior que a de quem chama, por isso cada uma tem trava própria:</>,
+                    bullets: [
+                      <><b>Quem pode chamar:</b> a permissão de todos é retirada e só o papel que usa recebe, no mesmo arquivo que cria a função.</>,
+                      <><b>Quem está chamando:</b> as do backoffice conferem cadastro, perfil, parceiros e produtos antes de devolver ou gravar.</>,
+                      <><b>Caminho fixo</b> (<Code>search_path</Code>): impede que alguém troque uma tabela por outra de mesmo nome.</>,
+                      <>Lista de todas, com quem executa: aba "RPCs do banco".</>,
+                    ],
+                  },
+                  {
+                    q: "O que fazer ao criar uma tabela?",
+                    a: <>Tudo no mesmo arquivo que cria a tabela:</>,
+                    bullets: [
+                      <>Ligar o RLS e criar a política. Tabela só do servidor leva <Code>Sem_Acesso_Direto</Code>.</>,
+                      <>Retirar toda permissão de <Code>anon</Code> e <Code>authenticated</Code>. O backoffice lê por função do banco.</>,
+                      <>Dar ao <Code>db_edge_worker</Code> só o que a jornada usa, nunca apagar.</>,
+                      <>O teste <Code>mapa-da-seguranca</Code> falha se faltar RLS ou política, ou se sobrar permissão. Passo a passo: aba "Banco de dados".</>,
+                    ],
+                  },
+                  {
+                    q: "Como o backoffice é protegido?",
+                    a: <>Esconder a tela não protege: a trava está no banco e nas funções.</>,
+                    bullets: [
+                      <><b>Entrar:</b> login SAML da empresa. Sem cadastro ativo em <Code>backoffice_users</Code>, a pessoa é desconectada.</>,
+                      <><b>Ver e gravar:</b> cada função do banco confere de novo quem é a pessoa, o perfil e os parceiros e produtos liberados para ela.</>,
+                      <><b>Usuários:</b> só admin cria, muda ou desativa, pela <Code>manage-backoffice-users</Code>.</>,
+                      <><b>Link "Backoffice" no menu do cliente:</b> só mostra o atalho. Não dá acesso.</>,
+                    ],
+                  },
+                ]}
+              />
+              <HelpCard
+                title="Endereços autorizados"
+                description="Que sites podem chamar a Wallet e para onde ela pode mandar a pessoa."
+                items={[
+                  {
+                    q: "Onde ficam as listas do site (React) e das Edge Functions?",
+                    a: <>São duas listas, com funções diferentes:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Lista", "O que decide", "Quem lê"]}
+                        rows={[
+                          [<Code>_shared/allowed-domains.ts</Code>, "De quem a Wallet aceita chamada e para onde ela pode devolver a pessoa", "Site e Edge Functions, o mesmo arquivo"],
+                          [<Code>src/lib/security-headers.ts</Code>, "O que a página pode carregar e quem pode abri-la em iframe", "Só o site"],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Quais endereços a Wallet aceita?",
+                    a: <>Os de <Code>allowed-domains.ts</Code>, com os subdomínios:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Endereço", "Onde vale"]}
+                        rows={[
+                          [<><Code>superbid.net</Code> e <Code>sbxos.com</Code></>, "Todos os ambientes"],
+                          [<><Code>lovable.app</Code>, <Code>lovableproject.com</Code> e <Code>lovable.dev</Code></>, <>Fora de produção. Saem sozinhos quando <Code>FRONTEND_URL</Code> está em <Code>sbxos.com</Code></>],
+                          [<><Code>localhost</Code> e <Code>127.0.0.1</Code></>, "Só no projeto de dev"],
+                          [<>Ponte <Code>/gate</Code></>, <>O próprio site e <Code>superbid.net</Code></>],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Onde essa lista é usada?",
+                    a: <>Nos dois lados:</>,
+                    bullets: [
+                      <><b>Edge Functions:</b> <Code>_shared/security.ts</Code> (que site pode chamar pelo navegador e para onde a função redireciona), <Code>financial-gateway-gate</Code> (parceiro que posta na ponte) e <Code>screening-financing</Code> (volta do login da Superbid no Screening).</>,
+                      <><b>Site:</b> <Code>src/config/routes.ts</Code> (ponte <Code>/gate</Code>) e <Code>financialGatewayGate.tsx</Code> (volta da página de erro).</>,
+                      <>A lista só segura o navegador. Quem chama a função por fora dele para na sessão, na assinatura e no rate limit.</>,
+                      <>Endereço novo: aba "Segredos", card "Domínios e rotas cadastrados".</>,
+                    ],
+                  },
+                ]}
+              />
+              <HelpCard
+                title="Versões das bibliotecas"
+                description="Código de terceiros usado pelas Edge Functions e pelo site."
+                items={[
+                  {
+                    q: "Por que a versão é travada?",
+                    a: <>Sem número exato, a função pegaria a versão mais nova a cada publicação, sem ninguém testar. Uma versão com defeito ou adulterada entraria sozinha.</>,
+                  },
+                  {
+                    q: "Onde ficam as versões?",
+                    a: <>As das Edge Functions e as do site ficam em lugares separados:</>,
+                    extra: (
+                      <HelpTable
+                        head={["Parte", "Onde", "Como é conferida"]}
+                        rows={[
+                          ["Edge Functions", <><Code>supabase/functions/_shared/deps/</Code>, um arquivo por biblioteca. Nenhuma função importa de outro lugar</>, <>Teste <Code>versoes-das-edge-functions</Code>; falhas conhecidas, à mão, em <Code>{"https://github.com/advisories"}</Code></>],
+                          ["Site", <><Code>package.json</Code>, <Code>bun.lockb</Code> e <Code>package-lock.json</Code></>, <><Code>bun audit</Code> e alertas do GitHub</>],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Como trocar uma versão?",
+                    a: <>Uma biblioteca por vez, nunca com <Code>bun update</Code>, que troca todas:</>,
+                    bullets: [
+                      <><b>Edge Functions:</b> mude o número no arquivo da biblioteca, rode os testes e publique de novo todas as funções que a usam. Cada função leva uma cópia; sem publicar, continua na versão antiga.</>,
+                      <><b>Site:</b> atualize <Code>bun.lockb</Code> e <Code>package-lock.json</Code> na mesma entrega.</>,
+                      <>Conferência antes de produção: aba "Ambiente novo", item 5.1 do roteiro.</>,
+                    ],
+                  },
+                ]}
+              />
+              <HelpCard
+                title="Iframe e CSP"
+                description="Quem pode abrir a Wallet por dentro de outro site e o que a página pode carregar."
+                items={[
+                  {
+                    q: "O que são e o que protegem?",
+                    a: <>São instruções que o servidor do site manda junto com cada página, e o navegador obedece. Protegem quem está com a Wallet aberta:</>,
+                    bullets: [
+                      <><b>Iframe:</b> um site falso poderia abrir a Wallet invisível por cima de um botão dele e fazer a pessoa clicar em "Solicitar análise" sem saber. Com o bloqueio, a Wallet não abre dentro de outro site.</>,
+                      <><b>CSP:</b> se alguém conseguir pôr um script na nossa página, ele não roda; e a página não consegue mandar dados para um endereço fora da lista.</>,
+                      <>A CSP não conserta a falha que deixou o script entrar: ela impede que ele funcione.</>,
+                    ],
+                  },
+                  {
+                    q: "Quem pode abrir a Wallet em iframe?",
+                    a: <>Nenhum outro site, nem a Superbid. A Superbid chama pela ponte <Code>/gate</Code>, em aba.</>,
+                    extra: (
+                      <HelpTable
+                        head={["Ambiente", "Quem pode"]}
+                        rows={[
+                          ["Produção", "Ninguém além do próprio site"],
+                          ["Homologação e dev", "O próprio site e o editor do Lovable, para a prévia funcionar"],
+                          [<>Resposta do POST na ponte <Code>/gate</Code></>, "Ninguém, em nenhum ambiente"],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "O que a página pode carregar?",
+                    a: <>Só o que está em <Code>src/lib/security-headers.ts</Code>, a lista única. O resto o navegador bloqueia:</>,
+                    extra: (
+                      <HelpTable
+                        head={["O quê", "De onde"]}
+                        rows={[
+                          ["Scripts", "Do próprio site. Script escrito dentro da página só com o código do pedido (nonce), que muda a cada página"],
+                          ["Estilos e fontes", "Do próprio site"],
+                          ["Imagens", <>Do site, do Supabase do ambiente (logos) e de <Code>ms.sbwebservices.net</Code> (fotos dos lotes)</>],
+                          ["Chamadas do navegador", <>Site, Supabase do ambiente, ViaCEP, IBGE, FlowCredi (texto dos termos) e o login da Superbid usado no Sandbox</>],
+                          ["Envio de formulário", "Site e Supabase do ambiente (Sandbox)"],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "Como incluir um endereço novo?",
+                    a: <>Só quando o <b>navegador</b> chama o endereço. Chamada feita por Edge Function não entra na lista.</>,
+                    bullets: [
+                      <>Prefira a Edge Function: não abre a lista e não expõe a chamada.</>,
+                      <>Se tiver de ser no navegador (por exemplo, os termos de outro parceiro em <Code>consent_configs</Code>), inclua o endereço exato em <Code>src/lib/security-headers.ts</Code>, no teste <Code>cabecalhos-de-seguranca</Code> e na tabela acima.</>,
+                      <>Publique o site e rode o teste do Sandbox (última pergunta).</>,
+                      <>Nunca libere <Code>*</Code>, <Code>https:</Code>, <Code>'unsafe-inline'</Code> em script nem <Code>'unsafe-eval'</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Uma imagem ou chamada não carrega. É a CSP?",
+                    a: <>Abra o console do navegador (F12). Se for, aparece <Code>Content Security Policy</Code> com o endereço recusado:</>,
+                    bullets: [
+                      <>O endereço é nosso ou de um parceiro: falta na lista. Inclua como na pergunta anterior.</>,
+                      <>O endereço é desconhecido: não libere. Pode ser uma extensão do navegador da pessoa ou uma tentativa de ataque.</>,
+                    ],
+                  },
+                  {
+                    q: "Como testar?",
+                    a: <>No fim do Sandbox (<Code>/backoffice/sandbox</Code>), "Testar proteção das páginas". Não precisa do login da Superbid e vale para o ambiente aberto:</>,
+                    bullets: [
+                      <><b>Tem de passar:</b> Supabase, ViaCEP, IBGE, termos da FlowCredi e foto de lote.</>,
+                      <><b>Tem de falhar:</b> script plantado, script de outro site, evento no HTML, imagem de fora, envio de dados para fora e a Wallet em iframe.</>,
+                      <>No iframe, o teste confere a regra que o servidor mandou. A prova completa precisa de um segundo site: uma página de outro endereço com <Code>{"<iframe src=\"https://<domínio do front>/produtos\">"}</Code> tem de mostrar o quadro em branco.</>,
+                      <>O console mostra os bloqueios do próprio teste: é o esperado.</>,
+                      <>No servidor de desenvolvimento (<Code>vite dev</Code>) os cabeçalhos não saem, e o que deveria falhar aparece como "Errado". Teste no site publicado.</>,
+                      <>Os testes automáticos conferem o texto da regra; só o navegador prova o bloqueio. Rode os dois.</>,
+                    ],
+                  },
+                ]}
+              />
+            </HelpTab>
+
             {/* ================================================================ */}
             {/* LOGIN E SESSÃO                                                   */}
             {/* ================================================================ */}
@@ -2104,7 +2377,7 @@ $$);`} />,
                     a: <>Pela conexão do Transaction Pooler (<Code>DB_POOLER_URL</Code>, <Code>_shared/db.ts</Code>), com o papel <Code>db_edge_worker</Code>, que não é administrador:</>,
                     bullets: [
                       <>Permissão só de <Code>SELECT</Code>, <Code>INSERT</Code> e <Code>UPDATE</Code> nas tabelas das jornadas (visitas, simulações, consentimentos, notificações, domínio). Nunca <Code>DELETE</Code> nem <Code>ALL PRIVILEGES</Code>.</>,
-                      <>Não lê tabelas do backoffice, <Code>orchestrator_configs</Code>, <Code>category_types</Code> nem <Code>edge_rate_limits</Code>. Quando precisa de algo de lá, usa uma função <Code>security definer</Code> que devolve só o necessário (ex.: <Code>has_backoffice_access</Code>). Não ampliar essas permissões.</>,
+                      <>Não lê tabelas do backoffice, <Code>orchestrator_configs</Code> nem <Code>edge_rate_limits</Code>. Quando precisa de algo de lá, usa uma função <Code>security definer</Code> que devolve só o necessário (ex.: <Code>has_backoffice_access</Code>). Não ampliar essas permissões.</>,
                       <>Tem <Code>BYPASSRLS</Code> porque as políticas de RLS dependem do token de um usuário do backoffice, que uma conexão direta não tem. As permissões de tabela é que limitam o que ele faz.</>,
                     ],
                   },
@@ -2259,17 +2532,6 @@ $$);`} />,
                       <><b>Como o app sabe que é produção:</b> as funções, pela secret <Code>FRONTEND_URL</Code> em <Code>sbxos.com</Code>; o site, pelo endereço aberto no navegador. As duas voltas (gate e Screening) exigem <Code>https</Code>; <Code>http</Code>, só no localhost do projeto de dev.</>,
                       <><b>Em produção, <Code>FRONTEND_URL</Code> é obrigatória.</b> Sem ela, as funções continuam aceitando o Lovable, e qualquer pessoa pode publicar um site em <Code>*.lovable.app</Code>.</>,
                       <><b>Domínio novo:</b> incluir só em <Code>allowed-domains.ts</Code> e publicar o site e todas as Edge Functions. Se for o domínio de produção (outro que não <Code>sbxos.com</Code>), trocar também <Code>PRODUCTION_DOMAIN</Code>, no mesmo arquivo.</>,
-                    ],
-                  },
-                  {
-                    q: "Iframe e endereços que a página pode carregar (CSP)",
-                    a: <>Toda página sai do servidor do site com dois cabeçalhos de proteção, montados em <Code>src/lib/security-headers.ts</Code>. Não há nada a configurar: o ambiente é reconhecido pelo endereço do site e pelo <Code>VITE_SUPABASE_URL</Code>.</>,
-                    bullets: [
-                      <><b>Iframe:</b> nenhuma página da Wallet abre dentro de outro site, nem da Superbid. Em homologação e dev, só o editor do Lovable é liberado, para a prévia funcionar. Em produção, nenhum.</>,
-                      <><b>O que a página pode carregar:</b> scripts, estilos e fontes, só do próprio site; imagens, do site, do Supabase do ambiente e as fotos dos lotes (<Code>ms.sbwebservices.net</Code>); chamadas do navegador, para o Supabase do ambiente, ViaCEP, IBGE, FlowCredi (texto dos termos) e o login da Superbid usado no Sandbox.</>,
-                      <><b>Modo de aviso:</b> a lista do que pode carregar ainda não bloqueia nada. O que está fora dela aparece no console do navegador (F12) com <Code>Content Security Policy</Code> e <Code>Report Only</Code>. O bloqueio de iframe já vale.</>,
-                      <><b>Endereço novo no navegador</b> (por exemplo, os termos de outro parceiro em <Code>consent_configs</Code>): incluir em <Code>security-headers.ts</Code> e publicar o site. Chamada feita por Edge Function não entra na lista.</>,
-                      <><b>Conferir num ambiente novo:</b> abrir o site, apertar F12, aba Rede, clicar na primeira linha e ver os cabeçalhos <Code>content-security-policy</Code> e <Code>content-security-policy-report-only</Code>. Em produção, o primeiro mostra só <Code>{"frame-ancestors 'self'"}</Code>.</>,
                     ],
                   },
                   {
@@ -2670,7 +2932,7 @@ $$);`} />,
                     bullets: [
                       <><Code>Leitura_Staff</Code>: leitura para usuário logado no backoffice cujo cargo (<Code>backoffice_users.role</Code>) está na lista, conferido por <Code>check_user_role(ARRAY[...])</Code>.</>,
                       <><Code>Acesso_Admin_Total</Code>: só admin (domínios permitidos, auditoria de usuários, histórico de login).</>,
-                      <>Tabela sem política (ex.: <Code>edge_rate_limits</Code>) só é acessada pelo servidor. Tabela nova: nada para <Code>anon</Code>/<Code>authenticated</Code>; leitura do backoffice por RPC.</>,
+                      <><Code>Sem_Acesso_Direto</Code>: nega o navegador nas tabelas só do servidor (ex.: <Code>edge_rate_limits</Code> e as <Code>screening_*</Code>). Tabela nova: nada para <Code>anon</Code>/<Code>authenticated</Code>; leitura do backoffice por RPC.</>,
                     ],
                   },
                   {
@@ -3160,6 +3422,7 @@ $$);`} />,
                       <>6.3. Colar no chat do Lovable pedindo: "grave no <Code>.env</Code> a <Code>VITE_SUPABASE_SB_PUBLISHABLE_KEY</Code> com este valor". A chave é pública, pode ir no chat. Cada ambiente usa a do seu próprio projeto: nunca copiar de outro ambiente.</>,
                       <>6.4. Não usar <Code>VITE_SUPABASE_PUBLISHABLE_KEY</Code> nem <Code>VITE_SUPABASE_ANON_KEY</Code>: o Lovable regrava as duas com a chave antiga.</>,
                       <>6.5. Conferir: publicar, abrir o site, F12 → Rede. As chamadas ao Supabase devem levar <Code>apikey: sb_publishable_...</Code>.</>,
+                      <>6.6. Conferir a proteção das páginas (iframe e CSP): no fim do Sandbox, "Testar proteção das páginas". Todas as linhas devem dar "Certo". Não há nada a configurar: o ambiente é reconhecido pelo endereço do site e pelo <Code>VITE_SUPABASE_URL</Code>. Detalhe na aba Segurança.</>,
                       <>Demais itens do <Code>.env</Code>: seção ".env do front" (card "Lista completa"). <b>Em produção, não esquecer</b> <Code>VITE_SBX_ENVIRONMENT=production</Code>: sem ela, o cliente vê a escolha de ambiente no login.</>,
                       <>Endereços: passar pelo checklist do card "Domínios e rotas cadastrados", na aba Segredos.</>,
                       <>Cadastrar as rotas da jornada em <Code>orchestrator_configs</Code> (card "Domínios e rotas cadastrados").</>,
