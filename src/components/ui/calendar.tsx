@@ -1,3 +1,12 @@
+/**
+ * @fileoverview Calendar — calendário de escolha de data ou período
+ * @path src/components/ui/calendar.tsx
+ *
+ * Aparência do `react-day-picker` no padrão do projeto. Usado nos filtros de período do backoffice.
+ *
+ * Histórico:
+ * - 29/12/2026: sai a classe `table`, que deixou de existir no `react-day-picker` 10 e não mudava a aparência (v198).
+ */
 "use client";
 
 import * as React from "react";
@@ -73,7 +82,6 @@ function Calendar({
             : "[&>svg]:text-muted-foreground flex h-8 items-center gap-1 rounded-md pl-2 pr-1 text-sm [&>svg]:size-3.5",
           defaultClassNames.caption_label,
         ),
-        table: "w-full border-collapse",
         weekdays: cn("flex", defaultClassNames.weekdays),
         weekday: cn(
           "text-muted-foreground flex-1 select-none rounded-md text-[0.8rem] font-normal",
