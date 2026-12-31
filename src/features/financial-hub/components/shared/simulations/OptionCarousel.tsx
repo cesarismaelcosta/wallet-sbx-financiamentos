@@ -6,9 +6,11 @@
  * (`InstallmentOffer`) e condições de Home e Car Equity (`ConditionOffer`). Todas as caixas têm a mesma largura, a da
  * maior. Cabendo tudo, não há setas; não cabendo, a faixa rola com o dedo, com o mouse ou pelas setas, e a opção
  * clicada vai para o meio. Escolher uma opção só troca os valores da tela.
- * A faixa que rola (`DragStrip`) também é usada no painel de detalhes (`flowcredi/DetailSheet.tsx`).
+ * A faixa que rola (`DragStrip`) também é usada no painel de detalhes (`flowcredi/DetailSheet.tsx`) e no carrossel de produtos
+ * de Minhas simulações (`src/routes/produtos.simulacoes.lazy.tsx`).
  *
  * Histórico:
+ * - 29/12/2026: a `DragStrip` passa a servir também ao carrossel de produtos de Minhas simulações; nada muda aqui (v175).
  * - 27/12/2026: criação. A `DragStrip` estava dentro do `DetailSheet`.
  */
 

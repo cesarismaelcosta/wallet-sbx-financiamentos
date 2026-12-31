@@ -26,6 +26,8 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 29/12/2026: carrossel de produtos na faixa do carrossel de opções (`DragStrip`): no celular, o escolhido vai para o meio e fica
+ *   maior na mesma proporção, com setas quando não cabe; cantos levemente arredondados (v175).
  * - 28/12/2026: passa o nome do cliente aos cards (`customerName`), para a mensagem do WhatsApp da FlowCredi (v165).
  * - 28/12/2026: o painel do lote diz que o valor é o simulado, com o rótulo da modalidade (`simulated`).
  * - 28/12/2026: seguros em cards verticais, com uma aba por produto; seção sem simulação fica apagada em vez de sumir; aviso com
@@ -71,6 +73,7 @@ import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { callOrchestrator } from "@/features/financial-hub/core/services/gateway";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { DragStrip } from "@/features/financial-hub/components/shared/simulations/OptionCarousel";
 import { fetchSimulationsPage, type SimulationsPage } from "@/services/simulation";
 import { appPath, buildSigninRedirect, HOME_ROUTE } from "@/config/routes";
 import { clearSession } from "@/services/session";
@@ -417,28 +420,32 @@ function SimulationsPage() {
     />
   );
 
-  /** Lista de seções: horizontal no celular (topo), coluna vertical no desktop (esquerda). */
+  /** Lista de seções: horizontal no celular (topo), coluna vertical no desktop (esquerda). No celular usa a faixa do carrossel
+   *  de opções: a escolhida vai para o meio e fica 10% maior (box, desenho e nome). A altura da faixa é fixa, para as abas não
+   *  se mexerem ao trocar. No desktop todos os boxes têm o mesmo tamanho. */
+  const selectedIndex = sections.findIndex((sec) => sec.key === selectedSection?.key);
   const productBoxes = (
-    <div className="flex gap-3 overflow-x-auto py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-col md:gap-2 md:overflow-x-visible md:py-0">
+    <DragStrip selected={selectedIndex >= 0 ? selectedIndex : undefined} className="flex h-[131px] items-center gap-3 md:h-auto md:flex-col md:items-start md:gap-2 md:overflow-x-visible">
       {sections.map((sec) => {
         const active = selectedSection?.key === sec.key;
         return (
           <button
             key={sec.key}
             type="button"
+            data-option
             onClick={() => setRequest({ sectionKey: sec.key, product: null, tab: null, page: 1 })}
             aria-pressed={active}
             disabled={sec.total === 0}
-            className={`carousel-box group/box relative flex w-32 shrink-0 flex-col items-center overflow-hidden rounded-none border bg-white dark:bg-neutral-900 transition-colors ${
+            className={`carousel-box group/box relative flex shrink-0 flex-col items-center overflow-hidden rounded-[4px] border bg-white dark:bg-neutral-900 transition-colors ${
               active
-                ? "border-2 border-[#64A1E7]"
-                : `border border-neutral-200 dark:border-neutral-700 ${sec.total === 0 ? "cursor-not-allowed opacity-40" : "hover:border-[#64A1E7]/60"}`
+                ? "w-[141px] border-2 border-[#64A1E7] md:w-32"
+                : `w-32 border border-neutral-200 dark:border-neutral-700 ${sec.total === 0 ? "cursor-not-allowed opacity-40" : "hover:border-[#64A1E7]/60"}`
             }`}
           >
             <span className={`absolute right-1.5 top-1.5 z-10 min-w-5 rounded-full px-1.5 py-0.5 text-center text-[10px] font-bold tabular-nums transition-colors ${active ? "fill-gradient text-white" : "carousel-pill-idle bg-neutral-200 text-neutral-600 dark:bg-neutral-700 dark:text-neutral-300"}`}>
               {sec.total.toLocaleString("pt-BR")}
             </span>
-            <div className="flex h-20 w-full items-center justify-center p-3">
+            <div className={`flex w-full items-center justify-center ${active ? "h-[87px] p-[13px] md:h-20 md:p-3" : "h-20 p-3"}`}>
               <img
                 src={nightMode ? `/assets/home/${sec.image}-dark-240.webp` : `/assets/home/${sec.image}-240.webp`}
                 alt=""
@@ -446,13 +453,13 @@ function SimulationsPage() {
                 className={`max-h-full w-auto object-contain transition-all duration-300 ${active ? "" : `grayscale ${sec.total === 0 ? "" : "group-hover/box:grayscale-0"}`}`}
               />
             </div>
-            <span className={`w-full px-2 pb-2 text-center text-xs font-semibold leading-tight ${active ? "text-[#2246A7] dark:text-neutral-100" : "text-neutral-700 dark:text-neutral-300"}`}>
+            <span className={`w-full px-2 pb-2 text-center font-semibold leading-tight ${active ? "text-[13px] text-[#2246A7] md:text-xs dark:text-neutral-100" : "text-xs text-neutral-700 dark:text-neutral-300"}`}>
               {sec.name}
             </span>
           </button>
         );
       })}
-    </div>
+    </DragStrip>
   );
 
   return (
@@ -477,11 +484,11 @@ function SimulationsPage() {
           <aside className="mb-2 md:mb-0 md:col-start-1 md:row-start-2">
               <div className="carousel-scroll-fade">
                 {!data ? (
-                  <div className="flex gap-3 overflow-hidden py-3 animate-pulse md:flex-col md:gap-2 md:py-0">
+                  <div className="flex h-[131px] items-center gap-3 overflow-hidden animate-pulse md:h-auto md:flex-col md:items-start md:gap-2">
                     {SECTIONS.map((sec) => (
                       <div
                         key={sec.key}
-                        className="flex w-32 shrink-0 flex-col items-center gap-2 rounded-none border border-neutral-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-900"
+                        className="flex w-32 shrink-0 flex-col items-center gap-2 rounded-[4px] border border-neutral-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-900"
                       >
                         <div className="h-14 w-16 bg-neutral-100 dark:bg-neutral-800" />
                         <div className="h-3 w-16 bg-neutral-100 dark:bg-neutral-800" />

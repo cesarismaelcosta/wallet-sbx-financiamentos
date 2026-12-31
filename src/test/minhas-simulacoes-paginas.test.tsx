@@ -7,6 +7,7 @@
  * sem simulações. O serviço e os cards são simulados, sem rede; a conta das abas é da RPC e não é testada aqui.
  *
  * Histórico:
+ * - 29/12/2026: carrossel de produtos: o escolhido vai para o meio e fica maior; setas quando não cabe (v175).
  * - 28/12/2026: seguros com uma aba por produto; box sem simulação apagado e sem clique; aviso e "Ver produtos" para quem não tem nenhuma.
  * - 28/12/2026: a tela abre pelo `?flow=`: cada nome, sem parâmetro, nome desconhecido e produto sem simulação.
  * - 28/12/2026: selo de parceria pela aba: no alto ou em cada card, inclusive ao trocar de aba.
@@ -205,6 +206,51 @@ describe("Minhas simulações: abrir", () => {
     expect(lastQuery()).toEqual({ sections: [[10]], tab: "all", page: 1, refresh: false });
     expect(cards()[0]).toContain("Parceiro A");
     expect(cards()[1]).toContain("Parceiro B");
+  });
+});
+
+describe("Minhas simulações: carrossel de produtos", () => {
+  const scrollTo = vi.fn();
+  /** Produtos com a classe de largura de cada um. */
+  const widths = () => [...box.querySelectorAll(".carousel-box")].map((b) => (b.className.includes("w-[141px]") ? "maior" : "normal"));
+
+  /** Medidas que o jsdom não calcula: faixa de 343 px com boxes de 141 px a cada 140 px; `content`: largura de tudo. */
+  const measure = (content: number) => {
+    scrollTo.mockReset();
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(343);
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(content);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(141);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const index = [...box.querySelectorAll("[data-option]")].indexOf(this);
+      return { left: index < 0 ? 0 : index * 140 } as DOMRect;
+    });
+    HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("não cabe: aparece a seta; o escolhido desliza para o meio e só ele fica maior", async () => {
+    measure(701);
+    await open();
+    expect(widths()).toEqual(["maior", "normal", "normal", "normal", "normal"]);
+    expect(box.querySelector('[aria-label="Próximas opções"]')).not.toBeNull();
+    await click("32Empréstimos");
+    expect(widths()).toEqual(["normal", "normal", "normal", "maior", "normal"]);
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 3 * 140 - (343 - 141) / 2, behavior: "smooth" });
+  });
+
+  it("aberto pelo ?flow=: já começa com o produto no meio, sem deslizar", async () => {
+    measure(701);
+    state.search = { flow: "Home Equity" };
+    await open();
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 3 * 140 - (343 - 141) / 2, behavior: "auto" });
+  });
+
+  it("cabe tudo: sem setas e a faixa não se mexe", async () => {
+    measure(343);
+    await open();
+    await click("32Empréstimos");
+    expect(box.querySelector('[aria-label="Próximas opções"]')).toBeNull();
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 
