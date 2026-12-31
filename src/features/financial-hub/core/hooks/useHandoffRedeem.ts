@@ -8,6 +8,9 @@
  * Este módulo implementa o "Sniper Tático" de interceptação de tokens efêmeros
  * de transição (`#xt=` ou `#exchange_token=`) vindos de aplicações cross-domain.
  *
+ * Histórico:
+ * - 30/12/2026: o sucesso vale também sem token na resposta (login por cookie; `exchange.ts` já confere) (v211).
+ *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  */
@@ -59,7 +62,7 @@ export function useHandoffRedeem(onDone?: () => void) {
       // Garantimos o cast para a interface correta
       const res = (await redeemHandoffSession()) as HandoffResult;
 
-      if (res.ok && res.session_token) {
+      if (res.ok) {
         console.log("🎯 [Handoff] Token e ambiente resgatados com sucesso via Sniper Tático.");
 
         // 🧹 FIX: Removido o history.replaceState duplicado.

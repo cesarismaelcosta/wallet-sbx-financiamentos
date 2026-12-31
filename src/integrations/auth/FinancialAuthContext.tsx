@@ -17,15 +17,22 @@
  * - Botão "Voltar" do navegador: a página pode voltar da memória do navegador (`pageshow` com `persisted`),
  *   do jeito que estava antes do login ou da saída. O contexto lê de novo a sessão guardada na aba: com outro
  *   login, atualiza a tela; sem sessão, limpa. Vale para todas as páginas do cliente.
+ * - Login por cookie (`USE_COOKIE`: site e API no mesmo domínio principal): o JavaScript não lê o login, então o contexto
+ *   pergunta à `sbx-session` quem está logado (`cookie-session.ts`) ao abrir a página, na chegada com `#xt=` e no
+ *   "Voltar". `isLoading` segue true até a resposta. Com login, `sessionToken` recebe o marcador `COOKIE_SESSION`: as
+ *   telas usam `sessionToken` só para saber se há login e funcionam iguais nos dois modos. "Sair" apaga o cookie no
+ *   servidor e vale para todas as abas; a sessão vencida só limpa a tela.
  *
  * Histórico:
+ * - 30/12/2026: login por cookie completo: quem está logado, segunda aba, chegada com `#xt=` e "Sair" (v211).
  * - 27/12/2026: "Voltar" do navegador lê a sessão de novo; antes, a lista aberta sem login voltava com "Entrar".
  * - 25/12/2026: volta de comentário antigo que tinha saído (v110). Nada muda na tela.
  */
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from "react";
 // 🧹 FIX: Importando getTokenForPayload para ler do Cookie em Prod
-import { manualLogout, clearSession, setSessionToken, authHeaders, getTokenForPayload, USE_COOKIE } from "@/services/session";
+import { COOKIE_SESSION, manualLogout, clearSession, setSessionToken, getTokenForPayload, USE_COOKIE } from "@/services/session";
+import { fetchCookieSession, signOutCookieSession } from "@/services/cookie-session";
 import type { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
 
 
@@ -34,7 +41,7 @@ interface FinancialAuthContextType {
   userId: string | null;
   userProfile: Partial<BFFUserProfile> | null; // 👈 Perfil unificado (/me) propagado em memória
   isLoading: boolean;
-  setSession: (token: string, userId?: string, profile?: Partial<BFFUserProfile>) => void;
+  setSession: (token: string | null, userId?: string, profile?: Partial<BFFUserProfile>) => void;
   logout: (opts?: { purgeEnv?: boolean }) => void;
 }
 
@@ -65,12 +72,15 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
   // [ACTIONS]: Métodos de Mutação e Gestão de Sessão
   // -----------------------------------------------------------------------
 
+  // Login por cookie: número da última mudança de sessão. Resposta do servidor de antes dela é descartada
+  const sessionChange = useRef(0);
+
   /**
    * Armazena o token, o ID e o perfil unificado do usuário utilizando o gerenciador session.ts
    * e atualiza o estado reativo do contexto.
    */
   // 🧹 FIX: useCallback adicionado para evitar re-criação da função a cada render
-  const setSession = useCallback((token: string, newUserId?: string, profile?: Partial<BFFUserProfile>) => {
+  const setSession = useCallback((token: string | null, newUserId?: string, profile?: Partial<BFFUserProfile>) => {
     if (typeof window !== "undefined") {
       setSessionToken(token); // Delega para session.ts (respeita USE_COOKIE e TOKEN_KEY)
 
@@ -81,12 +91,23 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
 
       // 🔒 ZERO PII: o perfil NÃO é persistido em storage. Vive apenas em memória.
       if (profile) {
-        const backofficeAccess = readSessionClaims(token)?.backofficeAccess === true;
+        const backofficeAccess = Boolean(token) && readSessionClaims(token as string)?.backofficeAccess === true;
         setUserProfile({ ...profile, backofficeAccess });
       }
 
     }
-    setSessionTokenState(token);
+    setSessionTokenState(USE_COOKIE ? COOKIE_SESSION : token);
+
+    // Login por cookie: o link "Backoffice" do menu vem do servidor, porque a tela não lê o token
+    if (USE_COOKIE) {
+      const change = ++sessionChange.current;
+      setIsLoading(false);
+      void fetchCookieSession().then((user) => {
+        if (change === sessionChange.current && user?.backofficeAccess) {
+          setUserProfile((current) => ({ ...current, backofficeAccess: true }));
+        }
+      });
+    }
   }, []);
 
   /**
@@ -94,6 +115,7 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
    * Remove apenas os tokens e metadados de sessão, mantendo 'sbx_env_pref' intacto.
    */
   const handleAmnesia = useCallback(() => {
+    sessionChange.current++;
     if (typeof window !== "undefined") {
       clearSession(); // Utiliza o purgador centralizado do session.ts
       sessionStorage.removeItem("user_id");
@@ -112,12 +134,15 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
    * Encerra a sessão atual.
    * Se purgeEnv for true (logout manual explícito), limpa também a preferência de ambiente.
    * Se for falso ou omitido (expiração/timeout), preserva o sbx_env_pref.
+   * No login por cookie, só o logout manual apaga o cookie (vale para todas as abas); os outros limpam só esta tela.
    */
   // 🧹 FIX: useCallback adicionado
   const logout = useCallback((opts?: { purgeEnv?: boolean }) => {
+    sessionChange.current++;
     if (typeof window !== "undefined") {
       if (opts?.purgeEnv) {
         manualLogout(); // Limpa tokens e apaga sbx_env_pref (Logout manual explícito)
+        if (USE_COOKIE) void signOutCookieSession();
       } else {
         clearSession(); // Limpa apenas tokens, preservando o sbx_env_pref (Expiração/Timeout)
       }
@@ -134,8 +159,28 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
   // -----------------------------------------------------------------------
   // [CORE]: Lógica Reutilizável de Hidratação
   // -----------------------------------------------------------------------
+  /** Login por cookie: pergunta ao servidor quem está logado e atualiza a tela. Mesma pessoa: não mexe no perfil. */
+  const hydrateFromCookie = useCallback(async () => {
+    const change = ++sessionChange.current;
+    const user = await fetchCookieSession();
+    if (change !== sessionChange.current) return;
+    if (user) {
+      setSessionTokenState(COOKIE_SESSION);
+      setUserProfile((current) => (current?.login === user.login ? current : { ...user }));
+    } else {
+      handleAmnesia();
+    }
+    setIsLoading(false);
+  }, [handleAmnesia]);
+
   const hydrateSession = useCallback(() => {
     if (typeof window === "undefined") return;
+    if (USE_COOKIE) {
+      // Até a resposta, as telas esperam: sem isso, a chegada com `#xt=` iria para o login
+      setIsLoading(true);
+      void hydrateFromCookie();
+      return;
+    }
 
     // 🧹 FIX: Lê do storage (DEV) OU do Cookie (PROD) usando getTokenForPayload
     const storedToken = sessionStorage.getItem("session_token") || getTokenForPayload();
@@ -168,7 +213,7 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
     }
 
     setIsLoading(false);
-  }, []);
+  }, [hydrateFromCookie]);
 
   // Token que está na tela agora, para o "Voltar" comparar com o guardado na aba
   const sessionTokenRef = useRef<string | null>(null);
@@ -179,15 +224,16 @@ export function FinancialAuthProvider({ children }: { children: React.ReactNode 
   /**
    * Página de volta da memória do navegador ("Voltar"): compara a sessão da tela com a guardada na aba. Igual, não
    * mexe em nada (o perfil completo só existe na memória); diferente, lê de novo; sem sessão, limpa a tela.
-   * No modo cookie, o JavaScript não vê a sessão, então não há o que comparar.
+   * No login por cookie, o JavaScript não vê a sessão: pergunta ao servidor, com a tela aberta como está.
    */
   const syncRestoredPage = useCallback((event: PageTransitionEvent) => {
-    if (!event.persisted || USE_COOKIE) return;
+    if (!event.persisted) return;
+    if (USE_COOKIE) return void hydrateFromCookie();
     const storedToken = getTokenForPayload() || null;
     if (storedToken === sessionTokenRef.current) return;
     if (storedToken) hydrateSession();
     else handleAmnesia();
-  }, [hydrateSession, handleAmnesia]);
+  }, [hydrateSession, hydrateFromCookie, handleAmnesia]);
 
   // -----------------------------------------------------------------------
   // [EVENTS & LIFECYCLE]: Escuta de Handoff (Hydrate) e Expiração (Amnésia)

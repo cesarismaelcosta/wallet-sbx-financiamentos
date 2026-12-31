@@ -18,10 +18,13 @@
  * ============================================================================
  *
  * Histórico:
+ * - 30/12/2026: no "redeem" com `session_mode: "cookie"`, o token vai só no cookie; o cookie só vai por https em qualquer
+ *   ambiente (v211).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
 import { serve } from "../_shared/deps/http.ts";
+import { sessionCookie } from "../_shared/session-cookie.ts";
 // IMPORTANTE: Import corrigido, refletindo EXATAMENTE o que existe no jwt.ts
 import {
   EXCHANGE_TTL_SECONDS,
@@ -94,7 +97,8 @@ serve(
           data: {
             success: true,
             mode: "redeem",
-            session_token: tokenData.session_token,
+            // Login por cookie: o token vai só no cookie, que o JavaScript da página não lê
+            ...(body.session_mode === "cookie" ? {} : { session_token: tokenData.session_token }),
             issue_at: tokenData.issue_at,
             expires_in: tokenData.expires_in,
             userId: tokenData.userId,
@@ -103,9 +107,7 @@ serve(
             environment,
           },
           headers: {
-            "Set-Cookie": `session_token=${tokenData.session_token}; Path=/; HttpOnly; SameSite=Lax${
-              environment === "production" ? "; Secure" : ""
-            }`,
+            "Set-Cookie": sessionCookie(tokenData.session_token),
           },
         };
       }

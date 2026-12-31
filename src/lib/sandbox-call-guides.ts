@@ -17,6 +17,7 @@
  * A Ajuda (aba "Como a Superbid chama a Wallet") usa os mesmos campos, endereços e códigos daqui.
  *
  * Histórico:
+ * - 30/12/2026: texto do `x-session-token` com o login por cookie (v211).
  * - 28/12/2026: destinos de Minhas simulações (`SIMULATION_CALLS`) e o guia deles (`buildSimulationsGuide`).
  * - 25/12/2026: endereço de produção igual em DEV e homologação: https://servicosfinanceiros.sbxos.com (v122).
  *
@@ -67,7 +68,7 @@ export const CALL_FIELD_HELP: Record<string, string> = {
   flow:
     "Lista de ofertas a abrir (Veículos, Carros, Caminhões, Imóveis, Cartão). Em Minhas simulações, o produto a abrir (Cartão, Veículos, Imóveis, Empréstimos, Home Equity, Car Equity, Seguros).",
   "x-session-token":
-    "Header com o token de sessão da Wallet (emitido no login). Em produção, no mesmo domínio, vai num cookie HttpOnly em vez do header.",
+    "Header com o token de sessão da Wallet (emitido no login). Com o site e a API no mesmo domínio, vai num cookie HttpOnly em vez do header.",
   Authorization: "Chave pública do projeto Supabase. Não é sessão: o servidor a ignora para identificar a pessoa.",
   username: "Login da Superbid (e-mail, login ou CPF) digitado no formulário do Sandbox.",
   password: "Senha da Superbid digitada no formulário. Vai só para a Superbid, nunca para a Wallet.",

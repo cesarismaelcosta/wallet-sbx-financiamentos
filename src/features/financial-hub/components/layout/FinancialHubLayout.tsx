@@ -30,6 +30,7 @@
  *    validada de novo na hidratação do orquestrador. Se a chamada falhar, login simples.
  * 
  * Histórico:
+ * - 30/12/2026: login por cookie: sem login, a jornada também vai para o login com volta (v211).
  * - 28/12/2026: `ErrorCountdown` foi para arquivo próprio (`shared/ErrorCountdown.tsx`); o que cada erro mostra vem de
  *   `shared/error-view.ts` (código entre parênteses e nunca o texto técnico do navegador).
  * - 27/12/2026: `ErrorCountdown` exportado e com `detail` opcional (o erro técnico entre parênteses, em letra menor),
@@ -50,7 +51,7 @@ import { ErrorCountdown } from "@/features/financial-hub/components/shared/Error
 import { errorView, type JourneyError } from "@/features/financial-hub/components/shared/error-view";
 import { OrchestratorWrapper } from "@/features/financial-hub/components/shared/OrchestratorWrapper";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext"; 
-import { USE_COOKIE, getTokenForPayload } from "@/services/session";
+import { getTokenForPayload } from "@/services/session";
 import { callPublicSignin } from "@/features/financial-hub/core/services/gateway";
 import { useHandoffRedeem } from "@/features/financial-hub/core/hooks/useHandoffRedeem";
 import { PanelHeader, type HeaderLink } from "./PanelHeader";
@@ -319,7 +320,7 @@ export function FinancialHubLayout({ children }: FinancialHubLayoutProps) {
     // "Sair" nesta página: já está indo para a home, sem login
     if (leavingAfterLogout) return;
 
-    if (!USE_COOKIE && !sessionToken && location.pathname !== SIGNIN_ROUTE) {
+    if (!sessionToken && location.pathname !== SIGNIN_ROUTE) {
       // Login com o destino assinado da página atual: o servidor confere a visita do link
       const params = new URLSearchParams(window.location.search);
       const visitId = params.get("visit_id");
@@ -350,7 +351,7 @@ export function FinancialHubLayout({ children }: FinancialHubLayoutProps) {
     return <AuthGateSkeleton />;
   }
 
-  if (!USE_COOKIE && !sessionToken) return null;
+  if (!sessionToken) return null;
 
   return (
     <FinancialHubOrchestrator>{children}</FinancialHubOrchestrator>

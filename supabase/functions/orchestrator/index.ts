@@ -27,7 +27,12 @@
  *    de login (SESSION_EXPIRED) e chancelas para contornar bloqueios de PII 
  *    em comunicações Server-to-Server seguras.
  *
+ * 5. {Aba nova já logada}:
+ *    Só no login por cookie: VISIT ou CONSULT sem visita da pessoa (aba nova, ou visita aberta antes de entrar) abre uma
+ *    visita nova com o cadastro da última visita dela (`own-entity.ts`). Sem cadastro, segue o erro de sempre (login).
+ *
  * Histórico:
+ * - 30/12/2026: aba nova já logada no login por cookie (item 5, v211).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: erro técnico responde como indisponibilidade, com o original só no log; erro já tratado mantém o código;
  *   mensagens ao cliente com acento.
@@ -45,15 +50,16 @@ import { HOME_ROUTES } from "../_shared/app-routes.ts";
 import { sql } from "../_shared/db.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { validateOfferAccess } from "../_shared/gateKeeper.ts";
-import { hydrateVisitContext, pickThin } from "../_shared/hydrate-data.ts";
+import { hydrateVisitContext, pickThin, type HydratedContext, type HydrationMode } from "../_shared/hydrate-data.ts";
 import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { persistVisitData, syncHydratedOffer } from "./persist-data.ts";
+import { findOwnEntity } from "./own-entity.ts";
 import { UNAVAILABLE_MESSAGE } from "../_shared/customer-error.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
 
 // ✨ [INJEÇÃO ZERO-TRUST]: Ferramentas do Cartório Criptográfico S2S
-import { verifyS2SEntity } from "../_shared/s2s.ts";
+import { verifyS2SEntity, type S2SEntity } from "../_shared/s2s.ts";
 
 import type { OrchestratorPayload, ThinPayload } from "../_shared/types.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
@@ -433,11 +439,11 @@ serve(
 
           const infraPromise = captureInfrastructure(req); // roda em paralelo com hydrateVisitContext e o resto do pipeline abaixo
 
-          const targetVisitId = thin.visit_id || null;
+          let targetVisitId = thin.visit_id || null;
           const targetOfferId = thin.offer_id || null;
 
           // ✨ [S2S TRUST]: Validação de Entidade Assinada pelo sbx-auth
-          let validatedS2SEntity = null;
+          let validatedS2SEntity: S2SEntity | null = null;
           if (rawPayload.s2s_signed_entity) {
             try {
               validatedS2SEntity = await verifyS2SEntity(rawPayload.s2s_signed_entity);
@@ -452,16 +458,34 @@ serve(
           const userIdForHydrate = validatedS2SEntity ? null : sessionUserId;
 
           debugLog("[POST STEP 2] Chamando hydrateVisitContext...");
-          const ctx = await hydrateVisitContext({
+          const hydration = {
             sql,
-            ...(targetVisitId && { visitId: targetVisitId }),
-            ...(thin.visit_update_id && { visitUpdateId: thin.visit_update_id }),
             offerId: targetOfferId,
-            userId: userIdForHydrate, // Aqui estava o erro! Restaurado o seu ID.
-            trustedS2SEntity: validatedS2SEntity,
             environment: auth!.environment as "staging" | "production",
-            mode: NAVIGATION_ACTIONS.includes(action) && !targetOfferId ? "light" : "full",
-          });
+            mode: (NAVIGATION_ACTIONS.includes(action) && !targetOfferId ? "light" : "full") as HydrationMode,
+          };
+          let ctx: HydratedContext;
+          try {
+            ctx = await hydrateVisitContext({
+              ...hydration,
+              ...(targetVisitId && { visitId: targetVisitId }),
+              ...(thin.visit_update_id && { visitUpdateId: thin.visit_update_id }),
+              userId: userIdForHydrate, // Aqui estava o erro! Restaurado o seu ID.
+              trustedS2SEntity: validatedS2SEntity,
+            });
+          } catch (err) {
+            // Aba nova já logada (item 5 do topo): só login por cookie, só em VISIT e CONSULT e só sem visita da pessoa
+            const canStartOver =
+              auth?.source === "cookie" &&
+              (action === "VISIT" || action === "CONSULT") &&
+              (err as Error | null | undefined)?.message === "PROFILE_UNAVAILABLE";
+            const ownEntity = canStartOver ? await findOwnEntity(sql, auth) : null;
+            if (!ownEntity) throw err;
+            // Visita nova, com dono: a de antes de entrar não é da pessoa e fica como está
+            targetVisitId = null;
+            validatedS2SEntity = ownEntity;
+            ctx = await hydrateVisitContext({ ...hydration, userId: null, trustedS2SEntity: ownEntity });
+          }
           debugLog("[POST STEP 2] Hydration concluída com sucesso.");
 
           if (ctx.trustedOffer) {

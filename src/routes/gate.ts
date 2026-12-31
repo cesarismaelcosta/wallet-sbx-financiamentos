@@ -45,6 +45,7 @@
  * O script da página do POST leva o código do pedido (`lib/security-headers.ts`), exigido pela CSP.
  *
  * Histórico:
+ * - 30/12/2026: login por cookie: avisa a função, que não devolve o token (v211).
  * - 30/12/2026: código do pedido no script da página do POST (v207).
  * - 25/12/2026: `appPath` passou para src/config/routes.ts e bloqueia endereço que começa com `//` (v118).
  *
@@ -55,7 +56,7 @@
 
 import { createElement, useEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { setSessionToken, setSbxEnvironmentPreference, getDefaultSbxEnvironment } from "@/services/session";
+import { getDefaultSbxEnvironment, sessionModeField, setSbxEnvironmentPreference, setSessionToken } from "@/services/session";
 import { AuthGateSkeleton } from "@/features/financial-hub/components/layout/FinancialHubLayout";
 import { HomeSkeleton, OffersSkeleton } from "@/features/financial-hub/components/layout/PublicPageSkeletons";
 import { appPath, HOME_ROUTE, PARTNER_ORIGIN_DOMAINS } from "@/config/routes";
@@ -243,13 +244,13 @@ async function runHandoff(): Promise<void> {
     return;
   }
   // Sem ambiente informado pelo parceiro, vale o ambiente do app
-  const body = { ...fields, environment: fields.environment || getDefaultSbxEnvironment() };
+  const body = { ...fields, environment: fields.environment || getDefaultSbxEnvironment(), ...sessionModeField() };
   const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || "";
 
   try {
     const res = await fetch(`${supabaseUrl}/functions/v1/financial-gateway-gate`, {
       method: "POST",
-      credentials: "include", // mesmo domínio no futuro: a sessão vem por cookie
+      credentials: "include", // no mesmo domínio, a sessão vem por cookie
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
@@ -261,7 +262,7 @@ async function runHandoff(): Promise<void> {
     const data = (await res.json().catch(() => ({}))) as GateAjaxResponse;
 
     if (res.ok && data.success && data.redirect_url) {
-      if (data.session_token) setSessionToken(data.session_token);
+      setSessionToken(data.session_token);
       if (data.environment) setSbxEnvironmentPreference(data.environment);
       window.location.replace(appPath(data.redirect_url));
       return;

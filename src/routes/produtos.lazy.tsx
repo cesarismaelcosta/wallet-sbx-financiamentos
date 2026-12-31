@@ -56,7 +56,12 @@
  *    (`flow` e UTMs): depois de entrar, a pessoa cai no mesmo lugar. Se a chamada falhar, login simples. Quem sai da conta
  *    nesta página vai para o login simples, sem volta.
  *
+ * 13. {Login por cookie}: com o site e a API no mesmo domínio, `sessionToken` vem da resposta do servidor
+ *    (`FinancialAuthContext`), e estas regras valem iguais. Aba nova já logada e sem visita: o orquestrador abre a visita com
+ *    o cadastro da própria pessoa, e a página abre logada; o item 9 fica para quando ele não achar o cadastro.
+ *
  * Histórico:
+ * - 30/12/2026: as mesmas regras de sessão nos dois modos de login (item 13, v211).
  * - 28/12/2026: logado sem visita na URL, ou com a sessão vencida, volta mesmo para a página depois do login; antes, uma segunda
  *   ida ao login apagava o destino e a pessoa caía na home (item 9).
  * - 28/12/2026: página que exige login volta para ela depois de entrar (item 12); com a sessão vencida, a visita leva os
@@ -79,7 +84,7 @@ import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
 import { BFFUserProfile } from "@/features/financial-hub/components/shared/types";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
 import { callOrchestrator, callPublicSignin, callPublicVisit, needsLogin, utmFromUrl, visitSearch, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
-import { getDefaultSbxEnvironment, USE_COOKIE, getTokenForPayload } from "@/services/session";
+import { getDefaultSbxEnvironment, getTokenForPayload } from "@/services/session";
 import { HOME_ROUTE, SIGNIN_ROUTE } from "@/config/routes";
 import { useHandoffRedeem } from "@/features/financial-hub/core/hooks/useHandoffRedeem";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
@@ -219,7 +224,7 @@ export function ProdutosLayOut() {
     if (sessionToken) hadSession.current = true;
 
     // 🌐 [STEP 0]: PÁGINA PÚBLICA (sem sessão): grava a visita anônima e abre a página.
-    if (!USE_COOKIE && !sessionToken && isPublicPath()) {
+    if (!sessionToken && isPublicPath()) {
       if (isMounted) {
         setUserData(null);
         setIsVerifying(false);
@@ -260,7 +265,7 @@ export function ProdutosLayOut() {
 
     // ⛔ [STEP 1]: ZERO-TRUST GUARD & REDIRECIONAMENTO PROATIVO
     // (sem sessão, as páginas do layout que não são públicas continuam exigindo login)
-    if (!USE_COOKIE && !sessionToken) {
+    if (!sessionToken) {
       if (isMounted) setIsVerifying(false);
 
       // Link direto sem login: login com o destino assinado desta página (item 12 do topo)
@@ -502,7 +507,7 @@ export function ProdutosLayOut() {
     return <LayoutSkeleton />;
   }
 
-  // 🔒 ZERO PII: a presença de sessão é decidida apenas pelo token (storage em DEV / cookie em PROD).
+  // 🔒 ZERO PII: a presença de sessão é decidida apenas pelo token (storage na aba / marcador no login por cookie).
   const hasLocalSession = Boolean(sessionToken);
 
   if (isLoading && !hasLocalSession) {
@@ -510,7 +515,7 @@ export function ProdutosLayOut() {
   }
 
   // Sem sessão, só as páginas públicas abrem (as outras já foram mandadas ao login)
-  if (!USE_COOKIE && !sessionToken && !isPublicPath()) return null;
+  if (!sessionToken && !isPublicPath()) return null;
 
   return (
     <div className="produtos-shell min-h-screen bg-white">

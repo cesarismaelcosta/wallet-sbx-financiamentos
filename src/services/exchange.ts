@@ -9,10 +9,16 @@
  * REGRA DE OURO: A URL deve ser higienizada (replaceState) ANTES de qualquer
  * operação assíncrona (await) para evitar que bibliotecas de telemetria
  * (Sentry, GTM) capturem a credencial no location.href inicial.
+ *
+ * Login por cookie (`USE_COOKIE`): a troca vai com `credentials`, senão o navegador descarta o cookie, e a resposta não
+ * traz o token. Sucesso é `ok: true`, com ou sem token.
+ *
+ * Histórico:
+ * - 30/12/2026: login por cookie; a chamada passa a ser `fetch`, porque o cliente do Supabase não manda cookie (v211).
  */
 
-import { supabase } from "@/integrations/supabase/client";
-import { setSessionToken, setSbxEnvironmentPreference } from "@/services/session";
+import { publicKeyHeaders } from "@/lib/supabase-public-key";
+import { fetchOptions, sessionModeField, setSessionToken, setSbxEnvironmentPreference, USE_COOKIE } from "@/services/session";
 
 interface ExchangeResult {
   ok: boolean;
@@ -47,27 +53,21 @@ export async function consumeExchangeTokenFromUrl(): Promise<ExchangeResult> {
 
   try {
     // 4. [REDEEM] Dispara a troca AJAX na Função Híbrida
-    const { data, error } = await supabase.functions.invoke("sbx-auth-exchange", {
+    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/sbx-auth-exchange`, {
       method: "POST",
+      ...fetchOptions,
       headers: {
+        "Content-Type": "application/json",
+        ...publicKeyHeaders(),
         "x-exchange-token": exchangeToken,
       },
+      body: JSON.stringify(sessionModeField()),
     });
+    const responseData = await response.json().catch(() => null);
 
-    let responseData = data;
-
-    // Se houver erro na invocação HTTP (não-2xx), o SDK do Supabase preenche `error`
-    // e deixa `data` nulo. Precisamos ler o corpo do erro na propriedade `error.context`.
-    if (error && typeof error === "object" && "context" in error && error.context) {
-      try {
-        responseData = await (error.context as Response).json();
-      } catch (_) {
-        // Se falhar ao parsear o JSON do contexto, mantém o objeto nulo
-      }
-    }
-
-    if (error || !responseData?.success) {
-      console.error("[AUTH HANDOFF] Falha ao trocar credencial:", error || responseData);
+    // Sem o token no corpo só é sucesso no login por cookie
+    if (!response.ok || !responseData?.success || (!responseData.session_token && !USE_COOKIE)) {
+      console.error("[AUTH HANDOFF] Falha ao trocar credencial:", responseData?.code || response.status);
       return {
         ok: false,
         reason: responseData?.code === "EXCHANGE_EXPIRED" ? "expired" : "invalid",
@@ -92,7 +92,7 @@ export async function consumeExchangeTokenFromUrl(): Promise<ExchangeResult> {
  */
 export async function redeemHandoffSession(): Promise<ExchangeResult> {
   const res = await consumeExchangeTokenFromUrl();
-  if (res.ok && res.session_token) {
+  if (res.ok) {
     setSessionToken(res.session_token);
     if (res.environment) {
       setSbxEnvironmentPreference(res.environment);

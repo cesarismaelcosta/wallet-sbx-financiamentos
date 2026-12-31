@@ -24,6 +24,7 @@
  *
  * Histórico:
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
+ * - 30/12/2026: a leitura do login devolve também se a pessoa vê o link do backoffice, para a `sbx-session` (v211).
  */
 
 import { jwtVerify, SignJWT } from "./deps/jose.ts";
@@ -42,6 +43,8 @@ export interface SessionData {
   userId: string;
   userName: string;
   login: string;
+  /** Só na leitura (`verifySessionToken`): mostra o link do backoffice no menu do avatar; não autoriza nada. */
+  backofficeAccess?: boolean;
 }
 
 /**
@@ -181,6 +184,7 @@ export async function verifySessionToken(token: string): Promise<SessionValidati
         userId: rawUserId,
         userName: String(payload.userName || ""),
         login: String(payload.login || ""),
+        backofficeAccess: payload.backofficeAccess === true,
       },
       environment: safeEnv,
     };

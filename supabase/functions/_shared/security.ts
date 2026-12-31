@@ -23,6 +23,9 @@
  * estritamente contra a lista única de domínios (`allowed-domains.ts`, a mesma do React). Domínio novo
  * entra lá (não reintroduza um wildcard).
  *
+ * Histórico:
+ * - 30/12/2026: `isWalletOrigin`, para a sessão do cookie valer só em chamada do nosso site (v211).
+ *
  * @author César Ismael Pereira da Costa
  * @author Claude
  * @version 4.3.0 (Lista única de domínios em allowed-domains.ts)
@@ -49,6 +52,18 @@ const isDomainAllowed = (hostname: string): boolean => isAllowedDomain(hostname,
 
 /** Endereço de volta aceito neste ambiente: domínio da lista e `https`. */
 export const isSafeReturnUrl = (url: URL): boolean => isAllowedUrl(url, isProductionFrontend);
+
+/**
+ * A chamada saiu do endereço da Wallet (`FRONTEND_URL`): mesma origem exata, não só o mesmo domínio principal. O navegador
+ * preenche o `Origin`, e a página não consegue mudar. Sem `FRONTEND_URL` ou sem `Origin`: false.
+ */
+export const isWalletOrigin = (req: Request): boolean => {
+  try {
+    return req.headers.get("origin") === new URL(Deno.env.get("FRONTEND_URL") || "").origin;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * @function getSafeCorsOrigin

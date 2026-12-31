@@ -75,6 +75,8 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 30/12/2026: Alertas do sistema agora fica no menu Segurança (v211).
+ * - 30/12/2026: login por cookie, quando o site e a API estão no mesmo domínio: aba Segurança, login do cliente, `sbx-session` e testes login-por-cookie (v211).
  * - 30/12/2026: cadastro de Profissões: tela, `sbx-profession-query`, carga inicial (item 1.6 do ambiente novo), sugestões no Car Equity e teste profissoes (v209).
  * - 30/12/2026: cartão da CBO em Integrações externas (v210).
  * - 30/12/2026: a lista do que a página pode carregar passa a bloquear; o PDF da aba não copia os scripts; teste impressao-sem-scripts. Aba Segurança: mapa das proteções, proteção do banco, endereços autorizados, versões das bibliotecas, iframe, CSP e como testar no Sandbox; testes protecao-no-sandbox e mapa-da-seguranca (v208).
@@ -567,6 +569,7 @@ const SECURITY_ROWS: ReactNode[][] = [
   [<b>Iframe e CSP</b>, "Outro site abrir a Wallet escondida; script estranho rodar na página", <><Code>src/lib/security-headers.ts</Code> <Code>src/server.ts</Code></>, "Esta aba"],
   [<b>Domínios aceitos</b>, "Outro site chamar as funções ou receber a pessoa de volta", <><Code>_shared/allowed-domains.ts</Code> <Code>_shared/security.ts</Code></>, "Esta aba e Segredos"],
   [<b>Sessão do cliente</b>, "Token inventado ou vencido", <><Code>_shared/jwt.ts</Code> <Code>_shared/auth.ts</Code> <Code>_shared/session-guard.ts</Code></>, "Login e sessão"],
+  [<b>Login por cookie</b>, "Script da página copiar o login; outro site ou subdomínio usar o login da pessoa", <><Code>_shared/session-cookie.ts</Code> <Code>_shared/security.ts</Code> <Code>sbx-session</Code></>, "Esta aba"],
   [<b>Acesso ao backoffice</b>, "Entrar sem cadastro ativo ou ver tela de outro perfil", <><Code>backoffice.lazy.tsx</Code> <Code>_shared/backoffice-access.ts</Code></>, "Login e sessão"],
   [<b>Páginas sem login</b>, "Usar ou copiar a visita de outra pessoa", <><Code>public-gateway</Code> <Code>_shared/visit-signature.ts</Code></>, "Páginas sem login"],
   [<b>Ponte da Superbid</b>, "Site de fora fingir ser a Superbid", <><Code>src/routes/gate.ts</Code> <Code>financial-gateway-gate</Code></>, "Como a Superbid chama a Wallet"],
@@ -594,6 +597,7 @@ const RATE_LIMIT_ROWS: ReactNode[][] = [
   [<Code>financial-gateway-webhook</Code>, "60 por minuto", "Retornos da Fandi e da FlowCredi"],
   [<Code>notification-gateway</Code>, "60 por minuto", "Envio dos e-mails da fila (até 30 por minuto)"],
   [<Code>public-gateway</Code>, "30 por minuto", "Home e ofertas sem login"],
+  [<Code>sbx-session</Code>, "30 por minuto", "Só no login por cookie: uma chamada por página aberta"],
   [<Code>fipe-lookup</Code>, "30 por minuto", "Screening (a FIPE gratuita aceita 500 por dia)"],
   [<Code>screening-financing</Code>, "20 por minuto", "Screening"],
   [<Code>sbx-profession-query</Code>, "10 por minuto", "Car Equity: a lista de profissões vem inteira, uma vez por visita"],
@@ -910,6 +914,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Fontes do site", "Todo arquivo declarado existe, com a licença; nenhuma chamada ao Google Fonts; texto visível enquanto a fonte carrega; prioridade só para as do alto da página", <Code>fontes-do-site</Code>],
   ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"; o botão Simulações trava junto com os de produto, grava a visita e abre pelo nome do produto; falha ao gravar não impede de abrir", <><Code>botao-aguarde</Code> <Code>abrir-minhas-simulacoes</Code></>],
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita; login certo no \"Voltar\" do navegador e mantido em falha de rede", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code> <Code>voltar-do-navegador</Code></>],
+  ["Login por cookie", "Quem está logado: só nome, login e link do backoffice, e \"não\" para quem não entrou, login falso, vencido ou chamada de outro endereço; token fora do corpo da resposta; aba nova já logada; chegada da Superbid; \"Sair\" em todas as abas, mesmo com queda de rede", <><Code>login-por-cookie</Code> <Code>login-por-cookie-servidor</Code></>],
   ["E-mail da FlowCredi no envio", "Um e-mail por solicitação enviada nos três produtos, com o protocolo, os valores e as condições gravadas; sem condições ou com falha no banco sai assim mesmo; a simulação não manda e-mail; falha aqui não derruba o envio", <Code>flowcredi-email-envio</Code>],
   ["Número do lote", "Telas, e-mails e WhatsApp com o número do lote e o da oferta, cada um com o seu nome; sem número, nada quebrado no texto; botões de cada e-mail com a mesma largura", <Code>numero-do-lote</Code>],
   ["Taxa e CET", "Veículos (Fandi) com o nome CET no resultado, no card, no e-mail e no backoffice; parceiros e cartão continuam com o nome de taxa; sempre com vírgula", <Code>taxa-e-cet</Code>],
@@ -1864,6 +1869,71 @@ $$);`} />,
                 ]}
               />
               <HelpCard
+                title="Login por cookie: site e API no mesmo domínio"
+                description="Onde fica o login do cliente e o que muda na segurança quando o domínio é o mesmo."
+                items={[
+                  {
+                    q: "Quando o login fica no cookie?",
+                    a: <>Quando o site e a API (Supabase) têm o mesmo domínio principal. Exemplo: site em <Code>servicosfinanceiros.sbxos.com</Code> e API em <Code>api-servicosfinanceiros.sbxos.com</Code>. O site descobre sozinho (<Code>USE_COOKIE</Code>, <Code>src/services/session.ts</Code>); não há chave para ligar. Com a API em <Code>supabase.co</Code>, o login fica na aba.</>,
+                    extra: (
+                      <HelpTable
+                        head={["", "Login na aba (domínios diferentes)", "Login por cookie (mesmo domínio)"]}
+                        rows={[
+                          [<b>Onde fica</b>, <><Code>sessionStorage</Code> da aba</>, <>Cookie <Code>session_token</Code></>],
+                          [<b>Um script da página consegue ler?</b>, "Sim", "Não"],
+                          [<b>Outra aba do mesmo navegador</b>, "Precisa entrar de novo", "Já abre logada"],
+                          [<b>Outra máquina, outro navegador ou aba anônima</b>, "Sem login", "Sem login"],
+                          [<b>Como vai em cada chamada</b>, <>Cabeçalho <Code>x-session-token</Code></>, "O navegador manda o cookie sozinho"],
+                          [<b>"Sair"</b>, "Só naquela aba", "Em todas as abas do navegador"],
+                          [<b>Validade</b>, "2 horas, ou até fechar a aba", "2 horas, ou até fechar o navegador"],
+                        ]}
+                      />
+                    ),
+                  },
+                  {
+                    q: "O que protege o cookie?",
+                    a: <>O navegador manda o cookie sozinho, então as travas são estas:</>,
+                    bullets: [
+                      <><b>HttpOnly:</b> nenhum script da página lê o login. Por isso ele também não volta no corpo da resposta de <Code>sbx-auth</Code>, <Code>sbx-auth-exchange</Code> e <Code>financial-gateway-gate</Code>.</>,
+                      <><b>Secure:</b> só vai por <Code>https</Code>.</>,
+                      <><b>SameSite=Lax:</b> um site de outro domínio não consegue mandar o cookie.</>,
+                      <><b>Só o endereço da Wallet:</b> outro site em <Code>sbxos.com</Code> faria o navegador mandar o cookie. A função confere de que endereço a chamada saiu e só aceita o de <Code>FRONTEND_URL</Code> (<Code>isWalletOrigin</Code>, <Code>_shared/security.ts</Code>). De outro endereço, é como não ter login.</>,
+                      <><b>Assinatura e validade</b> conferidas em cada chamada, como no login na aba.</>,
+                      <>Quem copiar o cookie do computador do cliente consegue usá-lo até vencer. O mesmo vale para o login na aba.</>,
+                    ],
+                  },
+                  {
+                    q: "O que é a sbx-session?",
+                    a: <>Como o site não lê o cookie, ele pergunta ao servidor se há alguém logado. Só é chamada no login por cookie:</>,
+                    bullets: [
+                      <><b>Quem está logado (GET):</b> sem login, com login falso ou vencido, responde só "não". Com login, devolve o nome, o login de usuário e se mostra o link do backoffice. São os dados que o site já lê no login na aba.</>,
+                      <><b>"Sair" (POST):</b> apaga o cookie do navegador que chamou. De outro endereço, responde 403.</>,
+                      <><b>Qualquer um pode chamar</b>, como as outras funções, mas sem o cookie não sai dado nenhum. Ela não recebe parâmetro: ninguém pergunta por outra pessoa.</>,
+                      <><b>Nunca devolve</b> o token, o código do usuário, documento, telefone ou endereço.</>,
+                    ],
+                  },
+                  {
+                    q: "Como a aba nova abre logada?",
+                    a: <>O login vale, mas a aba nova não tem visita. O <Code>orchestrator</Code> abre uma visita nova com o cadastro da última visita da própria pessoa, das últimas 24 horas (<Code>orchestrator/own-entity.ts</Code>).</>,
+                    bullets: [
+                      <>O código do usuário e o login saem do token assinado, nunca da tela, e os dois têm de bater com o cadastro gravado.</>,
+                      <>Sem visita nesse prazo, a pessoa vai para o login e volta para a página.</>,
+                    ],
+                  },
+                  {
+                    q: "O que conferir ao colocar o domínio próprio na API?",
+                    a: <>O cookie passa a valer sozinho assim que o site for publicado com o endereço novo da API. Antes de abrir ao público:</>,
+                    bullets: [
+                      <><Code>FRONTEND_URL</Code> com o endereço exato do site. Errada ou vazia, ninguém consegue ficar logado.</>,
+                      <>Entrar, recarregar a página (F5) e abrir uma segunda aba: o nome aparece nas duas.</>,
+                      <>Chegar pela Superbid (ponte <Code>/gate</Code>): abre logado.</>,
+                      <>"Sair" numa aba e recarregar a outra: as duas sem login.</>,
+                      <>Home, ofertas e SBX Pay continuam abrindo para quem não entrou.</>,
+                    ],
+                  },
+                ]}
+              />
+              <HelpCard
                 title="Endereços autorizados"
                 description="Que sites podem chamar a Wallet e para onde ela pode mandar a pessoa."
                 items={[
@@ -2031,8 +2101,8 @@ $$);`} />,
                       <><b>1. Login na Superbid:</b> a <Code>sbx-auth</Code> envia usuário e senha ao OAuth da Superbid (<Code>/account/oauth/token</Code>). O token que volta é da Superbid e só prova que o login bateu.</>,
                       <><b>2. Nosso token de sessão:</b> a função monta o perfil e chama <Code>generateSessionToken()</Code> (<Code>_shared/jwt.ts</Code>), que assina com HS256 e o segredo <Code>SIGNING_SECRET</Code> os dados <Code>{"{ typ: 'session', environment, userId, userName, login, backofficeAccess? }"}</Code>. Vale 2 horas (<Code>7200s</Code>).</>,
                       <><b>3. Ambiente lacrado:</b> o <Code>environment</Code> (staging ou production) vai dentro da assinatura. Mudar o ambiente por fora invalida o token.</>,
-                      <><b>4. Onde o token fica:</b> em produção, quando site e API estão no mesmo domínio (<Code>isSameSite()</Code> em <Code>src/services/session.ts</Code>), vai num cookie <b>HttpOnly</b>, que o JavaScript não lê. Fora disso (dev, preview do Lovable), fica no <Code>sessionStorage</Code> da aba e vai no header <Code>x-session-token</Code>.</>,
-                      <><b>5. Conferência em cada chamada:</b> <Code>_shared/auth.ts</Code> lê o token (<Code>x-session-token</Code>, depois <Code>Authorization: Bearer</Code>, depois o cookie) e <Code>verifySessionToken()</Code> confere a assinatura e a validade em memória, sem consultar o banco.</>,
+                      <><b>4. Onde o token fica:</b> em produção, quando site e API estão no mesmo domínio (<Code>isSameSite()</Code> em <Code>src/services/session.ts</Code>), vai num cookie <b>HttpOnly</b>, que o JavaScript não lê (detalhe: aba "Segurança", card "Login por cookie"). Fora disso (dev, preview do Lovable), fica no <Code>sessionStorage</Code> da aba e vai no header <Code>x-session-token</Code>.</>,
+                      <><b>5. Conferência em cada chamada:</b> <Code>_shared/auth.ts</Code> lê o token (<Code>x-session-token</Code>, depois <Code>Authorization: Bearer</Code>, depois o cookie, só em chamada do endereço da Wallet) e <Code>verifySessionToken()</Code> confere a assinatura e a validade em memória, sem consultar o banco.</>,
                       <><b>Chave pública não é sessão:</b> toda chamada leva a chave pública do projeto em <Code>Authorization</Code>. A <Code>_shared/auth.ts</Code> a reconhece (JWT com <Code>role: "anon"</Code> ou chave <Code>sb_publishable_</Code>) e ignora. Sem sessão, a resposta é <Code>UNAUTHORIZED</Code> (sem login), não <Code>SESSION_EXPIRED</Code>.</>,
                       <>A antiga tabela <Code>session_tokens</Code> não existe mais; o tipo dela em <Code>src/integrations/supabase/types.ts</Code> é só resto de geração antiga.</>,
                     ],
@@ -2250,7 +2320,7 @@ $$);`} />,
                       <><Code>sbx-access-token</Code>: recebe o token da Superbid e emite a nossa sessão. Ex.: <Code>sbx-auth</Code>, <Code>financial-gateway-gate</Code>.</>,
                       <><Code>staff-google-auth</Code>: funcionário do backoffice pelo Google. Ex.: <Code>manage-backoffice-users</Code>.</>,
                       <><Code>public</Code>: sem credencial, com o motivo (<Code>reason</Code>) escrito. Ex.: <Code>public-gateway</Code>.</>,
-                      <><Code>custom</Code>: mecanismo único de uma função só, também com <Code>reason</Code>.</>,
+                      <><Code>custom</Code>: mecanismo único de uma função só, também com <Code>reason</Code>. Ex.: <Code>sbx-session</Code>.</>,
                       <><Code>enforcement</Code> diz quem confere: <Code>wrapper</Code> (o <Code>withSecurity</Code>, preferido) ou <Code>manual</Code> (o próprio <Code>index.ts</Code>).</>,
                     ],
                   },
@@ -2574,7 +2644,7 @@ $$);`} />,
                     a: <>Endereço do front de cada ambiente: homologação <Code>wallet-sbx-servicos-financeiros.lovable.app</Code>, produção <Code>servicosfinanceiros.sbxos.com</Code>, dev o domínio do front de dev. Confira os três quadros ao criar um ambiente ou trocar de domínio:</>,
                     bullets: [
                       <><b>Não mudam por ambiente nosso:</b> os endereços da Superbid (login, ofertas, eventos, Webdesk) estão no código em pares, staging e produção, e o app escolhe pelo ambiente da Superbid. Os da FlowCredi seguem <Code>partner_environment</Code>, e o da Fandi é um só.</>,
-                      <><b>Sessão do cliente:</b> o cookie seguro (<Code>USE_COOKIE</Code>, <Code>src/services/session.ts</Code>) só é usado quando o front e o Supabase estão no mesmo domínio principal. Com o Supabase em <Code>supabase.co</Code>, isso não acontece em nenhum ambiente: a sessão fica na aba (<Code>sessionStorage</Code>) e vai no cabeçalho <Code>x-session-token</Code>. Se o Supabase ganhar um endereço em <Code>sbxos.com</Code>, o cookie passa a valer sozinho em produção; teste o login e a ponte <Code>/gate</Code> antes.</>,
+                      <><b>Sessão do cliente:</b> o cookie seguro (<Code>USE_COOKIE</Code>, <Code>src/services/session.ts</Code>) só é usado quando o front e o Supabase estão no mesmo domínio principal. Com o Supabase em <Code>supabase.co</Code>, isso não acontece em nenhum ambiente: a sessão fica na aba (<Code>sessionStorage</Code>) e vai no cabeçalho <Code>x-session-token</Code>. Se o Supabase ganhar um endereço em <Code>sbxos.com</Code>, o cookie passa a valer sozinho em produção; o que conferir está na aba "Segurança", card "Login por cookie".</>,
                     ],
                     extra: (
                       <>
@@ -3137,7 +3207,7 @@ $$);`} />,
                       <><b>Código de banco novo:</b> entra em "Pendentes" sem sugestão e não conta para o status da simulação até ser associado.</>,
                       <><b>Resposta nova:</b> cada uma gera um e-mail, uma vez só ("Resposta de parceiro a associar", grupo Operação).</>,
                       <><b>Avisar a equipe quando a resposta chega:</b> clique em "Editar" (ou em "Novo resultado"), ligue "Avisa a equipe" na seção "3. Alerta", escolha "Quem recebe" e escreva o que a equipe deve fazer. O e-mail vai para o grupo escolhido, com a mensagem do parceiro, esse texto, o cliente (mascarado), a visita, a oferta e as condições simuladas. A resposta com alerta tem um sino ao lado. Para parar, desligue no mesmo lugar.</>,
-                      <><b>Quem recebe:</b> Integração, Operação ou Segurança, com a explicação de cada grupo embaixo da lista. É obrigatório com o alerta ligado e fica em <Code>alert_group</Code>. As pessoas de cada grupo ficam em Configuração → Alertas; grupo sem ninguém ativo manda para todos, com um aviso no e-mail.</>,
+                      <><b>Quem recebe:</b> Integração, Operação ou Segurança, com a explicação de cada grupo embaixo da lista. É obrigatório com o alerta ligado e fica em <Code>alert_group</Code>. As pessoas de cada grupo ficam em Segurança → Alertas; grupo sem ninguém ativo manda para todos, com um aviso no e-mail.</>,
                       <><b>Quantos e-mails saem:</b> mensagem, um a cada vez que chega, sem limite. Código de banco da FlowCredi, um quando o status daquele banco muda na simulação: ela reenvia a lista inteira de bancos a cada aviso, e banco que não mudou não avisa de novo.</>,
                       <><b>Associar:</b> clique em "Associar" na linha, escolha o status e confirme. As simulações que já chegaram com a resposta são corrigidas na hora, e a tela mostra quantas. No caso dos bancos, a simulação volta a seguir o banco de status mais avançado do último aviso. A que já andou para outro status não muda.</>,
                       <><b>Ignorar:</b> só para resposta sem sugestão. Sai da contagem, vai para o fim da lista e não gera novo alerta; "Voltar" desfaz.</>,
@@ -3182,7 +3252,7 @@ $$);`} />,
                   },
                   {
                     q: "Como configurar quem recebe?",
-                    a: <>No backoffice, menu Configuração → Alertas (<Code>/backoffice/alerts</Code>). Só o administrador do backoffice configura.</>,
+                    a: <>No backoffice, menu Segurança → Alertas (<Code>/backoffice/alerts</Code>). Só o administrador do backoffice configura.</>,
                     bullets: [
                       <><b>Cadastrar:</b> clicar em "Cadastrar E-mail", preencher "Nome ou setor" e "E-mail", marcar um ou mais grupos e clicar em "Cadastrar". O destinatário já entra ativo.</>,
                       <><b>Escolher os grupos:</b> em cada grupo, "Ver os alertas" mostra o que ele inclui. O botão "Ver grupos", no alto da tela, mostra todos.</>,
@@ -3220,7 +3290,7 @@ $$);`} />,
                     q: "Um alerta não chegou. O que conferir?",
                     a: <>Na ordem:</>,
                     bullets: [
-                      <><b>Cadastro:</b> em Configuração → Alertas, se a pessoa está ativa e no grupo certo, e se o e-mail está correto.</>,
+                      <><b>Cadastro:</b> em Segurança → Alertas, se a pessoa está ativa e no grupo certo, e se o e-mail está correto.</>,
                       <><b>Intervalo:</b> o alerta de limite de chamadas sai no 1º, 10º, 50º e 200º bloqueio da hora, para cada função e IP. Os do webhook da FlowCredi e o da busca de ofertas sem login saem no máximo um por hora de cada tipo, contado para todas as instâncias. O "Quando dispara" de cada um diz isso.</>,
                       <><b>Fila:</b> em <Code>notification_outbox</Code>, <Code>pending</Code> é aguardando e <Code>dead_letter</Code> é falha em todas as tentativas, com o motivo em <Code>error_message</Code>. O que foi enviado fica em <Code>notifications</Code>.</>,
                       <>Nas duas tabelas, <Code>raw_payload</Code> traz <Code>alert_key</Code> (qual alerta) e <Code>alert_group</Code> (qual grupo).</>,

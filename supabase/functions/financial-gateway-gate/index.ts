@@ -48,6 +48,7 @@
  * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
  * Histórico:
+ * - 30/12/2026: a ponte /gate avisa quando o login é por cookie (`session_mode: "cookie"`), e o token não vai no corpo (v211).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: oferta inexistente ou indisponível sai como `OFFER_NOT_FOUND`, pelo código que o orquestrador devolve. Antes
  *   virava `GENERIC_ERROR`: o alerta ia para o grupo errado e a tela pedia para tentar de novo (v191).
@@ -510,7 +511,8 @@ serve(
       
       // ✨ [FIX 3]: Usa o getApexDomain para resolver eTLD+1 seguro
       const isSameSite = frontendHost && apiHost ? getApexDomain(frontendHost) === getApexDomain(apiHost) : false;
-      const safeTokenToReturn = isSameSite ? "" : finalJwt;
+      // O site avisa que usa o cookie: o `SUPABASE_URL` da função pode ser o endereço do projeto, e não o domínio próprio
+      const safeTokenToReturn = isSameSite || payload.session_mode === "cookie" ? "" : finalJwt;
 
       const responseHeaders = new Headers();
       responseHeaders.set(

@@ -176,6 +176,7 @@
  *   comentário do `rateLimit` corrigido: sem a checagem, a chamada é recusada (v190).
  * - 27/12/2026: `sbx-simulation-query` aceita 60 chamadas por minuto por IP (eram 10): a tela passou a pedir por página.
  * - 26/12/2026: `sbx-simulation-query` (tela Simulações), com a mesma segurança da `sbx-offer-query`.
+ * - 30/12/2026: entrou a `sbx-session`, do login por cookie (v211).
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Gemini Pro
@@ -408,6 +409,17 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
       type: 'sbx-access-token',
       enforcement: 'manual',
       reason: 'Modo "issue" aceita x-access-token (sbx_access_token bruto); modo "redeem" aceita x-exchange-token (JWT efêmero próprio, 60s) — handshake de duas pontas sobre a mesma credencial raiz da Superbid.',
+    },
+  },
+
+  'sbx-session': {
+    // 🛡️ [RATE LIMIT] 30 req/min por IP -- ver _shared/rate-limit.ts. Uma chamada por página aberta, com ou sem login
+    rateLimit: { maxRequests: 30, windowSeconds: 60 },
+    methods: ['GET', 'POST'],
+    requiredHeaders: [],
+    authMode: {
+      type: 'custom',
+      reason: 'Responde se há login neste navegador, então aceita chamada sem login e responde "não". Confere o cookie e a origem no próprio handler; não recebe parâmetro.',
     },
   },
 

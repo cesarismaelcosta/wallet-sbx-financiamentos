@@ -17,6 +17,7 @@
  * exchange, offer e systemNotification.
  *
  * Histórico:
+ * - 30/12/2026: login por cookie: marcador da sessão para as telas e saída anotada até o servidor confirmar (v211).
  * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -44,17 +45,28 @@ export const USE_COOKIE = import.meta.env.PROD && currentHostname ? isSameSite(c
 // Padronizado estritamente como 'session_token' para bater com o cookie e a tabela do banco
 const TOKEN_KEY = "session_token";
 
+/**
+ * No login por cookie, o valor de `sessionToken` nas telas: diz só que há login. Não é credencial e não vai em chamada
+ * nenhuma; o login de verdade está no cookie, que o navegador manda sozinho.
+ */
+export const COOKIE_SESSION = "cookie";
+
+/** "Sair" pedido nesta aba e ainda não confirmado pelo servidor (`cookie-session.ts`). */
+export const SIGN_OUT_PENDING_KEY = "sbx_sign_out_pending";
+
 // =========================================================================
 // [STORAGE]: GERENCIAMENTO DO TOKEN (TRANSPORTE)
 // =========================================================================
 
 /**
  * Armazena o JWT recebido apenas se estivermos em modo de fallback (DEV).
+ * Chamada também no login por cookie, sem token: um login novo cancela a saída que estava anotada na aba.
  * @param token JWT interno emitido pela Edge Function (BFF).
  */
-export function setSessionToken(token: string) {
+export function setSessionToken(token?: string | null) {
+  if (typeof window !== "undefined") sessionStorage.removeItem(SIGN_OUT_PENDING_KEY);
   // [SECURITY]: Em PROD, ignoramos o token pois a Edge Function já enviou via 'Set-Cookie'.
-  if (USE_COOKIE || typeof window === "undefined") return;
+  if (USE_COOKIE || !token || typeof window === "undefined") return;
   sessionStorage.setItem(TOKEN_KEY, token);
 }
 
@@ -129,6 +141,11 @@ export const fetchOptions: RequestInit = {
 // =========================================================================
 // [UPSTREAM_ENV]: RESOLUÇÃO DE AMBIENTE ALVO (SUPERBID - ZERO LOCALSTORAGE)
 // =========================================================================
+
+/**
+ * Aviso do login por cookie no corpo das chamadas que criam a sessão: o servidor grava o cookie e não devolve o token.
+ */
+export const sessionModeField = (): { session_mode?: "cookie" } => (USE_COOKIE ? { session_mode: "cookie" } : {});
 
 /**
  * Determina o ambiente inicial que deve ser assumido para a autenticação.

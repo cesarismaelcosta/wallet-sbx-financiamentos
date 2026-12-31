@@ -3,6 +3,8 @@
  * @path supabase/functions/sbx-auth/index.ts
  *
  * Histórico:
+ * - 30/12/2026: com o login por cookie (`session_mode: "cookie"`), o token não vai no corpo da resposta; o cookie só vai por
+ *   https em qualquer ambiente (v211).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: lint sem erro: explicação nos dois `catch` que ignoram o erro (v124). Nada muda no funcionamento.
  *
@@ -68,6 +70,7 @@ import type { BFFUserProfile, UpstreamDocument, UpstreamPhone } from "../_shared
 // ✨ IMPORT DO CARTÓRIO (Zero-Trust Navigation)
 import { verifySigninParameters, signS2SEntity } from "../_shared/s2s.ts";
 import { getSupabasePublishableKey } from "../_shared/supabase-keys.ts";
+import { sessionCookie } from "../_shared/session-cookie.ts";
 
 const ENV_URLS = {
   production: "https://api.s4bdigital.net",
@@ -114,7 +117,7 @@ serve(
     try {
       const body = await req.json();
       
-      const { username, password, environment = "staging", handoff_token } = body;
+      const { username, password, environment = "staging", handoff_token, session_mode } = body;
 
       const sbxBaseUrl = ENV_URLS[environment as keyof typeof ENV_URLS];
       const idpBaseUrl = IDP_URLS[environment as keyof typeof IDP_URLS];
@@ -485,14 +488,12 @@ serve(
       // =======================================================================
       // FASE 7: TRANSPORTE SEGURO DO CONTRATO
       // =======================================================================
-      const isProd = environment === "production";
-      const cookieHeader = `session_token=${tokenData.session_token}; Path=/; HttpOnly; SameSite=Lax${isProd ? "; Secure" : ""}`;
-
       return {
         status: 200,
         data: {
           success: true,
-          session_token: tokenData.session_token,
+          // Login por cookie: o token vai só no cookie, que o JavaScript da página não lê
+          ...(session_mode === "cookie" ? {} : { session_token: tokenData.session_token }),
           issue_at: tokenData.issue_at,
           expires_in: tokenData.expires_in,
           userId: userId,
@@ -507,7 +508,7 @@ serve(
           }
         },
         headers: {
-          "Set-Cookie": cookieHeader,
+          "Set-Cookie": sessionCookie(tokenData.session_token),
         },
       };
     } catch (caught: unknown) {

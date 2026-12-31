@@ -33,6 +33,7 @@
  *   get_screening_session() -> jsonb { email, name, role } ou { error }
  *
  * Histórico:
+ * - 30/12/2026: Alertas passa do grupo Configuração para o Segurança, em primeiro; menos espaço entre os grupos (v211).
  * - 30/12/2026: Profissões no grupo Configuração do menu (v209).
  * - 25/12/2026: `as any` trocado por `as never`; comentário nos grupos Segurança e Configuração do menu (v120). Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
@@ -116,6 +117,7 @@ const OPERACAO_NAV = [
 
 /** Grupo Segurança do menu: só admin. */
 const SEGURANCA_NAV = [
+  { to: "/backoffice/alerts", label: "Alertas", icon: TriangleAlert },
   { to: "/backoffice/audit", label: "Auditoria", icon: ShieldCheck },
   { to: "/backoffice/origin", label: "Origem", icon: MapPin },
   { to: "/backoffice/rate-limit", label: "Rate limit", icon: Gauge },
@@ -131,7 +133,6 @@ const SCREENING_NAV = [
 
 /** Grupo Configuração do menu: só admin. */
 const CONFIG_NAV = [
-  { to: "/backoffice/alerts", label: "Alertas", icon: TriangleAlert },
   { to: "/backoffice/financial-institutions", label: "Bancos", icon: Landmark },
   { to: "/backoffice/categories", label: "Categorias", icon: Tags },
   { to: "/backoffice/domains", label: "Domínios", icon: Globe },
@@ -320,7 +321,7 @@ function BackofficeLayout() {
         Backoffice
       </div>
 
-      <nav className="flex-1 space-y-2 p-3 overflow-y-auto">
+      <nav className="flex-1 space-y-1 p-3 overflow-y-auto">
         <div>
           <button
             type="button"

@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 30/12/2026: login por cookie: cabeçalho e botões esperam a resposta do servidor (v211).
  * - 29/12/2026: o cadeado dos botões que pedem login anda como a seta com o mouse no botão (v194).
  * - 29/12/2026: no tema escuro, o desenho do tema claro não aparece mais enquanto a página carrega: misturado com a
  *   mancha escura, parecia estar atrás dela (v186).
@@ -108,7 +109,6 @@ import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/Th
 import { BusyContent } from "@/features/financial-hub/components/shared/BusyContent";
 import { PanelHeader, HeaderLink } from "@/features/financial-hub/components/layout/PanelHeader";
 import { useFinancialAuth } from "@/integrations/auth/FinancialAuthContext";
-import { USE_COOKIE } from "@/services/session";
 import { callOrchestrator, callOrchestratorConfigs, callPublicHome, callPublicVisit, signinUrlWithoutExpiredNotice, visitSignatureFor } from "@/features/financial-hub/core/services/gateway";
 import { appPath, HOME_ROUTE, SUPERBID_SIGNIN_URL } from "@/config/routes";
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
@@ -249,7 +249,7 @@ function PreviewButton({ className }: { className: string }) {
 export function ProdutosHome() {
   preloadSerif();
   const navigate = useNavigate();
-  const { sessionToken, logout, userProfile } = useFinancialAuth(); // EXTRAÍDO O USERPROFILE DO JWT
+  const { sessionToken, logout, userProfile, isLoading: isSessionLoading } = useFinancialAuth(); // EXTRAÍDO O USERPROFILE DO JWT
   const { userData, isVerifying } = useContext(UserDataContext) || {}; // EXTRAÍDO O USERDATA DO CONTEXTO DE REDE
 
   // 🚀 [PERFORMANCE]: substitui a duplicação estática (mobile+desktop sempre no DOM,
@@ -616,7 +616,8 @@ export function ProdutosHome() {
 
   // Carrega o estado de exibição dos botões da home (visible / coming_soon / no_offers)
   useEffect(() => {
-    if (!isMounted) return;
+    // Login por cookie: espera o servidor dizer se há login, para não pedir os botões duas vezes
+    if (!isMounted || isSessionLoading) return;
     let cancelled = false;
     setHomeProductsError(false);
     const withSession = Boolean(sessionToken);
@@ -650,7 +651,7 @@ export function ProdutosHome() {
     return () => {
       cancelled = true;
     };
-  }, [isMounted, sessionToken]);
+  }, [isMounted, isSessionLoading, sessionToken]);
 
   // Simulações vigentes por produto (botão "Minhas simulações"): só com login, só o banco (modo light).
   // Falha não muda a home: o botão só não aparece.
@@ -893,6 +894,7 @@ export function ProdutosHome() {
         links={preview ? [] : linksAtivos}
         linksLabel="Produtos"
         sessionToken={isMounted ? sessionToken : undefined}
+        authPlaceholder={isMounted && isSessionLoading}
         userData={beforeMount ? undefined : userData || userProfile}
         onLogout={() => logout({ purgeEnv: true })}
         onNavigate={(path) => navigate({ to: path as never })}

@@ -29,6 +29,7 @@
  * - Textos para o Google em `sbxpay.tsx`.
  *
  * Histórico:
+ * - 30/12/2026: login por cookie: o cabeçalho espera a resposta do servidor, sem mostrar "Entrar" a quem está logado (v211).
  * - 29/12/2026: mancha cinza atrás do desenho da abertura, a mesma da Conta na home (`ArtBlob`) (v189).
  * - 29/12/2026: a fonte dos títulos em itálico é pedida com prioridade (`preloadSerif`), para não trocar na frente do cliente (v177).
  * - 27/12/2026: comentário da tabela de tarifas do cartão: onde fica a tarifa da simulação. Nada muda na tela.
@@ -381,6 +382,7 @@ function SbxPayPage() {
         showAuth={true}
         backTo="/produtos"
         sessionToken={mounted ? sessionToken : undefined}
+        authPlaceholder={mounted && isLoading}
         userData={userProfile}
         onLogout={() => logout({ purgeEnv: true })}
         onNavigate={(path) => navigate({ to: path as never })}

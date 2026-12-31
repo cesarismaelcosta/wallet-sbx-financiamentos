@@ -15,8 +15,11 @@
  *    via `jwt.ts`, eliminando completamente consultas à tabela SSOT (`session_tokens`).
  * 3. Selo de Ambiente Protegido: Retorna o `environment` blindado dentro do token, 
  *    impedindo adulterações por query params.
+ * 4. Cookie só do nosso site: a sessão do cookie vale apenas em chamada vinda do endereço da Wallet (`isWalletOrigin`).
+ *    O navegador manda o cookie também quando a chamada parte de outro subdomínio da empresa; nesse caso ele é ignorado.
  *
  * Histórico:
+ * - 30/12/2026: cookie só vale em chamada do endereço da Wallet; o contexto diz de onde veio a sessão e o login (v211).
  * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v111). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
@@ -26,6 +29,8 @@
 
 import { verifySessionToken } from "./jwt.ts";
 import { debugLog } from "./logger.ts";
+import { isWalletOrigin } from "./security.ts";
+import { readSessionCookie } from "./session-cookie.ts";
 
 /**
  * A chave do `Authorization` é a chave pública do projeto (`sb_publishable_`), e não uma sessão.
@@ -39,7 +44,11 @@ function isProjectPublicKey(token: string): boolean {
 export interface AuthContext {
   session_token: string;
   user_id: string;
+  /** Login de usuário da Superbid, de dentro do token assinado. */
+  login: string;
   environment: "staging" | "production";
+  /** De onde veio a sessão: cabeçalho (login na aba) ou cookie (site e API no mesmo domínio). */
+  source: "header" | "cookie";
 }
 
 /**
@@ -70,21 +79,9 @@ export async function validateRequest(req: Request): Promise<AuthContext> {
     }
   }
 
-  if (!jwtToken) {
-    const cookieHeader = req.headers.get("cookie") || "";
-    // 🛡️ [SBXW-32 FIX]: Extração ancorada por nome exato do cookie. A regex
-    // anterior (/session_token=([^;]+)/) casava com QUALQUER cookie cujo nome
-    // terminasse em "session_token" (ex.: "evil_session_token=X"), permitindo
-    // fixação de sessão se esse cookie aparecesse antes do legítimo. Agora
-    // comparamos o nome exato após separar por ";".
-    const sessionCookie = cookieHeader
-      .split(";")
-      .map((pair) => pair.trim())
-      .find((pair) => pair.startsWith("session_token="));
-    if (sessionCookie) {
-      jwtToken = sessionCookie.slice("session_token=".length);
-    }
-  }
+  // Nome exato do cookie: ver `readSessionCookie`. Chamada de outro endereço: o cookie é ignorado (item 4 do topo)
+  const source: AuthContext["source"] = jwtToken ? "header" : "cookie";
+  if (!jwtToken && isWalletOrigin(req)) jwtToken = readSessionCookie(req);
 
   if (!jwtToken) {
     debugLog("[Auth] Bloqueio: Nenhum token de sessão fornecido na requisição.");
@@ -107,6 +104,8 @@ export async function validateRequest(req: Request): Promise<AuthContext> {
   return {
     session_token: result.data.session_token,
     user_id: result.data.userId,
+    login: result.data.login,
     environment: safeEnv,
+    source,
   };
 }

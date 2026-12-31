@@ -14,10 +14,11 @@
  * abre o cofre, lê a intenção segura, e devolve a `final_redirect_url` blindada.
  *
  * Histórico:
+ * - 30/12/2026: login por cookie: avisa o servidor, que não devolve o token (v211).
  * - 25/12/2026: volta de comentário antigo que tinha saído; caminho do arquivo no cabeçalho (v110). Nada muda na tela.
  */
 
-import { setSessionToken, USE_COOKIE } from "@/services/session";
+import { sessionModeField, setSessionToken, USE_COOKIE } from "@/services/session";
 import { publicKeyHeaders } from "@/lib/supabase-public-key";
 
 /**
@@ -64,6 +65,7 @@ export const autenticateWalletsbX = async (
         password: pass,
         environment: environment,
         handoff_token: handoffToken || undefined, // ✨ Manda o cofre lacrado
+        ...sessionModeField(),
       }),
     });
 
@@ -76,9 +78,7 @@ export const autenticateWalletsbX = async (
 
       if (payload.session_token || USE_COOKIE) {
         try {
-          if (payload.session_token) {
-            setSessionToken(payload.session_token);
-          }
+          setSessionToken(payload.session_token);
         } catch (err) {
           console.warn("[auth.ts] Falha não bloqueante ao processar metadados temporais da sessão:", err);
         }
