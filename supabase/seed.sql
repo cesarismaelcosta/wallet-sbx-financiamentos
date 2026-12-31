@@ -32,6 +32,8 @@
 --
 -- CADASTRAR À MÃO num ambiente novo (é de cada ambiente, não entra no seed):
 --  - demais usuários do backoffice e do Screening: telas Usuários, pelos primeiros administradores;
+-- 29/12/2026: conferido com o banco de homologação: mais dez bancos da FlowCredi (Rodobens, Crediblue, Zilicred, Paulista, Guardian,
+-- CashMe, Galleria, Libra, Pontte e Solve), com os códigos, e a resposta de erro do simulador da FlowCredi (HTTP 400).
 --  - demais destinatários dos alertas do sistema: tela Alertas;
 --  - Screening: buscas, gestores, demais destinatários do e-mail e vendedores bloqueados, nas telas dele;
 --  - Vault e crons: itens 3 e 4 do "Roteiro de um ambiente novo" (supabase/crons.sql).
@@ -132,6 +134,7 @@ select * from json_populate_recordset(null::public.result_partner_types, '[{"id"
  {"id":"03110001","partner_id":3,"status_id":11,"description":"ENVIADO","result_id":null,"is_confirmed":true,"alert_enabled":false,"alert_action":null,"created_at":"2026-12-21T21:20:12.61359+00:00","updated_at":"2026-12-21T21:20:12.61359+00:00"}, 
  {"id":"03120001","partner_id":3,"status_id":12,"description":"PRE_APROVADO","result_id":null,"is_confirmed":true,"alert_enabled":false,"alert_action":null,"created_at":"2026-12-21T21:20:12.61359+00:00","updated_at":"2026-12-21T21:20:12.61359+00:00"}, 
  {"id":"03020001","partner_id":3,"status_id":2,"description":"REPROVADO","result_id":null,"is_confirmed":true,"alert_enabled":false,"alert_action":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
+ {"id":"03080002","partner_id":3,"status_id":8,"description":"FLOWCREDI_SIMULATOR_ERROR: HTTP 400","is_confirmed":true,"alert_enabled":false,"alert_group":null,"alert_action":null,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"}, 
  {"id":"03040001","partner_id":3,"status_id":4,"description":"PENDENTE","result_id":null,"is_confirmed":true,"alert_enabled":false,"alert_action":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
  {"id":"03030003","partner_id":3,"status_id":3,"description":"APROVADO_CONDICIONAL","result_id":null,"is_confirmed":true,"alert_enabled":false,"alert_action":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
  {"id":"03070001","partner_id":3,"status_id":7,"description":"CANCELADO","result_id":null,"is_confirmed":true,"alert_enabled":false,"alert_action":null,"created_at":"2026-12-22T00:00:00+00:00","updated_at":"2026-12-22T00:00:00+00:00"}, 
@@ -143,6 +146,7 @@ select * from json_populate_recordset(null::public.financial_institutions, '[{"i
  {"id":33,"name":"Santander","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/santander_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:23.508787+00:00"}, 
  {"id":77,"name":"Inter","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/inter_400_400.png","is_active":true,"created_at":"2026-10-18T21:33:09.445165+00:00","updated_at":"2026-10-18T21:33:09.445165+00:00"}, 
  {"id":104,"name":"Caixa","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/caixa_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:27.070137+00:00"}, 
+ {"id":120,"name":"Rodobens","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/rodobens_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"},
  {"id":237,"name":"Bradesco","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bradesco_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:30.141965+00:00"}, 
  {"id":330,"name":"Bari","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bari_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":336,"name":"C6","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/c6_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"},
@@ -152,17 +156,26 @@ select * from json_populate_recordset(null::public.financial_institutions, '[{"i
  {"id":393,"name":"CarBank","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/carbank_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"},
  {"id":413,"name":"BV","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bv_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":422,"name":"Safra","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/safra_400_400.png","is_active":true,"created_at":"2026-04-22T19:00:29.68828+00:00","updated_at":"2026-06-25T15:24:50.311323+00:00"}, 
+ {"id":444,"name":"Crediblue","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/crediblue_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"},
  {"id":468,"name":"Porto Bank","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/porto_bank_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"},
+ {"id":572,"name":"Zilicred","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/zilicred_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"},
  {"id":573,"name":"Oxy","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/oxy_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
+ {"id":611,"name":"Paulista","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/paulista_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"},
  {"id":613,"name":"Omni","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/omni_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":623,"name":"Pan","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/pan_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":655,"name":"BV (Votorantim)","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/bv_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":707,"name":"Daycoval","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/daycoval_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
+ {"id":807,"name":"Guardian","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/guardian_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"},
  {"id":9001,"name":"Kavak","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/kavak_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":9002,"name":"Oncar","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/oncar_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":9003,"name":"Stellantis","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/stellantis_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"},
  {"id":9004,"name":"Kuna","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/kuna_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"},
- {"id":9005,"name":"Volpi Tech","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/volpi_tech_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"}]');
+ {"id":9005,"name":"Volpi Tech","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/volpi_tech_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"},
+ {"id":9006,"name":"CashMe","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/cashme_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"},
+ {"id":9007,"name":"Galleria","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/galleria_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"},
+ {"id":9008,"name":"Libra","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/libra_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"},
+ {"id":9009,"name":"Pontte","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/pontte_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"},
+ {"id":9010,"name":"Solve","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/solve_400_400.png","is_active":true,"created_at":"2026-12-29T00:00:00+00:00","updated_at":"2026-12-29T00:00:00+00:00"}]');
 -- De-para dos bancos: description = o que o parceiro manda (código, ou nome quando só vem o nome)
 insert into public.financial_institution_partners (partner_id, financial_institution_id, description, partner_name)
 values
@@ -191,7 +204,17 @@ values
   (3, 1, 'BB', 'Banco do Brasil'),
   (3, 336, 'C6', 'C6 Bank'),
   (3, 342, 'CREDITAS', 'Creditas'),
-  (3, 9005, 'VOLPI_TECH', 'Volpi Tech');
+  (3, 9005, 'VOLPI_TECH', 'Volpi Tech'),
+  (3, 120, 'RODOBENS', 'Rodobens'),
+  (3, 444, 'CREDIBLUE', 'Trinus (Crediblue)'),
+  (3, 572, 'ZILICRED', 'Zilicred'),
+  (3, 611, 'PAULISTA', 'Paulista'),
+  (3, 807, 'GUARDIAN', 'Guardian'),
+  (3, 9006, 'CASHME', 'Cash.me'),
+  (3, 9007, 'GALLERIA', 'Galleria'),
+  (3, 9008, 'LIBRA', 'Libra'),
+  (3, 9009, 'PONTTE', 'Pontte'),
+  (3, 9010, 'SOLVE', 'Solve');
 insert into public.category_types overriding system value
 select * from json_populate_recordset(null::public.category_types, '[{"id":10,"name":"Carros & Motos","product_id":2,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
  {"id":11,"name":"Caminhões & Ônibus","product_id":5,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 

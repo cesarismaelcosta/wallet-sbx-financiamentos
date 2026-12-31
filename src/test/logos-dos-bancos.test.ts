@@ -3,9 +3,11 @@
  * @path src/test/logos-dos-bancos.test.ts
  *
  * Todo banco de `supabase/seed.sql` precisa ter, em `supabase/storage/logos/`, a versão de tela (400x400) e a de e-mail
- * (96x96); duas antigas têm 1 pixel a menos num lado, e por isso a folga de 1. Confere também que todo código de parceiro do seed aponta para um banco que está nele, sem código repetido.
+ * (96x96); duas antigas têm 1 pixel a menos num lado, e por isso a folga de 1. Confere também que todo código de parceiro do seed aponta para um banco que está nele, sem código repetido,
+ * e que as respostas de parceiro (`result_partner_types`) não repetem id nem texto no mesmo parceiro.
  *
  * Histórico:
+ * - 29/12/2026: dez bancos novos da FlowCredi e as respostas de parceiro do seed, sem id nem texto repetido (v193).
  * - 29/12/2026: banco Volpi Tech e os códigos novos da Fandi e da FlowCredi (v179).
  * - 28/12/2026: criação.
  */
@@ -26,7 +28,7 @@ function pngSize(path: string): [number, number] {
 
 describe("logos dos bancos do seed", () => {
   it("lê os bancos e os códigos do seed", () => {
-    expect(BANKS.map((b) => b.name)).toEqual(expect.arrayContaining(["C6", "CarBank", "Porto Bank", "Kuna", "Volpi Tech"]));
+    expect(BANKS.map((b) => b.name)).toEqual(expect.arrayContaining(["C6", "CarBank", "Porto Bank", "Kuna", "Volpi Tech", "Rodobens", "Crediblue", "Zilicred", "Paulista", "Guardian", "CashMe", "Galleria", "Libra", "Pontte", "Solve"]));
     expect(new Set(BANKS.map((b) => b.id)).size).toBe(BANKS.length);
   });
 
@@ -46,5 +48,16 @@ describe("logos dos bancos do seed", () => {
     expect(fandi).toMatchObject({ "330": 336, "337": 468, "340": 393, "385": 9004, "317": 623, "318": 422, "329": 341, "332": 613, "345": 33 });
     const flow = Object.fromEntries(CODES.filter((c) => c.partner === "3").map((c) => [c.code, c.bank]));
     expect(flow).toMatchObject({ AP11_SANTANDER: 33, Santander: 33, BB: 1, C6: 336, CREDITAS: 342, VOLPI_TECH: 9005 });
+    expect(flow).toMatchObject({ RODOBENS: 120, CREDIBLUE: 444, ZILICRED: 572, PAULISTA: 611, GUARDIAN: 807, CASHME: 9006, GALLERIA: 9007, LIBRA: 9008, PONTTE: 9009, SOLVE: 9010 });
+  });
+
+  it("respostas de parceiro: o id começa pelo parceiro, sem repetir id nem texto", () => {
+    const rows = [...SEED.matchAll(/\{"id":"(\d{8})","partner_id":(\d+),"status_id":(\d+),"description":"([^"]+)"/g)].map((m) => ({ id: m[1], partner: m[2], status: m[3], text: m[4] }));
+    expect(rows.length).toBeGreaterThan(20);
+    // Os dois números seguintes são o status de quando o id nasceu: trocar o status na tela não muda o id
+    for (const r of rows) expect(r.id.slice(0, 2), r.text).toBe(r.partner.padStart(2, "0"));
+    expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
+    expect(new Set(rows.map((r) => `${r.partner}:${r.text}`)).size).toBe(rows.length);
+    expect(rows.find((r) => r.text === "FLOWCREDI_SIMULATOR_ERROR: HTTP 400")?.status).toBe("8");
   });
 });
