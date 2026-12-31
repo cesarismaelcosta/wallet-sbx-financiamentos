@@ -8,6 +8,7 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 31/12/2026: ninguém tem permissão na tabela de rotas; as funções que a leem, só o db_edge_worker (v226).
  * - 31/12/2026: tabelas do rate limit sem acesso direto para ninguém; bancos sem leitura pelo funcionário logado (v225).
  * - 31/12/2026: fila de e-mails, e-mails enviados e destinatários dos alertas (v224).
  * - 31/12/2026: a chave secreta não tem permissão nas tabelas de visita, de simulação e de bancos; o usuário das Edge Functions lê, inclui e altera (v223).
@@ -158,10 +159,19 @@ describe("acesso direto ao banco (baseline)", () => {
     }
   });
 
-  it("nenhuma Edge Function lê ou grava tabela de visita, de simulação, de bancos, de notificações ou do rate limit pela Data API", () => {
+  it("rotas: ninguém tem permissão na tabela; ler, só por função do banco, com o usuário das Edge Functions", () => {
+    const roles = ["anon", "authenticated", "service_role", "db_edge_worker"];
+    expect(created).toContain("orchestrator_configs");
+    for (const role of roles) expect(grants(role).filter((g) => g.kind.includes("TABLE") && g.on.includes('"orchestrator_configs"'))).toEqual([]);
+    for (const name of ["get_journey_routes", "get_home_routes", "get_offer_search_routes", "get_active_route_partners"]) {
+      expect(roles.filter((role) => grants(role).some((g) => g.kind === "FUNCTION" && g.on.includes(`"${name}"`)))).toEqual(["db_edge_worker"]);
+    }
+  });
+
+  it("nenhuma Edge Function lê ou grava tabela de visita, de simulação, de rotas, de bancos, de notificações ou do rate limit pela Data API", () => {
     const files = readdirSync("supabase/functions", { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
     expect(files.length).toBeGreaterThan(50);
-    const direct = files.filter((file) => /\.from\(\s*["'`](visit|simulation|financial_institution|notification|edge_rate_limit)(s|_\w+)["'`]/.test(readFileSync(`supabase/functions/${file}`, "utf8")));
+    const direct = files.filter((file) => /\.from\(\s*["'`]((visit|simulation|financial_institution|notification|edge_rate_limit)(s|_\w+)|orchestrator_configs)["'`]/.test(readFileSync(`supabase/functions/${file}`, "utf8")));
     expect(direct).toEqual([]);
   });
 

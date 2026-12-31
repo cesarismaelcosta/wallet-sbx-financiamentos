@@ -19,6 +19,7 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 31/12/2026: a rota é lida pela função do banco `get_journey_routes` (`_shared/orchestrator-configs.ts`), e não mais com a chave secreta (v226).
  * - 31/12/2026: `validateSimulationIntegrity` lê o banco pela conexão direta e não recebe mais o cliente do Supabase (v223).
  * - 31/12/2026: `applyFandiPending` e `applyFlowcrediPending` vêm de `_shared` (v216). Nada muda no funcionamento.
  * - 31/12/2026: grava cada etapa em simulation_events e, depois de salvar, aplica o aviso do parceiro que chegou antes da
@@ -33,7 +34,6 @@
  * @version 2.0.0 (Zero-Trust Trusted Data Consumer)
  */
 
-import { createClient } from "../_shared/deps/supabase.ts";
 import { insertSimulationData, updateSimulationData } from "./persist-data.ts";
 import { sql } from '../_shared/db.ts';
 import { validateSimulationIntegrity } from "../_shared/gateKeeper.ts"
@@ -63,19 +63,12 @@ import { processFlowcrediAutoEquity } from "./flowcredi-auto-equity-service.ts";
 import { isFlowBusinessError } from "./flowcredi-service.ts";
 import { leadNotifications } from "./flowcredi-lead-email.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
-import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import { applyPendingWebhooks, createEventTrail, type EventTrail, eventReason, runInBackground } from "../_shared/simulation-events.ts";
 import { flowErrorEvents, flowResultEvents } from "./flowcredi-events.ts";
 import { resolveFlowAction } from "./flowcredi-service.ts";
 // O aviso adiantado é aplicado pelo mesmo código que trata o aviso na hora: um tratamento só para os dois caminhos
 import { applyFandiPending } from "../_shared/fandi-notice.ts";
 import { applyFlowcrediPending } from "../_shared/flowcredi-notice.ts";
-
-/** Cliente de serviço (ignora o RLS), criado uma vez: só para a conferência de integridade e a config da rota. */
-const supabase = createClient(
-  Deno.env.get("SUPABASE_URL")!,
-  getSupabaseSecretKey()
-);
 
 /**
  * PROCESS SIMULATION HANDLER
@@ -174,7 +167,6 @@ export async function processSimulation(
   // ✨ [ZERO-TRUST SERVER-SIDE HYDRATION ROBUSTA]: 
   // Sempre busca as configs do orquestrador e preenche o que estiver faltando no payload.
   const resolvedConfig = await resolveOrchestratorConfigs({
-    supabase,
     eventId: event.event_id ?? null,
     sellerId: seller.seller_id ?? null,
     productId: payload.product_id ?? offer.category_id ?? null,

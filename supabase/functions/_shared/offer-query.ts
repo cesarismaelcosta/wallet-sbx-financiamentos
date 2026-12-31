@@ -14,19 +14,43 @@
  *
  * Usado por `sbx-offer-query` (com sessão: marca os lotes já simulados pelo cliente) e
  * `public-gateway` (`?action=offers`, sem login: sem marcação de simulação).
- * Cliente Supabase com service role (o `db_edge_worker` não lê `orchestrator_configs` nem
- * `category_types`), só leitura. As simulações da pessoa vêm pela conexão direta (`findSimulatedOffers`).
+ * Banco só pela conexão direta (`db_edge_worker`): a palavra da busca e as regras da rota, pela função do banco
+ * `get_offer_search_routes`; as simulações da pessoa, em `findSimulatedOffers`.
+ *
+ * Tabela `orchestrator_configs`: ninguém acessa direto, nem a chave secreta do Supabase; só por função do banco:
+ *   revoke all on table public.orchestrator_configs from public, anon, authenticated, service_role, db_edge_worker;
+ *
+ * -------------------------------------------------------------------------
+ * [RPC] get_offer_search_routes: palavra da busca e regras das rotas das categorias de um produto
+ * -------------------------------------------------------------------------
+ * create or replace function public.get_offer_search_routes(p_product_id bigint)
+ *  returns jsonb
+ *  language sql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ *   select coalesce(jsonb_agg(jsonb_build_object(
+ *            'offer_query_keyword', c.offer_query_keyword, 'rules', c.rules) order by c.id), '[]'::jsonb)
+ *     from public.orchestrator_configs c
+ *     join public.category_types t on t.id = c.lookup_id
+ *    where c.config_type = 'CATEGORY'
+ *      and c.home_key is not null
+ *      and t.product_id = p_product_id;
+ * $function$;
+ * revoke execute on function public.get_offer_search_routes(bigint) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_offer_search_routes(bigint) to db_edge_worker;
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
  *
  * Histórico:
+ * - 31/12/2026: palavra da busca e regra de evento privado lidas pela RPC `get_offer_search_routes`, e não mais em `orchestrator_configs` e
+ *   `category_types` com a chave secreta. A lista não muda (v226).
  * - 31/12/2026: os lotes já simulados são lidos pela conexão direta (`db_edge_worker`), e não mais pela Data API com a chave secreta (v223).
  * - 31/12/2026: o erro da sbX vem marcado (`upstream`), para quem chama registrar a falha (v216).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
-import type { SupabaseClient } from "./deps/supabase.ts";
 import { sql } from "./db.ts";
 import { debugLog, logError } from "./logger.ts";
 import type { Vehicle } from "./types.ts";
@@ -175,7 +199,7 @@ async function findSimulatedOffers(userId: string, productId: number, offerIds: 
  * @throws OfferQueryError com `errorCode` (MISSING_PARAM, INVALID_PRODUCT,
  *   UNSUPPORTED_CATALOG_PRODUCT, UNMAPPED_PRODUCT_RULE, UPSTREAM_ERROR).
  */
-export async function queryOffers(supabase: SupabaseClient, params: OfferQueryParams) {
+export async function queryOffers(params: OfferQueryParams) {
   const productId = params.productId;
   const pageNumber = params.pageNumber;
   const pageSize = params.pageSize;
@@ -259,27 +283,16 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
   let allowPrivateEvents = true;
   if (readKeyword) {
     try {
-      const { data: categories, error: catError } = await supabase
-        .from("category_types")
-        .select("id")
-        .eq("product_id", Number(productId));
-      if (catError) throw catError;
-      const categoryIds = (categories || []).map((c: { id: number }) => c.id);
-      if (categoryIds.length > 0) {
-        const { data: rows, error: cfgError } = await supabase
-          .from("orchestrator_configs")
-          .select("offer_query_keyword, rules")
-          .eq("config_type", "CATEGORY")
-          .in("lookup_id", categoryIds)
-          .not("home_key", "is", null);
-        if (cfgError) throw cfgError;
-        if (rows && rows.length > 0) {
-          const configured = rows
-            .map((r: { offer_query_keyword: string | null }) => (r.offer_query_keyword || "").trim())
-            .find((kw: string) => kw !== "");
-          keyword = configured || "";
-          allowPrivateEvents = routesAllowPrivateEvents(rows);
-        }
+      const [row] = (await sql`SELECT public.get_offer_search_routes(${Number(productId)}::bigint) AS result`) as unknown as {
+        result: { offer_query_keyword: string | null; rules: unknown }[] | null;
+      }[];
+      const rows = row?.result ?? [];
+      if (rows.length > 0) {
+        const configured = rows
+          .map((r) => (r.offer_query_keyword || "").trim())
+          .find((kw) => kw !== "");
+        keyword = configured || "";
+        allowPrivateEvents = routesAllowPrivateEvents(rows);
       }
     } catch (cfgErr) {
       keyword = "";

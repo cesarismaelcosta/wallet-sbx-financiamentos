@@ -11,20 +11,55 @@
  * `orchestrator-configs/index.ts`.
  *
  * Usado por `orchestrator-configs` (`?mode=home`, com sessão) e `public-gateway`
- * (`?action=home`, sem login). Cliente Supabase com service role (o `db_edge_worker` não lê
- * `orchestrator_configs`), só leitura.
+ * (`?action=home`, sem login). As rotas vêm da função do banco `get_home_routes`, pela conexão direta (`db_edge_worker`).
+ *
+ * Tabela `orchestrator_configs`: ninguém acessa direto, nem a chave secreta do Supabase; só por função do banco:
+ *   revoke all on table public.orchestrator_configs from public, anon, authenticated, service_role, db_edge_worker;
+ *
+ * -------------------------------------------------------------------------
+ * [RPC] get_home_routes: rotas que têm botão na home, só com as colunas do botão
+ * -------------------------------------------------------------------------
+ * create or replace function public.get_home_routes()
+ *  returns jsonb
+ *  language sql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ *   select coalesce(jsonb_agg(jsonb_build_object(
+ *            'home_key', c.home_key, 'home_status', c.home_status, 'home_order', c.home_order,
+ *            'home_offer_filter', c.home_offer_filter, 'offer_query_keyword', c.offer_query_keyword,
+ *            'entity_type', c.entity_type, 'is_active', c.is_active, 'rules', c.rules) order by c.id), '[]'::jsonb)
+ *     from public.orchestrator_configs c
+ *    where c.home_key is not null;
+ * $function$;
+ * revoke execute on function public.get_home_routes() from public, anon, authenticated, service_role;
+ * grant execute on function public.get_home_routes() to db_edge_worker;
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
  *
  * Histórico:
+ * - 31/12/2026: rotas lidas pela RPC `get_home_routes`, com a conexão direta, e não mais na tabela com a chave secreta. O cálculo dos botões
+ *   não muda (v226).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
-import type { SupabaseClient } from "./deps/supabase.ts";
+import { sql } from "./db.ts";
 import { logError } from "./logger.ts";
 import { appendOpenOffersScope, OFFER_BASE_URLS, routesAllowPrivateEvents } from "./offer-query.ts";
 
+
+/** Rota com botão na home, como a função do banco `get_home_routes` devolve. */
+type HomeRoute = {
+  home_key: string;
+  home_status: string;
+  home_order: number | null;
+  home_offer_filter: string | null;
+  offer_query_keyword: string | null;
+  entity_type: string | null;
+  is_active: boolean | null;
+  rules: unknown;
+};
 
 /** Tempo máximo de espera pela Superbid na contagem da home. */
 const HOME_COUNT_TIMEOUT_MS = 8000;
@@ -75,23 +110,22 @@ export async function countOpenOffers(
 /**
  * @function resolveHomeProducts
  * @description Estado de exibição dos botões da home (modo `?mode=home`).
- * @param {any} supabase - Cliente Supabase com privilégios de Service Role.
  * @param {string|null} [entityType] - "F" | "J" | "PF" | "PJ" (opcional).
  * @param {"production"|"staging"} environment - Ambiente da Superbid (do token da sessão ou, sem
  *   login, o escolhido pela `public-gateway`).
  * @returns {Promise<Array<{key: string, status: string, order: number|null}>>}
  */
 export async function resolveHomeProducts(
-  supabase: SupabaseClient,
   entityType: string | null | undefined,
   environment: "production" | "staging",
 ) {
-  const { data, error } = await supabase
-    .from("orchestrator_configs")
-    .select("home_key, home_status, home_order, home_offer_filter, offer_query_keyword, entity_type, is_active, rules")
-    .not("home_key", "is", null);
-
-  if (error) throw new Error(`Falha ao ler configurações da home: ${error.message}`);
+  let data: HomeRoute[];
+  try {
+    const [row] = (await sql`SELECT public.get_home_routes() AS result`) as unknown as { result: HomeRoute[] | null }[];
+    data = row?.result ?? [];
+  } catch (error) {
+    throw new Error(`Falha ao ler configurações da home: ${(error as Error).message}`);
+  }
 
   const profile = entityType === "J" || entityType === "PJ"
     ? "PJ"
@@ -108,13 +142,13 @@ export async function resolveHomeProducts(
   const keywordByKey = new Map<string, string>();
   // Evento privado aceito por botão: nenhuma linha do botão com rules.allow_private_events = false
   const rowsByKey = new Map<string, Array<{ rules?: unknown }>>();
-  for (const row of data || []) {
+  for (const row of data) {
     const kw = typeof row.offer_query_keyword === "string" ? row.offer_query_keyword.trim() : "";
     if (!keywordByKey.get(row.home_key)) keywordByKey.set(row.home_key, kw);
     rowsByKey.set(row.home_key, [...(rowsByKey.get(row.home_key) || []), row]);
   }
 
-  for (const row of data || []) {
+  for (const row of data) {
     if (profile && row.entity_type && row.entity_type !== "PF+PJ" && row.entity_type !== profile) continue;
     // Rota inativa: nunca aparece na home (o clique não acharia configuração ativa na cascata)
     const status = row.is_active === false

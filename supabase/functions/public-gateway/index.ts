@@ -29,11 +29,12 @@
  *
  * Banco:
  * - visits / visit_updates / visit_entities: papel `db_edge_worker` (`_shared/db.ts`).
- * - orchestrator_configs / category_types: cliente com service role, só leitura, como já
- *   fazem `orchestrator-configs` e `sbx-offer-query` (o `db_edge_worker` não lê essas tabelas).
+ * - orchestrator_configs / category_types: só pelas funções do banco `get_home_routes` (`_shared/home-products.ts`) e
+ *   `get_offer_search_routes` (`_shared/offer-query.ts`), também com o `db_edge_worker`. A chave secreta fica só para o alerta à equipe.
  * Erros: código para a tela; detalhe só no log (`logError`).
  *
  * Histórico:
+ * - 31/12/2026: home e lista de ofertas leem as rotas por função do banco, e não mais com a chave secreta (v226).
  * - 31/12/2026: a falha da sbX na lista de ofertas é gravada em simulation_events (`_shared/lookup-failures.ts`) (v216).
  * - 30/12/2026: com a secret `ENVIRONMENT`, a home e as ofertas vêm só do ambiente dela (v212).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -124,8 +125,8 @@ function toRelativePath(url: string): string {
   }
 }
 
-/** Cliente Supabase com service role, só para leitura de configuração (home e ofertas). */
-function configReader() {
+/** Cliente Supabase com a chave secreta, só para o alerta à equipe (`alertOfferSearch`). */
+function alertClient() {
   return createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
     auth: { persistSession: false },
   });
@@ -287,7 +288,7 @@ async function alertOfferSearch(req: Request, searchParams: URLSearchParams, err
   try {
     const [claim] = await sql`select public.claim_rate_limit_alert(${`offer-search-public:${code}`}) as ok`;
     if (claim?.ok !== true) return;
-    const client = configReader();
+    const client = alertClient();
     const { ids, details } = await requestDetails(client, "public-gateway", req, getEdgeClientIp(req));
     const filters = ["sort", "categoryFilter", "propertyCategory", "state"]
       .map((name) => [name, searchParams.get(name)]).filter(([, value]) => value).map(([name, value]) => `${name}: ${value}`).join(", ");
@@ -318,7 +319,7 @@ serve(withSecurity("public-gateway", async (req: Request) => {
   // ---------------------------------------------------------------------------
   if (req.method === "GET" && action === "home") {
     try {
-      const products = await resolveHomeProducts(configReader(), null, readEnvironment(searchParams));
+      const products = await resolveHomeProducts(null, readEnvironment(searchParams));
       return { status: 200, data: { success: true, data: { products } } };
     } catch (err) {
       logError("public-gateway: estado dos botões da home", err);
@@ -332,7 +333,7 @@ serve(withSecurity("public-gateway", async (req: Request) => {
   if (req.method === "GET" && action === "offers") {
     try {
       const params = readOfferQueryParams(searchParams, readEnvironment(searchParams), null);
-      return { status: 200, data: await queryOffers(configReader(), params) };
+      return { status: 200, data: await queryOffers(params) };
     } catch (caught: unknown) {
       const err = caught as OfferQueryError;
       const status = offerQueryErrorStatus(err);

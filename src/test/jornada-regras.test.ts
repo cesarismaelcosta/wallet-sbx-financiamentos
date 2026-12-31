@@ -5,9 +5,10 @@
  *
  * Cobre `_shared/gateKeeper.ts` (`validateOfferAccess`, `validateSimulationIntegrity`) e
  * `_shared/orchestrator-configs.ts` (`resolveOrchestratorConfigs`, `isPrivateEventBlocked`). O banco é simulado
- * por um cliente falso que devolve as linhas do teste e guarda os filtros pedidos; a visita e a simulação, por uma conexão direta falsa.
+ * por uma conexão direta falsa, que devolve as linhas do teste e guarda o que foi pedido.
  *
  * Histórico:
+ * - 31/12/2026: a rota vem da função do banco `get_journey_routes`, pela conexão direta (v226).
  * - 31/12/2026: a visita e a simulação são lidas pela conexão direta; banco fora e visita sem dono recusam (v223).
  * - 25/12/2026: criado (estratégia de testes, camada de regras de negócio).
  */
@@ -17,6 +18,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   visits: [] as { id: string; entity_id: string | null; offers: string[] }[],
   simulations: [] as { id: string; visit_id: string; entity_id: string; offers: string[] }[],
+  /** Rotas devolvidas pela get_journey_routes, sem filtro: quem filtra é o banco. */
+  routes: [] as unknown[] | null,
   error: null as null | Error,
   calls: [] as { text: string; values: unknown[] }[],
 }));
@@ -27,6 +30,7 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => ({
   sql: async (parts: string[], ...values: unknown[]) => {
     db.calls.push({ text: parts.join("?"), values });
     if (db.error) throw db.error;
+    if (parts.join("?").includes("public.get_journey_routes(")) return [{ result: db.routes }];
     if (parts.join("?").includes("FROM simulations")) {
       const [offer, simulationId, ofVisit] = values;
       return db.simulations.filter((s) => s.id === simulationId && s.visit_id === ofVisit).map((s) => ({ entity_id: s.entity_id, offer_linked: s.offers.includes(String(offer)) }));
@@ -37,29 +41,6 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => ({
 }));
 
 const SHARED = "../../supabase/functions/_shared";
-
-type Result = { data: unknown; error: { message: string } | null };
-
-/** Cliente do Supabase de mentira: cada tabela devolve o resultado dado e guarda os filtros chamados. */
-function fakeSupabase(results: Record<string, Result>) {
-  const calls: { table: string; method: string; args: unknown[] }[] = [];
-  /** Consulta de uma tabela: guarda cada filtro chamado e devolve o resultado dado para ela. */
-  const from = (table: string) => {
-    const result = results[table] ?? { data: null, error: { message: "tabela sem resposta no teste" } };
-    const chain: Record<string, unknown> = {};
-    for (const method of ["select", "eq", "in", "or", "order", "limit"]) {
-      chain[method] = (...args: unknown[]) => {
-        calls.push({ table, method, args });
-        return chain;
-      };
-    }
-    chain.single = async () => result;
-    chain.maybeSingle = async () => result;
-    chain.then = (resolve: (r: Result) => unknown) => resolve(result);
-    return chain;
-  };
-  return { client: { from } as never, calls };
-}
 
 describe("validateOfferAccess: dono do lote", () => {
   /** Carrega a validação do dono do lote. */
@@ -188,7 +169,7 @@ describe("validateSimulationIntegrity: a simulação é da visita e do cliente",
 });
 
 describe("resolveOrchestratorConfigs: qual rota vale", () => {
-  type Args = { supabase: never; eventId?: number | null; sellerId?: number | null; productId?: number | null; subcategoryId?: number | null; categoryId?: number | null; entityType?: string | null };
+  type Args = { eventId?: number | null; sellerId?: number | null; productId?: number | null; subcategoryId?: number | null; categoryId?: number | null; entityType?: string | null };
   type Resolved = { matched_by: string | null; orchestrator_config_id: number | null; page_url: string | null; rules: Record<string, unknown> };
   /** Carrega a escolha da rota (orchestrator-configs). */
   const load = async () =>
@@ -202,40 +183,52 @@ describe("resolveOrchestratorConfigs: qual rota vale", () => {
     integration_details: null, rules: { x: id }, consent_configs: null, page_configs: null, page_faqs: null,
   });
 
+  beforeEach(() => Object.assign(db, { routes: [], error: null, calls: [] }));
+
   it("o mais específico ganha: evento > vendedor > produto > subcategoria > categoria", async () => {
     const { resolveOrchestratorConfigs } = await load();
-    const rows = [row(1, "CATEGORY", 11), row(2, "PRODUCT", 8), row(3, "SELLER", 77)];
-    const { client } = fakeSupabase({ orchestrator_configs: { data: rows, error: null } });
-    const r = await resolveOrchestratorConfigs({ supabase: client, sellerId: 77, productId: 8, categoryId: 11 });
-    expect(r.matched_by).toBe("SELLER");
-    expect(r.orchestrator_config_id).toBe(3);
+    const ids = { eventId: 5, sellerId: 77, productId: 8, subcategoryId: 40, categoryId: 11 };
+    const rows = [row(1, "CATEGORY", 11), row(2, "SUBCATEGORY", 40), row(3, "PRODUCT", 8), row(4, "SELLER", 77), row(5, "EVENT", 5)];
+    // Tira a mais específica de cada vez: vale sempre a próxima
+    for (const expected of ["EVENT", "SELLER", "PRODUCT", "SUBCATEGORY", "CATEGORY"]) {
+      db.routes = [...rows];
+      const r = await resolveOrchestratorConfigs(ids);
+      expect(r.matched_by).toBe(expected);
+      expect(r).toMatchObject({ orchestrator_config_id: rows.length, page_url: `/rota-${rows.length}`, rules: { x: rows.length } });
+      rows.pop();
+    }
   });
 
   it("sem linha do vendedor, cai para o produto; sem produto, para a categoria", async () => {
     const { resolveOrchestratorConfigs } = await load();
-    const a = fakeSupabase({ orchestrator_configs: { data: [row(1, "CATEGORY", 11), row(2, "PRODUCT", 8)], error: null } });
-    expect((await resolveOrchestratorConfigs({ supabase: a.client, sellerId: 77, productId: 8, categoryId: 11 })).matched_by).toBe("PRODUCT");
-    const b = fakeSupabase({ orchestrator_configs: { data: [row(1, "CATEGORY", 11)], error: null } });
-    expect((await resolveOrchestratorConfigs({ supabase: b.client, productId: 8, categoryId: 11 })).page_url).toBe("/rota-1");
+    db.routes = [row(1, "CATEGORY", 11), row(2, "PRODUCT", 8)];
+    expect((await resolveOrchestratorConfigs({ sellerId: 77, productId: 8, categoryId: 11 })).matched_by).toBe("PRODUCT");
+    db.routes = [row(1, "CATEGORY", 11)];
+    expect((await resolveOrchestratorConfigs({ productId: 8, categoryId: 11 })).page_url).toBe("/rota-1");
   });
 
-  it("pergunta só pelos eixos com id válido, só rotas ativas e do perfil certo (PJ)", async () => {
+  it("pergunta só pelos eixos com id válido, numa ida só ao banco, e do perfil certo (PF ou PJ)", async () => {
     const { resolveOrchestratorConfigs } = await load();
-    const f = fakeSupabase({ orchestrator_configs: { data: [], error: null } });
-    await resolveOrchestratorConfigs({ supabase: f.client, eventId: 0, productId: 8, categoryId: null, entityType: "J" });
-    expect(f.calls).toContainEqual({ table: "orchestrator_configs", method: "or", args: ["and(config_type.eq.PRODUCT,lookup_id.eq.8)"] });
-    expect(f.calls).toContainEqual({ table: "orchestrator_configs", method: "eq", args: ["is_active", true] });
-    expect(f.calls).toContainEqual({ table: "orchestrator_configs", method: "in", args: ["entity_type", ["PJ", "PF+PJ"]] });
+    await resolveOrchestratorConfigs({ eventId: 0, productId: 8, categoryId: null, entityType: "J" });
+    await resolveOrchestratorConfigs({ eventId: 5, sellerId: 77, productId: 8, subcategoryId: 40, categoryId: 11, entityType: "F" });
+    await resolveOrchestratorConfigs({ productId: 8 });
+    // Evento, vendedor, produto, subcategoria, categoria e perfil, nesta ordem
+    expect(db.calls.map((c) => c.values)).toEqual([
+      [null, null, 8, null, null, "PJ"],
+      [5, 77, 8, 40, 11, "PF"],
+      [null, null, 8, null, null, "PF"],
+    ]);
   });
 
   it("nunca lança: sem eixo, sem linha ou com erro do banco devolve a configuração vazia", async () => {
     const { resolveOrchestratorConfigs } = await load();
-    const vazio = fakeSupabase({});
-    expect((await resolveOrchestratorConfigs({ supabase: vazio.client })).matched_by).toBeNull();
-    expect(vazio.calls).toHaveLength(0);
-    const erro = fakeSupabase({ orchestrator_configs: { data: null, error: { message: "timeout" } } });
-    const r = await resolveOrchestratorConfigs({ supabase: erro.client, productId: 8 });
-    expect(r).toMatchObject({ matched_by: null, orchestrator_config_id: null, rules: {} });
+    expect((await resolveOrchestratorConfigs({})).matched_by).toBeNull();
+    expect(db.calls).toHaveLength(0);
+    for (const reply of [{ routes: [] }, { routes: null }, { error: new Error("timeout") }]) {
+      Object.assign(db, reply);
+      const r = await resolveOrchestratorConfigs({ productId: 8 });
+      expect(r).toMatchObject({ matched_by: null, orchestrator_config_id: null, rules: {} });
+    }
   });
 
   it("evento privado: bloqueado só quando a rota diz allow_private_events = false", async () => {

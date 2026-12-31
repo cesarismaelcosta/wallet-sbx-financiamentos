@@ -18,6 +18,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: quatro funções novas das rotas, `get_journey_routes`, `get_home_routes`, `get_offer_search_routes` e `get_active_route_partners`
+ *   (v226; 155 no total).
  * - 31/12/2026: função nova `count_rate_limit_blocks` e `check_rate_limit` com `security definer`, do limite de chamadas (v225; 151 no
  *   total).
  * - 31/12/2026: assunto de cada função (`subject`), para a aba mostrar 18 linhas no lugar de 150; o grupo e o texto do banco não mudam (v224).
@@ -1739,6 +1741,50 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["db_edge_worker"],
     securityDefiner: true,
     usedBy: ["supabase/functions/_shared/notification-hydrate-data.ts"],
+  },
+  {
+    name: "get_active_route_partners",
+    group: "Sistema",
+    subject: "Rotas",
+    objective: "parceiros com rota ativa (orchestrator_configs) em cada produto, pela rota do produto ou da categoria dele. Só db_edge_worker, pela Edge Function manage-backoffice-users nos pedidos de acesso.",
+    args: "",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/manage-backoffice-users/index.ts"],
+  },
+  {
+    name: "get_home_routes",
+    group: "Sistema",
+    subject: "Rotas",
+    objective: "rotas (orchestrator_configs) que têm botão na home, inclusive as inativas, só com as colunas que decidem como o botão aparece. Só db_edge_worker, pela home com e sem login.",
+    args: "",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/home-products.ts"],
+  },
+  {
+    name: "get_journey_routes",
+    group: "Sistema",
+    subject: "Rotas",
+    objective: "rotas ativas (orchestrator_configs) do evento, vendedor, produto, subcategoria ou categoria, para o perfil PF ou PJ. Quem escolhe a rota pela prioridade é a Edge Function. Só db_edge_worker, pela jornada e pela simulação.",
+    args: "p_event_id bigint, p_seller_id bigint, p_product_id bigint, p_subcategory_id bigint, p_category_id bigint, p_entity_type text",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/orchestrator-configs.ts"],
+  },
+  {
+    name: "get_offer_search_routes",
+    group: "Sistema",
+    subject: "Rotas",
+    objective: "palavra da busca de lotes e regras das rotas (orchestrator_configs) das categorias de um produto. Só db_edge_worker, pela lista de ofertas com e sem login.",
+    args: "p_product_id bigint",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/offer-query.ts"],
   },
   {
     name: "handle_updated_at",

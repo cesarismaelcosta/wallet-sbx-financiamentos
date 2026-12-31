@@ -7,7 +7,8 @@
  * ============================================================================
  * Este módulo fornece acesso protegido, restrito e isolado (backend-to-database) 
  * às configurações de rotas, regras de negócio, FAQs, offer_panel e consentimentos 
- * armazenados na tabela `orchestrator_configs`.
+ * armazenados na tabela `orchestrator_configs`. A tabela não é lida direto: as rotas vêm das funções do banco
+ * `get_journey_routes` (`_shared/orchestrator-configs.ts`) e `get_home_routes` (`_shared/home-products.ts`), com o `db_edge_worker`.
  * 
  * - MODO LEITURA (GET): resolve a rota pelo contexto do card (event, seller, product, category)
  *   e perfil do cliente (PF/PJ), na cascata de prioridade oficial, e devolve SÓ `rules`
@@ -48,6 +49,8 @@
  *     (home sem login).
  * 
  * Histórico:
+ * - 31/12/2026: rotas lidas pelas funções do banco `get_journey_routes` e `get_home_routes`, e não mais na tabela com a chave secreta. A
+ *   ordem de prioridade e a resposta não mudam (v226).
  * - 31/12/2026: PF ou PJ lido da última visita da pessoa; antes procurava na tabela `entities`, que não existe, e a home
  *   nunca sabia o perfil. Sem cadastro ou com falha do banco, mostra os botões dos dois perfis, como antes (v221).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -59,7 +62,6 @@
  */
 
 import { serve } from "../_shared/deps/http.ts";
-import { createClient, type SupabaseClient } from "../_shared/deps/supabase.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { UNAVAILABLE_MESSAGE } from "../_shared/customer-error.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
@@ -67,7 +69,7 @@ import { getSafeRedirectUrl } from "../_shared/security.ts";
 import { resolveHomeProducts } from "../_shared/home-products.ts";
 import { sql } from "../_shared/db.ts";
 import { findOwnEntity } from "../_shared/own-entity.ts";
-import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
+import { getJourneyRoutes, type JourneyRouteIds, type OrchestratorConfigRow } from "../_shared/orchestrator-configs.ts";
 
 /**
  * ============================================================================
@@ -81,7 +83,6 @@ import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
  * Opera via "Filtro de Prioridade": EVENT > SELLER > PRODUCT > CATEGORY,
  * validando estritamente o perfil da entidade (PF vs PJ) e o status ativo.
  * 
- * @param {any} supabase - Cliente Supabase com privilégios de Service Role.
  * @param {any} [eventId] - Identificador do Evento.
  * @param {any} [sellerId] - Identificador do Seller.
  * @param {any} [categoryId] - Identificador da Categoria.
@@ -90,7 +91,6 @@ import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
  * @returns {Promise<any|null>} O registro de configuração correspondente ou nulo.
  */
 async function resolveOrchestratorConfigs(
-  supabase: SupabaseClient,
   eventId?: string | null,
   sellerId?: string | null,
   categoryId?: string | null,
@@ -102,36 +102,38 @@ async function resolveOrchestratorConfigs(
   const currentProfile = (entityType === "J" || entityType === "PJ") ? "PJ" : "PF";
 
   // 2. Ordem de prioridade oficial da arquitetura sbX cobrindo todos os contextos de cards
-  const priorities = [
+  const priorities: { type: keyof JourneyRouteIds; id?: string | null }[] = [
     { type: "EVENT", id: eventId },
     { type: "SELLER", id: sellerId },
     { type: "PRODUCT", id: productId },
     { type: "CATEGORY", id: categoryId },
   ];
 
+  // Id que não é número inteiro não acha rota: fica fora da consulta, sem atrapalhar os outros contextos
+  const valid = priorities
+    .map((priority) => ({ type: priority.type, id: Number(priority.id) }))
+    .filter((priority) => Number.isSafeInteger(priority.id) && priority.id > 0);
+  if (valid.length === 0) return null;
+
+  let rows: OrchestratorConfigRow[];
+  try {
+    rows = await getJourneyRoutes(Object.fromEntries(valid.map((priority) => [priority.type, priority.id])), currentProfile);
+  } catch (error) {
+    debugLog(`[resolveOrchestratorConfigs] Erro na query: ${(error as Error).message}`);
+    return null;
+  }
+
   // 3. Execução da Cascata de Prioridade Baseada no Contexto Disponível
-  for (const priority of priorities) {
-    if (priority.id && priority.id !== "undefined") {
-      debugLog(`[resolveOrchestratorConfigs] Tentando match para tipo: ${priority.type} com ID: ${priority.id} para perfil: ${currentProfile}`);
-
-      const { data, error } = await supabase
-        .from("orchestrator_configs")
-        .select("*")
-        .eq("lookup_id", String(priority.id)) // 👈 Cópia como String garante compatibilidade no DB caso a coluna seja texto/varchar
-        .eq("config_type", priority.type)
-        .eq("is_active", true)
-        .in("entity_type", [currentProfile, "PF+PJ"])
-        .maybeSingle();
-
-      if (error) {
-        debugLog(`[resolveOrchestratorConfigs] Erro na query: ${error.message}`);
-        continue;
-      }
-      
-      if (data) {
-        debugLog(`[resolveOrchestratorConfigs] Match cravado via tipo: ${priority.type}`);
-        return data;
-      }
+  for (const priority of valid) {
+    const matches = rows.filter((row) => row.config_type === priority.type && Number(row.lookup_id) === priority.id);
+    // Duas rotas ativas para o mesmo contexto e perfil: não há como escolher, passa para o próximo
+    if (matches.length > 1) {
+      debugLog(`[resolveOrchestratorConfigs] Mais de uma rota ativa para ${priority.type} com ID: ${priority.id}`);
+      continue;
+    }
+    if (matches.length === 1) {
+      debugLog(`[resolveOrchestratorConfigs] Match cravado via tipo: ${priority.type}`);
+      return matches[0];
     }
   }
 
@@ -189,16 +191,7 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
     }
 
     // =========================================================================
-    // 4. CONEXÃO SEGURA COM O BANCO DE DADOS (Service Role Privileged)
-    // =========================================================================
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      getSupabaseSecretKey(),
-      { auth: { persistSession: false } }
-    );
-
-    // =========================================================================
-    // 5. PERFIL DO USUÁRIO (PF ou PJ): cadastro da última visita da própria pessoa.
+    // 4. PERFIL DO USUÁRIO (PF ou PJ): cadastro da última visita da própria pessoa.
     //    Falha do banco não derruba a home: segue sem perfil, como quem não tem visita.
     // =========================================================================
     let resolvedType: string | null | undefined = entityType;
@@ -212,11 +205,11 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
     }
 
     // =========================================================================
-    // 5.1 MODO HOME: estado de exibição dos botões da home (/produtos)
+    // 4.1 MODO HOME: estado de exibição dos botões da home (/produtos)
     // =========================================================================
     if (mode === "home") {
       const environment = auth?.environment === "production" ? "production" : "staging";
-      const products = await resolveHomeProducts(supabase, resolvedType, environment);
+      const products = await resolveHomeProducts(resolvedType, environment);
       return {
         status: 200,
         data: { success: true, data: { products } }
@@ -224,10 +217,9 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
     }
 
     // =========================================================================
-    // 6. RESOLUÇÃO DE CONFIGURAÇÕES VIA MOTOR DE CASCATA
+    // 5. RESOLUÇÃO DE CONFIGURAÇÕES VIA MOTOR DE CASCATA
     // =========================================================================
     const configData = await resolveOrchestratorConfigs(
-      supabase,
       eventId,
       sellerId,
       categoryId,
@@ -243,7 +235,7 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
     }
 
     // =========================================================================
-    // 7. RESPOSTA: só `rules` (o resto da linha é interno; ver cabeçalho)
+    // 6. RESPOSTA: só `rules` (o resto da linha é interno; ver cabeçalho)
     // =========================================================================
     const parseJson = (val: unknown, fallback: unknown): unknown => {
       if (!val) return fallback;

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (44 tabelas, 151 funções, 44 políticas de RLS,
+-- O que tem: tudo do schema public (44 tabelas, 155 funções, 44 políticas de RLS,
 -- 43 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
@@ -78,6 +78,8 @@
 -- 31/12/2026: limite de chamadas: edge_rate_limits e edge_rate_limit_blocks sem acesso direto, nem pela chave secreta: check_rate_limit passa
 -- a security definer e a função nova count_rate_limit_blocks conta os bloqueios da última hora. Bancos: financial_institutions e
 -- financial_institution_partners sem a leitura do funcionário logado, que nenhuma tela usava.
+-- 31/12/2026: rotas: orchestrator_configs sem acesso direto, nem pela chave secreta; quatro funções novas, só para o db_edge_worker
+-- (get_journey_routes, get_home_routes, get_offer_search_routes e get_active_route_partners).
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -5553,6 +5555,103 @@ ALTER FUNCTION "public"."get_active_alert_recipients"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."get_active_alert_recipients"() IS 'Sistema: quem recebe os alertas hoje: só o e-mail e os grupos dos destinatários ativos. Só db_edge_worker.';
+
+
+
+create or replace function public.get_active_route_partners()
+ returns jsonb
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  select coalesce(jsonb_agg(jsonb_build_object('product_id', r.product_id, 'partner_id', r.partner_id) order by r.id), '[]'::jsonb)
+    from (select c.id, c.partner_id,
+                 case c.config_type when 'PRODUCT' then c.lookup_id when 'CATEGORY' then t.product_id end as product_id
+            from public.orchestrator_configs c
+            left join public.category_types t on c.config_type = 'CATEGORY' and t.id = c.lookup_id
+           where c.is_active and c.partner_id is not null) r
+   where r.product_id is not null;
+$function$;
+
+
+ALTER FUNCTION "public"."get_active_route_partners"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_active_route_partners"() IS 'Sistema: parceiros com rota ativa (orchestrator_configs) em cada produto, pela rota do produto ou da categoria dele. Só db_edge_worker, pela Edge Function manage-backoffice-users nos pedidos de acesso.';
+
+
+
+create or replace function public.get_home_routes()
+ returns jsonb
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'home_key', c.home_key, 'home_status', c.home_status, 'home_order', c.home_order,
+           'home_offer_filter', c.home_offer_filter, 'offer_query_keyword', c.offer_query_keyword,
+           'entity_type', c.entity_type, 'is_active', c.is_active, 'rules', c.rules) order by c.id), '[]'::jsonb)
+    from public.orchestrator_configs c
+   where c.home_key is not null;
+$function$;
+
+
+ALTER FUNCTION "public"."get_home_routes"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_home_routes"() IS 'Sistema: rotas (orchestrator_configs) que têm botão na home, inclusive as inativas, só com as colunas que decidem como o botão aparece. Só db_edge_worker, pela home com e sem login.';
+
+
+
+create or replace function public.get_journey_routes(p_event_id bigint, p_seller_id bigint, p_product_id bigint, p_subcategory_id bigint, p_category_id bigint, p_entity_type text)
+ returns jsonb
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', c.id, 'config_type', c.config_type, 'lookup_id', c.lookup_id, 'page_url', c.page_url,
+           'partner_id', c.partner_id, 'is_integrated', c.is_integrated, 'integration_method', c.integration_method,
+           'integration_details', c.integration_details, 'rules', c.rules, 'consent_configs', c.consent_configs,
+           'page_configs', c.page_configs, 'page_faqs', c.page_faqs) order by c.id), '[]'::jsonb)
+    from public.orchestrator_configs c
+   where c.is_active
+     and c.entity_type in (p_entity_type, 'PF+PJ')
+     and ((c.config_type = 'EVENT' and c.lookup_id = p_event_id)
+       or (c.config_type = 'SELLER' and c.lookup_id = p_seller_id)
+       or (c.config_type = 'PRODUCT' and c.lookup_id = p_product_id)
+       or (c.config_type = 'SUBCATEGORY' and c.lookup_id = p_subcategory_id)
+       or (c.config_type = 'CATEGORY' and c.lookup_id = p_category_id));
+$function$;
+
+
+ALTER FUNCTION "public"."get_journey_routes"("p_event_id" bigint, "p_seller_id" bigint, "p_product_id" bigint, "p_subcategory_id" bigint, "p_category_id" bigint, "p_entity_type" "text") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_journey_routes"("p_event_id" bigint, "p_seller_id" bigint, "p_product_id" bigint, "p_subcategory_id" bigint, "p_category_id" bigint, "p_entity_type" "text") IS 'Sistema: rotas ativas (orchestrator_configs) do evento, vendedor, produto, subcategoria ou categoria, para o perfil PF ou PJ. Quem escolhe a rota pela prioridade é a Edge Function. Só db_edge_worker, pela jornada e pela simulação.';
+
+
+
+create or replace function public.get_offer_search_routes(p_product_id bigint)
+ returns jsonb
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'offer_query_keyword', c.offer_query_keyword, 'rules', c.rules) order by c.id), '[]'::jsonb)
+    from public.orchestrator_configs c
+    join public.category_types t on t.id = c.lookup_id
+   where c.config_type = 'CATEGORY'
+     and c.home_key is not null
+     and t.product_id = p_product_id;
+$function$;
+
+
+ALTER FUNCTION "public"."get_offer_search_routes"("p_product_id" bigint) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_offer_search_routes"("p_product_id" bigint) IS 'Sistema: palavra da busca de lotes e regras das rotas (orchestrator_configs) das categorias de um produto. Só db_edge_worker, pela lista de ofertas com e sem login.';
 
 
 
@@ -11587,6 +11686,26 @@ GRANT ALL ON FUNCTION "public"."get_active_alert_recipients"() TO "db_edge_worke
 
 
 
+REVOKE ALL ON FUNCTION "public"."get_active_route_partners"() FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_active_route_partners"() TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_home_routes"() FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_home_routes"() TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_journey_routes"("p_event_id" bigint, "p_seller_id" bigint, "p_product_id" bigint, "p_subcategory_id" bigint, "p_category_id" bigint, "p_entity_type" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_journey_routes"("p_event_id" bigint, "p_seller_id" bigint, "p_product_id" bigint, "p_subcategory_id" bigint, "p_category_id" bigint, "p_entity_type" "text") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_offer_search_routes"("p_product_id" bigint) FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_offer_search_routes"("p_product_id" bigint) TO "db_edge_worker";
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_pending_login_locations"("p_limit" integer) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_pending_login_locations"("p_limit" integer) TO "db_edge_worker";
 
@@ -11892,7 +12011,7 @@ REVOKE ALL ON TABLE "public"."notifications" FROM PUBLIC, "anon", "authenticated
 
 
 
-GRANT ALL ON TABLE "public"."orchestrator_configs" TO "service_role";
+REVOKE ALL ON TABLE "public"."orchestrator_configs" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 

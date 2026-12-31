@@ -8,11 +8,12 @@
  * entrada e parcelas não saem do que a rota permite. O e-mail é só montado, nunca enviado.
  *
  * Histórico:
+ * - 31/12/2026: `Deno` simulado, para rodar também no Node: o botão do e-mail lê o endereço do site (v226). As contas não mudam.
  * - 27/12/2026: prazos, parcela e tarifa saem da tarifa cadastrada na rota (`payment_fees`), sem fator.
  * - 27/12/2026: Parcela Padrão da rota.
  * - 25/12/2026: criado (estratégia de testes, produto Cartão, que não tinha teste).
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 
@@ -44,6 +45,10 @@ const payload = (requested = 10000, downPayment = 0) => ({
 const rules = { payment_fees: { "12": 14.96, "1": 0, "6": 6.5 } };
 
 describe("processSimulationCreditCard", () => {
+  // O e-mail do resultado lê o endereço do site (FRONTEND_URL) em `email-offer-button.ts`
+  beforeEach(() => void vi.stubGlobal("Deno", { env: { get: () => "https://wallet.example.invalid" } }));
+  afterEach(() => void vi.unstubAllGlobals());
+
   it("monta uma parcela por prazo, em ordem, com o maior prazo marcado", async () => {
     const card = await loadCard();
     const r = await card(payload(), rules);

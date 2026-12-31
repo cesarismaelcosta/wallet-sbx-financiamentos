@@ -97,7 +97,8 @@
  *   using (public.check_user_role(ARRAY['admin'::text, 'manager'::text, 'viewer'::text]));
  *
  * revoke all on table public.orchestrator_configs from public, anon, authenticated, service_role, db_edge_worker;
- * grant all on table public.orchestrator_configs to service_role;
+ * -- ninguém acessa a tabela direto, nem a chave secreta: a tela usa as funções abaixo; as Edge Functions, get_journey_routes,
+ * -- get_home_routes, get_offer_search_routes e get_active_route_partners (SQL no cabeçalho de cada arquivo que as chama)
  *
  * CREATE OR REPLACE FUNCTION public.get_backoffice_orchestrator_data()
  *  RETURNS jsonb
@@ -305,6 +306,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role); route_simulations_to_update é interna e ninguém executa direto.
  *
  * Histórico:
+ * - 31/12/2026: SQL do cabeçalho: a tabela fica sem acesso também para a chave secreta (v226). Nada muda na tela.
  * - 30/12/2026: a impressão não copia mais os scripts da página (v208).
  * - 28/12/2026: Car Equity: Etapa de ofertas ligada por padrão e textos de ajuda dela e das Condições exibidas (v167).
  * - 28/12/2026: seguro: a mudança do WhatsApp e da validade vale também para as consultas já feitas; texto de ajuda da Validade.

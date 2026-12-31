@@ -5,14 +5,15 @@
  * Serviços externos simulados; não grava no banco nem chama a Superbid.
  *
  * Histórico:
+ * - 31/12/2026: a lista de ofertas usa só a conexão direta (v226).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: simula a conexão do banco e o cliente do Supabase, para rodar sem configuração (v119).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ validate: vi.fn(), sign: vi.fn() }));
+const state = vi.hoisted(() => ({ validate: vi.fn(), sign: vi.fn(), sql: vi.fn() }));
 vi.mock('../../supabase/functions/_shared/deps/supabase.ts', () => ({ createClient: vi.fn() }));
-vi.mock('../../supabase/functions/_shared/db.ts', () => ({ sql: vi.fn() }));
+vi.mock('../../supabase/functions/_shared/db.ts', () => ({ sql: state.sql }));
 vi.mock('../../supabase/functions/_shared/auth.ts', () => ({ validateRequest: state.validate }));
 vi.mock('../../supabase/functions/_shared/s2s.ts', () => ({ signSigninParameters: state.sign }));
 vi.mock('../../supabase/functions/_shared/logger.ts', () => ({ debugLog: vi.fn(), logError: vi.fn() }));
@@ -35,10 +36,9 @@ describe('etapa 1 pública', () => {
     expect(FUNCTION_CONFIGS['public-gateway']?.rateLimit).toEqual({ maxRequests: 30, windowSeconds: 60 });
   });
   it('não consulta simulações de cliente na listagem anônima', async () => {
-    const from = vi.fn();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ total: 1, offers: [{ id: 1 }] }))));
-    const result = await queryOffers({ from } as unknown as Parameters<typeof queryOffers>[0], readOfferQueryParams(new URLSearchParams('productId=8'), 'production', null));
-    expect(from).not.toHaveBeenCalled();
+    const result = await queryOffers(readOfferQueryParams(new URLSearchParams('productId=8'), 'production', null));
+    expect(state.sql).not.toHaveBeenCalled();
     expect(result.offers[0]?.data.simulation_id).toBeNull();
     expect(result.offers[0]?.data.is_simulated).toBe(false);
     vi.unstubAllGlobals();

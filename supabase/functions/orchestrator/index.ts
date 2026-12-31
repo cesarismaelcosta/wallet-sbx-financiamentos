@@ -32,6 +32,7 @@
  *    visita nova com o cadastro da última visita dela (`_shared/own-entity.ts`). Sem cadastro, segue o erro de sempre (login).
  *
  * Histórico:
+ * - 31/12/2026: a rota é lida pela função do banco `get_journey_routes` (`_shared/orchestrator-configs.ts`), e não mais com a chave secreta (v226).
  * - 31/12/2026: `own-entity.ts` agora fica em `_shared/` (v221). Nada muda no funcionamento.
  * - 31/12/2026: a falha da sbX ao devolver a oferta é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não
  *   muda (v216).
@@ -47,7 +48,6 @@
  */
 
 import { serve } from "../_shared/deps/http.ts";
-import { createClient } from "../_shared/deps/supabase.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { HOME_ROUTES } from "../_shared/app-routes.ts";
 import { sql } from "../_shared/db.ts";
@@ -66,7 +66,6 @@ import { getSafeRedirectUrl } from "../_shared/security.ts";
 import { verifyS2SEntity, type S2SEntity } from "../_shared/s2s.ts";
 
 import type { OrchestratorPayload, ThinPayload } from "../_shared/types.ts";
-import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 /**
  * ============================================================================
@@ -244,10 +243,6 @@ serve(
     const globalFallbackUrl = getSafeRedirectUrl(req.headers.get("x-original-url") || "/");
 
     try {
-      const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
-        auth: { persistSession: false },
-      });
-
       const originPath = getSafeRedirectUrl(req.headers.get("x-original-url") || "/");
       const authPath = getSafeRedirectUrl(req.headers.get("x-auth-fallback-url") || "/");
       const fallbacks = { origin: originPath, auth: authPath };
@@ -333,7 +328,6 @@ serve(
 
           // 2. Resolução de configs usando o product_id retornado na hidratação
           const config = await resolveOrchestratorConfigs({
-            supabase,
             eventId: ctx.trustedEvent?.event_id ?? null,
             sellerId: ctx.trustedSeller?.seller_id ?? null,
             productId: ctx.productId ?? undefined,
@@ -565,7 +559,6 @@ serve(
             // SIMULATE, CONSULT e REDIRECT necessitam resolver configurações complexas
             debugLog("[POST STEP 4] Resolvendo orchestrator configs...");
             const resolved = await resolveOrchestratorConfigs({
-              supabase,
               eventId: ctx.trustedEvent?.event_id ?? null,
               sellerId: ctx.trustedSeller?.seller_id ?? null,
               productId: payload.product_id ?? undefined,

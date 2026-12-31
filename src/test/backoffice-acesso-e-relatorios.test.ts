@@ -13,6 +13,7 @@
  * outro. Assim o mesmo arquivo serve aos dois repositórios e acusa a função de um ambiente copiada para o outro.
  *
  * Histórico:
+ * - 31/12/2026: parceiros de cada produto na lista de pedidos pela RPC `get_active_route_partners` (v226).
  * - 31/12/2026: aviso de alerta mantido ao inativar, pela RPC `get_active_alert_recipients` (v224).
  * - 31/12/2026: domínio do e-mail de quem pede acesso conferido pela RPC, e não mais direto na tabela (v221).
  * - 31/12/2026: usuários e pedidos de acesso só por RPC, conferida em cada ação (v220).
@@ -309,9 +310,21 @@ describe("manage-backoffice-users: usuários e pedidos de acesso só por RPC", (
     expect(await send({ action: "list_requests" })).toMatchObject({ status: 200, data: { requests: [{ id: "p1", product_partners: { 7: [] } }] } });
     state.replies.reject_backoffice_access_request = { ok: true, request: { email: "pessoa@superbid.net", name: "Pessoa" } };
     expect((await send({ action: "reject_request", id: "p1", reason: " Sem necessidade " })).status).toBe(200);
-    expect(state.worker.map((rpc) => [rpc.name, rpc.args[0]])).toEqual([["get_backoffice_access_requests", "admin@superbid.net"], ["reject_backoffice_access_request", "admin@superbid.net"]]);
-    expect(state.worker[1].args[2]).toBe("Sem necessidade");
+    expect(state.worker.map((rpc) => [rpc.name, rpc.args[0]])).toEqual([["get_backoffice_access_requests", "admin@superbid.net"], ["get_active_route_partners", undefined], ["reject_backoffice_access_request", "admin@superbid.net"]]);
+    expect(state.worker[2].args[2]).toBe("Sem necessidade");
     expect(state.email.mock.calls[0][0]).toMatchObject({ kind: "recusado", to: ["pessoa@superbid.net"] });
+  });
+
+  it("lista de pedidos: traz os parceiros com rota ativa em cada produto pedido; sem as rotas, abre sem eles", async () => {
+    state.replies.get_backoffice_access_requests = { ok: true, requests: [{ id: "p1", products: ["7", "2"] }, { id: "p2", products: ["9"] }] };
+    state.replies.get_active_route_partners = [{ product_id: 2, partner_id: 2 }, { product_id: 7, partner_id: 3 }, { product_id: 2, partner_id: 2 }, { product_id: 7, partner_id: 2 }];
+    expect(await send({ action: "list_requests" })).toMatchObject({ status: 200, data: { requests: [
+      { id: "p1", product_partners: { 7: ["3", "2"], 2: ["2"] }, suggested_partners: ["2", "3"] },
+      { id: "p2", product_partners: { 9: [] }, suggested_partners: [] },
+    ] } });
+    state.replies.get_active_route_partners = new Error("banco fora");
+    expect(await send({ action: "list_requests" })).toMatchObject({ status: 200, data: { requests: [{ id: "p1", product_partners: { 7: [], 2: [] } }, { id: "p2" }] } });
+    expect(state.tables.filter((table) => ["orchestrator_configs", "category_types"].includes(table))).toEqual([]);
   });
 
   it("pedir acesso: só quem não tem cadastro, com o e-mail do login, e avisa os admins", async () => {

@@ -39,13 +39,14 @@
  * @author Claude
  *
  * Histórico:
+ * - 31/12/2026: a palavra da busca vem da função do banco `get_offer_search_routes` (`_shared/offer-query.ts`); esta função não usa mais a
+ *   chave secreta (v226).
  * - 31/12/2026: comentário do cliente do Supabase: as simulações da pessoa vêm pela conexão direta (v223). Nada muda no funcionamento.
  * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
 import { serve } from "../_shared/deps/http.ts";
-import { createClient } from "../_shared/deps/supabase.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { debugLog } from "../_shared/logger.ts";
 import { sql } from "../_shared/db.ts";
@@ -56,7 +57,6 @@ import {
   readOfferQueryParams,
   type OfferQueryError,
 } from "../_shared/offer-query.ts";
-import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 serve(
   withSecurity("sbx-offer-query", async (req: Request, ctx?: RequestContext) => {
@@ -71,14 +71,9 @@ serve(
     const auth = ctx?.auth;
     const environment = auth?.environment === "production" ? "production" : "staging";
 
-    // Cliente com service role (leitura de orchestrator_configs e category_types; as simulações da pessoa vêm pela conexão direta, em `_shared/offer-query.ts`)
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
-      auth: { persistSession: false },
-    });
-
     try {
       const params = readOfferQueryParams(new URL(req.url).searchParams, environment, auth?.user_id ?? null);
-      const data = await queryOffers(supabase, params);
+      const data = await queryOffers(params);
       return { status: 200, data };
     } catch (caught: unknown) {
       const err = caught as OfferQueryError;

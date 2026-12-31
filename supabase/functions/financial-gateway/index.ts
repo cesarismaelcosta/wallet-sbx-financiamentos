@@ -31,6 +31,7 @@
  *    corpo bruto — evita persistir PII/valores injetados pelo cliente.
  *
  * Histórico:
+ * - 31/12/2026: a rota é lida pela função do banco `get_journey_routes` (`_shared/orchestrator-configs.ts`), e não mais com a chave secreta (v226).
  * - 31/12/2026: `validateSimulationIntegrity` lê o banco pela conexão direta e não recebe mais o cliente do Supabase (v223).
  * - 31/12/2026: oferta que não veio porque a sbX falhou é gravada com a origem `sbx` (v216). A resposta ao cliente não muda.
  * - 31/12/2026: cada etapa da simulação vira um evento em simulation_events (`_shared/simulation-events.ts`), inclusive o
@@ -44,7 +45,6 @@
  */
 
 import { serve } from "../_shared/deps/http.ts";
-import { createClient } from "../_shared/deps/supabase.ts";
 
 // Importações do ecossistema local e de parceiros
 import { processSimulation } from "./simulation-handler.ts";
@@ -65,7 +65,6 @@ import type { SimulationPayload } from "../_shared/types.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
 import { captureInfrastructureSync } from "../_shared/infrastructure.ts";
 import { createEventTrail, type SimulationEventName } from "../_shared/simulation-events.ts";
-import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestContext) => {
   // Descoberta da Origem da Navegação (Usado para o Fallback de Erro)
@@ -101,11 +100,6 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
     // =========================================================================
     // 2. ROTA PRINCIPAL: THIN PAYLOAD & SERVER-SIDE HYDRATION
     // =========================================================================
-
-    // Cliente Supabase Service Role necessário para validações que requerem Bypass de RLS
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
-      auth: { persistSession: false },
-    });
 
     try {
 
@@ -172,7 +166,6 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
       // As regras de negócio NÃO vêm mais do cliente. Reconstruímos a config
       // ativa a partir dos identificadores confiáveis da oferta hidratada.
       const config = await resolveOrchestratorConfigs({
-        supabase,
         eventId: ctx.trustedEvent?.event_id ?? null,
         sellerId: ctx.trustedSeller?.seller_id ?? null,
         productId: thin.product_id ?? null,

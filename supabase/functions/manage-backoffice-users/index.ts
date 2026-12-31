@@ -69,8 +69,30 @@
  * Na mesma migração: os admins de backoffice_users viram manager, menos cesar.costa e
  * joao.freitas (auditoria ROLE_CHANGE pela trigger); e o CHECK de context_type de
  * notification_outbox e notifications passa a aceitar 'BACKOFFICE_ACCESS'.
- * Lê também (service_role): orchestrator_configs (partner_id, config_type, lookup_id, is_active),
- * category_types (id, product_id), partners, product_types.
+ * Lê também (service_role): partners, product_types.
+ *
+ * Tabela `orchestrator_configs`: ninguém acessa direto, nem a chave secreta do Supabase; só por função do banco:
+ *   revoke all on table public.orchestrator_configs from public, anon, authenticated, service_role, db_edge_worker;
+ *
+ * -------------------------------------------------------------------------
+ * [RPC] get_active_route_partners: parceiros com rota ativa em cada produto
+ * -------------------------------------------------------------------------
+ * create or replace function public.get_active_route_partners()
+ *  returns jsonb
+ *  language sql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ *   select coalesce(jsonb_agg(jsonb_build_object('product_id', r.product_id, 'partner_id', r.partner_id) order by r.id), '[]'::jsonb)
+ *     from (select c.id, c.partner_id,
+ *                  case c.config_type when 'PRODUCT' then c.lookup_id when 'CATEGORY' then t.product_id end as product_id
+ *             from public.orchestrator_configs c
+ *             left join public.category_types t on c.config_type = 'CATEGORY' and t.id = c.lookup_id
+ *            where c.is_active and c.partner_id is not null) r
+ *    where r.product_id is not null;
+ * $function$;
+ * revoke execute on function public.get_active_route_partners() from public, anon, authenticated, service_role;
+ * grant execute on function public.get_active_route_partners() to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] RPCs de usuários e pedidos de acesso (31/12/2026) — só db_edge_worker, chamadas só por esta Edge Function
@@ -303,6 +325,8 @@
  * grant execute on function public.save_backoffice_user(p_actor text, p_payload jsonb) to db_edge_worker;
  *
  * Histórico:
+ * - 31/12/2026: parceiros de cada produto pela RPC `get_active_route_partners`, e não mais em `orchestrator_configs` e `category_types` com a
+ *   chave secreta (v226).
  * - 31/12/2026: e-mails do pedido de acesso e destinatários dos alertas pela conexão direta (`_shared/notification-persist-data.ts` e
  *   `_shared/notification-hydrate-data.ts`), e não mais com a chave secreta (v224).
  * - 31/12/2026: domínio do e-mail conferido pela RPC `get_backoffice_access_state`, e não mais direto na tabela com a chave
@@ -421,19 +445,17 @@ function namesOf(ids: string[], options: { id: string; name: string }[]) {
 
 /** Produto → parceiros com rota ativa (orchestrator_configs PRODUCT, ou CATEGORY pela categoria do produto). */
 async function partnersByProduct(): Promise<Map<string, Set<string>>> {
-  const [{ data: configs }, { data: categories }] = await Promise.all([
-    adminClient.from("orchestrator_configs").select("partner_id, config_type, lookup_id").eq("is_active", true),
-    adminClient.from("category_types").select("id, product_id"),
-  ]);
-  const categoryProduct = new Map((categories || []).map((c: { id: number; product_id: number | null }) => [String(c.id), String(c.product_id ?? "")]));
   const map = new Map<string, Set<string>>();
-  for (const c of (configs || []) as { partner_id: number | null; config_type: string; lookup_id: number | null }[]) {
-    if (c.partner_id == null || c.lookup_id == null) continue;
-    const product = c.config_type === "PRODUCT" ? String(c.lookup_id)
-      : c.config_type === "CATEGORY" ? categoryProduct.get(String(c.lookup_id)) || "" : "";
-    if (!product) continue;
-    if (!map.has(product)) map.set(product, new Set());
-    map.get(product)!.add(String(c.partner_id));
+  try {
+    const [row] = (await sql`select public.get_active_route_partners() as result`) as unknown as { result: { product_id: number; partner_id: number }[] | null }[];
+    for (const route of row?.result ?? []) {
+      const product = String(route.product_id);
+      if (!map.has(product)) map.set(product, new Set());
+      map.get(product)!.add(String(route.partner_id));
+    }
+  } catch (error) {
+    // Sem as rotas, a lista de pedidos abre do mesmo jeito, só sem os parceiros já marcados
+    logError("manage-backoffice-users: parceiros com rota ativa", error);
   }
   return map;
 }
