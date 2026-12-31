@@ -23,6 +23,12 @@
  * componente único verifica o pathname (via `useRouterState`) e escolhe entre
  * o visual do cliente (ilustração + `/`) e o do backoffice (sem ilustração,
  * tokens semânticos do próprio painel + `/backoffice`).
+ *
+ * [SCRIPTS DA PÁGINA]: no servidor, `ssr.nonce` leva o código do pedido (lib/security-headers.ts) aos scripts que o
+ * TanStack escreve na página. No navegador, o próprio TanStack lê o código da página.
+ *
+ * Histórico:
+ * - 30/12/2026: código dos scripts da página, `ssr.nonce` (v207).
  * ============================================================================
  * 
  * @author César Ismael Pereira da Costa
@@ -30,7 +36,10 @@
  */
 
 import { createRouter, useRouter, useRouterState, ErrorComponentProps, Link } from "@tanstack/react-router";
+import { createIsomorphicFn } from "@tanstack/react-start";
+import { getRequestHeader } from "@tanstack/react-start/server";
 import { routeTree } from "./routeTree.gen";
+import { CSP_NONCE_HEADER } from "@/lib/security-headers";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 
 /**
@@ -149,13 +158,21 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
+/** Código que autoriza os scripts desta página (só no servidor; no navegador, nada). */
+const readNonce = createIsomorphicFn()
+  .server((): string | undefined => getRequestHeader(CSP_NONCE_HEADER))
+  .client((): string | undefined => undefined);
+
+/** Cria o roteador: um por pedido no servidor, um por aba no navegador. */
 export const getRouter = () => {
+  const nonce = readNonce();
   const router = createRouter({
     routeTree,
     context: {},
     scrollRestoration: true,
     defaultPreloadStaleTime: 0,
     defaultErrorComponent: DefaultErrorComponent,
+    ...(nonce && { ssr: { nonce } }),
   });
 
   return router;

@@ -257,6 +257,25 @@ Edge Functions principais:
   pedem a visita ao orquestrador; com `PROFILE_UNAVAILABLE`, pedem o login com o destino assinado
   (`callPublicSignin`) e a pessoa volta para a página depois dele.
 
+### Iframe e CSP
+Toda página HTML sai com os cabeçalhos de `src/lib/security-headers.ts` (postos pelo `src/server.ts`). É a
+lista única: proibido criar outra, afrouxar ou tirar os cabeçalhos para uma tela funcionar.
+- **Iframe: nenhum outro site abre a Wallet**, nem a Superbid (`frame-ancestors`). Fora de produção, só o
+  editor do Lovable. Não proponha integração por iframe: a chamada é pela ponte `/gate`, em aba.
+- **CSP: a página só carrega o que está na lista.** Hoje está em modo de aviso (`Report-Only`: o navegador só
+  escreve no console). Desenvolva como se já bloqueasse. Proibido:
+  - script dentro da página sem `nonce` (em rota React, `router.options.ssr?.nonce`; em resposta HTML própria,
+    o cabeçalho `CSP_NONCE_HEADER`, como em `gate.ts`);
+  - `onclick="…"` e outros eventos escritos no HTML, link `javascript:`, `eval` e `new Function`;
+  - script, estilo ou fonte de outro site (CDN, Google Fonts, pixel, tag manager): vai no pacote do projeto;
+  - `'unsafe-inline'` ou `'unsafe-eval'` em `script-src`, `*` ou `https:` como endereço liberado.
+- **Endereço novo chamado pelo navegador** (API, imagem, iframe, envio de formulário, termos de um parceiro):
+  prefira a Edge Function, que não entra na lista. Se tiver de ser no navegador, avise no plano, com o motivo,
+  e espere o ok; depois inclua o endereço exato em `security-headers.ts`, no teste
+  `cabecalhos-de-seguranca.test.ts` e na Ajuda, na mesma mudança.
+- **Antes de dizer "pronto"** em mudança de tela: abra a tela no site montado (`vite build`; no `vite dev` os
+  cabeçalhos não saem) e confira o console sem aviso de `Content Security Policy`.
+
 ### Páginas sem login
 - Só a home (`/produtos`), a lista de ofertas (`/produtos/ofertas`) e `/sbxpay` abrem sem login
   (`isPublicPath` em `produtos.lazy.tsx`). As jornadas exigem login. Página nova sem login: plano antes.

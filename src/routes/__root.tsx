@@ -22,14 +22,17 @@
  * 4. {Global SEO & CSS Tokens}: Unifica o carregamento de fontes institucionais
  *    (Inter e JetBrains Mono, do próprio site: `lib/fonts.ts`) e compilação do `index.css` (Tailwind + Shadcn UI)[cite: 1].
  *
+ * [SCRIPT DO TEMA]: leva o código do pedido (`router.options.ssr.nonce`), exigido pela CSP (lib/security-headers.ts).
+ *
  * Histórico:
+ * - 30/12/2026: código do pedido no script do tema (v207).
  * - 29/12/2026: fontes do próprio site, no lugar do Google Fonts; sai a Plus Jakarta Sans, sem uso (v177).
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
  */
 
-import { Outlet, Link, createRootRoute, HeadContent, Scripts, useRouterState } from "@tanstack/react-router";
+import { Outlet, Link, createRootRoute, HeadContent, Scripts, useRouter, useRouterState } from "@tanstack/react-router";
 import { FinancialAuthProvider } from "@/integrations/auth/FinancialAuthContext";
 import { ThemeProvider } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { Toaster } from "@/design-system/sbx-design-system-9f1c03/components/ui/sonner";
@@ -98,6 +101,8 @@ function RootComponent() {
   // Observabilidade em tempo real da URL para decisões de contexto e injeção de segurança
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isBackoffice = pathname.startsWith('/backoffice');
+  // Código do pedido (só no servidor) que autoriza o script do tema na CSP
+  const nonce = useRouter().options.ssr?.nonce;
 
   return (
     <html lang="pt-BR" suppressHydrationWarning>
@@ -110,6 +115,8 @@ function RootComponent() {
             skeletons em modo claro, mesmo com `sbx-theme = dark` salvo. Mesma
             chave e mesmas regras do ThemeProvider (default: light). */}
         <script
+          nonce={nonce}
+          suppressHydrationWarning // o navegador esconde o nonce, e o React veria uma diferença
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var t=localStorage.getItem('sbx-theme')||'light';if(t==='system'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}var r=document.documentElement;r.classList.remove('light','dark');r.classList.add(t);r.style.colorScheme=t}catch(e){}})();`,
           }}

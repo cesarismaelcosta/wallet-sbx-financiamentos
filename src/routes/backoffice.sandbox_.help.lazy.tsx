@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 30/12/2026: iframe e endereços que a página pode carregar (CSP), na aba Ambiente novo; teste cabecalhos-de-seguranca (v207).
  * - 30/12/2026: relatório Notificações: de onde vem o produto do e-mail (v206).
  * - 30/12/2026: caixa única das ofertas, parcelas iguais e CET em Home e Car Equity (abas FlowCredi e Simulações do cliente,
  *   bloco da Fandi e teste caixa-de-oferta) (v204).
@@ -897,6 +898,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Rotas", "Pergunta ao salvar: só aparece o que mudou e atinge simulação, começa desmarcada, Voltar não salva, o que foi marcado vai na mesma gravação, quantidade com e sem repetição, textos da validade maior e menor, erro ao contar não salva; no SQL, quem executa cada função e só admin", <Code>rota-atualiza-simulacoes</Code>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
+  ["Proteção das páginas", "Iframe: nenhum outro site em produção, só o editor do Lovable fora dela, nenhum na ponte /gate; lista do que a página pode carregar; código dos scripts novo a cada página e nunca o que veio do navegador; arquivos e redirecionamentos sem mudança; nenhuma página com script sem o código", <Code>cabecalhos-de-seguranca</Code>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
 ];
 
@@ -988,7 +990,7 @@ function SandboxHelpPage() {
                       <>Método <Code>POST</Code>, com os campos em <Code>{"<input type=\"hidden\">"}</Code> (<Code>application/x-www-form-urlencoded</Code>, o padrão do formulário).</>,
                       <>Nova aba: <Code>target="_blank"</Code> no formulário (recomendado, a página da Superbid continua aberta). Mesma aba: sem o <Code>target</Code>.</>,
                       <>Envie no clique da pessoa: fora do clique, o navegador bloqueia a aba nova.</>,
-                      <>Não abra a <Code>/gate</Code> dentro de um iframe: é bloqueado.</>,
+                      <>Não abra nenhuma página da Wallet dentro de um iframe: é bloqueado.</>,
                     ],
                     extra: (
                       <CodeBlock
@@ -2257,6 +2259,17 @@ $$);`} />,
                       <><b>Como o app sabe que é produção:</b> as funções, pela secret <Code>FRONTEND_URL</Code> em <Code>sbxos.com</Code>; o site, pelo endereço aberto no navegador. As duas voltas (gate e Screening) exigem <Code>https</Code>; <Code>http</Code>, só no localhost do projeto de dev.</>,
                       <><b>Em produção, <Code>FRONTEND_URL</Code> é obrigatória.</b> Sem ela, as funções continuam aceitando o Lovable, e qualquer pessoa pode publicar um site em <Code>*.lovable.app</Code>.</>,
                       <><b>Domínio novo:</b> incluir só em <Code>allowed-domains.ts</Code> e publicar o site e todas as Edge Functions. Se for o domínio de produção (outro que não <Code>sbxos.com</Code>), trocar também <Code>PRODUCTION_DOMAIN</Code>, no mesmo arquivo.</>,
+                    ],
+                  },
+                  {
+                    q: "Iframe e endereços que a página pode carregar (CSP)",
+                    a: <>Toda página sai do servidor do site com dois cabeçalhos de proteção, montados em <Code>src/lib/security-headers.ts</Code>. Não há nada a configurar: o ambiente é reconhecido pelo endereço do site e pelo <Code>VITE_SUPABASE_URL</Code>.</>,
+                    bullets: [
+                      <><b>Iframe:</b> nenhuma página da Wallet abre dentro de outro site, nem da Superbid. Em homologação e dev, só o editor do Lovable é liberado, para a prévia funcionar. Em produção, nenhum.</>,
+                      <><b>O que a página pode carregar:</b> scripts, estilos e fontes, só do próprio site; imagens, do site, do Supabase do ambiente e as fotos dos lotes (<Code>ms.sbwebservices.net</Code>); chamadas do navegador, para o Supabase do ambiente, ViaCEP, IBGE, FlowCredi (texto dos termos) e o login da Superbid usado no Sandbox.</>,
+                      <><b>Modo de aviso:</b> a lista do que pode carregar ainda não bloqueia nada. O que está fora dela aparece no console do navegador (F12) com <Code>Content Security Policy</Code> e <Code>Report Only</Code>. O bloqueio de iframe já vale.</>,
+                      <><b>Endereço novo no navegador</b> (por exemplo, os termos de outro parceiro em <Code>consent_configs</Code>): incluir em <Code>security-headers.ts</Code> e publicar o site. Chamada feita por Edge Function não entra na lista.</>,
+                      <><b>Conferir num ambiente novo:</b> abrir o site, apertar F12, aba Rede, clicar na primeira linha e ver os cabeçalhos <Code>content-security-policy</Code> e <Code>content-security-policy-report-only</Code>. Em produção, o primeiro mostra só <Code>{"frame-ancestors 'self'"}</Code>.</>,
                     ],
                   },
                   {

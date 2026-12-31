@@ -42,7 +42,10 @@
  * login). Como o tipo vem na URL, o servidor já desenha o skeleton certo (sem piscar).
  * Arquivo .ts (sem JSX): os skeletons são montados com createElement.
  *
+ * O script da página do POST leva o código do pedido (`lib/security-headers.ts`), exigido pela CSP.
+ *
  * Histórico:
+ * - 30/12/2026: código do pedido no script da página do POST (v207).
  * - 25/12/2026: `appPath` passou para src/config/routes.ts e bloqueia endereço que começa com `//` (v118).
  *
  * @author César Ismael Pereira da Costa
@@ -56,6 +59,7 @@ import { setSessionToken, setSbxEnvironmentPreference, getDefaultSbxEnvironment 
 import { AuthGateSkeleton } from "@/features/financial-hub/components/layout/FinancialHubLayout";
 import { HomeSkeleton, OffersSkeleton } from "@/features/financial-hub/components/layout/PublicPageSkeletons";
 import { appPath, HOME_ROUTE, PARTNER_ORIGIN_DOMAINS } from "@/config/routes";
+import { CSP_NONCE_HEADER } from "@/lib/security-headers";
 
 const HANDOFF_KEY = "gate_handoff";
 const GATE_FIELDS = [
@@ -111,7 +115,8 @@ function gateViewFor(data: Handoff): GateView {
 // [1] SERVIDOR: POST /gate -> página mínima que entrega os campos à própria aba
 // =========================================================================
 
-function handoffPage(data: Handoff, view: GateView): Response {
+/** Página mínima que guarda os campos na aba e troca para GET /gate. `nonce`: código que autoriza o script dela. */
+function handoffPage(data: Handoff, view: GateView, nonce: string | null): Response {
   // JSON embutido sem "<" literal (evita fechar o <script>)
   const json = JSON.stringify(data)
     .replace(/</g, "\\u003c");
@@ -119,7 +124,7 @@ function handoffPage(data: Handoff, view: GateView): Response {
   const html =
     '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">' +
     '<meta name="robots" content="noindex"><title>Wallet SBX</title></head><body style="margin:0;background:#fff">' +
-    `<script>try{sessionStorage.setItem(${JSON.stringify(HANDOFF_KEY)},${JSON.stringify(json)});}catch(e){}` +
+    `<script${nonce ? ` nonce="${nonce}"` : ""}>try{sessionStorage.setItem(${JSON.stringify(HANDOFF_KEY)},${JSON.stringify(json)});}catch(e){}` +
     `location.replace("/gate?view=${view}");</script></body></html>`;
 
   return new Response(html, {
@@ -189,7 +194,7 @@ async function handlePost(request: Request): Promise<Response> {
       // sem Origin legível: a visita fica sem UTM
     }
   }
-  return handoffPage(data, gateViewFor(data));
+  return handoffPage(data, gateViewFor(data), request.headers.get(CSP_NONCE_HEADER));
 }
 
 // =========================================================================

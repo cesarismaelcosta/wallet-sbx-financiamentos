@@ -4,11 +4,13 @@
  *
  * Mostrada quando o servidor não consegue montar a página. Não depende de React nem de arquivo externo: o estilo vai
  * dentro do próprio HTML, para abrir mesmo com o site com problema. Não mostra detalhe técnico, que fica só no log.
- * Botões: tentar novamente e ir para o início (ROOT_ROUTE).
+ * Botões: tentar novamente (link para a própria página, sem script: a CSP não aceita `onclick`) e ir para o início
+ * (ROOT_ROUTE).
  *
  * Usado por: src/server.ts.
  *
  * Histórico:
+ * - 30/12/2026: "Tentar novamente" sem script dentro do botão (v207).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
 
@@ -66,7 +68,7 @@ export function renderErrorPage(): string {
     <h1>Algo deu errado</h1>
     <p>Ocorreu um erro inesperado ao carregar a página. Tente novamente em alguns instantes.</p>
     <div class="actions">
-      <button class="primary" onclick="location.reload()">Tentar novamente</button>
+      <a class="btn primary" href="">Tentar novamente</a>
       <a class="btn secondary" href="${ROOT_ROUTE}">Ir para o início</a>
     </div>
   </div>

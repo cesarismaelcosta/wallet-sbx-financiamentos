@@ -6,13 +6,18 @@
  * falha grave, o cliente veja a página de erro (lib/error-page.ts), e não um JSON técnico.
  * O detalhe do erro fica só no log do servidor. `lib/error-capture` vem primeiro para já escutar os erros da carga.
  *
+ * Toda página sai com os cabeçalhos de proteção de lib/security-headers.ts (iframe e, em modo de aviso, o que a página
+ * pode carregar). No servidor de desenvolvimento (`vite dev`) eles não saem: o Vite usa scripts próprios.
+ *
  * Histórico:
+ * - 30/12/2026: cabeçalhos de proteção das páginas (v207).
  * - 25/12/2026: cabeçalho do arquivo e comentários nas funções (v110). Nada muda na tela.
  */
 
 import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { createNonce, requestWithNonce, withSecurityHeaders } from "./lib/security-headers";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -55,19 +60,31 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   });
 }
 
+/** Monta a resposta do pedido. Se algo falhar antes de haver resposta, devolve a página de erro com status 500. */
+async function respond(request: Request, env: unknown, ctx: unknown): Promise<Response> {
+  try {
+    const handler = await getServerEntry();
+    const response = await handler.fetch(request, env, ctx);
+    return await normalizeCatastrophicSsrResponse(response);
+  } catch (error) {
+    console.error(error);
+    return new Response(renderErrorPage(), {
+      status: 500,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+  }
+}
+
 export default {
-  /** Atende cada pedido do site. Se algo falhar antes de haver resposta, devolve a página de erro com status 500. */
+  /** Atende cada pedido do site: sorteia o código dos scripts, monta a página e põe os cabeçalhos de proteção. */
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    try {
-      const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
-    } catch (error) {
-      console.error(error);
-      return new Response(renderErrorPage(), {
-        status: 500,
-        headers: { "content-type": "text/html; charset=utf-8" },
-      });
-    }
+    const nonce = createNonce();
+    const response = await respond(requestWithNonce(request, nonce), env, ctx);
+    if (import.meta.env.DEV) return response;
+    return withSecurityHeaders(response, {
+      hostname: new URL(request.url).hostname,
+      nonce,
+      supabaseUrl: import.meta.env.VITE_SUPABASE_URL ?? "",
+    });
   },
 };
