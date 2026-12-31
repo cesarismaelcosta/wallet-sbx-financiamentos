@@ -7,6 +7,10 @@
  * (opcional; sem ela, a tela de envio pede, porque a API de Processos exige).
  * Envia todos os inputs (imóvel + crédito) ao gateway (step EXECUTE_SIMULATION) e
  * avança para "Ofertas disponíveis" (FlowOffersStep), como em imóveis.
+ *
+ * Histórico:
+ * - 29/12/2026: percentual do imóvel no valor do crédito; botão "Consultar condições", no lugar de "Simular crédito", e a
+ *   espera começa em "Consultando condições..." (v178).
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +24,7 @@ import { useWizard } from "@/features/financial-hub/components/shared/WizardProv
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
-import { termLabel, FlowInputs, FlowWizardData, FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { percentOf, termLabel, FlowInputs, FlowWizardData, FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import { inputClass, labelClass, digitsToMoney, maxCreditOf, loanPctOf } from "../home-equity.types";
 
 const MIN_CREDIT_DEFAULT = 1000; // passo do slider quando rules.min_loan_amount não informa
@@ -57,15 +61,15 @@ export function Step2Simulation() {
   const [credit, setCredit] = useState<number>(Math.min(saved.requested_value ?? maxCredit, maxCredit));
   const [term, setTerm] = useState<number>(Math.min(saved.installments ?? Number(rules.default_term_months ?? maxTerm), maxTerm));
   const [income, setIncome] = useState<number>(saved.monthly_income ?? 0);
+  const [creditFocused, setCreditFocused] = useState(false); // campo do valor em edição: mostra o percentual
   const [loading, setLoading] = useState(false);
-  const [loadingMessage, setLoadingMessage] = useState("Iniciando simulação...");
+  const [loadingMessage, setLoadingMessage] = useState("Consultando condições...");
   const sending = useRef(false);
 
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = [];
     if (loading) {
-      setLoadingMessage("Iniciando simulação...");
-      timers.push(setTimeout(() => setLoadingMessage("Consultando bancos..."), 3000));
+      setLoadingMessage("Consultando condições...");
       timers.push(setTimeout(() => setLoadingMessage("Comparando condições..."), 8000));
       timers.push(setTimeout(() => setLoadingMessage("Finalizando as consultas..."), 15000));
     }
@@ -146,7 +150,11 @@ export function Step2Simulation() {
                 inputMode="numeric"
                 value={BRL(credit)}
                 onChange={(e) => setCredit(Math.min(digitsToMoney(e.target.value), maxCredit))}
-                onBlur={() => setCredit((v) => Math.min(Math.max(Math.round(v), MIN_CREDIT), maxCredit))}
+                onFocus={() => setCreditFocused(true)}
+                onBlur={() => {
+                  setCreditFocused(false);
+                  setCredit((v) => Math.min(Math.max(Math.round(v), MIN_CREDIT), maxCredit));
+                }}
                 className={inputClass}
               />
               <div className="pt-1 px-1">
@@ -157,6 +165,8 @@ export function Step2Simulation() {
                   max={maxCredit}
                   step={1000}
                   isCurrency
+                  percent={propertyValue > 0 ? percentOf(credit, propertyValue) : undefined}
+                  active={creditFocused}
                   disabled={loading}
                 />
               </div>
@@ -233,7 +243,7 @@ export function Step2Simulation() {
                 <Loader2 className="h-4 w-4 animate-spin" /> {loadingMessage}
               </span>
             ) : (
-              "Simular crédito"
+              "Consultar condições"
             )}
           </Button>
         </div>

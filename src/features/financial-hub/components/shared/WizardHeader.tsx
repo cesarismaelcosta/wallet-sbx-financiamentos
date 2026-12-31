@@ -16,6 +16,11 @@
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro (Architectural Mechanics)
+ *
+ * Usado por: WizardEngine, em toda jornada que mostra os passos.
+ *
+ * Histórico:
+ * - 29/12/2026: quadrados dos passos com cantos levemente arredondados (4 px), como no carrossel; o resto segue reto (v178).
  */
 
 import { Check } from "lucide-react";
@@ -26,6 +31,7 @@ interface WizardHeaderProps {
   stepsInfo: Record<number, { label?: string; title: string; description: string }>; // passo final pode não ter label (fora da régua)
 }
 
+/** Mostra os passos com nome, a barra de progresso e o título e a descrição do passo atual. */
 export function WizardHeader({ currentStep, stepsInfo }: WizardHeaderProps) {
   // Régua só com os passos que têm label: o passo final de conclusão (sem label) fica fora
   const stepKeys = Object.keys(stepsInfo).map(Number).filter((k) => !!stepsInfo[k]?.label);
@@ -49,7 +55,7 @@ export function WizardHeader({ currentStep, stepsInfo }: WizardHeaderProps) {
             <li key={idx} className="flex flex-1 items-center gap-1.5">
               <span
                 className={cn(
-                  "flex h-6 w-6 shrink-0 items-center justify-center rounded-none border text-[11px] font-semibold transition-all duration-300",
+                  "flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] border text-[11px] font-semibold transition-all duration-300",
                   done && "border-brand-accent bg-brand-accent text-brand-accent-foreground",
                   active && "border-brand-accent bg-brand-accent text-brand-accent-foreground font-bold",
                   !done && !active && "border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-neutral-400 dark:text-neutral-500",

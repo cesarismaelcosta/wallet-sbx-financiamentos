@@ -10,6 +10,7 @@
  * Valor do imóvel, dados pessoais e limites são resolvidos no servidor.
  *
  * Histórico:
+ * - 29/12/2026: `percentOf`: percentual do bem mostrado no campo do valor, nas 3 jornadas (v178).
  * - 27/12/2026: Car Equity com o nome do produto (`conditionLabel`).
  * - 27/12/2026: `flowChosen`: condição marcada no passo de ofertas de Home e Car Equity.
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros (`costOf`, `rateLabel`).
@@ -246,3 +247,6 @@ export const termLabel = (months: number) => {
   const m = rest > 0 ? `${rest} ${rest === 1 ? "mês" : "meses"}` : "";
   return [y, m].filter(Boolean).join(" e ");
 };
+
+/** Quanto `part` representa de `total`, em % inteiro (0 sem total). Só para mostrar na tela: não entra em conta nem no envio. */
+export const percentOf = (part: number, total: number): number => (total > 0 ? Math.round((part / total) * 100) : 0);

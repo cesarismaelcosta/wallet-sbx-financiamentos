@@ -19,6 +19,8 @@
  * do backoffice.
  *
  * Histórico:
+ * - 29/12/2026: `percent`: balão com o percentual também em controle de valor (R$); balão mais baixo e perto da bolinha, para
+ *   não cobrir o valor do campo (v178).
  * - 25/12/2026: caminho do arquivo e quem usa, no cabeçalho (v114). Nada muda no funcionamento.
  */
 
@@ -35,6 +37,8 @@ interface SliderCustomizadoProps {
   isCurrency?: boolean;
   disabled?: boolean;
   active?: boolean;
+  /** Percentual do balão num controle de valor (R$), ex.: 80 = 80% do imóvel. Sem ele, o controle de valor não tem balão. Só exibição. */
+  percent?: number;
 }
 
 export const SliderCustomizado = ({
@@ -47,19 +51,18 @@ export const SliderCustomizado = ({
   isCurrency = false,
   disabled = false,
   active = false, // Controle externo: força a exibição do badge (ex: input em foco)
+  percent,
 }: SliderCustomizadoProps) => {
   // SEGURANÇA: Garantimos que o valor seja tratado como 0 se for undefined/null
   const safeValue = value ?? 0;
   const [isDragging, setIsDragging] = useState(false);
 
-  const displayValue = isCurrency
-    ? safeValue.toLocaleString("pt-BR", { maximumFractionDigits: 0 })
-    : `${Math.round(safeValue)}%`;
+  const displayValue = `${Math.round(percent ?? safeValue)}%`;
 
-  // Badge de valor: só faz sentido no controle percentual (Entrada) e só
+  // Badge de valor: só faz sentido no controle percentual (Entrada), ou no de valor que informa `percent`, e só
   // enquanto o slider está sendo arrastado OU o controle externo (ex: input
   // de texto da Entrada em foco/edição) pede para aparecer.
-  const showBadge = !isCurrency;
+  const showBadge = !isCurrency || percent !== undefined;
   const showBadgeNow = isDragging || active;
 
   return (
@@ -87,7 +90,7 @@ export const SliderCustomizado = ({
       <SliderPrimitive.Thumb className="relative block h-5 w-5 rounded-full border-2 border-transparent border-gradient bg-background shadow-sm ring-offset-background transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 active:scale-110 disabled:pointer-events-none disabled:opacity-50">
         {showBadge && (
           <span
-            className={`pointer-events-none absolute bottom-full mb-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full fill-gradient px-2 py-0.5 text-[10px] font-bold shadow-sm transition-opacity duration-150 ${
+            className={`pointer-events-none absolute bottom-full mb-0.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full fill-gradient px-2 text-[10px] leading-[15px] font-bold shadow-sm transition-opacity duration-150 ${
               showBadgeNow ? "opacity-100" : "opacity-0"
             }`}
           >

@@ -13,6 +13,7 @@
  *   (os dados seguem no envio do processo).
  *
  * Histórico:
+ * - 29/12/2026: percentual do veículo no valor do crédito; a espera começa em "Consultando condições..." (v178).
  * - 28/12/2026: passo 3, depois da renda, que passa a ir na simulação; era o 2 (`Step2Credit.tsx`) (v172).
  * - 28/12/2026: botão "Consultar condições", no lugar de "Simular crédito" (v169).
  * - 28/12/2026: etapa de ofertas ligada por padrão (v167).
@@ -30,7 +31,7 @@ import { useWizard } from "@/features/financial-hub/components/shared/WizardProv
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
-import { FlowInputs, FlowWizardData, FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { percentOf, FlowInputs, FlowWizardData, FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import { PURPOSES, OUTSTANDING_BANKS, OTHER_BANK, inputClass, labelClass, selectItemClass, digitsToMoney, maxCreditOf, creditLimits, offersStepOn } from "../auto-equity.types";
 
 /** Passo do crédito: valor, parcelas e motivo; simula (com a etapa de ofertas) ou só avança. */
@@ -69,15 +70,15 @@ export function Step3Credit() {
   const credit = Math.min(creditInput || maxCredit, maxCredit);
   const [term, setTerm] = useState<string>(saved.installments && TERMS.includes(Number(saved.installments)) ? String(saved.installments) : "");
   const [purpose, setPurpose] = useState<string>(saved.loan_purpose ?? "");
+  const [creditFocused, setCreditFocused] = useState(false); // campo do valor em edição: mostra o percentual
   const [loading, setLoading] = useState(false);
-  const [loadingMessage, setLoadingMessage] = useState("Iniciando simulação...");
+  const [loadingMessage, setLoadingMessage] = useState("Consultando condições...");
   const sending = useRef(false);
 
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = [];
     if (loading) {
-      setLoadingMessage("Iniciando simulação...");
-      timers.push(setTimeout(() => setLoadingMessage("Consultando condições..."), 3000));
+      setLoadingMessage("Consultando condições...");
       timers.push(setTimeout(() => setLoadingMessage("Comparando condições..."), 8000));
       timers.push(setTimeout(() => setLoadingMessage("Finalizando as consultas..."), 15000));
     }
@@ -239,7 +240,11 @@ export function Step3Credit() {
                 inputMode="numeric"
                 value={BRL(credit)}
                 onChange={(e) => setCreditInput(Math.min(digitsToMoney(e.target.value), maxCredit))}
-                onBlur={() => setCreditInput((v) => Math.min(Math.max(Math.round(v || maxCredit), MIN_CREDIT), maxCredit))}
+                onFocus={() => setCreditFocused(true)}
+                onBlur={() => {
+                  setCreditFocused(false);
+                  setCreditInput((v) => Math.min(Math.max(Math.round(v || maxCredit), MIN_CREDIT), maxCredit));
+                }}
                 className={inputClass}
               />
               {maxCredit > MIN_CREDIT && (
@@ -251,6 +256,8 @@ export function Step3Credit() {
                     max={maxCredit}
                     step={100}
                     isCurrency
+                    percent={vehicleValue > 0 ? percentOf(credit, vehicleValue) : undefined}
+                    active={creditFocused}
                   />
                 </div>
               )}

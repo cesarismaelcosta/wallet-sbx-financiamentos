@@ -9,6 +9,10 @@
  *  - Renda mensal: digitada, opcional (vai no lead do step 3; sem ela, o step 3 pede).
  * Com o resultado, avança para o step 2 (FlowOffersStep), como em Veículos.
  * Inputs e resultados ficam no wizard para sobreviver ao "Voltar".
+ *
+ * Histórico:
+ * - 29/12/2026: percentual do imóvel no valor a financiar; botão "Consultar condições", no lugar de "Simular financiamento", e
+ *   a espera começa em "Consultando condições..." (v178).
  */
 
 import { useEffect, useRef, useState } from "react";
@@ -22,7 +26,7 @@ import { useWizard } from "@/features/financial-hub/components/shared/WizardProv
 import { setFastPathState } from "@/features/financial-hub/core/services/fastPathCache";
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
-import { termLabel, FlowInputs, FlowWizardData, FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { percentOf, termLabel, FlowInputs, FlowWizardData, FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import type { ConsentConfig, GatewayConsult, Offer } from "@/features/financial-hub/components/shared/types";
 
 const getSuperbidUrl = (offerData: Partial<Offer> | undefined) => {
@@ -85,16 +89,16 @@ export function Step1Simulation() {
     Math.min(saved?.installments ?? Number(rules.default_term_months ?? maxTerm), maxTerm),
   );
   const [income, setIncome] = useState<number>(saved?.monthly_income ?? 0);
+  const [loanFocused, setLoanFocused] = useState(false); // campo do valor em edição: mostra o percentual
   const [loading, setLoading] = useState(false);
-  const [loadingMessage, setLoadingMessage] = useState("Iniciando simulação...");
+  const [loadingMessage, setLoadingMessage] = useState("Consultando condições...");
   const sending = useRef(false);
 
   // Roteiro de loading progressivo (mesmo padrão de Veículos)
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = [];
     if (loading) {
-      setLoadingMessage("Iniciando simulação...");
-      timers.push(setTimeout(() => setLoadingMessage("Consultando bancos..."), 3000));
+      setLoadingMessage("Consultando condições...");
       timers.push(setTimeout(() => setLoadingMessage("Comparando condições..."), 8000));
       timers.push(setTimeout(() => setLoadingMessage("Finalizando as consultas..."), 15000));
     }
@@ -191,6 +195,9 @@ export function Step1Simulation() {
     : "";
   const loteSubIndex = offer?.lote_index || offer?.lote_numero || offer?.lot_number || "1";
 
+  // Entrada em % do imóvel (rodapé). O balão do valor mostra o que falta para 100, para os dois sempre fecharem
+  const downPaymentPct = percentOf(propertyValue - loan, propertyValue);
+
   return (
     <div className="w-full space-y-8 animate-in fade-in duration-500">
       <div className="bg-white dark:bg-neutral-950 space-y-4">
@@ -233,7 +240,11 @@ export function Step1Simulation() {
                 inputMode="numeric"
                 value={BRL(loan)}
                 onChange={(e) => setLoan(Math.min(digitsToMoney(e.target.value), maxLoan))}
-                onBlur={() => setLoan((v) => Math.min(Math.max(Math.round(v), minLoan), maxLoan))}
+                onFocus={() => setLoanFocused(true)}
+                onBlur={() => {
+                  setLoanFocused(false);
+                  setLoan((v) => Math.min(Math.max(Math.round(v), minLoan), maxLoan));
+                }}
                 className={inputClass}
               />
               <div className="pt-1 px-1">
@@ -244,6 +255,8 @@ export function Step1Simulation() {
                   max={maxLoan}
                   step={1000}
                   isCurrency
+                  percent={propertyValue > 0 ? 100 - downPaymentPct : undefined}
+                  active={loanFocused}
                   disabled={loading}
                 />
               </div>
@@ -299,7 +312,7 @@ export function Step1Simulation() {
           <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
             * Entrada{" "}
             <strong className="text-neutral-900 dark:text-neutral-100">{BRL(Math.max(0, propertyValue - loan))}</strong>{" "}
-            · {propertyValue > 0 ? Math.round(((propertyValue - loan) / propertyValue) * 100) : 0}% do imóvel ·{" "}
+            · {downPaymentPct}% do imóvel ·{" "}
             {maxTerm < ruleMaxTerm ? `Prazo máximo para sua idade: ${maxTerm} meses` : `Prazo máximo de ${maxTerm} meses`}
           </p>
         </div>
@@ -315,7 +328,7 @@ export function Step1Simulation() {
               <Loader2 className="h-4 w-4 animate-spin" /> {loadingMessage}
             </span>
           ) : (
-            "Simular financiamento"
+            "Consultar condições"
           )}
         </Button>
       </div>
