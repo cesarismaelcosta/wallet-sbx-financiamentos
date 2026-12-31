@@ -32,7 +32,12 @@
  * uma fila grande estoure o tempo limite da Edge Function no meio do loop.
  * --------------------------------------------------------------------------------
  *
+ * 6. BANCO [2026-12-31]: a fila é lida por `_shared/notification-hydrate-data.ts` e gravada por
+ * `_shared/notification-persist-data.ts`, com o db_edge_worker. A chave secreta fica só para os nomes de
+ * produto e parceiro do alerta.
+ *
  * Histórico:
+ * - 31/12/2026: fila pela conexão direta, e não mais com a chave secreta. Uma falha ao gravar um e-mail não para os outros (v224).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: notificação que a fila descarta avisa a equipe, como já fazia a que falha no envio (v190).
  * - 25/12/2026: SQL de handle_updated_at e nome do gatilho de notifications iguais aos do banco (v104).
@@ -131,15 +136,14 @@
  */
 import { debugLog } from "../_shared/logger.ts";
 
-/** Linha de notification_outbox processada pelo dispatcher. */
-type OutboxTask = DeadNotification & { retry_count?: number | null };
-
 import { createClient } from '../_shared/deps/supabase.ts'
 import { serve } from "../_shared/deps/http.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { signInternalCall } from "../_shared/internal-signature.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
-import { alertDeadLetter, type DeadNotification } from "../_shared/dead-letter-alert.ts";
+import { alertDeadLetter } from "../_shared/dead-letter-alert.ts";
+import { isNotificationDead, loadPendingNotifications, type QueuedNotification } from "../_shared/notification-hydrate-data.ts";
+import { markNotificationProcessing, nextAttempt, saveNotificationFailure } from "../_shared/notification-persist-data.ts";
 
 // Teto de itens processados por execução do cron (roda a cada minuto —
 // não faz sentido uma única chamada tentar drenar uma fila acumulada inteira).
@@ -172,10 +176,21 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
     getSupabaseSecretKey()
   );
 
-  /** true se o gateway já deu a notificação como perdida: ele já avisou, e o alerta não sai duas vezes. */
-  async function alreadyDead(id: string | number): Promise<boolean> {
-    const { data } = await supabase.from('notification_outbox').select('status').eq('id', id).maybeSingle();
-    return data?.status === 'dead_letter';
+  /**
+   * Grava a tentativa que falhou e, se era a última, avisa a equipe. Se o gateway já deu a notificação como perdida, ele já
+   * avisou, e o alerta não sai duas vezes. Nunca lança: a falha de uma notificação não para as outras.
+   */
+  async function handleFailure(task: QueuedNotification, error: string, alertError: string): Promise<void> {
+    try {
+      const attempt = nextAttempt(task);
+      const alerted = attempt.dead && (await isNotificationDead(task.id));
+      await saveNotificationFailure(task.id, attempt, error);
+      if (attempt.dead && !alerted) {
+        await alertDeadLetter(supabase, task, attempt.attempts, alertError, "notification-dispatcher");
+      }
+    } catch (caught: unknown) {
+      debugLog(`7.1. Falha ao gravar a tentativa do ID ${task.id}:`, caught);
+    }
   }
 
   try {
@@ -183,17 +198,10 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
     //    o cron roda a cada minuto, então não há motivo pra uma única execução
     //    tentar engolir uma fila inteira acumulada):
     debugLog("2. Buscando notificações pendentes...");
-    const { data: tasks, error: fetchError } = await supabase
-      .from('notification_outbox')
-      .select('*')
-      .eq('status', 'pending')
-      .order('created_at', { ascending: true })
-      .limit(BATCH_LIMIT);
-
-    if (fetchError) throw fetchError;
+    const tasks = await loadPendingNotifications(BATCH_LIMIT);
 
     // 🚨 CORREÇÃO: Usando a variável 'tasks' corretamente
-    if (!tasks || tasks.length === 0) {
+    if (tasks.length === 0) {
       debugLog("3. Nenhuma pendência encontrada.");
       return { status: 200, data: { message: "Sem pendências" } };
     }
@@ -201,27 +209,20 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
     debugLog(`4. Encontrei ${tasks.length} itens. Iniciando disparo com concorrência ${CONCURRENCY}.`);
 
     // 3. PROCESSAMENTO COM CONCORRÊNCIA CONTROLADA:
-    async function processTask(task: OutboxTask): Promise<void> {
+    async function processTask(task: QueuedNotification): Promise<void> {
       debugLog(`5. Processando ID: ${task.id}`);
 
       // 3.1. LOCK DE SEGURANÇA (atômico, 2026-12-05): só trava se AINDA estiver 'pending'. Duas
       // rodadas sobrepostas (ou uma chamada repetida) não pegam o mesmo item: a segunda não acha
       // linha para travar e pula, então o e-mail não sai duas vezes.
-      const { data: claimed, error: updateError } = await supabase
-        .from('notification_outbox')
-        .update({
-          status: 'processing',
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', task.id)
-        .eq('status', 'pending')
-        .select('id');
-
-      if (updateError) {
+      let claimed: boolean;
+      try {
+        claimed = await markNotificationProcessing(task.id);
+      } catch (updateError: unknown) {
         debugLog(`6. Falha ao travar o ID ${task.id}:`, updateError);
         return;
       }
-      if (!claimed || claimed.length === 0) {
+      if (!claimed) {
         debugLog(`6. ID ${task.id} já foi pego por outra rodada; pulando.`);
         return;
       }
@@ -251,22 +252,7 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
           debugLog(`7. Falha no Gateway para ID ${task.id}:`, errorText);
 
           // 🚨 CONTROLE DE RETENTATIVAS CORRIGIDO
-          const nextRetry = (task.retry_count || 0) + 1;
-          const isDead = nextRetry >= (task.max_retries || 3);
-          const alerted = isDead && (await alreadyDead(task.id));
-
-          await supabase
-            .from('notification_outbox')
-            .update({
-              status: isDead ? 'dead_letter' : 'pending',
-              retry_count: nextRetry,
-              error_message: `Dispatcher HTTP Error: ${response.status} - ${errorText}`,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', task.id);
-          if (isDead && !alerted) {
-            await alertDeadLetter(supabase, task, nextRetry, `O envio respondeu HTTP ${response.status}`, "notification-dispatcher");
-          }
+          await handleFailure(task, `Dispatcher HTTP Error: ${response.status} - ${errorText}`, `O envio respondeu HTTP ${response.status}`);
         } else {
           debugLog(`8. Gateway confirmou o envio do ID: ${task.id}`);
         }
@@ -276,22 +262,7 @@ serve(withSecurity('notification-dispatcher', async (req: Request) => {
         debugLog(`7. Erro de rede ao chamar Gateway para ID ${task.id}:`, networkError);
 
         // 🚨 CONTROLE DE RETENTATIVAS PARA FALHA DE REDE CORRIGIDO
-        const nextRetry = (task.retry_count || 0) + 1;
-        const isDead = nextRetry >= (task.max_retries || 3);
-        const alerted = isDead && (await alreadyDead(task.id));
-
-        await supabase
-          .from('notification_outbox')
-          .update({
-            status: isDead ? 'dead_letter' : 'pending',
-            retry_count: nextRetry,
-            error_message: `Dispatcher Network Error: ${networkError.message}`,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', task.id);
-        if (isDead && !alerted) {
-          await alertDeadLetter(supabase, task, nextRetry, `Falha de rede: ${networkError.message}`, "notification-dispatcher");
-        }
+        await handleFailure(task, `Dispatcher Network Error: ${networkError.message}`, `Falha de rede: ${networkError.message}`);
       }
     }
 

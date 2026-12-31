@@ -75,6 +75,9 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 31/12/2026: aba RPCs do banco com uma linha por assunto; as funções aparecem ao clicar no assunto (v224).
+ * - 31/12/2026: fila de e-mails, e-mails enviados e destinatários dos alertas fechados para a chave secreta do Supabase; um arquivo só para
+ *   ler e um só para gravar (abas Segurança, Banco de dados, Crons, Alertas, _shared e RPCs do banco e linhas dos testes) (v224).
  * - 31/12/2026: tabelas de visita, de simulação e de bancos fechadas para a chave secreta do Supabase (abas Segurança, Banco de dados e Alertas e linhas dos
  *   testes) (v223).
  * - 31/12/2026: histórico de acessos ao backoffice só por função do banco (abas Segurança, Banco de dados, Crons e RPCs do banco e linhas
@@ -174,7 +177,7 @@ import { ThemeToggle } from "@/design-system/sbx-design-system-9f1c03/components
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
-import { RPC_CATALOG, RPC_GROUPS, rpcComment, rpcsOfGroup, type RpcCatalogEntry, type RpcGroup } from "@/lib/sandbox-rpc-catalog";
+import { RPC_CATALOG, RPC_GROUPS, RPC_SUBJECTS, rpcComment, rpcsOfGroup, rpcsOfSubject, type RpcCatalogEntry, type RpcGroup, type RpcSubject } from "@/lib/sandbox-rpc-catalog";
 import { printHead } from "@/lib/print-head";
 import { ALERT_GROUP_CODES, ALERT_GROUPS, ALERTS, alertsOfGroup, type AlertGroup } from "../../supabase/functions/_shared/alert-catalog";
 import {
@@ -493,12 +496,30 @@ function rpcHelpItem(rpc: RpcCatalogEntry): HelpItem {
     q: rpc.name,
     a: rpc.objective,
     bullets: [
+      <><b>Grupo:</b> {rpc.group}</>,
       <><b>Parâmetros:</b> {rpc.args ? <Code>{rpc.args}</Code> : "nenhum"} <b>· Retorno:</b> <Code>{rpc.returns}</Code></>,
       <><b>Quem executa:</b> {rpc.executors.length > 0 ? rpc.executors.map((role) => <Code key={role}>{role}</Code>).reduce<ReactNode[]>((acc, el, i) => (i ? [...acc, " ", el] : [el]), []) : "só postgres"}{rpc.securityDefiner ? <> · <Code>security definer</Code></> : null}</>,
       <><b>Usada por:</b> {rpc.usedBy.length > 0 ? rpc.usedBy.map((file) => <Code key={file}>{file}</Code>).reduce<ReactNode[]>((acc, el, i) => (i ? [...acc, " ", el] : [el]), []) : "só outras funções do banco"}</>,
     ],
     extra: <RpcCode name={rpc.name} />,
   };
+}
+
+/** Funções de um assunto: na tela, cada uma abre e fecha; no PDF, todas por extenso. */
+function RpcSubjectList({ subject }: { subject: RpcSubject }) {
+  const printing = useContext(PrintContext);
+  const items = rpcsOfSubject(subject).map(rpcHelpItem);
+  if (!printing) return <HelpAccordion items={items} />;
+  return (
+    <div className="space-y-4">
+      {items.map((item, i) => (
+        <div key={i}>
+          <h4 className="text-xs font-bold text-neutral-900 mb-1 break-after-avoid">{item.q}</h4>
+          <HelpAnswer item={item} />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /** Diferenças entre o catálogo e o banco: função sem entrada no catálogo, entrada sem função e comentário diferente. */
@@ -529,10 +550,10 @@ const RPC_GROUP_DESCRIPTIONS: Record<RpcGroup, string> = {
   Screening: "Módulo /backoffice/screening e o motor da busca na Superbid (Edge Functions do Screening).",
   Jornada: "Usadas pelas Edge Functions da jornada do cliente (db_edge_worker).",
   "Segurança": "Quem é o usuário, perfis, mascaramento de dados pessoais, registro de acesso e limites de chamadas.",
-  Sistema: "Gatilhos das tabelas (aba Triggers).",
+  Sistema: "Gatilhos das tabelas (aba Triggers), arquivo dos e-mails enviados e destinatários dos alertas (db_edge_worker).",
 };
 
-/** Conteúdo da aba RPCs do banco: conferência com o banco e um bloco por grupo. */
+/** Conteúdo da aba RPCs do banco: conferência com o banco e uma linha por assunto, com as funções dentro. */
 function RpcCatalogTab() {
   const db = useDbRpcs();
   return (
@@ -546,15 +567,26 @@ function RpcCatalogTab() {
             a: <>O navegador do cliente (chave <Code>anon</Code>) <b>não</b> executa RPC nem lê tabela de dados: só chama Edge Functions. As RPCs da <b>Jornada</b> só o <Code>db_edge_worker</Code> executa (as Edge Functions, no servidor). As do <b>Backoffice</b> só <Code>authenticated</Code> com cadastro ativo, e a própria função confere o usuário e o escopo de parceiros e produtos; gravar usuário e tratar pedido de acesso, só o <Code>db_edge_worker</Code>, pela <Code>manage-backoffice-users</Code>. Toda função é <Code>security definer</Code> com <Code>search_path</Code> fixo e leva as permissões <b>explícitas no mesmo arquivo do <Code>create function</Code></b> (<Code>revoke execute … from public, anon, authenticated, service_role</Code> e <Code>grant execute … to</Code> quem usa): <b>nunca confiar no default do ambiente</b>, o SQL deixa a função segura por si só em qualquer banco (AGENTS.md, seção 7).</>,
           },
           {
+            q: "O que é cada grupo",
+            a: <>O grupo é o começo do <Code>comment on function</Code> no banco e aparece dentro de cada função.</>,
+            bullets: RPC_GROUPS.map((group) => <><b>{group} ({rpcsOfGroup(group).length}):</b> {RPC_GROUP_DESCRIPTIONS[group]}</>),
+          },
+          {
             q: "Como manter",
-            a: <>Função nova ou alterada atualiza, na mesma entrega: a entrada em <Code>src/lib/sandbox-rpc-catalog.ts</Code>, o <Code>comment on function</Code> com o mesmo texto e o bloco [BANCO] no cabeçalho de quem usa (AGENTS.md, seção 7).</>,
+            a: <>Função nova ou alterada atualiza, na mesma entrega: a entrada em <Code>src/lib/sandbox-rpc-catalog.ts</Code> (com o grupo e o assunto), o <Code>comment on function</Code> com o mesmo texto e o bloco [BANCO] no cabeçalho de quem usa (AGENTS.md, seção 7).</>,
             extra: <div className="mt-3"><RpcCatalogCheck /></div>,
           },
         ]}
       />
-      {RPC_GROUPS.map((group) => (
-        <HelpCard key={group} title={`${group} (${rpcsOfGroup(group).length})`} description={RPC_GROUP_DESCRIPTIONS[group]} items={rpcsOfGroup(group).map(rpcHelpItem)} />
-      ))}
+      <HelpCard
+        title="Funções por assunto"
+        description="Clique no assunto para ver as funções dele."
+        items={RPC_SUBJECTS.map((subject) => ({
+          q: `${subject} (${rpcsOfSubject(subject).length})`,
+          a: null,
+          extra: <RpcSubjectList subject={subject} />,
+        }))}
+      />
     </DbRpcContext.Provider>
   );
 }
@@ -994,7 +1026,7 @@ const TEST_PRODUCT_ROWS: ReactNode[][] = [
   ["Car Equity (FlowCredi)", "Placa, ano, UF aceitas, % do veículo menos saldo, banco do financiamento, parcelas da lista, motivo, aceites obrigatórios, renda mínima, prazo pela idade; na simulação, só os produtos da rota (CGA_PRICE), pedidos sem o código e com as parcelas mês a mês; etapa de ofertas ligada por padrão", <Code>flowcredi-car-equity</Code>],
   ["Botão do passo de ofertas da FlowCredi", "\"Solicitar análise\" em Imóveis, Home Equity e Car Equity; o clique leva ao próximo passo; aviso do Car Equity com taxa, valor e prazo finais; opção única sem carrossel; \"Consultar condições\" ou \"Continuar\" no passo do crédito.", <Code>flowcredi-botao-ofertas</Code>],
   ["Valor e passos das jornadas da FlowCredi", "Percentual do imóvel ou do veículo no campo do valor, sem percentual no prazo; botão \"Consultar condições\" e frases de espera iguais em Imóveis, Home Equity e Car Equity; quadrados dos passos", <Code>flowcredi-valor-e-passos</Code>],
-  ["Dados do e-mail de alerta", "Quem, visita, simulação, oferta e origem; nenhuma linha vazia nem null; e-mail, login e documentos mascarados; visita de outra pessoa não entra; banco fora não segura o alerta; visita e simulação nunca lidas pela chave secreta; avisos de limite em 1, 10, 50 e 200 bloqueios; e-mail descartado pela fila, lista de ofertas sem login; retorno recusado da Fandi não manda e-mail", <><Code>alertas-com-dados</Code> e <Code>alertas-novos</Code></>],
+  ["Dados do e-mail de alerta", "Quem, visita, simulação, oferta e origem; nenhuma linha vazia nem null; e-mail, login e documentos mascarados; visita de outra pessoa não entra; falha na busca desses dados não segura o alerta; visita, simulação, destinatários e fila nunca pela chave secreta; conexão do banco toda fora: o alerta não sai e quem chamou segue; avisos de limite em 1, 10, 50 e 200 bloqueios; e-mail descartado pela fila, lista de ofertas sem login; retorno recusado da Fandi não manda e-mail", <><Code>alertas-com-dados</Code> e <Code>alertas-novos</Code></>],
   ["Grupo do alerta por resposta de parceiro", "E-mail só para o grupo escolhido em Resultados; sem grupo, Operação; grupo sem ninguém ativo, todos; \"Quem recebe\" obrigatório com o alerta ligado; colunas de result_partner_types no baseline e grupos no seed", <Code>alerta-grupo-da-resposta</Code>],
   ["Etapas e parcela do Car Equity", "Renda antes do crédito, com e sem a etapa de ofertas; renda enviada na simulação; parcelas iguais e diferentes na tela, em Minhas simulações e no e-mail; \"*\" com CET ou taxa; \"*\" no fim do \"Ver detalhes\", também no Home Equity", <Code>car-equity-parcela</Code>],
   ["Caixa das ofertas", "Veículos, imóveis, Home e Car Equity, na tela e no e-mail: entrada só quando existe, valor solicitado ou financiado, CET ou taxa, parcelas iguais sem \"Ver detalhes\", valor acima da parcela no celular e as mesmas linhas ao trocar de opção", <Code>caixa-de-oferta</Code>],
@@ -1028,9 +1060,9 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Rotas", "Pergunta ao salvar: só aparece o que mudou e atinge simulação, começa desmarcada, Voltar não salva, o que foi marcado vai na mesma gravação, quantidade com e sem repetição, textos da validade maior e menor, erro ao contar não salva; no SQL, quem executa cada função e só admin", <Code>rota-atualiza-simulacoes</Code>],
   ["Eventos das simulações", "Cada etapa e o motivo de cada falha; Negado e sem ofertas não são falha; dado pessoal e segredo fora do registro; erro ao registrar não atrapalha a simulação; aviso que chega antes é guardado e aplicado uma vez só, na Fandi e na FlowCredi, e mantém o motivo; se falhar ao aplicar, tenta até 3 vezes; lead da FlowCredi separado da simulação; aviso falso, vencido e repetido; alerta depois de 1 minuto e no máximo um por hora; apagar a simulação ou a visita apaga os eventos; todo gatilho do banco está na aba Triggers e todo parceiro do webhook, na aba Webhooks", <Code>eventos-das-simulacoes</Code>],
   ["Consulta de endereço", "CEP, endereço e cidades só com sessão e pelo servidor; pedido fora do formato não sai daqui; CEP que não existe é resposta normal; falha registrada com o produto, a tela e a visita só de quem é dono, sem o CEP nem a rua; resposta guardada; na tela, falha libera o preenchimento", <Code>consulta-de-endereco</Code>],
-  ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
+  ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo e num assunto, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo; cidade dos acessos ao backoffice gravada só por função do banco, e uma falha não para as outras", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code> <Code>cidade-dos-acessos</Code></>],
-  ["Acesso ao banco e mapa da segurança", "No arquivo que cria o banco: toda tabela com RLS e política, nada para a chave pública, só leitura para quem entra no backoffice; o usuário das Edge Functions não apaga nem lê tabela do backoffice; a chave secreta não toca nas tabelas de visita, de simulação, de bancos, de usuários, de domínios e de histórico de acessos do backoffice nem em tabela ou função do Screening; todo arquivo citado no mapa da aba Segurança existe", <Code>mapa-da-seguranca</Code>],
+  ["Acesso ao banco e mapa da segurança", "No arquivo que cria o banco: toda tabela com RLS e política, nada para a chave pública, só leitura para quem entra no backoffice; o usuário das Edge Functions não apaga nem lê tabela do backoffice; a chave secreta não toca nas tabelas de visita, de simulação, de bancos, de e-mails, de destinatários dos alertas, de usuários, de domínios e de histórico de acessos do backoffice nem em tabela ou função do Screening; todo arquivo citado no mapa da aba Segurança existe", <Code>mapa-da-seguranca</Code>],
   ["Profissões", "Leitura dos arquivos da CBO (acento, espaço dobrado, arquivo trocado ou de outro tipo), sugestões por nome e sinônimo, todas as que combinam, sem acento, no feminino e com as marcadas primeiro, campo que aceita texto livre com e sem a lista; a função exige sessão e não recebe parâmetro; na tela: conferir não grava, importar grava, painel com origem, versão e frequência; no SQL: quem executa cada função e só admin", <Code>profissoes</Code>],
   ["Proteção das páginas", "Iframe: nenhum outro site em produção, só o editor do Lovable fora dela, nenhum na ponte /gate; lista do que a página pode carregar; código dos scripts novo a cada página e nunca o que veio do navegador; arquivos e redirecionamentos sem mudança; nenhuma página com script sem o código; impressão e PDF sem os scripts da página; o teste do Sandbox acerta quando o navegador bloqueia e erra em modo de aviso", <><Code>cabecalhos-de-seguranca</Code> <Code>impressao-sem-scripts</Code> <Code>protecao-no-sandbox</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
@@ -1602,7 +1634,7 @@ await transporter.sendMail({ from, to, subject, html, attachments });`} />
                     bullets: [
                       <>Cada minuto envia até 30 e-mails, 5 por vez. O limite diário é o da conta do Google.</>,
                       <>Erro no envio: volta para a fila e tenta de novo, 3 vezes por padrão. Depois disso fica como <Code>dead_letter</Code> e sai um alerta, com o destinatário mascarado. Vale para a falha no envio e para quando a fila não consegue chamar o envio.</>,
-                      <>O alerta também é e-mail: se a conta do Google parar, ele não chega. Confira a fila: <Code>select status, count(*) from notification_outbox group by status;</Code></>,
+                      <>O alerta também é e-mail: se a conta do Google ou a conexão com o banco parar, ele não chega. Confira a fila: <Code>select status, count(*) from notification_outbox group by status;</Code></>,
                       <>O motivo de cada erro fica em <Code>notification_outbox.error_message</Code>. Erro de login do Gmail: senha de app trocada ou revogada; abra um chamado para a Segurança da Informação.</>,
                     ],
                   },
@@ -2204,7 +2236,7 @@ $$);`} />,
                         rows={[
                           [<b>Cliente, com ou sem login</b>, <>O site só chama Edge Functions. Com login, leva o token da sessão, conferido a cada chamada. Sem login, só a <Code>public-gateway</Code></>, "Nada direto: nem tabela, nem função do banco"],
                           [<b>Edge Functions, jornada do cliente</b>, <>Conexão do servidor com o usuário <Code>db_edge_worker</Code></>, "Lê, inclui e altera só as tabelas da jornada. Não apaga"],
-                          [<b>Edge Functions, tarefas internas</b>, <>Chave secreta do Supabase, que só existe no servidor</>, <>Quase tudo, sem passar pelo RLS. Usada em contas de login do backoffice, configurações, rate limit e e-mails. Não chega nas tabelas de usuários do backoffice, do Screening, de Profissões nem dos eventos das simulações. Por isso nunca sai do servidor</>],
+                          [<b>Edge Functions, tarefas internas</b>, <>Chave secreta do Supabase, que só existe no servidor</>, <>Só o que sobrou para ela, sem passar pelo RLS: contas de login do backoffice, configurações dos produtos (<Code>orchestrator_configs</Code>), tabelas de domínio, rate limit e imagens do Storage. Não chega em visitas, simulações, bancos, e-mails, destinatários dos alertas, usuários e acessos do backoffice, Screening nem Profissões. Nunca sai do servidor</>],
                           [<b>Funcionário no backoffice</b>, <>Login SAML (Google em dev) e cadastro ativo em <Code>backoffice_users</Code></>, "Funções do banco, que conferem cadastro, perfil, parceiros e produtos. Direto, só leitura das tabelas de domínio"],
                         ]}
                       />
@@ -2216,7 +2248,7 @@ $$);`} />,
                     bullets: [
                       <><b>Pode:</b> ler, incluir e alterar visitas, simulações, ofertas, aceites e a fila de e-mails; ler as tabelas de domínio que a jornada usa e registrar banco ou resultado novo que o parceiro mandar; chamar as funções do banco liberadas para ele.</>,
                       <><b>Não pode:</b> apagar linha, criar ou mudar tabela, nem criar usuário.</>,
-                      <><b>Não enxerga:</b> cadastro e histórico de login do backoffice, <Code>orchestrator_configs</Code>, Screening, rate limit nem os eventos das simulações (<Code>simulation_events</Code>). Quando a jornada precisa de algo de lá, uma função do banco devolve só o necessário. Exemplo: <Code>has_backoffice_access</Code> responde só sim ou não.</>,
+                      <><b>Não enxerga:</b> cadastro e histórico de login do backoffice, e-mails já enviados, destinatários dos alertas, <Code>orchestrator_configs</Code>, Screening, rate limit nem os eventos das simulações (<Code>simulation_events</Code>). Quando a jornada precisa de algo de lá, uma função do banco devolve só o necessário. Exemplo: <Code>has_backoffice_access</Code> responde só sim ou não.</>,
                       <><b>Senha:</b> só na secret <Code>DB_POOLER_URL</Code>. Nunca no código.</>,
                       <><b>O RLS não vale para ele</b> (<Code>BYPASSRLS</Code>): a regra das tabelas depende do login do backoffice, que essa conexão não tem. Quem garante que um cliente não veja o dado de outro é a conferência do dono no código (<Code>_shared/gateKeeper.ts</Code>). Função nova que lê dado de cliente tem de conferir o dono.</>,
                       <>Nunca amplie as permissões dele para fazer uma função funcionar: crie uma função do banco que devolva só o necessário.</>,
@@ -2230,11 +2262,12 @@ $$);`} />,
                         head={["Tabelas", "Regra do RLS", "Pelo navegador", "db_edge_worker"]}
                         rows={[
                           [<>Visitas e simulações: pessoa, ofertas, aceites, garantias, consultas e histórico (<Code>visits</Code>, <Code>visit_…</Code>, <Code>simulations</Code> e <Code>simulation_…</Code>)</>, <Code>Leitura_Staff</Code>, "Sem permissão. O backoffice vê por função do banco. Nem a chave secreta do Supabase lê ou grava", "Lê, inclui e altera"],
-                          ["Fila de e-mails", <Code>Leitura_Staff</Code>, "Sem permissão. O backoffice vê por função do banco", "Lê, inclui e altera"],
+                          [<>Fila de e-mails (<Code>notification_outbox</Code>)</>, <Code>Leitura_Staff</Code>, "Sem permissão. O backoffice vê por função do banco. Nem a chave secreta do Supabase lê ou grava", "Lê, inclui e altera"],
+                          [<>E-mails enviados e destinatários dos alertas (<Code>notifications</Code>, <Code>notification_alert_recipients</Code>)</>, <Code>Leitura_Staff</Code>, "Sem permissão. O backoffice vê por função do banco. Nem a chave secreta do Supabase lê ou grava", "Nada direto: só por função do banco"],
                           ["Domínio: parceiros, produtos, etapas, status, categorias", <Code>Leitura_Staff</Code>, "Funcionário ativo só lê", "Só as que a jornada usa: categorias e resultados dos parceiros"],
                           [<>Bancos e de-para dos bancos (<Code>financial_institutions</Code>, <Code>financial_institution_partners</Code>)</>, <Code>Leitura_Staff</Code>, "Funcionário ativo só lê; a tela Bancos usa função do banco. A chave secreta do Supabase não lê nem grava", "Lê os dois; no de-para, também inclui o banco novo a associar"],
                           [<>Usuários do backoffice, histórico deles, pedidos de acesso e domínios de e-mail (<Code>backoffice_users</Code>, <Code>backoffice_user_details</Code>, <Code>backoffice_access_requests</Code>, <Code>allowed_email_domains</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só por função do banco"],
-                          [<><Code>orchestrator_configs</Code>, e-mails enviados e destinatários dos alertas</>, <Code>Leitura_Staff</Code>, "Sem permissão", "Nada"],
+                          [<Code>orchestrator_configs</Code>, <Code>Leitura_Staff</Code>, "Sem permissão", "Nada"],
                           [<>Histórico de acessos ao backoffice (<Code>login_history</Code>, <Code>login_history_details</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê, altera ou apaga", "Nada direto: só por função do banco"],
                           ["Rate limit", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão", "Nada"],
                           ["Screening e Profissões", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só por função do banco"],
@@ -2816,6 +2849,7 @@ $$);`} />,
                       <><Code>server.ts</Code> (CORS e <Code>withSecurity</Code>), <Code>registry.ts</Code>, <Code>session-guard.ts</Code> (sessão e destino do login), <Code>rate-limit.ts</Code>.</>,
                       <><Code>jwt.ts</Code> e <Code>auth.ts</Code> (emitir e conferir a sessão), <Code>s2s.ts</Code> (tokens entre funções e destino do login), <Code>visit-signature.ts</Code> (assinatura da visita anônima).</>,
                       <><Code>gateKeeper.ts</Code> e <Code>hydrate-data.ts</Code> (quem pode acessar o quê), <Code>db.ts</Code> (conexão com o banco), <Code>logger.ts</Code>.</>,
+                      <><Code>notification-hydrate-data.ts</Code> (lê a fila de e-mails e os destinatários dos alertas) e <Code>notification-persist-data.ts</Code> (grava a fila e arquiva o que foi enviado).</>,
                       <><Code>simulation-events.ts</Code> (registro das etapas das simulações e dos avisos dos parceiros; aba Falhas).</>,
                       <><Code>home-products.ts</Code> e <Code>offer-query.ts</Code> (botões da home e consulta de lotes, usados com e sem login).</>,
                       <><Code>own-entity.ts</Code> (cadastro da própria pessoa, lido da última visita dela: aba nova já logada e PF ou PJ na home).</>,
@@ -2970,8 +3004,8 @@ $$);`} />,
                     q: "Com que usuário as funções gravam?",
                     a: <>Pela conexão do Transaction Pooler (<Code>DB_POOLER_URL</Code>, <Code>_shared/db.ts</Code>), com o papel <Code>db_edge_worker</Code>, que não é administrador:</>,
                     bullets: [
-                      <>Permissão só de <Code>SELECT</Code>, <Code>INSERT</Code> e <Code>UPDATE</Code> nas tabelas das jornadas (visitas, simulações, consentimentos, notificações, domínio). Nunca <Code>DELETE</Code> nem <Code>ALL PRIVILEGES</Code>.</>,
-                      <>Não lê tabelas do backoffice, <Code>orchestrator_configs</Code>, <Code>edge_rate_limits</Code> nem <Code>simulation_events</Code>. Quando precisa de algo de lá, usa uma função <Code>security definer</Code> que devolve só o necessário (ex.: <Code>has_backoffice_access</Code>). Não ampliar essas permissões.</>,
+                      <>Permissão só de <Code>SELECT</Code>, <Code>INSERT</Code> e <Code>UPDATE</Code> nas tabelas das jornadas (visitas, simulações, consentimentos, fila de e-mails, domínio). Nunca <Code>DELETE</Code> nem <Code>ALL PRIVILEGES</Code>.</>,
+                      <>Não lê tabelas do backoffice, e-mails já enviados, destinatários dos alertas, <Code>orchestrator_configs</Code>, <Code>edge_rate_limits</Code> nem <Code>simulation_events</Code>. Quando precisa de algo de lá, usa uma função <Code>security definer</Code> que devolve só o necessário (ex.: <Code>has_backoffice_access</Code>). Não ampliar essas permissões.</>,
                       <>Tem <Code>BYPASSRLS</Code> porque as políticas de RLS dependem do token de um usuário do backoffice, que uma conexão direta não tem. As permissões de tabela é que limitam o que ele faz.</>,
                     ],
                   },
@@ -3059,7 +3093,7 @@ $$);`} />,
                     q: "Secrets das Edge Functions (configurar em cada ambiente)",
                     a: <>Nome · para que serve · quem usa · cuidado:</>,
                     bullets: [
-                      <><Code>DB_POOLER_URL</Code>: conexão pelo Transaction Pooler como <Code>db_edge_worker</Code> (não como postgres). Usado por <Code>_shared/db.ts</Code> (gravações da simulação, public-gateway, sbx-auth, screening). Como montar: "Roteiro de um ambiente novo", itens 1 e 1.1.</>,
+                      <><Code>DB_POOLER_URL</Code>: conexão pelo Transaction Pooler como <Code>db_edge_worker</Code> (não como postgres). Usado por <Code>_shared/db.ts</Code> (visitas, simulações, fila de e-mails e alertas, public-gateway, sbx-auth, screening). Como montar: "Roteiro de um ambiente novo", itens 1 e 1.1.</>,
                       <><Code>SIGNING_SECRET</Code> (lido só em <Code>_shared/signing-secret.ts</Code>): assina a sessão do cliente (<Code>_shared/jwt.ts</Code>), o destino do login e o perfil entre funções (<Code>_shared/s2s.ts</Code>) e a visita anônima (<Code>_shared/visit-signature.ts</Code>, prefixo <Code>visit:</Code>) e o IP do usuário entre funções (<Code>_shared/client-ip.ts</Code>, prefixo <Code>client-ip:v1</Code>) e a chamada da <Code>notification-dispatcher</Code> para a <Code>notification-gateway</Code> (<Code>_shared/internal-signature.ts</Code>, prefixo <Code>notify:</Code>: assina a hora e o corpo, vale 60 s). Precisa estar cadastrado antes de publicar as funções. Trocar o valor desloga todo mundo e invalida as visitas anônimas em andamento: só com suspeita de vazamento.</>,
                       <><Code>CRON_SIGNING_SECRET</Code> (<Code>_shared/hmac.ts</Code>): chave única dos jobs do cron (envio de e-mails, geo dos acessos, busca diária do Screening e a continuação dela). Assina <Code>{"cron:v1|<função>|<horário>"}</Code>. <b>Espelho no Vault:</b> <Code>cron_signing_secret</Code>.</>,
                       <><Code>WEBHOOK_MASTER_SECRET</Code>: assina a URL de retorno enviada à Fandi (<Code>fandi-service.ts</Code>) e confere a volta (<Code>financial-gateway-webhook</Code>). A assinatura vai no caminho da URL.</>,
@@ -3699,6 +3733,8 @@ $$);`} />,
                       <>O dispatcher chama a <Code>notification-gateway</Code> assinando com o <Code>SIGNING_SECRET</Code> (prefixo <Code>notify:</Code>, vale 60 s). O corpo leva só o <Code>id</Code>: destinatário, assunto e conteúdo o gateway lê do banco, então nenhum dado do cliente trafega na chamada.</>,
                       <>Trava de envio: antes de enviar, o gateway passa de <Code>processing</Code> para <Code>sending</Code> numa única operação. Uma chamada repetida, mesmo capturada e reenviada, não consegue travar e responde 409 sem enviar.</>,
                       <>Erro antes do envio terminar (anexo, SMTP): volta para <Code>pending</Code> e tenta de novo; esgotadas as tentativas, <Code>dead_letter</Code> com alerta.</>,
+                      <>Enviado, a função do banco <Code>archive_sent_notification</Code> grava no histórico e tira da fila numa operação só: ou faz as duas coisas, ou nenhuma.</>,
+                      <>Leitura e gravação num lugar só: <Code>_shared/notification-hydrate-data.ts</Code> lê e <Code>_shared/notification-persist-data.ts</Code> grava. Fora deles, só põem e-mail na fila o <Code>financial-gateway/persist-data.ts</Code> (na mesma transação da simulação) e o <Code>_shared/screening-email.ts</Code>.</>,
                       <>Enviado mas sem conseguir arquivar: fica em <Code>sending</Code> com "Enviada; falha ao arquivar" em <Code>error_message</Code> e não é reenviado.</>,
                     ],
                   },
@@ -3753,7 +3789,7 @@ $$);`} />,
                       <><b>Quem:</b> "Quem tentou" quando a sessão foi conferida; "Cliente" quando a pessoa vem da visita ou da simulação. E-mail e login vão mascarados (<Code>jo***@dominio.com</Code>, <Code>login joa***</Code>) e o código do usuário na Superbid, inteiro: é ele que aponta o cadastro.</>,
                       <><b>Onde e oferta:</b> página, visita, simulação, produto, parceiro, número e descrição da oferta, evento e vendedor.</>,
                       <><b>De onde:</b> IP, cidade e navegador, nos alertas de quem chamou. No login inválido, a Superbid não diz quem é: o e-mail mostra as contas que usaram aquele IP em 24 h.</>,
-                      <><b>O que não existe não aparece:</b> nenhuma linha vazia nem <Code>null</Code>. A busca é feita pela visita ou pela simulação, com o <Code>db_edge_worker</Code> (<Code>_shared/alert-details.ts</Code>). Se o banco não responder, o alerta sai com o que houver.</>,
+                      <><b>O que não existe não aparece:</b> nenhuma linha vazia nem <Code>null</Code>. A busca é feita pela visita ou pela simulação, com o <Code>db_edge_worker</Code> (<Code>_shared/alert-details.ts</Code>). Se só essa busca falhar, o alerta sai com o que houver. Com a conexão do banco toda fora, o alerta não sai: fica o registro no log da função.</>,
                       <><b>Nunca vão:</b> CPF, CNPJ, nome, telefone, endereço, e-mail inteiro e token. Se vierem num texto do parceiro, CPF, CNPJ, telefone e e-mail são escondidos.</>,
                       <>Quando o alerta vem da tela do usuário (erro na busca de ofertas), o e-mail avisa que o texto foi escrito pelo navegador: não siga links nem instruções dele.</>,
                       <>O que fazer em cada alerta está nos blocos dos grupos, abaixo.</>,

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (44 tabelas, 140 funções, 44 políticas de RLS,
+-- O que tem: tudo do schema public (44 tabelas, 150 funções, 44 políticas de RLS,
 -- 43 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
@@ -72,6 +72,9 @@
 -- simulation_events, que já era fechada) sem acesso pela chave secreta (service_role). As Edge Functions leem, incluem e alteram pelo
 -- db_edge_worker, como antes; o backoffice vê por função. Também financial_institutions e financial_institution_partners, que a chave
 -- secreta podia ler e ninguém usava assim.
+-- 31/12/2026: fila de e-mails (notification_outbox), e-mails enviados (notifications) e destinatários dos alertas
+-- (notification_alert_recipients) sem acesso pela chave secreta; duas funções novas, só para o db_edge_worker
+-- (archive_sent_notification e get_active_alert_recipients).
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -5477,6 +5480,59 @@ ALTER FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid", "p_
 
 
 COMMENT ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid", "p_actor" "text") IS 'Screening: recalcula Pré-selecionado ⇄ Fora dos filtros dos lotes abertos da busca depois de mudar a configuração (uso interno das funções de cadastro).';
+
+
+
+create or replace function public.archive_sent_notification(p_id uuid)
+ returns boolean
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+begin
+  -- Uma operação só: se a gravação no histórico falhar, a linha continua na fila
+  with sent as (
+    delete from public.notification_outbox
+     where id = p_id
+       and status = 'sending'
+    returning *
+  )
+  insert into public.notifications
+    (id, context_type, visit_id, visit_update_id, simulation_id, simulation_update_id, channel, template_slug,
+     recipient_type, recipient, subject, rendered_content, attachments, raw_payload, status, created_at)
+  select id, context_type, visit_id, visit_update_id, simulation_id, simulation_update_id, channel, template_slug,
+         recipient_type, recipient, subject, rendered_content, attachments, raw_payload, 'sent', created_at
+    from sent;
+  return found;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."archive_sent_notification"("p_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."archive_sent_notification"("p_id" "uuid") IS 'Sistema: passa um e-mail enviado da fila (notification_outbox) para o histórico (notifications), numa operação só. Só vale para o que está em envio (sending); devolve false se não achou. Só db_edge_worker.';
+
+
+
+create or replace function public.get_active_alert_recipients()
+ returns jsonb
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  select coalesce(
+           jsonb_agg(jsonb_build_object('email', r.email, 'alert_categories', to_jsonb(r.alert_categories)) order by r.created_at, r.id),
+           '[]'::jsonb)
+    from public.notification_alert_recipients r
+   where r.is_active;
+$function$;
+
+
+ALTER FUNCTION "public"."get_active_alert_recipients"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_active_alert_recipients"() IS 'Sistema: quem recebe os alertas hoje: só o e-mail e os grupos dos destinatários ativos. Só db_edge_worker.';
 
 
 
@@ -11496,6 +11552,16 @@ REVOKE ALL ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uu
 
 
 
+REVOKE ALL ON FUNCTION "public"."archive_sent_notification"("p_id" "uuid") FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."archive_sent_notification"("p_id" "uuid") TO "db_edge_worker";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_active_alert_recipients"() FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_active_alert_recipients"() TO "db_edge_worker";
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_pending_login_locations"("p_limit" integer) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_pending_login_locations"("p_limit" integer) TO "db_edge_worker";
 
@@ -11790,16 +11856,16 @@ REVOKE ALL ON TABLE "public"."login_history_details" FROM PUBLIC, "anon", "authe
 
 
 
-GRANT ALL ON TABLE "public"."notification_alert_recipients" TO "service_role";
+REVOKE ALL ON TABLE "public"."notification_alert_recipients" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,UPDATE ON TABLE "public"."notification_outbox" TO "service_role";
+REVOKE ALL ON TABLE "public"."notification_outbox" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."notification_outbox" TO "db_edge_worker";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,TRIGGER,TRUNCATE,UPDATE ON TABLE "public"."notifications" TO "service_role";
+REVOKE ALL ON TABLE "public"."notifications" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 

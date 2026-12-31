@@ -7,6 +7,7 @@
  * Banco, RPCs e e-mail simulados, sem rede; nenhum dado real.
  *
  * Histórico:
+ * - 31/12/2026: destinatários e fila pela conexão direta (v224).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: criado com o campo "Quem recebe" (v180).
  */
@@ -29,20 +30,21 @@ vi.mock("@tanstack/react-router", () => ({ createLazyFileRoute: () => (options: 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: state.rpc } }));
 vi.mock("@/integrations/auth/AuthContext", () => ({ useAuth: () => ({ backofficeUser: { role: "admin" } }) }));
 vi.mock("sonner", () => ({ toast: { success: state.success, error: state.error } }));
-vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/db.ts", () => ({
+  // Conexão direta: destinatários ativos e fila de e-mails
+  sql: async (text: TemplateStringsArray, ...values: unknown[]) => {
+    const query = text.join("?");
+    if (query.includes("get_active_alert_recipients")) return [{ result: state.people }];
+    if (query.includes("INSERT INTO notification_outbox")) state.sent.push({ recipient: values[6], rendered_content: values[8], raw_payload: values[10] });
+    return [];
+  },
+}));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "chave-de-teste" }));
-// Cliente do banco: nome do parceiro, destinatários ativos e a fila de e-mails
+// Cliente do banco: só o nome do parceiro
 vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
   createClient: () => ({
-    from: (table: string) => ({
-      select: () => ({
-        eq: () => (table === "partners"
-          ? { maybeSingle: async () => ({ data: { name: "Parceiro X" } }) }
-          : Promise.resolve({ data: state.people, error: null })),
-      }),
-      insert: async (row: unknown) => { state.sent.push(row); return { error: null }; },
-    }),
+    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name: "Parceiro X" } }) }) }) }),
   }),
 }));
 

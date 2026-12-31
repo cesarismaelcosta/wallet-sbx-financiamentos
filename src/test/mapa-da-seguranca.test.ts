@@ -8,6 +8,7 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 31/12/2026: fila de e-mails, e-mails enviados e destinatários dos alertas (v224).
  * - 31/12/2026: a chave secreta não tem permissão nas tabelas de visita, de simulação e de bancos; o usuário das Edge Functions lê, inclui e altera (v223).
  * - 31/12/2026: ninguém tem permissão nas tabelas do histórico de acessos nem na `register_access_log` (v222).
  * - 31/12/2026: ninguém tem permissão na tabela de domínios de e-mail do backoffice (v221).
@@ -130,10 +131,22 @@ describe("acesso direto ao banco (baseline)", () => {
     expect(rights("db_edge_worker", "financial_institution_partners")).toEqual(["SELECT,INSERT"]);
   });
 
-  it("nenhuma Edge Function lê ou grava tabela de visita, de simulação ou de bancos pela Data API", () => {
+  it("notificações: a chave secreta não tem permissão; o usuário das Edge Functions só usa a fila, e o resto por função do banco", () => {
+    const rights = (role: string, table: string) => grants(role).filter((g) => g.kind.includes("TABLE") && g.on.includes(`"${table}"`)).map((g) => g.rights);
+    const roles = ["anon", "authenticated", "service_role", "db_edge_worker"];
+    for (const table of ["notification_outbox", "notifications", "notification_alert_recipients"]) {
+      expect(created).toContain(table);
+      for (const role of roles) expect(rights(role, table)).toEqual(role === "db_edge_worker" && table === "notification_outbox" ? ["SELECT,INSERT,UPDATE"] : []);
+    }
+    for (const name of ["archive_sent_notification", "get_active_alert_recipients"]) {
+      expect(roles.filter((role) => grants(role).some((g) => g.kind === "FUNCTION" && g.on.includes(`"${name}"`)))).toEqual(["db_edge_worker"]);
+    }
+  });
+
+  it("nenhuma Edge Function lê ou grava tabela de visita, de simulação, de bancos ou de notificações pela Data API", () => {
     const files = readdirSync("supabase/functions", { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
     expect(files.length).toBeGreaterThan(50);
-    const direct = files.filter((file) => /\.from\(\s*["'`](visit|simulation|financial_institution)(s|_\w+)["'`]/.test(readFileSync(`supabase/functions/${file}`, "utf8")));
+    const direct = files.filter((file) => /\.from\(\s*["'`](visit|simulation|financial_institution|notification)(s|_\w+)["'`]/.test(readFileSync(`supabase/functions/${file}`, "utf8")));
     expect(direct).toEqual([]);
   });
 

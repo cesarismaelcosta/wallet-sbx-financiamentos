@@ -7,6 +7,7 @@
  * `financial-gateway-webhook/fandi-service.ts` (`tratarWebhookFandi`). Banco, envio e rede simulados; nenhum dado real.
  *
  * Histórico:
+ * - 31/12/2026: a fila é lida e gravada pela conexão direta; e-mail já reservado por outra rodada e falha ao gravar (v224).
  * - 31/12/2026: retorno da Fandi com assinatura ausente ou falsa avisa a Segurança, no máximo um por hora (v215).
  * - 29/12/2026: o retorno recusado da Fandi não manda e-mail (v201).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
@@ -24,28 +25,33 @@ const state = vi.hoisted(() => ({
   handlers: {} as Record<string, unknown>,
   alert: vi.fn(), queryOffers: vi.fn(), claim: true,
   task: {} as Record<string, unknown>, savedStatus: "processing", updates: [] as Record<string, unknown>[],
+  /** A reserva do e-mail deu certo; Error = banco fora. */
+  reserved: true as boolean | Error,
 }));
 
 vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
-// Fila: devolve a notificação do teste, deixa travar e guarda o que foi gravado
 vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
-  createClient: () => ({
-    from: () => {
-      const q = {
-        select: () => q, eq: () => q, order: () => q,
-        limit: async () => ({ data: [state.task], error: null }),
-        maybeSingle: async () => ({ data: { status: state.savedStatus }, error: null }),
-        update: (row: Record<string, unknown>) => { state.updates.push(row); return q; },
-        then: (done: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: "n1" }], error: null }).then(done),
-      };
-      return q;
-    },
-  }),
+  createClient: () => ({ from: () => { throw new Error("a fila não é lida pela chave secreta"); } }),
 }));
 vi.mock("../../supabase/functions/_shared/server.ts", () => ({
   withSecurity: (name: string, handler: unknown) => { state.handlers[name] = handler; return handler; },
 }));
-vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: async () => [{ ok: state.claim }] }));
+vi.mock("../../supabase/functions/_shared/db.ts", () => ({
+  // Fila: devolve a notificação do teste, deixa reservar e guarda o que foi gravado. O resto é o controle de "um aviso por hora"
+  sql: async (text: TemplateStringsArray, ...values: unknown[]) => {
+    const query = text.join("?").replace(/\s+/g, " ");
+    if (!query.includes("notification_outbox")) return [{ ok: state.claim }];
+    if (query.includes("WHERE status = 'pending'")) return [state.task];
+    if (query.includes("SELECT status")) return [{ status: state.savedStatus }];
+    if (query.includes("SET status = 'processing'")) {
+      if (state.reserved instanceof Error) throw state.reserved;
+      return state.reserved ? [{ id: values[0] }] : [];
+    }
+    const [status, retry_count, error_message] = values;
+    state.updates.push({ status, retry_count, error_message });
+    return [];
+  },
+}));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: state.alert }));
 vi.mock("../../supabase/functions/_shared/alert-request.ts", () => ({
@@ -76,6 +82,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.claim = true;
   state.savedStatus = "processing";
+  state.reserved = true;
   state.updates = [];
   state.task = { id: "n1", recipient: "joao.silva@empresa.com", template_slug: "modelo", retry_count: 2, max_retries: 3, visit_id: "visita", status: "pending" };
 });
@@ -112,6 +119,15 @@ describe("e-mail descartado pela fila", () => {
     await run(async () => new Response("erro", { status: 500 }));
     expect(alerts()).toHaveLength(0);
     expect(state.updates.at(-1)).toMatchObject({ status: "pending", retry_count: 1 });
+  });
+
+  it("outra rodada já reservou, ou o banco falhou ao reservar: não envia nem grava", async () => {
+    for (const reserved of [false, new Error("banco fora")]) {
+      state.reserved = reserved;
+      await run(async () => new Response("ok", { status: 200 }));
+      expect(fetch).not.toHaveBeenCalled();
+    }
+    expect(state.updates).toEqual([]);
   });
 });
 

@@ -303,6 +303,8 @@
  * grant execute on function public.save_backoffice_user(p_actor text, p_payload jsonb) to db_edge_worker;
  *
  * Histórico:
+ * - 31/12/2026: e-mails do pedido de acesso e destinatários dos alertas pela conexão direta (`_shared/notification-persist-data.ts` e
+ *   `_shared/notification-hydrate-data.ts`), e não mais com a chave secreta (v224).
  * - 31/12/2026: domínio do e-mail conferido pela RPC `get_backoffice_access_state`, e não mais direto na tabela com a chave
  *   secreta. Falha do banco nessa conferência responde erro interno, e não mais "domínio não permitido" (v221).
  * - 31/12/2026: usuários e pedidos de acesso só por RPC, com o db_edge_worker; a chave secreta não toca mais nas tabelas deles. Usuário
@@ -321,6 +323,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import { ACCESS_GROUP_NOTICE, type AlertKey } from "../_shared/alert-catalog.ts";
 import { queueAccessEmail } from "../_shared/backoffice-access-email.ts";
+import { loadActiveAlertRecipients } from "../_shared/notification-hydrate-data.ts";
 import { getSupabasePublishableKey, getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -464,9 +467,6 @@ async function rpcResult<T>(query: PromiseLike<readonly { result?: unknown }[]>)
 /** Cadastra ou altera um usuário pela RPC `save_backoffice_user`, que confere de novo se `actor` é admin ativo. */
 const saveBackofficeUser = (actor: string, payload: Record<string, unknown>) =>
   rpcResult<{ before: UserState | null; user: UserState }>(sql`select public.save_backoffice_user(${actor}, ${payload as never}::jsonb) as result`);
-
-/** E-mail para `ilike` exato (sem curingas % e _). */
-const likeExact = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 
 /** Conta de login (auth.users) pelo e-mail, percorrendo as páginas da listagem de usuários. */
 async function findAuthUserByEmail(email: string): Promise<{ id: string } | null> {
@@ -672,7 +672,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
     );
     if (!created.ok) return rpcError(created.error);
 
-    await queueAccessEmail(adminClient, {
+    await queueAccessEmail({
       kind: "pedido",
       to: created.admin_emails,
       name: requester.name,
@@ -759,9 +759,12 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
       // O banco inativa os alertas da pessoa, menos o último destinatário ativo: a tela precisa avisar
       let alertKept = false;
       if (isActive === false) {
-        const { data: kept } = await adminClient
-          .from("notification_alert_recipients").select("id").ilike("email", likeExact(email)).eq("is_active", true).limit(1);
-        alertKept = (kept || []).length > 0;
+        try {
+          alertKept = (await loadActiveAlertRecipients()).some((recipient) => recipient.email.toLowerCase() === email.toLowerCase());
+        } catch (e) {
+          // O usuário já foi desativado: a falha aqui só tira o aviso da tela
+          logError("manage-backoffice-users: falha ao conferir os alertas da pessoa", e);
+        }
       }
       return { status: 200, data: { user: saved.user, alert_kept: alertKept } };
     }
@@ -838,7 +841,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
       const { user } = saved;
 
       const catalog = await loadCatalog();
-      await queueAccessEmail(adminClient, {
+      await queueAccessEmail({
         kind: "liberado",
         to: [user.email],
         name: user.name ?? null,
@@ -862,7 +865,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
       if (!rejected.ok) return rpcError(rejected.error);
       const { request } = rejected;
 
-      await queueAccessEmail(adminClient, {
+      await queueAccessEmail({
         kind: "recusado",
         to: [request.email],
         name: request.name,

@@ -35,7 +35,12 @@
  * produto, parceiro, oferta, origem), buscadas pela visita ou pela simulação. O que não existe não aparece, nem no bloco
  * técnico: nenhum `null` no e-mail. E-mail, CPF, CNPJ e telefone em textos livres saem mascarados, e segredos, ocultos.
  *
+ * [BANCO - 31/12/2026]: os destinatários vêm de `_shared/notification-hydrate-data.ts` e o e-mail entra na fila por
+ * `_shared/notification-persist-data.ts`, com o db_edge_worker. O client recebido só busca os nomes de produto e parceiro. Com a
+ * conexão direta fora do ar, o alerta não sai: fica só o registro no log da função.
+ *
  * Histórico:
+ * - 31/12/2026: destinatários e fila pela conexão direta, e não mais com a chave secreta (v224).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: linhas "quem, onde e oferta" no e-mail, sem `null`; textos mascarados (v190).
  * - 29/12/2026: `group` no lugar do grupo do catálogo, só para quem chama no servidor (alerta de resposta de parceiro) (v180).
@@ -46,6 +51,8 @@ import { debugLog } from "./logger.ts";
 import { ALERT_GROUPS, ALERTS, type AlertGroup, type AlertKey } from "./alert-catalog.ts";
 import { type AlertDetails, buildAlertRows, maskDeep, maskText, prune } from "./alert-details.ts";
 import { stripSecrets } from "./strip-secrets.ts";
+import { type AlertRecipient, loadActiveAlertRecipients } from "./notification-hydrate-data.ts";
+import { queueNotification } from "./notification-persist-data.ts";
 import type { SupabaseClient } from "./deps/supabase.ts";
 
 // -----------------------------------------------------------------------
@@ -274,7 +281,7 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
  * handler HTTP traduz pra 500; a chamada interna (fire-and-forget) captura
  * e só loga.
  *
- * @param supabase - Client Supabase (Service Role) já instanciado pelo chamador.
+ * @param supabase - Client Supabase (Service Role) já instanciado pelo chamador. Só para os nomes de produto e parceiro (`buildAlertRows`).
  * @param alertKey - Chave do alerta no catálogo. Quem define é sempre o servidor, nunca o corpo da chamada.
  * @param rawPayload - Corpo cru (ainda não escapado) do alerta.
  * @param options.group - Grupo no lugar do grupo do catálogo. Nunca vem do corpo da chamada.
@@ -335,35 +342,32 @@ export async function dispatchSystemAlert(
   } = payload;
 
   // [DOMÍNIO]: Destinatários ativos do Backoffice; os do grupo do alerta ou, sem nenhum, todos
-  const { data: active, error: recipientError } = await supabase
-    .from('notification_alert_recipients')
-    .select('email, alert_categories')
-    .eq('is_active', true);
-
-  if (recipientError) {
-    debugLog(`[WARNING]: Falha ao buscar destinatários na tabela: ${recipientError.message}`);
-    throw new Error(`Falha ao carregar destinatários de alerta: ${recipientError.message}`);
+  let active: AlertRecipient[];
+  try {
+    active = await loadActiveAlertRecipients();
+  } catch (caught: unknown) {
+    const reason = (caught as Error)?.message;
+    debugLog(`[WARNING]: Falha ao buscar destinatários na tabela: ${reason}`);
+    throw new Error(`Falha ao carregar destinatários de alerta: ${reason}`);
   }
 
-  if (!active || active.length === 0) {
+  if (active.length === 0) {
     debugLog("[DISPARO ALERTA ABORTADO]: Nenhum destinatário ativo encontrado na tabela notification_alert_recipients.");
     return { status: "ignored", reason: "no_active_recipients" };
   }
 
-  const inGroup = active.filter((r: { alert_categories: string[] | null }) => (r.alert_categories || []).includes(group));
+  const inGroup = active.filter((r) => (r.alert_categories || []).includes(group));
   const recipients = inGroup.length > 0 ? inGroup : active;
   payload.group_empty = inGroup.length === 0;
 
-  const finalRecipients = recipients.map((r: { email: string }) => r.email).join(';');
+  const finalRecipients = recipients.map((r) => r.email).join(';');
   debugLog(`[DISPARO ALERTA]: ${alertKey} (${group}), ${recipients.length} destinatário(s)${payload.group_empty ? ", grupo vazio: foi para todos" : ""}.`); // sem e-mails no log
 
   const templateResult = generateSystemErrorEmailHtml(payload);
 
-  const { error: insertError } = await supabase.from('notification_outbox').insert({
+  await queueNotification({
     context_type: 'SYSTEM_ERROR',
-    channel: 'email',
     template_slug: 'system-message-notification',
-    recipient_type: 'INTERNAL',
     recipient: finalRecipients,
     subject: subject || `Alerta de Erro no Gateway de Serviços Financeiros ⚠️`,
     rendered_content: templateResult.html,
@@ -379,10 +383,7 @@ export async function dispatchSystemAlert(
       alert_key: alertKey,
       alert_group: group,
     },
-    status: 'pending',
   });
-
-  if (insertError) throw insertError;
 
   return { status: "queued" };
 }

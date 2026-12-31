@@ -20,16 +20,14 @@
  * ALTER TABLE public.notifications DROP CONSTRAINT notifications_context_type_check;
  * ALTER TABLE public.notifications ADD CONSTRAINT notifications_context_type_check
  *   CHECK (context_type = ANY (ARRAY['SIMULATION','VISIT','SYSTEM_ERROR','BACKOFFICE_ACCESS']));
+ *
+ * Histórico:
+ * - 31/12/2026: grava na fila por `_shared/notification-persist-data.ts` (conexão direta), e não mais com a chave secreta (v224).
  */
 
 import { ACCESS_GROUP_NOTICE, ACCESS_GROUP_NOTICE_TO_USER } from "./alert-catalog.ts";
 import { debugLog } from "./logger.ts";
-
-type OutboxClient = {
-  from: (table: string) => {
-    insert: (row: Record<string, unknown>) => PromiseLike<{ error: { message: string } | null }>;
-  };
-};
+import { queueNotification } from "./notification-persist-data.ts";
 
 export type AccessEmailKind = "pedido" | "liberado" | "recusado";
 
@@ -124,7 +122,7 @@ ${button}
 }
 
 /** Grava o e-mail na fila. Não lança: falha no e-mail não desfaz o pedido/decisão. */
-export async function queueAccessEmail(client: unknown, data: AccessEmailData): Promise<void> {
+export async function queueAccessEmail(data: AccessEmailData): Promise<void> {
   const to = [...new Set(data.to.map((e) => e.trim().toLowerCase()).filter(Boolean))];
   if (!to.length) {
     debugLog("[backoffice-access-email] Sem destinatários; e-mail não enviado:", data.kind);
@@ -132,11 +130,9 @@ export async function queueAccessEmail(client: unknown, data: AccessEmailData): 
   }
   const { subject, html } = render(data);
   try {
-    const { error } = await (client as OutboxClient).from("notification_outbox").insert({
+    await queueNotification({
       context_type: "BACKOFFICE_ACCESS",
-      channel: "email",
       template_slug: `backoffice-access-${data.kind}`,
-      recipient_type: "INTERNAL",
       recipient: to.join(";"),
       subject,
       rendered_content: html,
@@ -145,9 +141,7 @@ export async function queueAccessEmail(client: unknown, data: AccessEmailData): 
         kind: data.kind, email: data.email, name: data.name, role: data.role ?? null,
         partners: data.partners, products: data.products, reason: data.reason ?? null,
       },
-      status: "pending",
     });
-    if (error) debugLog("[backoffice-access-email] Falha ao gravar na fila:", error.message);
   } catch (caught: unknown) {
     debugLog("[backoffice-access-email] Falha ao gravar na fila:", (caught as Error)?.message);
   }

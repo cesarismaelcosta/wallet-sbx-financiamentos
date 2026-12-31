@@ -8,6 +8,7 @@
  * `_shared/registry.ts`. Banco em memória, sem rede; pessoas, documentos e IPs inventados.
  *
  * Histórico:
+ * - 31/12/2026: destinatários e fila pela conexão direta; com ela toda fora do ar o alerta não sai, e quem chamou segue (v224).
  * - 31/12/2026: a visita e a simulação são lidas pela conexão direta, nunca pela Data API; banco fora, visita sem dono e contas do IP (v223).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: criação (v190).
@@ -22,6 +23,7 @@ const state = vi.hoisted(() => ({
   claims: new Set<string>(),
   session: null as null | { userId: string; login: string },
   directDown: false, // conexão direta com o banco fora do ar
+  journeyDown: false, // só a leitura da visita e da simulação falha
 }));
 
 /** Consulta em memória com o que o código usa do supabase-js: filtros, ordem, limite e linha única. */
@@ -34,15 +36,24 @@ function query(table: string) {
     gte: (name: string, value: string) => { rows = rows.filter((r) => String(r[name]) >= value); return q; },
     limit: (n: number) => { rows = rows.slice(0, n); return q; },
     maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
-    insert: async (row: Row) => { (state.tables[table] ??= []).push(row); return { error: null }; },
     then: (done: (v: { data: Row[]; error: null }) => unknown) => Promise.resolve({ data: rows, error: null }).then(done),
   };
   return q;
 }
-/** Conexão direta em memória: as seis leituras de visita e de simulação do `alert-details.ts`, com os mesmos filtros, ordem e limite. */
+/**
+ * Conexão direta em memória: os destinatários ativos, a fila de e-mails e as seis leituras de visita e de simulação do
+ * `alert-details.ts`, com os mesmos filtros, ordem e limite.
+ */
 async function direct(parts: string[], ...values: unknown[]): Promise<Row[]> {
   if (state.directDown) throw new Error("banco fora");
   const text = parts.join("?").replace(/\s+/g, " ");
+  if (text.includes("get_active_alert_recipients")) return [{ result: (state.tables.notification_alert_recipients ?? []).filter((r) => r.is_active) }];
+  if (text.includes("INSERT INTO notification_outbox")) {
+    const [context_type, visit_id, visit_update_id, simulation_id, simulation_update_id, template_slug, recipient, subject, rendered_content, attachments, raw_payload] = values;
+    (state.tables.notification_outbox ??= []).push({ context_type, visit_id, visit_update_id, simulation_id, simulation_update_id, template_slug, recipient, subject, rendered_content, attachments, raw_payload });
+    return [];
+  }
+  if (state.journeyDown) throw new Error("leitura da visita fora");
   /** Linhas da tabela, da mais nova para a mais antiga. */
   const newest = (table: string) => [...(state.tables[table] ?? [])].sort((x, y) => String(y.created_at ?? "").localeCompare(String(x.created_at ?? "")));
   /** Dono da visita. */
@@ -104,6 +115,7 @@ beforeEach(() => {
   state.claims = new Set();
   state.session = null;
   state.directDown = false;
+  state.journeyDown = false;
   client.from.mockImplementation(query);
   client.rpc.mockImplementation((_name: string, { p_bucket_key }: { p_bucket_key: string }) => ({
     abortSignal: async () => {
@@ -128,9 +140,9 @@ beforeEach(() => {
   };
 });
 
-// Vale para todos os testes do arquivo: a chave secreta não tem mais acesso às tabelas de visita nem de simulação
+// Vale para todos os testes do arquivo: a chave secreta não tem mais acesso às tabelas de visita, de simulação nem de notificação
 afterEach(() => {
-  expect(client.from.mock.calls.flat().filter((table) => /^(visit|simulation)(s$|_)/.test(String(table)))).toEqual([]);
+  expect(client.from.mock.calls.flat().filter((table) => /^(visit|simulation|notification)(s$|_)/.test(String(table)))).toEqual([]);
 });
 
 describe("máscaras", () => {
@@ -199,15 +211,24 @@ describe("e-mail de alerta", () => {
     expect(text).not.toContain("entrada");
   });
 
-  it("banco fora na busca: o alerta sai mesmo assim", async () => {
-    client.from.mockImplementation((table: string) => {
-      if (["notification_alert_recipients", "notification_outbox"].includes(table)) return query(table);
-      throw new Error("banco fora");
-    });
-    state.directDown = true;
+  it("falha na busca dos dados da visita: o alerta sai mesmo assim", async () => {
+    client.from.mockImplementation(() => { throw new Error("banco fora"); });
+    state.journeyDown = true;
     await sendSystemAlert(client, { alert: "webhook_token_refused", context: "teste", message: "Falhou.", simulationId: SIM });
     expect(mails()).toHaveLength(1);
     expect(textOf(mails()[0])).toContain(SIM);
+  });
+
+  it("conexão com o banco toda fora: o alerta não sai, e quem chamou segue sem erro", async () => {
+    state.directDown = true;
+    await expect(sendSystemAlert(client, { alert: "webhook_token_refused", context: "teste", message: "Falhou.", simulationId: SIM })).resolves.toBeUndefined();
+    expect(mails()).toHaveLength(0);
+  });
+
+  it("ninguém ativo: não entra nada na fila", async () => {
+    state.tables.notification_alert_recipients = [{ email: "equipe@example.com", is_active: false, alert_categories: ["SECURITY"] }];
+    await sendSystemAlert(client, { alert: "webhook_token_refused", context: "teste", message: "Falhou." });
+    expect(mails()).toHaveLength(0);
   });
 });
 
@@ -239,16 +260,16 @@ describe("dados da visita e da simulação pela conexão direta", () => {
     for (const part of ["valor R$ 50.000,00", "48 parcelas de R$ 1.500,00", "Parceiro Teste"]) expect(text).toContain(part);
   });
 
-  it("conexão direta fora: o alerta sai, com a simulação que quem chama informou", async () => {
-    state.directDown = true;
+  it("leitura da visita e da simulação fora: o alerta sai, com a simulação que quem chama informou", async () => {
+    state.journeyDown = true;
     const text = await send({ simulationId: SIM });
     expect(text).toContain(SIM);
     expect(text).toContain("Falhou.");
     expectClean(mails()[0]);
   });
 
-  it("conexão direta fora e id vindo de fora: nada da visita entra no e-mail", async () => {
-    state.directDown = true;
+  it("leitura da visita fora e id vindo de fora: nada da visita entra no e-mail", async () => {
+    state.journeyDown = true;
     const text = await send({ visitId: VISIT }, { untrustedIds: true, who: { userId: "12345", login: "joaosilva" } });
     expect(text).not.toContain("Visita ");
     expect(text).toContain("usuário 12345");

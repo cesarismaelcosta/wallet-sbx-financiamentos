@@ -13,6 +13,7 @@
  * outro. Assim o mesmo arquivo serve aos dois repositórios e acusa a função de um ambiente copiada para o outro.
  *
  * Histórico:
+ * - 31/12/2026: aviso de alerta mantido ao inativar, pela RPC `get_active_alert_recipients` (v224).
  * - 31/12/2026: domínio do e-mail de quem pede acesso conferido pela RPC, e não mais direto na tabela (v221).
  * - 31/12/2026: usuários e pedidos de acesso só por RPC, conferida em cada ação (v220).
  * - 31/12/2026: alerta do usuário do Screening, lido pela RPC e não pela tabela (v219).
@@ -261,6 +262,7 @@ describe("manage-backoffice-users: usuários e pedidos de acesso só por RPC", (
 
   it("inativar bloqueia a conta de login; ativar desbloqueia", async () => {
     state.replies.save_backoffice_user = { ok: true, before: PERSON, user: { ...PERSON, is_active: false } };
+    state.replies.get_active_alert_recipients = [{ email: PERSON.email.toUpperCase(), alert_categories: ["ACCESS"] }];
     expect(await send({ action: "set_active", id: "u1", is_active: false })).toMatchObject({ status: 200, data: { alert_kept: true } });
     expect(state.ban).toHaveBeenLastCalledWith("login-1", { ban_duration: "876000h" });
     expect(alertText()).toContain("Usuário inativado");
@@ -268,6 +270,14 @@ describe("manage-backoffice-users: usuários e pedidos de acesso só por RPC", (
     state.replies.save_backoffice_user = { ok: true, before: { ...PERSON, is_active: false }, user: PERSON };
     await send({ action: "set_active", id: "u1", is_active: true });
     expect(state.ban).toHaveBeenLastCalledWith("login-1", { ban_duration: "none" });
+  });
+
+  it("ao inativar, só avisa que o alerta ficou se a pessoa ainda é destinatária ativa; falha nessa busca não desfaz nada", async () => {
+    state.replies.save_backoffice_user = { ok: true, before: PERSON, user: { ...PERSON, is_active: false } };
+    for (const reply of [[], [{ email: `outra.${PERSON.email}`, alert_categories: ["ACCESS"] }], new Error("banco fora")]) {
+      state.replies.get_active_alert_recipients = reply;
+      expect(await send({ action: "set_active", id: "u1", is_active: false })).toMatchObject({ status: 200, data: { alert_kept: false } });
+    }
   });
 
   it("recusa do banco vira o status certo, sem alerta, sem e-mail e sem mexer no login", async () => {
@@ -291,7 +301,7 @@ describe("manage-backoffice-users: usuários e pedidos de acesso só por RPC", (
     await send({ action: "approve_request", id: "p1", email: "outra@superbid.net", name: "Pessoa", role: "viewer", allowed_partners: ["1"], allowed_products: ["7"] });
     expect(state.worker[0].args[1]).toMatchObject({ request_id: "p1" });
     expect(state.worker[0].args[1]).not.toHaveProperty("email");
-    expect(state.email.mock.calls[0][1]).toMatchObject({ kind: "liberado", to: ["pessoa@superbid.net"] });
+    expect(state.email.mock.calls[0][0]).toMatchObject({ kind: "liberado", to: ["pessoa@superbid.net"] });
   });
 
   it("lista e recusa de pedidos: pela RPC, com o e-mail do admin", async () => {
@@ -301,7 +311,7 @@ describe("manage-backoffice-users: usuários e pedidos de acesso só por RPC", (
     expect((await send({ action: "reject_request", id: "p1", reason: " Sem necessidade " })).status).toBe(200);
     expect(state.worker.map((rpc) => [rpc.name, rpc.args[0]])).toEqual([["get_backoffice_access_requests", "admin@superbid.net"], ["reject_backoffice_access_request", "admin@superbid.net"]]);
     expect(state.worker[1].args[2]).toBe("Sem necessidade");
-    expect(state.email.mock.calls[0][1]).toMatchObject({ kind: "recusado", to: ["pessoa@superbid.net"] });
+    expect(state.email.mock.calls[0][0]).toMatchObject({ kind: "recusado", to: ["pessoa@superbid.net"] });
   });
 
   it("pedir acesso: só quem não tem cadastro, com o e-mail do login, e avisa os admins", async () => {
@@ -311,7 +321,7 @@ describe("manage-backoffice-users: usuários e pedidos de acesso só por RPC", (
     const reply = await send({ action: "request_access", email: "outra@superbid.net", products: ["7", "999"], reason: "Preciso ver" });
     expect(reply).toMatchObject({ status: 200, data: { request: { id: "p2" } } });
     expect(state.worker[1]).toEqual({ name: "create_backoffice_access_request", args: ["nova@superbid.net", null, ["7"], "Preciso ver"] });
-    expect(state.email.mock.calls[0][1]).toMatchObject({ kind: "pedido", to: ["admin@superbid.net"], email: "nova@superbid.net" });
+    expect(state.email.mock.calls[0][0]).toMatchObject({ kind: "pedido", to: ["admin@superbid.net"], email: "nova@superbid.net" });
 
     state.replies.get_backoffice_access_state = { domain_allowed: true, registered: true, request: null };
     expect(await send({ action: "request_access", products: ["7"], reason: "x" })).toEqual({ status: 409, data: { error: "already_registered" } });

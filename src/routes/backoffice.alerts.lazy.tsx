@@ -18,6 +18,7 @@
  * usuário (inactivate_user_alerts, SQL em backoffice.users.lazy.tsx) fica com quem inativou o usuário.
  *
  * [HISTÓRICO]
+ * - 31/12/2026: a tabela não aceita mais a chave secreta; o envio lê os destinatários por RPC (v224). Nada muda na tela.
  * - 2026-12-25: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 2026-12-25: created_by e updated_by na tabela e nas RPCs de gravação (v103).
  * - 2026-12-23: alertas por grupo (coluna alert_categories), edição e painel dos grupos. Antes, a
@@ -50,7 +51,8 @@
  *   using (public.check_user_role(ARRAY['admin'::text, 'manager'::text, 'viewer'::text]));
  *
  * revoke all on table public.notification_alert_recipients from public, anon, authenticated, service_role, db_edge_worker;
- * grant all on table public.notification_alert_recipients to service_role;
+ * Ninguém acessa direto, nem a chave secreta. O envio lê os ativos pela RPC get_active_alert_recipients (SQL em
+ * supabase/functions/_shared/notification-hydrate-data.ts).
  *
  * Grupos: ACCESS = Acesso, INTEGRATION = Integração, OPERATION = Operação, SECURITY = Segurança.
  *

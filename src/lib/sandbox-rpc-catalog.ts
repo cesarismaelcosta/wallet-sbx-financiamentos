@@ -6,6 +6,7 @@
  * Backoffice, Screening, Jornada, Segurança e Sistema. A aba "RPCs do banco" da Ajuda do Sandbox lê daqui, e o
  * `comment on function` de cada função no banco tem o mesmo texto ("<grupo>: <objetivo>").
  *
+ * - `group` faz parte do comentário no banco; `subject` só organiza a aba da Ajuda.
  * - Sem código das funções: este arquivo vai para o site. O código atual é lido na hora, só por admin do
  *   backoffice, pela RPC `get_backoffice_rpc_catalog` (botão "Ver código" da aba), e está no baseline e nos SQL
  *   do repositório.
@@ -17,6 +18,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: assunto de cada função (`subject`), para a aba mostrar 18 linhas no lugar de 150; o grupo e o texto do banco não mudam (v224).
+ * - 31/12/2026: `archive_sent_notification` e `get_active_alert_recipients`, da fila de e-mails e dos alertas (v224; 150 no total).
  * - 31/12/2026: `get_pending_login_locations` e `save_login_location`, da `log-access`; `register_access_log` sem permissão para ninguém (v222; 148 no
  *   total).
  * - 31/12/2026: `get_backoffice_access_state` devolve também se o domínio do e-mail é permitido; `check_user_role` não vale mais para a tabela
@@ -59,11 +62,39 @@ export const RPC_GROUPS = ["Backoffice", "Screening", "Jornada", "Segurança", "
 /** Grupo de uma função do catálogo. */
 export type RpcGroup = (typeof RPC_GROUPS)[number];
 
-/** Uma função do banco: grupo, para que serve, assinatura, quem executa e quem chama. */
+/** Assuntos da aba "RPCs do banco" da Ajuda, na ordem da tela: uma linha por assunto. Só organizam a aba; não vão para o banco. */
+export const RPC_SUBJECTS = [
+  "Usuários e pedidos de acesso",
+  "Auditoria e acessos",
+  "Alertas e e-mails",
+  "Limite de chamadas",
+  "Bancos",
+  "Respostas dos parceiros",
+  "Produtos, categorias e profissões",
+  "Rotas",
+  "Relatórios",
+  "Dashboard",
+  "Simulações e consultas",
+  "Proteção de dados pessoais",
+  "Screening: busca na Superbid",
+  "Screening: lotes e avaliação",
+  "Screening: e-mail diário",
+  "Screening: usuários e acesso",
+  "Screening: cadastros",
+  "Outras",
+] as const;
+
+/** Assunto de uma função do catálogo. */
+export type RpcSubject = (typeof RPC_SUBJECTS)[number];
+
+/** Uma função do banco: grupo, assunto, para que serve, assinatura, quem executa e quem chama. */
 export interface RpcCatalogEntry {
   /** Nome da função em `public`. */
   name: string;
+  /** Começo do `comment on function` no banco. */
   group: RpcGroup;
+  /** Linha da aba "RPCs do banco" em que a função aparece. */
+  subject: RpcSubject;
   /** Para que serve (o mesmo texto do `comment on function`, sem o grupo). */
   objective: string;
   /** Parâmetros, como `pg_get_function_identity_arguments`. */
@@ -82,6 +113,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "apply_financial_institution_partner",
     group: "Backoffice",
+    subject: "Bancos",
     objective: "Bancos — depois de associar (ou trocar) o banco de um código de parceiro, corrige as simulações e consultas que chegaram com aquele código. Devolve quantas mudaram.",
     args: "p_id uuid, p_old_id integer",
     returns: "integer",
@@ -92,6 +124,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "apply_result_partner_type",
     group: "Backoffice",
+    subject: "Respostas dos parceiros",
     objective: "Resultados — depois de associar o status a uma resposta de parceiro, recalcula o status das simulações que esperavam por ela (mensagens e bancos). Também usada pelo webhook da FlowCredi. Devolve quantas mudaram.",
     args: "p_id character varying, p_old_status_id integer",
     returns: "integer",
@@ -102,6 +135,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "audit_login_stats",
     group: "Backoffice",
+    subject: "Auditoria e acessos",
     objective: "Auditoria — totais de acesso (sucessos, falhas) do período e filtros da tela. Só admin.",
     args: "p_from timestamp with time zone, p_to timestamp with time zone, p_status text, p_event text, p_search text",
     returns: "TABLE(total bigint, sucessos bigint, falhas bigint, bloqueios bigint, emails_unicos bigint)",
@@ -112,6 +146,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_access_request",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Pedido de acesso — grava o pedido pendente de quem ainda não tem cadastro e devolve { ok, request, admin_emails } para o aviso aos admins. Erros: invalid_email, invalid_scope, invalid_reason, already_registered, request_pending. Só db_edge_worker.",
     args: "p_email text, p_name text, p_products jsonb, p_reason text",
     returns: "jsonb",
@@ -122,6 +157,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_alert",
     group: "Backoffice",
+    subject: "Alertas e e-mails",
     objective: "Alertas — cadastra um destinatário dos alertas do sistema, com os grupos de alerta. Só admin.",
     args: "p_name text, p_email text, p_categories text[]",
     returns: "void",
@@ -132,6 +168,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_category_type",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Categorias — cadastra uma categoria da Superbid (código) ligada ao nosso produto e corrige as ofertas pendentes daquele código. Só admin.",
     args: "p_id integer, p_name text, p_product_id integer",
     returns: "jsonb",
@@ -142,6 +179,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_domain",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Domínios — cadastra um domínio de e-mail aceito no pedido de acesso. Só admin.",
     args: "p_domain text",
     returns: "void",
@@ -152,6 +190,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_financial_institution",
     group: "Backoffice",
+    subject: "Bancos",
     objective: "Bancos — cadastra um banco (COMPE ou 9001+ sem COMPE), com logo só do bucket logos (supabase.co, sbxos.com ou superbid.net). Só admin.",
     args: "p_id integer, p_name text, p_logo_url text",
     returns: "integer",
@@ -162,6 +201,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_financial_institution_partner",
     group: "Backoffice",
+    subject: "Bancos",
     objective: "Bancos — cadastra o de-para código do parceiro → nosso banco. Só admin.",
     args: "p_partner_id bigint, p_description text, p_partner_name text, p_financial_institution_id integer",
     returns: "integer",
@@ -172,6 +212,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_product_type",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Produtos — cadastra um produto. Só admin.",
     args: "p_name text",
     returns: "integer",
@@ -182,6 +223,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_profession_type",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Profissões — cadastra uma profissão à mão (sem código da CBO), com sinônimos. Só admin.",
     args: "p_name text, p_synonyms text[], p_is_featured boolean",
     returns: "integer",
@@ -192,6 +234,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "create_backoffice_result_partner_type",
     group: "Backoffice",
+    subject: "Respostas dos parceiros",
     objective: "Resultados — cadastra o de-para resposta do parceiro → nosso status. Só admin.",
     args: "p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text",
     returns: "integer",
@@ -202,6 +245,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "delete_backoffice_alert",
     group: "Backoffice",
+    subject: "Alertas e e-mails",
     objective: "Alertas — exclui um destinatário dos alertas do sistema (o último ativo não sai). Só admin.",
     args: "p_id uuid",
     returns: "void",
@@ -212,6 +256,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_access_requests",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Usuários — pedidos de acesso pendentes, do mais antigo para o mais novo. Confere se p_actor é admin ativo. Só db_edge_worker.",
     args: "p_actor text",
     returns: "jsonb",
@@ -222,6 +267,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_access_state",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Pedido de acesso — se o domínio do e-mail está ativo em Domínios, se a pessoa já tem cadastro no backoffice e o último pedido dela: { domain_allowed, registered, request }. Só db_edge_worker.",
     args: "p_email text",
     returns: "jsonb",
@@ -232,6 +278,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_access_summary",
     group: "Backoffice",
+    subject: "Auditoria e acessos",
     objective: "Auditoria — detalhe de um acesso (login_history_details) para o painel da tela. Só admin.",
     args: "p_detail_id uuid",
     returns: "jsonb",
@@ -242,6 +289,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_alerts",
     group: "Backoffice",
+    subject: "Alertas e e-mails",
     objective: "Alertas — lista os destinatários dos alertas do sistema. Só admin.",
     args: "",
     returns: "jsonb",
@@ -252,6 +300,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_audit",
     group: "Backoffice",
+    subject: "Auditoria e acessos",
     objective: "Auditoria — histórico de acessos paginado, com filtros de data, evento e busca. Só admin.",
     args: "p_limit integer, p_offset integer, p_date_from timestamp with time zone, p_date_to timestamp with time zone, p_status text, p_event text, p_search text",
     returns: "jsonb",
@@ -262,6 +311,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_category_types",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Categorias — categorias cadastradas, códigos pendentes (sem cadastro) e produtos. Só admin.",
     args: "",
     returns: "jsonb",
@@ -272,6 +322,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_consult_details",
     group: "Backoffice",
+    subject: "Simulações e consultas",
     objective: "Consultas — detalhe de uma consulta (visita e oferta), no escopo de parceiros e produtos do usuário.",
     args: "p_visit_update_id uuid",
     returns: "jsonb",
@@ -282,6 +333,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_consults",
     group: "Backoffice",
+    subject: "Simulações e consultas",
     objective: "Consultas — lista paginada das consultas (visitas com oferta), com filtros, no escopo de parceiros e produtos do usuário; dados pessoais mascarados.",
     args: "p_limit integer, p_offset integer, p_date_from timestamp with time zone, p_date_to timestamp with time zone, p_partner_ids integer[], p_product_ids integer[], p_search text, p_status text[]",
     returns: "jsonb",
@@ -292,6 +344,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_domains",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Domínios — lista os domínios de e-mail aceitos. Só admin.",
     args: "",
     returns: "jsonb",
@@ -302,6 +355,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_financial_institutions",
     group: "Backoffice",
+    subject: "Bancos",
     objective: "Bancos — bancos, de-paras por parceiro e códigos pendentes (com quantas simulações esperam). Só admin.",
     args: "",
     returns: "jsonb",
@@ -312,6 +366,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_ip_transactions",
     group: "Backoffice",
+    subject: "Auditoria e acessos",
     objective: "Rate limit — transações (visitas e simulações) de um IP, paginadas. Só admin.",
     args: "p_ip_address text, p_limit integer, p_offset integer",
     returns: "jsonb",
@@ -322,6 +377,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_orchestrator_data",
     group: "Backoffice",
+    subject: "Rotas",
     objective: "Rotas — configurações (orchestrator_configs) e as listas de apoio da tela. Só admin.",
     args: "",
     returns: "jsonb",
@@ -332,6 +388,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_product_types",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Produtos — lista os produtos. Só admin.",
     args: "",
     returns: "jsonb",
@@ -342,6 +399,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_profession_types",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Profissões — lista completa (ativas e inativas) e a versão da CBO em uso. Só admin.",
     args: "",
     returns: "jsonb",
@@ -352,6 +410,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_rate_limit_blocks",
     group: "Backoffice",
+    subject: "Limite de chamadas",
     objective: "Rate limit — bloqueios por limite de chamadas, paginados e com filtros. Só admin.",
     args: "p_limit integer, p_offset integer, p_date_from timestamp with time zone, p_date_to timestamp with time zone, p_search text",
     returns: "jsonb",
@@ -362,6 +421,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_report_failures",
     group: "Backoffice",
+    subject: "Relatórios",
     objective: "Relatório Falhas (/backoffice/reports) — eventos das simulações com erro, recusados e ignorados: quantidades por dia, semana ou mês e a lista em páginas. Sem dados do cliente. Viewer vê só os parceiros e produtos liberados.",
     args: "p_month date, p_period text, p_status text, p_product_id integer, p_step text, p_origin text, p_limit integer, p_offset integer",
     returns: "jsonb",
@@ -372,6 +432,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_report_funnel",
     group: "Backoffice",
+    subject: "Relatórios",
     objective: "Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês. Só contagens.",
     args: "p_month date, p_period text, p_origin text",
     returns: "jsonb",
@@ -382,6 +443,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_report_notifications",
     group: "Backoffice",
+    subject: "Relatórios",
     objective: "Relatório Notificações (/backoffice/reports) — e-mails enviados e com erro: transacionais por produto, alertas por tipo e motivo e Screening interno e externo, por dia, semana ou mês. Só contagens.",
     args: "p_month date, p_period text, p_alert_from date, p_alert_to date",
     returns: "jsonb",
@@ -392,6 +454,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_report_publications",
     group: "Backoffice",
+    subject: "Relatórios",
     objective: "Relatório Publicações (/backoffice/reports) — ofertas ou eventos no ar e com simulação por dia, semana ou mês, e a lista das mais simuladas.",
     args: "p_month date, p_view text, p_category text, p_period text",
     returns: "jsonb",
@@ -402,6 +465,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_result_partner_types",
     group: "Backoffice",
+    subject: "Respostas dos parceiros",
     objective: "Resultados — de-paras de resposta de parceiro, status e respostas pendentes (com quantas simulações esperam). Só admin.",
     args: "",
     returns: "jsonb",
@@ -412,6 +476,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_rpc_catalog",
     group: "Backoffice",
+    subject: "Outras",
     objective: "Ajuda do Sandbox — lista as funções de public com assinatura, quem executa, comentário e o código atual (pg_get_functiondef), para a aba \"RPCs do banco\". Só admin.",
     args: "",
     returns: "jsonb",
@@ -422,6 +487,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_route_config",
     group: "Backoffice",
+    subject: "Rotas",
     objective: "Sandbox — configuração completa da rota pela mesma cascata da orchestrator-configs (EVENT > SELLER > PRODUCT > CATEGORY, PF/PJ). Só usuário do backoffice.",
     args: "p_event_id text, p_seller_id text, p_product_id text, p_category_id text, p_entity_type text",
     returns: "jsonb",
@@ -432,6 +498,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_route_simulations_impact",
     group: "Backoffice",
+    subject: "Rotas",
     objective: "Rotas — antes de salvar, conta as simulações não expiradas da rota que mudariam com o WhatsApp e a validade novos, e quantas expirariam na hora. Só leitura e só admin.",
     args: "p_payload jsonb",
     returns: "jsonb",
@@ -442,6 +509,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_session",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "sessão do usuário logado (perfil, parceiros e produtos liberados). Exige login do backoffice e cadastro ativo.",
     args: "",
     returns: "jsonb",
@@ -452,6 +520,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_simulation_details",
     group: "Backoffice",
+    subject: "Simulações e consultas",
     objective: "Simulações — detalhe de uma simulação (dados, oferta, consultas, histórico em simulation_updates), no escopo do usuário.",
     args: "p_simulation_id uuid",
     returns: "jsonb",
@@ -462,6 +531,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_simulations",
     group: "Backoffice",
+    subject: "Simulações e consultas",
     objective: "Simulações — lista paginada das simulações, com filtros e os bancos com condição, no escopo de parceiros e produtos do usuário; dados pessoais mascarados.",
     args: "p_limit integer, p_offset integer, p_date_from timestamp with time zone, p_date_to timestamp with time zone, p_search text, p_partner_ids integer[], p_product_ids integer[], p_status text[]",
     returns: "jsonb",
@@ -472,6 +542,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_user_history",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Usuários — histórico de alterações de um usuário (backoffice_user_details). Só admin.",
     args: "p_user_id uuid",
     returns: "jsonb",
@@ -482,6 +553,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_users_data",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Usuários — usuários do backoffice e listas de apoio (parceiros, produtos). Só admin.",
     args: "",
     returns: "jsonb",
@@ -492,6 +564,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_visit_origins",
     group: "Backoffice",
+    subject: "Simulações e consultas",
     objective: "Origens — visitas por origem (UTM) no mês de referência, com tabela e gráfico.",
     args: "p_reference_month date",
     returns: "jsonb",
@@ -502,6 +575,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_dashboard_contact_count",
     group: "Backoffice",
+    subject: "Dashboard",
     objective: "Início — quantidade de contatos no período, no escopo do usuário.",
     args: "p_start timestamp with time zone, p_end timestamp with time zone",
     returns: "integer",
@@ -512,6 +586,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_dashboard_simulations_raw",
     group: "Backoffice",
+    subject: "Dashboard",
     objective: "Início — simulações do período para os gráficos do painel, no escopo do usuário.",
     args: "p_start timestamp with time zone, p_end timestamp with time zone, p_partner_ids integer[], p_product_ids integer[]",
     returns: "jsonb",
@@ -522,6 +597,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_dashboard_visits_raw",
     group: "Backoffice",
+    subject: "Dashboard",
     objective: "Início — visitas do período para os gráficos do painel, no escopo do usuário.",
     args: "p_start timestamp with time zone, p_end timestamp with time zone",
     returns: "jsonb",
@@ -532,6 +608,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "import_backoffice_profession_types",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Profissões — compara a lista da CBO com o cadastro e devolve o que entra, muda, volta e sai; só grava com p_save. Não apaga nada: o que saiu da CBO fica inativo e o que foi cadastrado à mão não muda. Só admin.",
     args: "p_version date, p_items jsonb, p_save boolean",
     returns: "jsonb",
@@ -542,6 +619,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "reject_backoffice_access_request",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Usuários — recusa um pedido de acesso pendente, com motivo. Confere se p_actor é admin ativo. Erros: forbidden, invalid_reason, request_not_found. Só db_edge_worker.",
     args: "p_actor text, p_id uuid, p_reason text",
     returns: "jsonb",
@@ -552,6 +630,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "route_simulations_to_update",
     group: "Backoffice",
+    subject: "Rotas",
     objective: "Rotas — simulações não expiradas da rota (e consultas, no seguro) em que o WhatsApp ou a validade ficaria diferente. Interna: usada ao contar e ao salvar, para as duas contas serem a mesma.",
     args: "p_payload jsonb",
     returns: "TABLE(is_visit boolean, item_id uuid, change_whatsapp boolean, change_validity boolean, expires_now boolean, old_whatsapp text, old_validity integer, new_validity integer)",
@@ -562,6 +641,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_backoffice_orchestrator_config",
     group: "Backoffice",
+    subject: "Rotas",
     objective: "Rotas — cria ou altera uma configuração de rota (orchestrator_configs: rules, page_configs, page_faqs, consent_configs). Se o admin marcar, muda também o WhatsApp e a validade das simulações não expiradas da rota, na mesma gravação, e devolve quantas mudaram. Só admin.",
     args: "p_payload jsonb",
     returns: "jsonb",
@@ -572,6 +652,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_backoffice_user",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Usuários — cadastra (sem id), libera um pedido (request_id) ou altera (id; só muda as chaves que vierem) um usuário. Payload: { id?, request_id?, email?, name?, role?, is_active?, sbx_login?, allowed_partners?, allowed_products? }. Confere se p_actor é admin ativo; devolve { ok, before, user }. Erros: forbidden, invalid_payload, invalid_role, invalid_email, invalid_sbx_login, email_in_use, sbx_login_in_use, user_not_found, request_not_found. Só db_edge_worker.",
     args: "p_actor text, p_payload jsonb",
     returns: "jsonb",
@@ -582,6 +663,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "simulation_stats",
     group: "Backoffice",
+    subject: "Dashboard",
     objective: "Simulações — totais do período (com condições, sem ofertas etc.) para os cards da tela, no escopo do usuário.",
     args: "p_from timestamp with time zone, p_to timestamp with time zone, p_partner_ids bigint[], p_product_ids integer[], p_search text, p_status text[]",
     returns: "TABLE(total bigint, com_condicoes bigint, leads_enviados bigint, pre_aprovadas bigint, volume numeric)",
@@ -592,6 +674,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "toggle_backoffice_alert",
     group: "Backoffice",
+    subject: "Alertas e e-mails",
     objective: "Alertas — ativa ou inativa um destinatário (o último ativo continua ativo). Só admin.",
     args: "p_id uuid, p_active boolean",
     returns: "void",
@@ -602,6 +685,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "toggle_backoffice_domain",
     group: "Backoffice",
+    subject: "Usuários e pedidos de acesso",
     objective: "Domínios — ativa ou inativa um domínio. Só admin.",
     args: "p_id uuid, p_active boolean",
     returns: "void",
@@ -612,6 +696,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "toggle_backoffice_financial_institution",
     group: "Backoffice",
+    subject: "Bancos",
     objective: "Bancos — ativa ou inativa um banco. Só admin.",
     args: "p_id integer, p_active boolean",
     returns: "void",
@@ -622,6 +707,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "toggle_backoffice_financial_institution_partner",
     group: "Backoffice",
+    subject: "Bancos",
     objective: "Bancos — ativa ou inativa um de-para de banco. Só admin.",
     args: "p_id uuid, p_active boolean",
     returns: "void",
@@ -632,6 +718,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "toggle_backoffice_profession_type",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Profissões — ativa ou inativa uma profissão. Só admin.",
     args: "p_id integer, p_active boolean",
     returns: "void",
@@ -642,6 +729,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "toggle_backoffice_result_partner_type",
     group: "Backoffice",
+    subject: "Respostas dos parceiros",
     objective: "Resultados — ativa ou inativa um de-para de resposta. Só admin.",
     args: "p_id character varying, p_active boolean",
     returns: "void",
@@ -652,6 +740,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "update_backoffice_alert",
     group: "Backoffice",
+    subject: "Alertas e e-mails",
     objective: "Alertas — altera um destinatário dos alertas (nome, e-mail, grupos). Só admin.",
     args: "p_id uuid, p_name text, p_email text, p_categories text[]",
     returns: "void",
@@ -662,6 +751,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "update_backoffice_category_type",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Categorias — altera uma categoria (nome, produto). Só admin.",
     args: "p_id integer, p_name text, p_product_id integer",
     returns: "void",
@@ -672,6 +762,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "update_backoffice_financial_institution",
     group: "Backoffice",
+    subject: "Bancos",
     objective: "Bancos — altera um banco (nome, logo), com logo só do bucket logos (supabase.co, sbxos.com ou superbid.net). Só admin.",
     args: "p_id integer, p_name text, p_logo_url text",
     returns: "void",
@@ -682,6 +773,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "update_backoffice_financial_institution_partner",
     group: "Backoffice",
+    subject: "Bancos",
     objective: "Bancos — altera um de-para de banco e corrige as simulações (apply_financial_institution_partner). Só admin.",
     args: "p_id uuid, p_partner_name text, p_financial_institution_id integer",
     returns: "integer",
@@ -692,6 +784,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "update_backoffice_product_type",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Produtos — altera um produto. Só admin.",
     args: "p_id integer, p_name text",
     returns: "void",
@@ -702,6 +795,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "update_backoffice_profession_type",
     group: "Backoffice",
+    subject: "Produtos, categorias e profissões",
     objective: "Profissões — altera o nome, os sinônimos e se aparece primeiro. Só admin.",
     args: "p_id integer, p_name text, p_synonyms text[], p_is_featured boolean",
     returns: "void",
@@ -712,6 +806,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "update_backoffice_result_partner_type",
     group: "Backoffice",
+    subject: "Respostas dos parceiros",
     objective: "Resultados — altera um de-para de resposta e corrige as simulações (apply_result_partner_type). Só admin.",
     args: "p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text",
     returns: "integer",
@@ -722,6 +817,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "visit_stats",
     group: "Backoffice",
+    subject: "Dashboard",
     objective: "Consultas — totais do período (visitas, consultas, simulações) para os cards da tela, no escopo do usuário.",
     args: "p_from timestamp with time zone, p_to timestamp with time zone, p_partner_ids bigint[], p_product_ids integer[], p_search text, p_status text[]",
     returns: "TABLE(total bigint, consultas bigint, sites_parceiros bigint, simulacoes bigint)",
@@ -732,6 +828,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "check_screening_runner",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "confere que a conexão da Edge Function (db_edge_worker) pode chamar as funções do Screening.",
     args: "",
     returns: "boolean",
@@ -742,6 +839,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "close_screening_expired_offers",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "lotes com data de fim vencida ganham closed_at; Pré-selecionado e Fora dos filtros somem da tela.",
     args: "p_run_id uuid, p_search_id uuid",
     returns: "jsonb",
@@ -752,6 +850,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "current_screening_actor",
     group: "Screening",
+    subject: "Screening: usuários e acesso",
     objective: "e-mail, nome e perfil de quem chama (sessão do backoffice + ativo em screening_users + ativo em backoffice_users). Vazio = sem acesso.",
     args: "",
     returns: "TABLE(email text, name text, role text)",
@@ -762,6 +861,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "disable_screening_missing_keyword",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "Habilitado aberto que saiu da listagem da palavra de financiamento vira Desligado.",
     args: "p_run_id uuid, p_search_id uuid, p_offer_ids bigint[]",
     returns: "jsonb",
@@ -772,6 +872,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "finish_screening_run",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "fecha a execução (success/failed) com as contagens e o erro.",
     args: "p_run_id uuid, p_status text, p_counts jsonb, p_error_message text",
     returns: "jsonb",
@@ -782,6 +883,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_config",
     group: "Screening",
+    subject: "Screening: cadastros",
     objective: "buscas (com agentes e vendedores bloqueados).",
     args: "",
     returns: "jsonb",
@@ -792,6 +894,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_daily_digest",
     group: "Screening",
+    subject: "Screening: e-mail diário",
     objective: "E-mail diário, só db_edge_worker: { ok, run_id, started_at, generated_at, run{…}, recipients[{kind, id, ids[], email, name, alerts, search_ids, send_days, send_today, since}] }. Entram usuários ativos com email_enabled e destinatários ativos, com algum alerta; mesmo e-mail = uma entrada.",
     args: "p_run_id uuid",
     returns: "jsonb",
@@ -802,6 +905,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_digest_sections",
     group: "Screening",
+    subject: "Screening: e-mail diário",
     objective: "E-mail diário, só db_edge_worker: seções de uma janela (since) por busca ativa (p_search_ids vazio = todas): pré-selecionados novos e antigos, novos fora dos filtros (por motivo e cards), Habilitados novos, com erro e todos. Até 500 cards por lista (opção Todos); totais em *_total.",
     args: "p_run_id uuid, p_since timestamp with time zone, p_search_ids uuid[]",
     returns: "jsonb",
@@ -812,6 +916,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_enabled_offers",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "lotes Habilitados da busca para conferir a palavra de financiamento na execução.",
     args: "p_run_id uuid, p_search_id uuid, p_skip_ids bigint[]",
     returns: "jsonb",
@@ -822,6 +927,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_exclusion_reasons",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "motivos pelos quais um lote fica Fora dos filtros (agente, vendedor, idade, km, valor, avarias, motor do laudo, termos, subcategoria, canal). Uso interno.",
     args: "p_search_id uuid, p_manager_id bigint, p_seller_id text, p_manufacture_year integer, p_model_year integer, p_subcategory_id integer, p_text text, p_offer_value numeric, p_fipe_value numeric, p_channel jsonb",
     returns: "text[]",
@@ -832,6 +938,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_financing_target",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "dados do lote para ligar/desligar o financiamento na Superbid, com o número do produto (só Edge Function screening-financing).",
     args: "p_screening_offer_id uuid",
     returns: "jsonb",
@@ -842,6 +949,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_fipe_targets",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "lotes para consultar a FIPE (pendentes ou os informados; só pré-selecionados e aprovados de buscas com tabela FIPE), com título e descrição. Motor e fipe-lookup.",
     args: "p_ids uuid[], p_limit integer",
     returns: "jsonb",
@@ -852,6 +960,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_lost_opportunities",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "lotes Fora dos filtros por motivo, agente não liberado e vendedor bloqueado, no período, Abertos ou Vencidos.",
     args: "p_search_id uuid, p_days integer, p_expired boolean",
     returns: "jsonb",
@@ -862,6 +971,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_missing_offers",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "lotes abertos da busca não vistos nesta execução (para conferir se encerraram).",
     args: "p_run_id uuid, p_search_id uuid, p_limit integer",
     returns: "jsonb",
@@ -872,6 +982,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_offer_detail",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "descrição, histórico e contagem de lotes do evento para o painel de detalhe do lote.",
     args: "p_screening_offer_id uuid",
     returns: "jsonb",
@@ -882,6 +993,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_offers",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "lotes da busca por situação (pré-selecionados, aprovados, habilitados…), com filtros, ordem, contagens por aba e paginação.",
     args: "p_search_id uuid, p_status text, p_expired boolean, p_page integer, p_page_size integer, p_order text, p_terms text[], p_event_id bigint, p_manager_id bigint, p_seller_id text, p_channel text, p_origin text",
     returns: "jsonb",
@@ -892,6 +1004,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_recipients",
     group: "Screening",
+    subject: "Screening: e-mail diário",
     objective: "Alertas (só admin do backoffice): { ok, recipients[], searches[] }.",
     args: "",
     returns: "jsonb",
@@ -902,6 +1015,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_run_config",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "buscas ativas da execução, com agentes aceitos, vendedores bloqueados e lotes conhecidos não encerrados.",
     args: "p_run_id uuid",
     returns: "jsonb",
@@ -912,6 +1026,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_runs",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "últimas execuções da busca.",
     args: "p_limit integer",
     returns: "jsonb",
@@ -922,6 +1037,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_session",
     group: "Screening",
+    subject: "Screening: usuários e acesso",
     objective: "sessão do módulo /backoffice/screening. Exige login do backoffice, ativo em screening_users e ativo em backoffice_users.",
     args: "",
     returns: "jsonb",
@@ -932,6 +1048,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_user_role",
     group: "Screening",
+    subject: "Screening: usuários e acesso",
     objective: "perfil ativo (viewer, manager, admin) do e-mail em screening_users, ou null. Exige também cadastro ativo em backoffice_users. Usado por screening-run, screening-financing e fipe-lookup.",
     args: "p_email text",
     returns: "text",
@@ -942,6 +1059,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_screening_users",
     group: "Screening",
+    subject: "Screening: usuários e acesso",
     objective: "Usuários (só admin do backoffice): { ok, users[], searches[] } com os campos de envio do e-mail diário.",
     args: "",
     returns: "jsonb",
@@ -952,6 +1070,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "has_active_backoffice_user",
     group: "Screening",
+    subject: "Screening: usuários e acesso",
     objective: "o e-mail tem cadastro ativo em backoffice_users. Uso interno das funções do Screening.",
     args: "p_email text",
     returns: "boolean",
@@ -962,6 +1081,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "has_screening_access",
     group: "Screening",
+    subject: "Screening: usuários e acesso",
     objective: "o login da Superbid tem acesso ativo ao módulo (screening_users.sbx_login, com cadastro ativo em backoffice_users). Só true/false.",
     args: "p_login text",
     returns: "boolean",
@@ -972,6 +1092,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "locate_screening_city",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "cidade sem o \" - UF\" da Superbid, UF (deduzida pelo nome único quando vazia) e distância até a capital da UF (uso interno).",
     args: "p_city text, p_state text",
     returns: "TABLE(city text, state text, capital_distance_km numeric, found boolean)",
@@ -982,6 +1103,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "mark_screening_digest_sent",
     group: "Screening",
+    subject: "Screening: e-mail diário",
     objective: "E-mail diário, só a edge: grava last_digest_sent_at = p_sent_at nos alvos [{kind: user|recipient, id}], sem voltar a data.",
     args: "p_targets jsonb, p_sent_at timestamp with time zone",
     returns: "jsonb",
@@ -992,6 +1114,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "normalize_screening_name",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "nome em minúsculas e sem acento, igual a screening_municipalities.normalized_name. Uso interno.",
     args: "p_name text",
     returns: "text",
@@ -1002,6 +1125,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "normalize_screening_text",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "texto em minúsculas e sem acento, para os filtros de termos. Uso interno.",
     args: "p_text text",
     returns: "text",
@@ -1012,6 +1136,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "recalculate_screening_search",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "recalcula Pré-selecionado ⇄ Fora dos filtros dos lotes abertos da busca depois de mudar a configuração (uso interno das funções de cadastro).",
     args: "p_search_id uuid, p_actor text",
     returns: "jsonb",
@@ -1022,6 +1147,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_blocked_seller",
     group: "Screening",
+    subject: "Screening: cadastros",
     objective: "vendedor bloqueado na busca (motivo obrigatório no bloqueio novo). Só admin do Screening.",
     args: "p_search_id uuid, p_seller_id text, p_seller_name text, p_reason text, p_is_active boolean",
     returns: "jsonb",
@@ -1032,6 +1158,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_event_review",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "retira (rejected, com motivo) todos os lotes abertos de um evento — pré-selecionados, aprovados e fora dos filtros.",
     args: "p_event_id bigint, p_reason text",
     returns: "jsonb",
@@ -1042,6 +1169,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_financing",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "depois de gravar o produto no Webdesk — enable (aprovado→habilitado), back_to_approved (habilitado→aprovado) ou reject (habilitado→retirado, com motivo).",
     args: "p_screening_offer_id uuid, p_actor text, p_payload jsonb",
     returns: "jsonb",
@@ -1052,6 +1180,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_manager",
     group: "Screening",
+    subject: "Screening: cadastros",
     objective: "agente aceito na busca (liga/desliga). Só admin do Screening.",
     args: "p_search_id uuid, p_manager_id bigint, p_manager_name text, p_is_active boolean",
     returns: "jsonb",
@@ -1062,6 +1191,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_offer",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "grava um lote da busca. O banco decide a situação e os motivos de exclusão, calcula a distância até a capital e grava o histórico em screening_offer_updates.",
     args: "p_run_id uuid, p_search_id uuid, p_offer jsonb",
     returns: "jsonb",
@@ -1072,6 +1202,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_offer_fipe",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "grava o resultado da FIPE do lote e, em pré-selecionado, aplica o corte min_fipe_percent (below_fipe).",
     args: "p_screening_offer_id uuid, p_result jsonb, p_actor text",
     returns: "jsonb",
@@ -1082,6 +1213,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_offer_review",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "aprovar, negar (motivo obrigatório) ou voltar para pré-selecionado. Só manager e admin; grava screening_offer_updates.",
     args: "p_screening_offer_id uuid, p_action text, p_reason text",
     returns: "jsonb",
@@ -1092,6 +1224,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_offers",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "grava uma página de lotes (até 200) com save_screening_offer e devolve as contagens.",
     args: "p_run_id uuid, p_search_id uuid, p_offers jsonb",
     returns: "jsonb",
@@ -1102,6 +1235,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_progress",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "andamento e contagens parciais da execução (renova updated_at).",
     args: "p_run_id uuid, p_progress jsonb, p_counts jsonb",
     returns: "jsonb",
@@ -1112,6 +1246,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_recipient",
     group: "Screening",
+    subject: "Screening: e-mail diário",
     objective: "Alertas (só admin do backoffice): cria (sem id) ou edita um destinatário. Payload: { id?, name, email, note?, email_alerts?, search_ids?, send_days?, is_active? }. Sem exclusão (desativar). Erros: forbidden, invalid_payload, invalid_name, invalid_email, invalid_note, invalid_alerts, invalid_days, invalid_searches, email_in_use, not_found.",
     args: "p_payload jsonb",
     returns: "jsonb",
@@ -1122,6 +1257,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_search",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "cria ou edita busca. Só admin do Screening.",
     args: "p_payload jsonb",
     returns: "jsonb",
@@ -1132,6 +1268,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_screening_user",
     group: "Screening",
+    subject: "Screening: usuários e acesso",
     objective: "Usuários (só admin do backoffice): cria (sem id) ou edita. Payload: { id?, email, name?, sbx_login?, role, email_enabled?, email_alerts?, search_ids?, send_days?, is_active? }; chave ausente mantém o valor (edição) ou usa o padrão (cadastro). Erros: forbidden, invalid_payload, invalid_email, invalid_role, invalid_sbx_login, invalid_alerts, invalid_days, invalid_searches, email_in_use, sbx_login_in_use, not_found, backoffice_user_required (só fica ativo quem tem cadastro ativo em backoffice_users).",
     args: "p_payload jsonb",
     returns: "jsonb",
@@ -1142,6 +1279,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_default_email_alerts",
     group: "Screening",
+    subject: "Screening: e-mail diário",
     objective: "email_alerts de cadastro novo (os 8 alertas, os de lote com fotos, 30 cards).",
     args: "",
     returns: "jsonb",
@@ -1152,6 +1290,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_digest_card",
     group: "Screening",
+    subject: "Screening: e-mail diário",
     objective: "lote para o e-mail diário, com os campos do card da tela (modalidade, encerramento, lote, título, busca, subcategoria, ano, visitas, cidade/UF, distância, vendedor, evento, valor, FIPE, agente, km, foto, motivos, termos e \"Falta\").",
     args: "o screening_offers",
     returns: "jsonb",
@@ -1162,6 +1301,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_laudo",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "lê o laudo na descrição do lote (motor, avarias) e diz se reprova. Uso interno.",
     args: "p_text text",
     returns: "jsonb",
@@ -1172,6 +1312,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_matched_terms",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "termos de exclusão encontrados nos alertas do lote. Uso interno.",
     args: "p_alerts jsonb",
     returns: "text[]",
@@ -1182,6 +1323,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_mileage_from_text",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "quilometragem do lote lida na descrição. Uso interno.",
     args: "p_text text",
     returns: "integer",
@@ -1192,6 +1334,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_parse_search_ids",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "buscas da tela → uuid[] (vazio = todas); null se algum id não for uuid ou não existir em screening_searches.",
     args: "p jsonb",
     returns: "uuid[]",
@@ -1202,6 +1345,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_parse_send_days",
     group: "Screening",
+    subject: "Screening: e-mail diário",
     objective: "dias de envio da tela (ISO 1 = seg … 7 = dom) → smallint[] sem repetir e em ordem; null se inválido ou vazio.",
     args: "p jsonb",
     returns: "smallint[]",
@@ -1212,6 +1356,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_search_options",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "buscas ({id, search_key, name, is_active}) para o seletor de envio das telas Usuários e Alertas. Só chamada por funções security definer.",
     args: "",
     returns: "jsonb",
@@ -1222,6 +1367,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_term_matches",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "posições dos termos procurados no texto do lote (para destacar na tela). Uso interno.",
     args: "p_terms text[], p_text text, p_type text",
     returns: "jsonb",
@@ -1232,6 +1378,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_valid_email_alerts",
     group: "Screening",
+    subject: "Screening: e-mail diário",
     objective: "true se email_alerts é válido. Chaves: new_preselected, open_preselected, new_excluded, enabled_new, enabled_error, enabled_all ({\"format\":\"total\"} ou {\"format\":\"cards\",\"limit\":5|10|20|30|\"all\"}); run_failed e run_no_changes ({}). Chave ausente = desligado.",
     args: "p jsonb",
     returns: "boolean",
@@ -1242,6 +1389,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "screening_years_from_title",
     group: "Screening",
+    subject: "Screening: lotes e avaliação",
     objective: "ano de fabricação e modelo lidos do título do lote. Uso interno.",
     args: "p_title text",
     returns: "integer[]",
@@ -1252,6 +1400,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "start_screening_run",
     group: "Screening",
+    subject: "Screening: busca na Superbid",
     objective: "abre uma execução (schedule = \"system\"; manual = e-mail de quem clicou), modo incremental ou full. search_ids vazio = todas as buscas ativas. Solta a execução parada há 5 min; com outra rodando, devolve run_in_progress.",
     args: "p_trigger_type text, p_triggered_by text, p_search_ids uuid[], p_mode text",
     returns: "jsonb",
@@ -1262,6 +1411,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "claim_pending_simulation_events",
     group: "Jornada",
+    subject: "Simulações e consultas",
     objective: "reserva os avisos de parceiro que chegaram antes de a simulação ser salva (simulation_events, status pending), pela simulação ou pelo número do processo no parceiro, para aplicar. Dois processos nunca recebem o mesmo aviso. Só db_edge_worker (financial-gateway e financial-gateway-webhook).",
     args: "p_simulation_id uuid, p_external_operation_id text",
     returns: "jsonb",
@@ -1272,6 +1422,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "claim_rate_limit_alert",
     group: "Jornada",
+    subject: "Limite de chamadas",
     objective: "reserva o envio de um alerta repetível (no máximo um por hora por chave), em edge_rate_limits. Devolve true se pode enviar.",
     args: "p_bucket_key text",
     returns: "boolean",
@@ -1282,6 +1433,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "finish_simulation_event",
     group: "Jornada",
+    subject: "Simulações e consultas",
     objective: "fecha um aviso pendente de simulation_events com o resultado (aplicado, falhou ou ignorado) e completa a visita, a simulação e o produto. Sem motivo novo, mantém o que o aviso tinha. Devolve false se ele já estava fechado. Só db_edge_worker (financial-gateway e financial-gateway-webhook).",
     args: "p_id uuid, p_status text, p_reason text, p_error_message text, p_simulation_id uuid, p_simulation_update_id uuid",
     returns: "boolean",
@@ -1292,6 +1444,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_customer_simulations",
     group: "Jornada",
+    subject: "Simulações e consultas",
     objective: "Simulações do cliente (/produtos/simulacoes) — uma página das simulações do usuário da sessão (entity_id), dos produtos e da aba pedidos (sem aba: a primeira com simulação), com produto, parceiro, status, valores, a condição exibida de cada banco (taxa, CET, regime e índice; no crédito, todas as opções e a que o cliente marcou), a resposta de cada banco à proposta com o logo, as parcelas gravadas do cartão, o lote (no mesmo formato do card de ofertas: fotos, local, lote, modalidade, vendedor), o valor pedido e a garantia no crédito (placa mascarada, sem CEP) e, do histórico da própria simulação (raw_payload), a validade, a Parcela Padrão, o WhatsApp e o selo de parceria, mesmo que a rota tenha mudado ou esteja inativa, o protocolo da solicitação enviada à FlowCredi; da rota de hoje, só a vigência das tarifas do cartão (payment_fees_valid_from). Traz também as consultas de seguro (com ou sem ida ao site do parceiro), com o WhatsApp e o selo gravados na visita, e o selo da aba, só quando é o mesmo em todas as simulações dela. Crédito expirado e não enviado ao banco e seguro expirado não aparecem nem contam. Traz sempre a quantidade de cada produto e aba e as vigentes; sem produtos, só as quantidades e os lotes a conferir. Só db_edge_worker (sbx-simulation-query).",
     args: "p_entity_id text, p_products integer[], p_tab text, p_page integer, p_page_size integer",
     returns: "jsonb",
@@ -1302,6 +1455,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_profession_types",
     group: "Jornada",
+    subject: "Produtos, categorias e profissões",
     objective: "profissões ativas, com os sinônimos, para as sugestões do campo Profissão do Car Equity; as que aparecem primeiro vêm no começo. Só db_edge_worker.",
     args: "",
     returns: "jsonb",
@@ -1312,6 +1466,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "has_backoffice_access",
     group: "Jornada",
+    subject: "Usuários e pedidos de acesso",
     objective: "o login da Superbid tem cadastro ativo no backoffice (marca backofficeAccess do token de sessão). Só true/false; só db_edge_worker.",
     args: "p_login text",
     returns: "boolean",
@@ -1322,6 +1477,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "normalize_partner_description",
     group: "Jornada",
+    subject: "Respostas dos parceiros",
     objective: "texto da resposta ou do código do parceiro em minúsculas e sem acento, para casar com os de-paras (bancos e resultados).",
     args: "p_text text",
     returns: "text",
@@ -1332,6 +1488,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_offer_statuses",
     group: "Jornada",
+    subject: "Simulações e consultas",
     objective: "grava a situação do lote lida na Superbid (offer_available, offer_checked_at e valor) em visit_offers e simulation_offers, só onde offer_available é true ou null. Só db_edge_worker (Screening e sbx-simulation-query).",
     args: "p_items jsonb",
     returns: "jsonb",
@@ -1342,6 +1499,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_simulation_events",
     group: "Jornada",
+    subject: "Simulações e consultas",
     objective: "grava os eventos das simulações e as consultas que falharam em simulation_events (até 50 por chamada), completando a visita pela simulação e o produto pela simulação ou pela visita. Número que não é um id nosso é gravado vazio. Só db_edge_worker (Edge Functions).",
     args: "p_events jsonb",
     returns: "jsonb",
@@ -1352,6 +1510,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "can_write_bank_logo",
     group: "Segurança",
+    subject: "Bancos",
     objective: "o admin do backoffice pode gravar este arquivo de logo de banco no bucket logos (nome <banco>_400_400.png ou <banco>_email_96.png, sem sobrescrever logo de parceiro).",
     args: "p_name text",
     returns: "boolean",
@@ -1362,6 +1521,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "check_rate_limit",
     group: "Segurança",
+    subject: "Limite de chamadas",
     objective: "conta a chamada na janela do limite (edge_rate_limits) e devolve se ainda está dentro do limite.",
     args: "p_bucket_key text, p_max_requests integer, p_window_seconds integer",
     returns: "boolean",
@@ -1372,6 +1532,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "check_user_role",
     group: "Segurança",
+    subject: "Usuários e pedidos de acesso",
     objective: "o usuário autenticado tem um dos perfis pedidos (admin, manager, viewer) e cadastro ativo em backoffice_users. Usada nas políticas Leitura_Staff.",
     args: "required_roles text[]",
     returns: "boolean",
@@ -1382,6 +1543,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "current_backoffice_actor",
     group: "Segurança",
+    subject: "Usuários e pedidos de acesso",
     objective: "perfil, parceiros e produtos de quem chama (sessão do backoffice e cadastro ativo em backoffice_users). Vazio = sem acesso. Base das RPCs do backoffice.",
     args: "",
     returns: "TABLE(role text, allowed_partners jsonb, allowed_products jsonb)",
@@ -1392,6 +1554,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "document_fingerprint",
     group: "Segurança",
+    subject: "Proteção de dados pessoais",
     objective: "md5 só dos dígitos do documento (CPF/CNPJ), para agrupar sem mostrar o número.",
     args: "p text",
     returns: "text",
@@ -1402,6 +1565,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "document_sha256",
     group: "Segurança",
+    subject: "Proteção de dados pessoais",
     objective: "sha256 só dos dígitos do documento (CPF/CNPJ), para comparar sem mostrar o número.",
     args: "p text",
     returns: "text",
@@ -1412,6 +1576,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_pending_login_locations",
     group: "Segurança",
+    subject: "Auditoria e acessos",
     objective: "acessos ao backoffice que ainda estão sem cidade, do mais antigo para o mais novo: só o id e o IP, no máximo 100 por vez. Usada pelo job que completa a cidade. Só db_edge_worker.",
     args: "p_limit integer",
     returns: "jsonb",
@@ -1422,6 +1587,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "is_backoffice_admin",
     group: "Segurança",
+    subject: "Usuários e pedidos de acesso",
     objective: "o e-mail é de um admin ativo do backoffice. Base das RPCs de usuários e pedidos de acesso. Só true/false; só db_edge_worker.",
     args: "p_email text",
     returns: "boolean",
@@ -1432,6 +1598,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "is_current_user_backoffice",
     group: "Segurança",
+    subject: "Usuários e pedidos de acesso",
     objective: "o e-mail do token (sessão do backoffice) tem cadastro ativo em backoffice_users. Base das políticas e RPCs do backoffice.",
     args: "",
     returns: "boolean",
@@ -1442,6 +1609,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "is_current_user_backoffice_admin",
     group: "Segurança",
+    subject: "Usuários e pedidos de acesso",
     objective: "o usuário do token (sessão do backoffice) é admin ativo em backoffice_users. Usada nas telas e RPCs só de admin.",
     args: "",
     returns: "boolean",
@@ -1452,6 +1620,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "log_access_event",
     group: "Segurança",
+    subject: "Auditoria e acessos",
     objective: "grava um evento de acesso ao backoffice em login_history (IP pela cf-connecting-ip, país do cabeçalho), com a página na lista de rotas conhecidas.",
     args: "p_event text, p_success boolean, p_origin_page text, p_origin_function text, p_failure_reason text",
     returns: "void",
@@ -1462,6 +1631,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "log_pii_view",
     group: "Segurança",
+    subject: "Auditoria e acessos",
     objective: "registra que o usuário viu o dado pessoal completo de uma simulação ou consulta.",
     args: "p_record_type text, p_record_id uuid",
     returns: "void",
@@ -1472,6 +1642,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "mask_document",
     group: "Segurança",
+    subject: "Proteção de dados pessoais",
     objective: "mascara CPF (123.***.***-45) ou CNPJ nas listagens.",
     args: "p text",
     returns: "text",
@@ -1482,6 +1653,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "mask_email",
     group: "Segurança",
+    subject: "Proteção de dados pessoais",
     objective: "mascara o e-mail (ab***@dominio) nas listagens.",
     args: "p text",
     returns: "text",
@@ -1492,6 +1664,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "mask_phone",
     group: "Segurança",
+    subject: "Proteção de dados pessoais",
     objective: "mascara o telefone ((**) *****-1234) nas listagens.",
     args: "p text",
     returns: "text",
@@ -1502,6 +1675,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "register_access_log",
     group: "Segurança",
+    subject: "Auditoria e acessos",
     objective: "grava uma linha em login_history (e-mail, evento, sucesso, motivo, origem). Sem uso: ninguém tem permissão de chamar.",
     args: "_email text, _event text, _success boolean, _failure_reason text, _origin_details jsonb",
     returns: "void",
@@ -1512,6 +1686,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_login_location",
     group: "Segurança",
+    subject: "Auditoria e acessos",
     objective: "completa país, estado e cidade de um acesso ao backoffice que ainda está sem cidade; não muda mais nada nem acesso já completo. Devolve false se não gravou. Só db_edge_worker.",
     args: "p_id uuid, p_country text, p_state text, p_city text",
     returns: "boolean",
@@ -1520,8 +1695,20 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["supabase/functions/log-access/index.ts"],
   },
   {
+    name: "archive_sent_notification",
+    group: "Sistema",
+    subject: "Alertas e e-mails",
+    objective: "passa um e-mail enviado da fila (notification_outbox) para o histórico (notifications), numa operação só. Só vale para o que está em envio (sending); devolve false se não achou. Só db_edge_worker.",
+    args: "p_id uuid",
+    returns: "boolean",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/notification-persist-data.ts"],
+  },
+  {
     name: "delete_simulation_events",
     group: "Sistema",
+    subject: "Simulações e consultas",
     objective: "gatilho — ao apagar uma simulação ou uma visita, apaga os eventos dela em simulation_events. Sem execute para ninguém: só os gatilhos trg_delete_events_simulations e trg_delete_events_visits.",
     args: "",
     returns: "trigger",
@@ -1530,8 +1717,20 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["supabase/functions/_shared/simulation-events.ts"],
   },
   {
+    name: "get_active_alert_recipients",
+    group: "Sistema",
+    subject: "Alertas e e-mails",
+    objective: "quem recebe os alertas hoje: só o e-mail e os grupos dos destinatários ativos. Só db_edge_worker.",
+    args: "",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/notification-hydrate-data.ts"],
+  },
+  {
     name: "handle_updated_at",
     group: "Sistema",
+    subject: "Outras",
     objective: "gatilho que grava updated_at = now() em toda alteração.",
     args: "",
     returns: "trigger",
@@ -1542,6 +1741,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "inactivate_user_alerts",
     group: "Sistema",
+    subject: "Alertas e e-mails",
     objective: "gatilho — ao inativar um usuário (backoffice ou Screening), inativa os alertas do mesmo e-mail; o último destinatário ativo dos alertas do sistema continua ativo.",
     args: "",
     returns: "trigger",
@@ -1552,6 +1752,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "log_backoffice_user_change",
     group: "Sistema",
+    subject: "Usuários e pedidos de acesso",
     objective: "gatilho — registra em backoffice_user_details cada criação ou alteração de usuário do backoffice (perfil, ativo, login, parceiros, produtos).",
     args: "",
     returns: "trigger",
@@ -1563,6 +1764,11 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
 /** Funções de um grupo, em ordem alfabética. */
 export function rpcsOfGroup(group: RpcGroup): RpcCatalogEntry[] {
   return RPC_CATALOG.filter((rpc) => rpc.group === group);
+}
+
+/** Funções de um assunto, na ordem do catálogo. */
+export function rpcsOfSubject(subject: RpcSubject): RpcCatalogEntry[] {
+  return RPC_CATALOG.filter((rpc) => rpc.subject === subject);
 }
 
 /** Texto do `comment on function` da função: "<grupo>: <objetivo>". */

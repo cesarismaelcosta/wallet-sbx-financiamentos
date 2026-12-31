@@ -14,7 +14,13 @@
  * - Depois do envio: Arquivamento (Histórico) e Faxina; falhas excessivas vão para a Dead
  *   Letter Queue (DLQ) com alerta.
  *
+ * - Banco [2026-12-31]: tudo o que esta função lê e grava na fila passa por `_shared/notification-hydrate-data.ts` (leitura) e
+ *   `_shared/notification-persist-data.ts` (gravação), com o db_edge_worker. A chave secreta fica só para baixar as imagens do
+ *   Storage e para os nomes de produto e parceiro do alerta.
+ *
  * Histórico:
+ * - 31/12/2026: fila e histórico pela conexão direta, e não mais com a chave secreta. Arquivar e tirar da fila é uma operação só
+ *   (`archive_sent_notification`): se falhar, o e-mail continua na fila, como `sending`, e não é reenviado (v224).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: o alerta de falha definitiva mostra o destinatário mascarado, a visita e o cliente (`_shared/dead-letter-alert.ts`) (v190).
  * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v112). Nada muda no funcionamento.
@@ -34,6 +40,14 @@ import { verifyInternalCall } from "../_shared/internal-signature.ts";
 import { logError } from "../_shared/logger.ts";
 import { alertDeadLetter } from "../_shared/dead-letter-alert.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
+import { loadNotification } from "../_shared/notification-hydrate-data.ts";
+import {
+  archiveSentNotification,
+  claimNotificationForSending,
+  nextAttempt,
+  saveArchiveFailure,
+  saveNotificationFailure,
+} from "../_shared/notification-persist-data.ts";
 
 /**
  * Anexo só do bucket `logos`, com nome simples (letras, números, ponto, hífen, sublinhado).
@@ -59,7 +73,8 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
   }
 
   // 2. INICIALIZAÇÃO DO SUPABASE
-  // Usa a chave secreta (_shared/supabase-keys.ts) para ignorar RLS durante as operações de sistema (Outbox/Histórico)
+  // Usa a chave secreta (_shared/supabase-keys.ts) só para baixar as imagens do Storage e para os nomes de produto e parceiro do
+  // alerta. A fila (Outbox) e o Histórico são pela conexão direta (`_shared/notification-persist-data.ts`).
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
     getSupabaseSecretKey()
@@ -79,15 +94,9 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
 
     if (!targetId) throw new Error("ID da notificação não fornecido no payload.");
 
-    const { data: notif, error: claimError } = await supabase
-      .from('notification_outbox')
-      .update({ status: 'sending', updated_at: new Date().toISOString() })
-      .eq('id', targetId)
-      .eq('status', 'processing')
-      .select('*')
-      .maybeSingle();
-
-    if (claimError) throw new Error(`Falha ao travar a notificação: ${claimError.message}`);
+    const notif = await claimNotificationForSending(targetId).catch((claimError: Error) => {
+      throw new Error(`Falha ao travar a notificação: ${claimError.message}`);
+    });
     if (!notif) {
       return { status: 409, data: { status: "not_claimable", id: targetId } };
     }
@@ -104,7 +113,7 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
 
     // 5. MAPEAMENTO DE ANEXOS E INJEÇÃO CID
     // Gateway busca o binário no bucket e converte para base64 em tempo real.
-    let mailAttachments = [];
+    let mailAttachments: { filename?: string; content: string; encoding: string; cid: string }[] = [];
     if (notif.attachments && Array.isArray(notif.attachments)) {
       const safeAttachments = notif.attachments.filter((att: { content_id: string; storage_path: string }) => {
         if (isSafeAttachmentPath(att?.storage_path)) return true;
@@ -139,56 +148,29 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
       from: { name: "Wallet SBX Serviços Financeiros", address: senderEmail },
       to: notif.recipient,
       subject: notif.subject || "Notificação Superbid",
-      html: notif.channel === 'email' ? notif.rendered_content : undefined,
-      text: notif.channel !== 'email' ? notif.rendered_content : undefined,
+      html: notif.channel === 'email' ? notif.rendered_content ?? undefined : undefined,
+      text: notif.channel !== 'email' ? notif.rendered_content ?? undefined : undefined,
       attachments: mailAttachments
     });
 
-    // 7. MIGRAÇÃO PARA O HISTÓRICO (Auditoria)
-    // Garante um snapshot exato de tudo que foi disparado, preservando os metadados.
+    // 7. MIGRAÇÃO PARA O HISTÓRICO (Auditoria) E FAXINA DA FILA QUENTE
+    // Garante um snapshot exato de tudo que foi disparado, preservando os metadados, e remove o registro da
+    // Outbox para manter a fila enxuta. As duas coisas são uma operação só no banco: ou faz as duas, ou nenhuma.
     // Depois do envio nada pode lançar erro: o catch voltaria a notificação para 'pending'
     // e o cliente receberia o e-mail de novo. Falha aqui só é registrada.
-    const { error: archiveError } = await supabase
-      .from('notifications')
-      .insert({ 
-        id: notif.id,
-        context_type: notif.context_type,
-        visit_id: notif.visit_id,
-        visit_update_id: notif.visit_update_id,
-        simulation_id: notif.simulation_id,
-        simulation_update_id: notif.simulation_update_id,
-        channel: notif.channel,
-        template_slug: notif.template_slug,
-        recipient_type: notif.recipient_type,
-        recipient: notif.recipient,
-        subject: notif.subject,
-        rendered_content: notif.rendered_content,
-        attachments: notif.attachments, 
-        raw_payload: notif.raw_payload,
-        status: 'sent',
-        created_at: notif.created_at
-      });
+    const archiveError = await archiveSentNotification(targetId).then(
+      (archived) => (archived ? null : new Error("a notificação não estava mais em envio")),
+      (error: Error) => error,
+    );
 
     if (archiveError) {
-      // Não apaga da Outbox: o registro fica como prova do envio (status 'sending': o
+      // Continua na Outbox: o registro fica como prova do envio (status 'sending': o
       // dispatcher só pega 'pending' e o gateway só trava 'processing', então ninguém reenvia)
       // com o motivo em error_message.
       logError("notification-gateway: enviada, mas falhou ao arquivar no histórico", archiveError, { notification_id: targetId });
-      await supabase
-        .from('notification_outbox')
-        .update({ error_message: `Enviada; falha ao arquivar: ${archiveError.message}`, updated_at: new Date().toISOString() })
-        .eq('id', targetId);
+      await saveArchiveFailure(targetId, archiveError.message).catch((error: Error) =>
+        logError("notification-gateway: falha ao anotar o erro na fila", error, { notification_id: targetId }));
       return { status: 200, data: { status: "sent_not_archived", id: targetId } };
-    }
-
-    // 8. FAXINA DA FILA QUENTE
-    // Remove o registro processado da Outbox para manter a fila enxuta.
-    const { error: cleanupError } = await supabase
-      .from('notification_outbox')
-      .delete()
-      .eq('id', targetId);
-    if (cleanupError) {
-      logError("notification-gateway: enviada e arquivada, mas falhou ao remover da Outbox", cleanupError, { notification_id: targetId });
     }
 
     console.log(`SUCESSO: Notificação ${targetId} enviada e arquivada.`);
@@ -198,38 +180,29 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
     const err = caught as Error;
     logError("notification-gateway", err, { notification_id: targetId });
     
-    // 9. CONTROLE DE RETRY E DEAD LETTER QUEUE (DLQ)
+    // 8. CONTROLE DE RETRY E DEAD LETTER QUEUE (DLQ)
     // Erro antes do envio terminar (ex.: anexo, SMTP): solta a trava ('sending' -> 'pending') para
     // o dispatcher tentar de novo, ou 'dead_letter' quando acabam as tentativas.
     if (targetId) {
-      const { data: current } = await supabase
-        .from('notification_outbox')
-        .select('retry_count, max_retries, recipient, template_slug, visit_id, visit_update_id, simulation_id, simulation_update_id, raw_payload')
-        .eq('id', targetId)
-        .single();
-      
-      if (current) {
-        const nextRetry = (current.retry_count || 0) + 1;
-        const isDead = nextRetry >= (current.max_retries || 3);
+      try {
+        const current = await loadNotification(targetId);
 
-        await supabase
-          .from('notification_outbox')
-          .update({ 
-            status: isDead ? 'dead_letter' : 'pending',
-            retry_count: nextRetry,
-            error_message: err.message,
-            updated_at: new Date().toISOString()
-          })
-          .eq('id', targetId);
+        if (current) {
+          const attempt = nextAttempt(current);
+          await saveNotificationFailure(targetId, attempt, err.message);
 
-        // 10. ALERTA DE FALHA DEFINITIVA (DLQ)
-        // Sem isso, uma notificação que esgota as tentativas fica muda na
-        // Outbox até alguém notar olhando o banco manualmente (foi o que
-        // aconteceu hoje). Avisa o backoffice por e-mail assim que a
-        // notificação vira dead_letter de verdade (não a cada retry).
-        if (isDead) {
-          await alertDeadLetter(supabase, { ...current, id: targetId }, nextRetry, err.message, "notification-gateway");
+          // 9. ALERTA DE FALHA DEFINITIVA (DLQ)
+          // Sem isso, uma notificação que esgota as tentativas fica muda na
+          // Outbox até alguém notar olhando o banco manualmente (foi o que
+          // aconteceu hoje). Avisa o backoffice por e-mail assim que a
+          // notificação vira dead_letter de verdade (não a cada retry).
+          if (attempt.dead) {
+            await alertDeadLetter(supabase, current, attempt.attempts, err.message, "notification-gateway");
+          }
         }
+      } catch (retryError: unknown) {
+        // Banco fora: a resposta continua a do erro original, e o dispatcher grava a tentativa
+        logError("notification-gateway: falha ao gravar a tentativa", retryError, { notification_id: targetId });
       }
     }
     
