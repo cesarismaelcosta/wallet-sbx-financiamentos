@@ -8,6 +8,7 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 30/12/2026: `profession_types` entra nas tabelas que o usuário das Edge Functions não lê (v209).
  * - 30/12/2026: criação (v208).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -55,7 +56,7 @@ describe("acesso direto ao banco (baseline)", () => {
     expect(direct.length).toBeGreaterThan(10);
     for (const { rights, on } of direct) {
       expect(rights).toMatch(/^(SELECT|INSERT|UPDATE)(, ?(SELECT|INSERT|UPDATE))*$/);
-      expect(on).not.toMatch(/"(backoffice_\w+|login_history\w*|allowed_email_domains|orchestrator_configs|edge_rate\w+|screening_\w+)"/);
+      expect(on).not.toMatch(/"(backoffice_\w+|login_history\w*|allowed_email_domains|orchestrator_configs|edge_rate\w+|screening_\w+|profession_types)"/);
     }
   });
 });

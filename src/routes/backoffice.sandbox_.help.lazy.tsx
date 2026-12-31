@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 30/12/2026: cadastro de Profissões: tela, `sbx-profession-query`, carga inicial (item 1.6 do ambiente novo), sugestões no Car Equity e teste profissoes (v209).
  * - 30/12/2026: a lista do que a página pode carregar passa a bloquear; o PDF da aba não copia os scripts; teste impressao-sem-scripts. Aba Segurança: mapa das proteções, proteção do banco, endereços autorizados, versões das bibliotecas, iframe, CSP e como testar no Sandbox; testes protecao-no-sandbox e mapa-da-seguranca (v208).
  * - 30/12/2026: iframe e endereços que a página pode carregar (CSP), na aba Segredos; teste cabecalhos-de-seguranca (v207).
  * - 30/12/2026: relatório Notificações: de onde vem o produto do e-mail (v206).
@@ -594,6 +595,7 @@ const RATE_LIMIT_ROWS: ReactNode[][] = [
   [<Code>public-gateway</Code>, "30 por minuto", "Home e ofertas sem login"],
   [<Code>fipe-lookup</Code>, "30 por minuto", "Screening (a FIPE gratuita aceita 500 por dia)"],
   [<Code>screening-financing</Code>, "20 por minuto", "Screening"],
+  [<Code>sbx-profession-query</Code>, "10 por minuto", "Car Equity: a lista de profissões vem inteira, uma vez por visita"],
   [<Code>screening-run</Code>, "5 por minuto", "Botão de busca do Screening"],
   [<>As demais (<Code>financial-gateway</Code>, <Code>orchestrator</Code>, <Code>sbx-auth</Code>, <Code>sbx-offer</Code>…)</>, "10 por minuto", "—"],
 ];
@@ -921,6 +923,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
   ["Acesso ao banco e mapa da segurança", "No arquivo que cria o banco: toda tabela com RLS e política, nada para a chave pública, só leitura para quem entra no backoffice; o usuário das Edge Functions não apaga nem lê tabela do backoffice; todo arquivo citado no mapa da aba Segurança existe", <Code>mapa-da-seguranca</Code>],
+  ["Profissões", "Leitura dos arquivos da CBO (acento, espaço dobrado, arquivo trocado ou de outro tipo), sugestões por nome e sinônimo, todas as que combinam, sem acento, no feminino e com as marcadas primeiro, campo que aceita texto livre com e sem a lista; a função exige sessão e não recebe parâmetro; na tela: conferir não grava, importar grava, painel com origem, versão e frequência; no SQL: quem executa cada função e só admin", <Code>profissoes</Code>],
   ["Proteção das páginas", "Iframe: nenhum outro site em produção, só o editor do Lovable fora dela, nenhum na ponte /gate; lista do que a página pode carregar; código dos scripts novo a cada página e nunca o que veio do navegador; arquivos e redirecionamentos sem mudança; nenhuma página com script sem o código; impressão e PDF sem os scripts da página; o teste do Sandbox acerta quando o navegador bloqueia e erra em modo de aviso", <><Code>cabecalhos-de-seguranca</Code> <Code>impressao-sem-scripts</Code> <Code>protecao-no-sandbox</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
 ];
@@ -1786,7 +1789,7 @@ $$);`} />,
                           [<Code>backoffice_users</Code>, <Code>Leitura_Staff</Code>, "Funcionário ativo só lê", "Nada"],
                           [<><Code>orchestrator_configs</Code>, e-mails enviados e destinatários dos alertas</>, <Code>Leitura_Staff</Code>, "Sem permissão", "Nada"],
                           ["Histórico de login, auditoria de usuários e domínios de e-mail", <><Code>Acesso_Admin_Total</Code>, só admin</>, "Sem permissão. Só por função do banco", "Nada"],
-                          ["Rate limit, pedidos de acesso e Screening", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão", "Nada"],
+                          ["Rate limit, pedidos de acesso, Profissões e Screening", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão", "Nada"],
                         ]}
                       />
                     ),
@@ -2209,7 +2212,7 @@ $$);`} />,
                     q: "Quais tipos de autenticação existem?",
                     a: <>Cada <Code>authMode.type</Code> cobre um caso real:</>,
                     bullets: [
-                      <><Code>session</Code>: cliente logado, pelo token de sessão. Ex.: <Code>orchestrator</Code>, <Code>sbx-offer</Code>, <Code>sbx-offer-query</Code>, <Code>sbx-simulation-query</Code>.</>,
+                      <><Code>session</Code>: cliente logado, pelo token de sessão. Ex.: <Code>orchestrator</Code>, <Code>sbx-offer</Code>, <Code>sbx-offer-query</Code>, <Code>sbx-simulation-query</Code>, <Code>sbx-profession-query</Code>.</>,
                       <><Code>secret</Code>: outra função com segredo fixo no próprio ambiente. Hoje nenhuma função usa.</>,
                       <><Code>hmac</Code>: chamador que não pode guardar segredo em texto (job do <Code>pg_cron</Code>). Ex.: <Code>notification-dispatcher</Code>, <Code>log-access</Code>. Também a <Code>notification-gateway</Code>, chamada só pela <Code>notification-dispatcher</Code> com assinatura <Code>notify:</Code> do <Code>SIGNING_SECRET</Code> sobre a hora e o corpo, conferida no próprio handler.</>,
                       <><Code>sbx-access-token</Code>: recebe o token da Superbid e emite a nossa sessão. Ex.: <Code>sbx-auth</Code>, <Code>financial-gateway-gate</Code>.</>,
@@ -2825,6 +2828,7 @@ $$);`} />,
                       <>Todas as condições (banco × produto × seguradora) são gravadas; a tela mostra uma por banco (imóveis) ou todas (Home Equity e Car Equity).</>,
                       <>Car Equity: a etapa de ofertas vem <b>ligada</b> e pode ser desligada no backoffice (Rotas › Regras & Integração › Jornada › "Etapa de ofertas", chave <Code>show_offers_step</Code>; sem a chave = ligada). Ligada: Seu veículo · Sua renda · Seu crédito (botão "Consultar condições") · Ofertas (botão "Solicitar análise") · Seus dados · Solicitação enviada. Simula com <Code>tipoCredito</Code> CGA e o valor do veículo no lugar do valor do imóvel, como no exemplo da doc; a renda vai na simulação e no envio; o e-mail do envio traz as condições simuladas. Sem condição, o cliente vê "Nenhuma oferta disponível" e não envia. Desligada: Seu veículo · Sua renda · Seu crédito (botão "Continuar") · Seus dados · Solicitação enviada, sem simulação; o servidor recusa simulação, e o e-mail traz só os valores enviados.</>,
                       <><b>Produtos do Car Equity:</b> só os da chave <Code>visible_bank_conditions</Code> da rota (Rotas › Regras & Integração › "Condições exibidas por banco"), hoje <Code>{"Flow = CGA_PRICE"}</Code>. A simulação é pedida sem o código do produto (<Code>idProduto</Code>), e o filtro é feito aqui: o que vier fora da lista não é gravado nem mostrado. O código só vai no pedido das parcelas, junto com o banco. Sem a chave, aparecem também Crédito Pessoal e Cheque Especial, que são só referência do site da FlowCredi. Com uma opção só, o carrossel não aparece.</>,
+                      <><b>Profissão no Car Equity:</b> o campo mostra todas as profissões que combinam com o que o cliente digita, com rolagem, também pelos sinônimos ("carreteiro" traz o motorista de caminhão) e no feminino ("advogada" traz Advogado). "engenh" traz mais de 60; "engenheiro e" diminui a lista. A lista vem inteira da <Code>sbx-profession-query</Code> uma vez por visita, e a busca é na tela (<Code>src/services/profession.ts</Code>). Quem não acha a sua continua com o que escreveu, e sem a lista o campo é de texto comum. A FlowCredi recebe o texto do campo, com até 80 letras; o código da CBO não é enviado.</>,
                       <>Limite do Car Equity: até 80% do valor do veículo, menos o saldo devedor, em até 60 meses. Valor em <Code>rules.max_loan_percentage</Code> (Rotas › Regras & Integração › "Máx. do crédito sobre o bem"); sem a chave, vale 100%. O simulador da FlowCredi recusa crédito perto ou acima do valor do veículo, e o cliente vê "Serviço indisponível". Ao trocar o número, trocar também a 1ª pergunta frequente da rota.</>,
                       <>Limite de Imóveis: até 80% do valor do imóvel no geral e no residencial, em até 420 meses (site da FlowCredi). Comercial, terreno e demais: 70%, a confirmar com a FlowCredi. Valores em <Code>rules.max_financing_percentage</Code> e <Code>rules.subcategory_limits</Code> (Rotas › Regras & Integração); sem a chave, vale 80%.</>,
                       <>Parcelas mês a mês: pedidas com banco + produto, sem a seguradora (com ela a FlowCredi não devolve a tabela). Se a resposta vier de outra condição (outro banco, produto ou seguradora), é descartada: no card o banco fica sem a tabela; na gaveta de detalhe aparece o erro.</>,
@@ -2905,7 +2909,7 @@ $$);`} />,
                           [<>Home Equity</>, <>4. Seus dados</>, <><Code>steps/Step4PersonalData.tsx</Code></>, <>Confere os dados, pede os aceites e envia.</>],
                           [<>Home Equity</>, <>5. Solicitação enviada</>, <><Code>steps/Step5Confirm.tsx</Code></>, <>Tela final.</>],
                           [<>Car Equity</>, <>Seu veículo</>, <><Code>steps/Step1Vehicle.tsx</Code></>, <>Placa, UF, ano, valor e situação do veículo.</>],
-                          [<>Car Equity</>, <>Sua renda</>, <><Code>steps/Step2Income.tsx</Code></>, <>Renda, situação profissional, profissão e restrição.</>],
+                          [<>Car Equity</>, <>Sua renda</>, <><Code>steps/Step2Income.tsx</Code></>, <>Renda, situação profissional, profissão (com sugestões) e restrição.</>],
                           [<>Car Equity</>, <>Seu crédito</>, <><Code>steps/Step3Credit.tsx</Code></>, <>Valor, parcelas e motivo. Simula só com a etapa de ofertas ligada.</>],
                           [<>Car Equity</>, <>Ofertas</>, <><Code>steps/Step4Offers.tsx</Code></>, <>Não aparece com <Code>show_offers_step</Code> desligado.</>],
                           [<>Car Equity</>, <>Seus dados</>, <><Code>steps/Step5PersonalData.tsx</Code></>, <>Confere os dados, pede os aceites e envia.</>],
@@ -3060,6 +3064,24 @@ $$);`} />,
                       <><b>Cadastrar uma pendente:</b> clique em "Cadastrar" na linha. O código e o nome já vêm preenchidos; escolha o produto e salve.</>,
                       <><b>Quem cadastrou e quem alterou:</b> o cadastro pela tela grava o e-mail de quem criou (<Code>created_by</Code>). A edição mostra a data e o e-mail de quem salvou por último (<Code>updated_by</Code>). Sem e-mail: nunca alterado pela tela.</>,
                       <>O SQL da tabela e das RPCs, explicado, fica no topo de <Code>backoffice.categories.lazy.tsx</Code>. A conferência da categoria nas funções fica em <Code>_shared/category-types.ts</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Como funciona a tela Profissões?",
+                    a: <>Menu Configuração → Profissões (<Code>/backoffice/professions</Code>), só admin. Guarda as profissões sugeridas no Car Equity (<Code>profession_types</Code>): a lista da CBO, do Ministério do Trabalho, e as cadastradas à mão. O botão "Sobre a lista" mostra a origem, a versão em uso e a frequência sugerida de atualização.</>,
+                    bullets: [
+                      <><b>Abas:</b> "Ativas", "Cadastradas à mão" e "Inativas", com busca por nome, sinônimo ou código.</>,
+                      <><b>Quando atualizar:</b> uma vez por ano, ou quando o Ministério anunciar ocupações novas. A CBO não tem API: a atualização é por arquivo.</>,
+                      <><b>Importar CBO, passo 1:</b> na página de downloads da CBO (o link está no painel), baixe <Code>cbo2002-ocupacao.csv</Code> e <Code>cbo2002-sinonimo.csv</Code>. Não mude nada neles.</>,
+                      <><b>Passo 2:</b> clique em "Importar CBO", escolha os dois arquivos e preencha a data que aparece em "Atualizado em" na página do arquivo de ocupações. Ela vira a versão em uso (<Code>cbo_version</Code>).</>,
+                      <><b>Passo 3:</b> clique em "Conferir". O painel mostra quantas entram, mudam, voltam e saem, e quais são. Nada foi gravado ainda.</>,
+                      <><b>Passo 4:</b> clique em "Importar". Nada é apagado: a ocupação que saiu da CBO fica inativa, a inativada à mão continua inativa e a cadastrada à mão não muda. Se ela entrou na CBO (mesmo nome, ou o nome da CBO num sinônimo dela), recebe o código, o nome e os sinônimos do arquivo, sem repetir.</>,
+                      <><b>Nova profissão:</b> para o que a CBO não tem, como "Do lar" e "Aposentado", ou que ela anunciou e ainda não publicou no arquivo. Aparece na lista com a marca "Cadastrada à mão" (<Code>is_manual</Code>), que não sai nem se ela entrar na CBO depois. Preencha o nome, que não se repete, e os sinônimos, um por linha.</>,
+                      <><b>Aparece primeiro:</b> a profissão é sugerida assim que o cliente clica no campo, antes de digitar.</>,
+                      <><b>Editar uma ocupação da CBO:</b> a próxima importação volta o nome e os sinônimos para os do Ministério. A marca "Aparece primeiro" fica.</>,
+                      <><b>Quem cadastrou e quem alterou:</b> <Code>created_at</Code>, <Code>updated_at</Code>, <Code>created_by</Code> e <Code>updated_by</Code> aparecem na edição. <Code>seed</Code> = carga inicial.</>,
+                      <><b>Inativar:</b> a profissão deixa de ser sugerida. As simulações já feitas não mudam.</>,
+                      <>O SQL da tabela e das RPCs, explicado, fica no topo de <Code>backoffice.professions.lazy.tsx</Code>. A leitura dos arquivos fica em <Code>src/lib/cbo-csv.ts</Code>.</>,
                     ],
                   },
                   {
@@ -3279,7 +3301,7 @@ $$);`} />,
                       <>1.3. Dar a senha ao usuário: <Code>{"alter role db_edge_worker with password '<senha>';"}</Code></>,
                       <>1.4. Conferir: <Code>{"select rolcanlogin, rolbypassrls from pg_roles where rolname = 'db_edge_worker';"}</Code> mostra os dois <Code>true</Code>. O BYPASSRLS é obrigatório: sem ele as funções não gravam visitas nem simulações. Se vier <Code>false</Code>: <Code>{"alter role db_edge_worker bypassrls;"}</Code></>,
                       <>1.5. Dados das tabelas de parâmetros: rodar <Code>supabase/seed.sql</Code> (só em banco vazio). O arquivo é igual em todos os ambientes: ambiente do parceiro, CNPJ da loja, endereços, logos e domínio do backoffice vêm com valor de exemplo. Preencher os valores reais no banco com o SQL do topo do arquivo.</>,
-                      <>1.6. Cidades do Screening: rodar <Code>supabase/seed_municipalities.sql</Code> logo depois (5.571 cidades do IBGE em <Code>screening_municipalities</Code>). Se o SQL Editor recusar pelo tamanho, rode pelo <Code>psql</Code>. Sem elas, a distância até a capital fica vazia.</>,
+                      <>1.6. Cidades do Screening: rodar <Code>supabase/seed_municipalities.sql</Code> logo depois (5.571 cidades do IBGE em <Code>screening_municipalities</Code>). Se o SQL Editor recusar pelo tamanho, rode pelo <Code>psql</Code>. Sem elas, a distância até a capital fica vazia. Profissões do Car Equity: rodar também <Code>supabase/seed_professions.sql</Code> (2.694 ocupações da CBO e 13 cadastradas à mão, em <Code>profession_types</Code>). Sem elas, o campo Profissão fica sem sugestões.</>,
                       <>1.7. Imagens: o seed cria o bucket <Code>logos</Code> vazio. Conferir com a consulta no fim deste item: <Code>public</Code> = true, <Code>file_size_limit</Code> = 1048576 e <Code>allowed_mime_types</Code> = image/png.</>,
                       <>Subir as imagens: no painel do Supabase, menu Storage → bucket <Code>logos</Code> → Upload files → selecionar os 75 arquivos da pasta <Code>supabase/storage/logos/</Code> do repositório, sem mudar o nome e sem criar subpasta. Rodar a consulta de novo: <Code>imagens</Code> = 75. Sem elas, nenhum e-mail sai (aba Imagens).</>,
                       <>Trocar <Code>SEU-PROJETO</Code> pelo ref do ambiente nos <Code>logo_url</Code> de <Code>partners</Code> e <Code>financial_institutions</Code>: item 5 do topo do <Code>supabase/seed.sql</Code>, com o SQL pronto logo abaixo dele. Depois, abrir a tela Bancos e ver se as logos aparecem. Banco que ficar sem logo: enviar por essa tela.</>,

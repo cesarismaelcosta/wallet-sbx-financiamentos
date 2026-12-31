@@ -170,6 +170,7 @@
  *   proteção real.
  *
  * Histórico:
+ * - 30/12/2026: `sbx-profession-query` (sugestões do campo Profissão do Car Equity), com a mesma segurança da `sbx-offer-query` (v209).
  * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  * - 29/12/2026: `notification-gateway` (era 10) e `financial-gateway-webhook` (era 20) aceitam 60 chamadas por minuto por IP;
  *   comentário do `rateLimit` corrigido: sem a checagem, a chamada é recusada (v190).
@@ -457,6 +458,18 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     methods: ['GET'],
     requiredHeaders: ['x-original-url', 'x-session-token', 'x-auth-fallback-url'],
     // Simulações do cliente (tela /produtos/simulacoes): mesma segurança da sbx-offer-query (26/12/2026).
+    authMode: {
+      type: 'session',
+      enforcement: 'wrapper',
+    },
+  },
+
+  'sbx-profession-query': {
+    // 🛡️ [RATE LIMIT] 10 req/min por IP -- ver _shared/rate-limit.ts. A lista vem inteira, uma vez por visita
+    rateLimit: { maxRequests: 10, windowSeconds: 60 },
+    methods: ['GET'],
+    requiredHeaders: ['x-original-url', 'x-session-token', 'x-auth-fallback-url'],
+    // Sugestões do campo Profissão (Car Equity): mesma segurança da sbx-offer-query (30/12/2026).
     authMode: {
       type: 'session',
       enforcement: 'wrapper',

@@ -6,7 +6,8 @@
 -- Tabelas: product_types, partners, stage_types, status_types, result_partner_types,
 -- financial_institutions, financial_institution_partners, category_types, orchestrator_configs,
 -- allowed_email_domains. As cidades do IBGE (screening_municipalities) ficam num arquivo próprio,
--- supabase/seed_municipalities.sql: rodar logo depois deste.
+-- supabase/seed_municipalities.sql, e as profissões do Car Equity (profession_types), em supabase/seed_professions.sql: rodar logo
+-- depois deste.
 --
 -- BUCKET logos (primeiro bloco): cria no Storage o bucket das imagens (logos dos bancos, dos parceiros e
 -- dos e-mails): público, só PNG, até 1 MB. Vem antes dos dados porque os logo_url de partners e

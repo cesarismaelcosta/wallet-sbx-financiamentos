@@ -33,6 +33,7 @@
  *   get_screening_session() -> jsonb { email, name, role } ou { error }
  *
  * Histórico:
+ * - 30/12/2026: Profissões no grupo Configuração do menu (v209).
  * - 25/12/2026: `as any` trocado por `as never`; comentário nos grupos Segurança e Configuração do menu (v120). Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: assinatura da RPC get_screening_session (atalho do Screening no rodapé) no cabeçalho.
@@ -44,6 +45,7 @@
 import { createLazyFileRoute, Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import {
+  BriefcaseBusiness,
   FileBarChart2,
   LayoutDashboard,
   ListChecks,
@@ -134,6 +136,7 @@ const CONFIG_NAV = [
   { to: "/backoffice/categories", label: "Categorias", icon: Tags },
   { to: "/backoffice/domains", label: "Domínios", icon: Globe },
   { to: "/backoffice/products", label: "Produtos", icon: Package },
+  { to: "/backoffice/professions", label: "Profissões", icon: BriefcaseBusiness },
   { to: "/backoffice/results", label: "Resultados", icon: ClipboardCheck },
   { to: "/backoffice/routes", label: "Rotas", icon: Layers },
 ];

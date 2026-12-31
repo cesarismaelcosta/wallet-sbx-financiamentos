@@ -4,9 +4,11 @@
  *
  * Renda, situação profissional, profissão e restrição no SPC/Serasa (POST /processos,
  * produto CGA). CEP e endereço vêm do cadastro (data.address); só são pedidos se faltarem.
+ * A profissão tem sugestões (`ProfessionInput.tsx`), mas aceita qualquer texto: vai para a FlowCredi o que ficou no campo.
  * Ficam em `data.flowInputs` e vão também na simulação. Vem antes do crédito: depois das ofertas só falta "Seus dados".
  *
  * Histórico:
+ * - 30/12/2026: campo Profissão com sugestões (v209).
  * - 28/12/2026: passo 2, antes do crédito; era o 4, depois das ofertas (`Step4Income.tsx`) (v172).
  */
 
@@ -20,6 +22,7 @@ import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { useWizard } from "@/features/financial-hub/components/shared/WizardProvider";
 import { FlowInputs, FlowWizardData } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import { PROFESSIONAL_STATUS, inputClass, labelClass, selectItemClass, digitsToMoney } from "../auto-equity.types";
+import { ProfessionInput } from "../ProfessionInput";
 
 /** Endereço do cadastro em uma linha (logradouro, número, complemento, bairro, cidade/UF). */
 const addressLine = (a: FlowWizardData["address"] | undefined) =>
@@ -111,15 +114,7 @@ export function Step2Income() {
               <Label htmlFor="ae-profession" className={labelClass}>
                 Profissão
               </Label>
-              <Input
-                id="ae-profession"
-                autoComplete="off"
-                maxLength={80}
-                placeholder="Ex.: Engenheira"
-                value={profession}
-                onChange={(e) => setProfession(e.target.value)}
-                className={inputClass}
-              />
+              <ProfessionInput id="ae-profession" value={profession} onChange={setProfession} className={inputClass} />
             </div>
 
             <div className="space-y-1">

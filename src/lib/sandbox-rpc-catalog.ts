@@ -17,6 +17,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 30/12/2026: seis funções novas do cadastro de Profissões (v209; 135 no total).
  * - 30/12/2026: `get_backoffice_report_notifications` usa o produto do e-mail quando a simulação não tem (v206).
  * - 30/12/2026: função nova `get_backoffice_report_notifications`, do relatório Notificações (v202; 129 no total).
  * - 29/12/2026: `claim_rate_limit_alert` deixa de ser usada pelo webhook da Fandi (v201).
@@ -153,6 +154,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.products.lazy.tsx"],
   },
   {
+    name: "create_backoffice_profession_type",
+    group: "Backoffice",
+    objective: "Profissões — cadastra uma profissão à mão (sem código da CBO), com sinônimos. Só admin.",
+    args: "p_name text, p_synonyms text[], p_is_featured boolean",
+    returns: "integer",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.professions.lazy.tsx"],
+  },
+  {
     name: "create_backoffice_result_partner_type",
     group: "Backoffice",
     objective: "Resultados — cadastra o de-para resposta do parceiro → nosso status. Só admin.",
@@ -281,6 +292,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.products.lazy.tsx"],
+  },
+  {
+    name: "get_backoffice_profession_types",
+    group: "Backoffice",
+    objective: "Profissões — lista completa (ativas e inativas) e a versão da CBO em uso. Só admin.",
+    args: "",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.professions.lazy.tsx"],
   },
   {
     name: "get_backoffice_rate_limit_blocks",
@@ -453,6 +474,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.index.lazy.tsx"],
   },
   {
+    name: "import_backoffice_profession_types",
+    group: "Backoffice",
+    objective: "Profissões — compara a lista da CBO com o cadastro e devolve o que entra, muda, volta e sai; só grava com p_save. Não apaga nada: o que saiu da CBO fica inativo e o que foi cadastrado à mão não muda. Só admin.",
+    args: "p_version date, p_items jsonb, p_save boolean",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.professions.lazy.tsx"],
+  },
+  {
     name: "route_simulations_to_update",
     group: "Backoffice",
     objective: "Rotas — simulações não expiradas da rota (e consultas, no seguro) em que o WhatsApp ou a validade ficaria diferente. Interna: usada ao contar e ao salvar, para as duas contas serem a mesma.",
@@ -523,6 +554,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.financial-institutions.lazy.tsx"],
   },
   {
+    name: "toggle_backoffice_profession_type",
+    group: "Backoffice",
+    objective: "Profissões — ativa ou inativa uma profissão. Só admin.",
+    args: "p_id integer, p_active boolean",
+    returns: "void",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.professions.lazy.tsx"],
+  },
+  {
     name: "toggle_backoffice_result_partner_type",
     group: "Backoffice",
     objective: "Resultados — ativa ou inativa um de-para de resposta. Só admin.",
@@ -581,6 +622,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.products.lazy.tsx"],
+  },
+  {
+    name: "update_backoffice_profession_type",
+    group: "Backoffice",
+    objective: "Profissões — altera o nome, os sinônimos e se aparece primeiro. Só admin.",
+    args: "p_id integer, p_name text, p_synonyms text[], p_is_featured boolean",
+    returns: "void",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.professions.lazy.tsx"],
   },
   {
     name: "update_backoffice_result_partner_type",
@@ -1153,6 +1204,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["supabase/functions/sbx-simulation-query/index.ts"],
   },
   {
+    name: "get_profession_types",
+    group: "Jornada",
+    objective: "profissões ativas, com os sinônimos, para as sugestões do campo Profissão do Car Equity; as que aparecem primeiro vêm no começo. Só db_edge_worker.",
+    args: "",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/sbx-profession-query/index.ts"],
+  },
+  {
     name: "has_backoffice_access",
     group: "Jornada",
     objective: "o login da Superbid tem cadastro ativo no backoffice (marca backofficeAccess do token de sessão). Só true/false; só db_edge_worker.",
@@ -1170,7 +1231,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "text",
     executors: ["db_edge_worker", "service_role"],
     securityDefiner: false,
-    usedBy: ["src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "supabase/functions/_shared/financial-institutions.ts"],
+    usedBy: ["src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.professions.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "supabase/functions/_shared/financial-institutions.ts"],
   },
   {
     name: "save_offer_statuses",
@@ -1220,7 +1281,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "TABLE(role text, allowed_partners jsonb, allowed_products jsonb)",
     executors: ["authenticated"],
     securityDefiner: true,
-    usedBy: ["src/features/reports/FunnelReport.tsx", "src/features/reports/PublicationsReport.tsx", "src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.audit.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/routes/backoffice.origin.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "src/routes/backoffice.users.lazy.tsx"],
+    usedBy: ["src/features/reports/FunnelReport.tsx", "src/features/reports/PublicationsReport.tsx", "src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.audit.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/routes/backoffice.origin.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.professions.lazy.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "src/routes/backoffice.users.lazy.tsx"],
   },
   {
     name: "document_fingerprint",
@@ -1330,7 +1391,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "trigger",
     executors: [],
     securityDefiner: false,
-    usedBy: ["src/features/screening/screening-api.ts", "src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.screening-users.lazy.tsx", "src/routes/backoffice.users.lazy.tsx", "supabase/functions/_shared/screening-run.ts", "supabase/functions/notification-dispatcher/index.ts"],
+    usedBy: ["src/features/screening/screening-api.ts", "src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.professions.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.screening-users.lazy.tsx", "src/routes/backoffice.users.lazy.tsx", "supabase/functions/_shared/screening-run.ts", "supabase/functions/notification-dispatcher/index.ts"],
   },
   {
     name: "inactivate_user_alerts",

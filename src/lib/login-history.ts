@@ -74,7 +74,7 @@
  *     '/backoffice/origin','/backoffice/rate-limit',
  *     '/backoffice/screening-alerts','/backoffice/screening-users',
  *     '/backoffice/financial-institutions','/backoffice/results',
- *     '/backoffice/categories','/backoffice/products'
+ *     '/backoffice/categories','/backoffice/products','/backoffice/professions'
  *   ) then p_origin_page else '/backoffice/unknown_route' end;
  *
  *   v_safe_function := coalesce(left(p_origin_function, 100), 'validateUserAccess');
@@ -109,6 +109,7 @@
  * -- EXECUTE: authenticated (postgres dono)
  *
  * Histórico:
+ * - 30/12/2026: `log_access_event` aceita a página /backoffice/professions (v209).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */
 

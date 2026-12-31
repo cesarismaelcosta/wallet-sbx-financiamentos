@@ -490,6 +490,9 @@ verify_jwt = false
 enabled = true
 verify_jwt = false
 
+[functions.sbx-profession-query]
+verify_jwt = false
+
 [functions.sbx-simulation-query]
 enabled = true
 verify_jwt = false

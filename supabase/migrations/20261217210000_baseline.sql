@@ -1,10 +1,10 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (42 tabelas, 129 funções, 42 políticas de RLS,
--- 39 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
+-- O que tem: tudo do schema public (43 tabelas, 135 funções, 43 políticas de RLS,
+-- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
--- O que NÃO tem: dados (supabase/seed.sql e supabase/seed_municipalities.sql), senhas, Secrets, Vault,
+-- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
 -- jobs do cron (supabase/crons.sql) e o bucket "logos" do Storage (criado pelo seed).
 --
 -- Como usar:
@@ -49,6 +49,8 @@
 -- result_types, que nunca foi usada: a resposta do parceiro aponta direto para status_types.
 -- 30/12/2026: função nova get_backoffice_report_notifications (relatório Notificações do backoffice).
 -- 30/12/2026: get_backoffice_report_notifications usa o produto gravado no e-mail quando a simulação foi apagada ou está sem produto.
+-- 30/12/2026: cadastro de Profissões: tabela profession_types e seis funções (get_profession_types, da jornada, e as cinco da tela
+-- do backoffice). log_access_event aceita /backoffice/professions.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -761,6 +763,55 @@ ALTER FUNCTION "public"."create_backoffice_product_type"(p_name text) OWNER TO "
 
 
 COMMENT ON FUNCTION "public"."create_backoffice_product_type"(p_name text) IS 'Backoffice: Produtos — cadastra um produto. Só admin.';
+
+
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_profession_type"(p_name text, p_synonyms text[], p_is_featured boolean)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_id integer;
+  v_name text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+  v_synonyms text[];
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_name) not between 2 and 200 then
+    raise exception 'invalid_name';
+  end if;
+  -- Sinônimos: sem espaço sobrando, sem vazio e sem repetido, na ordem em que vieram
+  select coalesce(array_agg(t.s order by t.n), '{}') into v_synonyms
+    from (select btrim(x.s) as s, min(x.n) as n
+            from unnest(coalesce(p_synonyms, '{}')) with ordinality as x(s, n)
+           where btrim(coalesce(x.s, '')) <> '' group by 1) t;
+  if cardinality(v_synonyms) > 200 or exists (select 1 from unnest(v_synonyms) s where length(s) > 200) then
+    raise exception 'invalid_synonyms';
+  end if;
+
+  -- Um cadastro por vez; o nome não se repete, nem mudando acento ou maiúscula
+  lock table public.profession_types in share row exclusive mode;
+  if exists (select 1 from public.profession_types p
+              where public.normalize_partner_description(p.name) = public.normalize_partner_description(v_name)) then
+    raise exception 'name_in_use';
+  end if;
+
+  insert into public.profession_types (name, synonyms, is_manual, is_featured, created_by, updated_by)
+  values (v_name, v_synonyms, true, coalesce(p_is_featured, false), lower(auth.email()), lower(auth.email()))
+  returning id into v_id;
+  return v_id;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."create_backoffice_profession_type"(p_name text, p_synonyms text[], p_is_featured boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."create_backoffice_profession_type"(p_name text, p_synonyms text[], p_is_featured boolean) IS 'Backoffice: Profissões — cadastra uma profissão à mão (sem código da CBO), com sinônimos. Só admin.';
 
 
 CREATE OR REPLACE FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean DEFAULT false, p_alert_group text DEFAULT NULL::text, p_alert_action text DEFAULT NULL::text)
@@ -1592,6 +1643,40 @@ ALTER FUNCTION "public"."get_backoffice_product_types"() OWNER TO "postgres";
 
 
 COMMENT ON FUNCTION "public"."get_backoffice_product_types"() IS 'Backoffice: Produtos — lista os produtos. Só admin.';
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_profession_types"()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+
+  -- cbo_version: a data do arquivo do Ministério na última importação
+  return jsonb_build_object(
+    'cbo_version', (select max(p.cbo_version) from public.profession_types p),
+    'professions', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', p.id, 'cbo_code', p.cbo_code, 'name', p.name, 'synonyms', p.synonyms, 'is_manual', p.is_manual,
+        'is_featured', p.is_featured, 'is_active', p.is_active, 'cbo_version', p.cbo_version, 'created_at', p.created_at, 'updated_at', p.updated_at,
+        'created_by', p.created_by, 'updated_by', p.updated_by
+      ) order by p.is_featured desc, p.name)
+        from public.profession_types p), '[]'::jsonb));
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_profession_types"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_profession_types"() IS 'Backoffice: Profissões — lista completa (ativas e inativas) e a versão da CBO em uso. Só admin.';
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer DEFAULT 50, "p_offset" integer DEFAULT 0, "p_date_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_date_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_search" "text" DEFAULT NULL::"text") RETURNS "jsonb"
@@ -3219,6 +3304,28 @@ ALTER FUNCTION "public"."get_dashboard_visits_raw"("p_start" timestamp with time
 COMMENT ON FUNCTION "public"."get_dashboard_visits_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone) IS 'Backoffice: Início — visitas do período para os gráficos do painel, no escopo do usuário.';
 
 
+CREATE OR REPLACE FUNCTION "public"."get_profession_types"()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+begin
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('name', p.name, 'synonyms', p.synonyms, 'is_featured', p.is_featured)
+                     order by p.is_featured desc, p.name)
+      from public.profession_types p
+     where p.is_active), '[]'::jsonb);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_profession_types"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_profession_types"() IS 'Jornada: profissões ativas, com os sinônimos, para as sugestões do campo Profissão do Car Equity; as que aparecem primeiro vêm no começo. Só db_edge_worker.';
+
+
 CREATE OR REPLACE FUNCTION "public"."get_screening_config"() RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
@@ -4220,6 +4327,113 @@ COMMENT ON FUNCTION "public"."has_screening_access"("p_login" "text") IS 'Screen
 
 
 
+CREATE OR REPLACE FUNCTION "public"."import_backoffice_profession_types"(p_version date, p_items jsonb, p_save boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_items jsonb;
+  v_result jsonb;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if p_version is null or p_version > (now() at time zone 'America/Sao_Paulo')::date then
+    raise exception 'invalid_version';
+  end if;
+  if p_items is null or jsonb_typeof(p_items) != 'array' or jsonb_array_length(p_items) not between 1 and 10000 then
+    raise exception 'invalid_items';
+  end if;
+
+  -- Uma importação por vez, e ninguém altera o cadastro entre a conta e a gravação
+  lock table public.profession_types in share row exclusive mode;
+  if p_version < (select max(p.cbo_version) from public.profession_types p) then
+    raise exception 'old_version';
+  end if;
+
+  -- Cada linha do arquivo: código de 6 números, nome e sinônimos (sem vazio e sem repetido)
+  select jsonb_agg(jsonb_build_object('code', i.code, 'name', i.name, 'synonyms', i.synonyms)) into v_items
+    from (select btrim(e.item ->> 'code') as code,
+                 btrim(regexp_replace(coalesce(e.item ->> 'name', ''), '\s+', ' ', 'g')) as name,
+                 coalesce((select jsonb_agg(t.s order by t.n)
+                             from (select btrim(x.s) as s, min(x.n) as n
+                                     from jsonb_array_elements_text(
+                                       case when jsonb_typeof(e.item -> 'synonyms') = 'array' then e.item -> 'synonyms' else '[]'::jsonb end
+                                     ) with ordinality as x(s, n)
+                                    where btrim(x.s) <> '' group by 1) t), '[]'::jsonb) as synonyms
+            from jsonb_array_elements(p_items) as e(item)) i;
+  if exists (select 1 from jsonb_to_recordset(v_items) as i(code text, name text)
+              where i.code is null or i.code !~ '^[0-9]{6}$' or length(i.name) not between 2 and 200)
+     or (select count(*) <> count(distinct i.code) from jsonb_to_recordset(v_items) as i(code text)) then
+    raise exception 'invalid_items';
+  end if;
+
+  -- O que vai acontecer: a mesma conta serve para o resumo e para a gravação
+  with items as (
+    select i.code, i.name, i.synonyms from jsonb_to_recordset(v_items) as i(code text, name text, synonyms jsonb)
+  ), pairs as (
+    -- hand_made: cadastrada à mão com o mesmo nome, ou com ele num sinônimo; passa a ser a da CBO, em vez de repetir
+    select i.*, c.id, c.name as old_name, c.synonyms as old_synonyms, c.cbo_version, h.id as hand_made
+      from items i
+      left join public.profession_types c on c.cbo_code = i.code
+      left join public.profession_types h on c.id is null and h.cbo_code is null
+            and exists (select 1 from unnest(h.synonyms || h.name) s
+                         where public.normalize_partner_description(s) = public.normalize_partner_description(i.name))
+  )
+  select jsonb_build_object(
+    'total', (select count(*) from items),
+    'added', (select coalesce(jsonb_agg(name order by name), '[]') from pairs where id is null and hand_made is null),
+    'linked', (select coalesce(jsonb_agg(name order by name), '[]') from pairs where hand_made is not null),
+    'changed', (select coalesce(jsonb_agg(name order by name), '[]') from pairs
+                 where id is not null and cbo_version is not null
+                   and (old_name is distinct from name or to_jsonb(old_synonyms) is distinct from synonyms)),
+    'returned', (select coalesce(jsonb_agg(name order by name), '[]') from pairs where id is not null and cbo_version is null),
+    'removed', (select coalesce(jsonb_agg(p.name order by p.name), '[]') from public.profession_types p
+                 where p.cbo_version is not null and not exists (select 1 from items i where i.code = p.cbo_code))
+  ) into v_result;
+
+  if not coalesce(p_save, false) then
+    return v_result;
+  end if;
+
+  -- Saiu da CBO: fica inativa e sem versão (é assim que uma próxima importação sabe que ela voltou)
+  update public.profession_types p
+     set is_active = false, cbo_version = null, updated_by = lower(auth.email())
+   where p.cbo_version is not null
+     and not exists (select 1 from jsonb_to_recordset(v_items) as i(code text) where i.code = p.cbo_code);
+
+  -- Cadastrada à mão que entrou na CBO: ganha o código e continua como estava (primeira da lista, ativa ou inativa)
+  update public.profession_types p
+     set cbo_code = i.code, cbo_version = p_version, updated_by = lower(auth.email())
+    from jsonb_to_recordset(v_items) as i(code text, name text)
+   where p.cbo_code is null
+     and exists (select 1 from unnest(p.synonyms || p.name) s
+                  where public.normalize_partner_description(s) = public.normalize_partner_description(i.name))
+     and not exists (select 1 from public.profession_types c where c.cbo_code = i.code);
+
+  -- As da CBO: nome e sinônimos do arquivo. Quem foi inativada à mão continua inativa; quem tinha saído volta ativa.
+  insert into public.profession_types as p (cbo_code, name, synonyms, cbo_version, created_by, updated_by)
+  select i.code, i.name, array(select jsonb_array_elements_text(i.synonyms)), p_version, lower(auth.email()), lower(auth.email())
+    from jsonb_to_recordset(v_items) as i(code text, name text, synonyms jsonb)
+  on conflict (cbo_code) do update
+     set name = excluded.name, synonyms = excluded.synonyms, cbo_version = excluded.cbo_version,
+         is_active = p.is_active or p.cbo_version is null, updated_by = excluded.updated_by;
+
+  return v_result;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."import_backoffice_profession_types"(p_version date, p_items jsonb, p_save boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."import_backoffice_profession_types"(p_version date, p_items jsonb, p_save boolean) IS 'Backoffice: Profissões — compara a lista da CBO com o cadastro e devolve o que entra, muda, volta e sai; só grava com p_save. Não apaga nada: o que saiu da CBO fica inativo e o que foi cadastrado à mão não muda. Só admin.';
+
+
 CREATE OR REPLACE FUNCTION "public"."inactivate_user_alerts"()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -4406,7 +4620,7 @@ begin
     '/backoffice/origin','/backoffice/rate-limit',
     '/backoffice/screening-alerts','/backoffice/screening-users',
     '/backoffice/financial-institutions','/backoffice/results',
-    '/backoffice/categories','/backoffice/products'
+    '/backoffice/categories','/backoffice/products','/backoffice/professions'
   ) then p_origin_page else '/backoffice/unknown_route' end;
 
   v_safe_function := coalesce(left(p_origin_function, 100), 'validateUserAccess');
@@ -6776,6 +6990,33 @@ ALTER FUNCTION "public"."toggle_backoffice_financial_institution_partner"(p_id u
 COMMENT ON FUNCTION "public"."toggle_backoffice_financial_institution_partner"(p_id uuid, p_active boolean) IS 'Backoffice: Bancos — ativa ou inativa um de-para de banco. Só admin.';
 
 
+CREATE OR REPLACE FUNCTION "public"."toggle_backoffice_profession_type"(p_id integer, p_active boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  update public.profession_types set is_active = coalesce(p_active, false), updated_by = lower(auth.email()) where id = p_id;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."toggle_backoffice_profession_type"(p_id integer, p_active boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."toggle_backoffice_profession_type"(p_id integer, p_active boolean) IS 'Backoffice: Profissões — ativa ou inativa uma profissão. Só admin.';
+
+
 CREATE OR REPLACE FUNCTION "public"."toggle_backoffice_result_partner_type"(p_id character varying, p_active boolean)
  RETURNS void
  LANGUAGE plpgsql
@@ -7005,6 +7246,55 @@ ALTER FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name te
 
 
 COMMENT ON FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name text) IS 'Backoffice: Produtos — altera um produto. Só admin.';
+
+
+CREATE OR REPLACE FUNCTION "public"."update_backoffice_profession_type"(p_id integer, p_name text, p_synonyms text[], p_is_featured boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_actor record;
+  v_name text := btrim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
+  v_synonyms text[];
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    raise exception 'forbidden';
+  end if;
+  if length(v_name) not between 2 and 200 then
+    raise exception 'invalid_name';
+  end if;
+  -- Sinônimos: sem espaço sobrando, sem vazio e sem repetido, na ordem em que vieram
+  select coalesce(array_agg(t.s order by t.n), '{}') into v_synonyms
+    from (select btrim(x.s) as s, min(x.n) as n
+            from unnest(coalesce(p_synonyms, '{}')) with ordinality as x(s, n)
+           where btrim(coalesce(x.s, '')) <> '' group by 1) t;
+  if cardinality(v_synonyms) > 200 or exists (select 1 from unnest(v_synonyms) s where length(s) > 200) then
+    raise exception 'invalid_synonyms';
+  end if;
+
+  lock table public.profession_types in share row exclusive mode;
+  if exists (select 1 from public.profession_types p
+              where p.id <> p_id and public.normalize_partner_description(p.name) = public.normalize_partner_description(v_name)) then
+    raise exception 'name_in_use';
+  end if;
+
+  update public.profession_types
+     set name = v_name, synonyms = v_synonyms, is_featured = coalesce(p_is_featured, false), updated_by = lower(auth.email())
+   where id = p_id;
+  if not found then
+    raise exception 'not_found';
+  end if;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."update_backoffice_profession_type"(p_id integer, p_name text, p_synonyms text[], p_is_featured boolean) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."update_backoffice_profession_type"(p_id integer, p_name text, p_synonyms text[], p_is_featured boolean) IS 'Backoffice: Profissões — altera o nome, os sinônimos e se aparece primeiro. Só admin.';
 
 
 CREATE OR REPLACE FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean DEFAULT NULL::boolean, p_alert_group text DEFAULT NULL::text, p_alert_action text DEFAULT NULL::text)
@@ -7603,6 +7893,70 @@ ALTER SEQUENCE "public"."product_types_id_seq" OWNER TO "postgres";
 
 
 ALTER SEQUENCE "public"."product_types_id_seq" OWNED BY "public"."product_types"."id";
+
+
+
+CREATE TABLE IF NOT EXISTS "public"."profession_types" (
+    "id" integer NOT NULL,
+    "cbo_code" "text",
+    "name" "text" NOT NULL,
+    "synonyms" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    "is_manual" boolean DEFAULT false NOT NULL,
+    "is_featured" boolean DEFAULT false NOT NULL,
+    "is_active" boolean DEFAULT true NOT NULL,
+    "cbo_version" "date",
+    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "created_by" "text",
+    "updated_by" "text",
+    CONSTRAINT "profession_types_cbo_code_check" CHECK (("cbo_code" ~ '^[0-9]{6}$'::"text"))
+);
+
+
+ALTER TABLE "public"."profession_types" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."profession_types" IS 'Profissões sugeridas no Car Equity: a lista da CBO (Ministério do Trabalho) e as cadastradas à mão. Tela Profissões do backoffice.';
+
+
+
+COMMENT ON COLUMN "public"."profession_types"."cbo_code" IS 'Código da CBO (6 números). Vazio = cadastrada à mão.';
+
+
+
+COMMENT ON COLUMN "public"."profession_types"."synonyms" IS 'Outros nomes da mesma profissão: a busca do campo Profissão também procura neles.';
+
+
+
+COMMENT ON COLUMN "public"."profession_types"."is_manual" IS 'Inserida por fora da lista da CBO: pela tela ou na carga inicial. Continua verdadeira se a profissão entrar na CBO depois.';
+
+
+
+COMMENT ON COLUMN "public"."profession_types"."is_featured" IS 'Aparece primeiro nas sugestões do campo Profissão.';
+
+
+
+COMMENT ON COLUMN "public"."profession_types"."cbo_version" IS 'Data do arquivo do Ministério na última importação em que a profissão estava. Vazio = cadastrada à mão ou saiu da CBO.';
+
+
+
+COMMENT ON COLUMN "public"."profession_types"."created_by" IS 'E-mail de quem cadastrou no backoffice. seed = carga inicial.';
+
+
+
+COMMENT ON COLUMN "public"."profession_types"."updated_by" IS 'E-mail de quem alterou por último no backoffice. seed = carga inicial, nunca alterada pela tela.';
+
+
+
+
+ALTER TABLE "public"."profession_types" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "public"."profession_types_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 
@@ -8493,6 +8847,16 @@ ALTER TABLE ONLY "public"."product_types"
 
 
 
+ALTER TABLE ONLY "public"."profession_types"
+    ADD CONSTRAINT "profession_types_cbo_code_key" UNIQUE ("cbo_code");
+
+
+
+ALTER TABLE ONLY "public"."profession_types"
+    ADD CONSTRAINT "profession_types_pkey" PRIMARY KEY ("id");
+
+
+
 ALTER TABLE ONLY "public"."result_partner_types"
     ADD CONSTRAINT "result_partner_types_pkey" PRIMARY KEY ("id");
 
@@ -9092,6 +9456,10 @@ CREATE OR REPLACE TRIGGER "trg_updated_at_product_types" BEFORE UPDATE ON "publi
 
 
 
+CREATE OR REPLACE TRIGGER "trg_updated_at_profession_types" BEFORE UPDATE ON "public"."profession_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
+
+
+
 CREATE OR REPLACE TRIGGER "trg_updated_at_result_partner_types" BEFORE UPDATE ON "public"."result_partner_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
 
 
@@ -9540,6 +9908,10 @@ CREATE POLICY "Sem_Acesso_Direto" ON "public"."edge_rate_limits" AS RESTRICTIVE 
 
 
 
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."profession_types" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
+
+
+
 CREATE POLICY "Sem_Acesso_Direto" ON "public"."screening_blocked_sellers" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
 
 
@@ -9626,6 +9998,9 @@ ALTER TABLE "public"."partners" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."product_types" ENABLE ROW LEVEL SECURITY;
+
+
+ALTER TABLE "public"."profession_types" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."result_partner_types" ENABLE ROW LEVEL SECURITY;
@@ -9966,6 +10341,11 @@ GRANT ALL ON FUNCTION "public"."create_backoffice_product_type"(p_name text) TO 
 
 
 
+REVOKE ALL ON FUNCTION "public"."create_backoffice_profession_type"(p_name text, p_synonyms text[], p_is_featured boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_profession_type"(p_name text, p_synonyms text[], p_is_featured boolean) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) TO "authenticated";
 
@@ -10061,6 +10441,11 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_product_types"() TO "authenticate
 
 
 
+REVOKE ALL ON FUNCTION "public"."get_backoffice_profession_types"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_profession_types"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") TO "authenticated";
 
@@ -10148,6 +10533,11 @@ GRANT ALL ON FUNCTION "public"."get_dashboard_simulations_raw"("p_start" timesta
 
 REVOKE ALL ON FUNCTION "public"."get_dashboard_visits_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_dashboard_visits_raw"("p_start" timestamp with time zone, "p_end" timestamp with time zone) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_profession_types"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_profession_types"() TO "db_edge_worker";
 
 
 
@@ -10260,6 +10650,11 @@ GRANT ALL ON FUNCTION "public"."has_backoffice_access"("p_login" "text") TO "db_
 REVOKE ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") TO "db_edge_worker";
 GRANT ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."import_backoffice_profession_types"(p_version date, p_items jsonb, p_save boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."import_backoffice_profession_types"(p_version date, p_items jsonb, p_save boolean) TO "authenticated";
 
 
 
@@ -10497,6 +10892,11 @@ GRANT ALL ON FUNCTION "public"."toggle_backoffice_financial_institution_partner"
 
 
 
+REVOKE ALL ON FUNCTION "public"."toggle_backoffice_profession_type"(p_id integer, p_active boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."toggle_backoffice_profession_type"(p_id integer, p_active boolean) TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."toggle_backoffice_result_partner_type"(p_id character varying, p_active boolean) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."toggle_backoffice_result_partner_type"(p_id character varying, p_active boolean) TO "authenticated";
 
@@ -10524,6 +10924,11 @@ GRANT ALL ON FUNCTION "public"."update_backoffice_financial_institution_partner"
 
 REVOKE ALL ON FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name text) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name text) TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."update_backoffice_profession_type"(p_id integer, p_name text, p_synonyms text[], p_is_featured boolean) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_backoffice_profession_type"(p_id integer, p_name text, p_synonyms text[], p_is_featured boolean) TO "authenticated";
 
 
 
