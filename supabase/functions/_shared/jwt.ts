@@ -21,9 +21,12 @@
  *
  * @author César Ismael Pereira da Costa
  * @version 4.2.0 (Otimização para Arquitetura 100% Stateless + Fat Token Handoff)
+ *
+ * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
-import { jwtVerify, SignJWT } from "https://deno.land/x/jose@v4.15.5/index.ts";
+import { jwtVerify, SignJWT } from "./deps/jose.ts";
 import { getSigningSecret } from "./signing-secret.ts";
 import { debugLog } from "./logger.ts";
 

@@ -43,6 +43,7 @@
  *   O alerta usa o cliente de serviço do módulo, criado uma vez.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: os dois alertas levam cliente (mascarado), visita, simulação, oferta e condições (v190).
  * - 24/12/2026: criação (resposta nova vira linha pendente, com alerta).
  * - 25/12/2026: cliente de serviço (só para o nome do parceiro e o envio do alerta, que o `db_edge_worker` não lê)
@@ -57,7 +58,7 @@
  * @version 1.3.0 (grupo do alerta por resposta)
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "./deps/supabase.ts";
 import { sql } from "./db.ts";
 import { logError } from "./logger.ts";
 import { sendSystemAlert } from "./alert.ts";

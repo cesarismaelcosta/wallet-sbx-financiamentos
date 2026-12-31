@@ -17,11 +17,12 @@
  * Quem tentou vem da sessão conferida, nunca do que o navegador mandou; a visita só vale se for da mesma pessoa.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: o alerta da busca de ofertas diz quem tentou, a visita, a página, o código do erro e os filtros (v190).
  */
 
-import { createClient } from 'jsr:@supabase/supabase-js@2'
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from '../_shared/deps/supabase.ts'
+import { serve } from "../_shared/deps/http.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { dispatchSystemAlert } from "../_shared/alert.ts";
 import { originFromRequest } from "../_shared/alert-details.ts";

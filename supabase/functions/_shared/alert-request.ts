@@ -15,13 +15,14 @@
  * `_shared/alert-details.ts`).
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: criação (v190).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
 
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient } from "./deps/supabase.ts";
 import { validateRequest } from "./auth.ts";
 import { verifySessionToken } from "./jwt.ts";
 import { FUNCTION_CONFIGS } from "./registry.ts";

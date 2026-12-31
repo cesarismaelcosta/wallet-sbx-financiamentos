@@ -5,6 +5,7 @@
  * Usa SMTP e banco simulados para não enviar mensagens nem modificar dados reais.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: histórico no cabeçalho (v121). Os testes não mudam.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,16 +19,16 @@ const state = vi.hoisted(() => ({
   cleanupError: null as null | { message: string },
 }));
 
-vi.mock('https://deno.land/std@0.168.0/http/server.ts', () => ({ serve: vi.fn() }));
+vi.mock('../../supabase/functions/_shared/deps/http.ts', () => ({ serve: vi.fn() }));
 vi.mock('../../supabase/functions/_shared/server.ts', () => ({
   withSecurity: (_name: string, handler: typeof state.handler) => { state.handler = handler; return handler; },
 }));
 vi.mock('../../supabase/functions/_shared/logger.ts', () => ({ logError: state.log }));
 vi.mock('../../supabase/functions/_shared/alert.ts', () => ({ sendSystemAlert: vi.fn() }));
 vi.mock('../../supabase/functions/_shared/internal-signature.ts', () => ({ verifyInternalCall: async () => true }));
-vi.mock('npm:nodemailer@10.6.7', () => ({ default: { createTransport: () => ({ sendMail: state.sendMail }) } }));
-vi.mock('jsr:@std/encoding/base64', () => ({ encodeBase64: vi.fn() }));
-vi.mock('jsr:@supabase/supabase-js@2', () => ({ createClient: () => ({
+vi.mock('../../supabase/functions/_shared/deps/nodemailer.ts', () => ({ default: { createTransport: () => ({ sendMail: state.sendMail }) } }));
+vi.mock('../../supabase/functions/_shared/deps/encoding.ts', () => ({ encodeBase64: vi.fn() }));
+vi.mock('../../supabase/functions/_shared/deps/supabase.ts', () => ({ createClient: () => ({
   from: () => ({
     select: () => ({ eq: () => ({ single: async () => ({ data: { id: 'test-notification', recipient: 'test@example.invalid', channel: 'email', rendered_content: 'Teste' }, error: null }) }) }),
     insert: (row: unknown) => { state.insert(row); return Promise.resolve({ error: state.archiveError }); },

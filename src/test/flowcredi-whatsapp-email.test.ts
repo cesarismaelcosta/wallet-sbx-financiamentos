@@ -8,6 +8,7 @@
  * encerramento e texto do lote que não quebra o HTML. A mensagem do site está em `flowcredi-whatsapp-passos`.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
  * - 28/12/2026: e-mail da solicitação enviada, com o protocolo; sem protocolo, sem botão (v165).
  * - 28/12/2026: o e-mail tem também "Ver minhas simulações", testado em `email-minhas-simulacoes.test.ts`.
@@ -15,7 +16,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: vi.fn() }));

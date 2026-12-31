@@ -32,9 +32,12 @@
  * 
  * @author César Ismael Pereira da Costa
  * @version 1.0.0 (Stateless & Environment Sealed)
+ *
+ * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "../_shared/deps/http.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 

@@ -19,9 +19,12 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
+ *
+ * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient } from "./deps/supabase.ts";
 import { debugLog, logError } from "./logger.ts";
 import type { Vehicle } from "./types.ts";
 import type { UpstreamOffer, UpstreamAuction, UpstreamGroup, UpstreamProperty, UpstreamPhoto } from "./hydrate-data.ts";

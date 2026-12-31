@@ -37,10 +37,13 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
+ *
+ * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { serve } from "../_shared/deps/http.ts";
+import { createClient } from "../_shared/deps/supabase.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { debugLog } from "../_shared/logger.ts";
 import {

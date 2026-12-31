@@ -33,6 +33,7 @@
  * --------------------------------------------------------------------------------
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: notificação que a fila descarta avisa a equipe, como já fazia a que falha no envio (v190).
  * - 25/12/2026: SQL de handle_updated_at e nome do gatilho de notifications iguais aos do banco (v104).
  */
@@ -133,8 +134,8 @@ import { debugLog } from "../_shared/logger.ts";
 /** Linha de notification_outbox processada pelo dispatcher. */
 type OutboxTask = DeadNotification & { retry_count?: number | null };
 
-import { createClient } from 'jsr:@supabase/supabase-js@2'
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from '../_shared/deps/supabase.ts'
+import { serve } from "../_shared/deps/http.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { signInternalCall } from "../_shared/internal-signature.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";

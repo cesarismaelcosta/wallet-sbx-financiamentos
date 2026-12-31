@@ -414,6 +414,7 @@
  * grant execute on function public.get_customer_simulations(text, integer[], text, integer, integer) to db_edge_worker;
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: `get_customer_simulations` devolve o protocolo da solicitação enviada à FlowCredi (`protocol`); esta função só
  *   repassa (v165).
  * - 28/12/2026: `get_customer_simulations` devolve cada consulta de seguro (antes, só a ida ao site do parceiro), com o WhatsApp e o
@@ -439,7 +440,7 @@
  * - 26/12/2026: criação.
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "../_shared/deps/http.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { sql } from "../_shared/db.ts";
 import { logError } from "../_shared/logger.ts";

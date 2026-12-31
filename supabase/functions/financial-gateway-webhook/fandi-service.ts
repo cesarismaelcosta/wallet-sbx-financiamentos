@@ -5,6 +5,7 @@
  * Implementa pipeline de segurança severa (HMAC, TTL, Cross-Tenant) e Idempotência nativa.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: retorno recusado avisa a equipe, no máximo um por hora por motivo (`fandi_callback_refused`); o alerta de
  *   banco leva o parceiro e os dados da visita (v190). O que é aceito ou recusado não muda.
  * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any` (v124). Nada muda no funcionamento.
@@ -12,7 +13,7 @@
  */
 
 // 1. Cliente REST (para leitura rápida com RLS e Outer Joins)
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "../_shared/deps/supabase.ts";
 
 // 2. Driver SQL Transacional (para escritas ACID)
 import { sql } from '../_shared/db.ts';

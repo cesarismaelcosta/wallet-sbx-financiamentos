@@ -8,6 +8,7 @@
  * banco, do parceiro ou de configuração. Banco, Superbid e contador simulados, sem rede.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: criação.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,8 +19,8 @@ const state = vi.hoisted(() => ({
   handlers: {} as Record<string, (req: Request, ctx?: unknown) => Promise<unknown>>,
 }));
 
-vi.mock("https://deno.land/std@0.168.0/http/server.ts", () => ({ serve: vi.fn() }));
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn(() => ({})) }));
+vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: vi.fn(() => ({})) }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "chave-de-teste", getSupabasePublishableKey: () => "chave-de-teste" }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: state.logError }));

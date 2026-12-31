@@ -16,9 +16,12 @@
  * - TTL do Exchange JWT é fixo em 60s (EXCHANGE_TTL_SECONDS).
  * - Upstream (/me) é consultado apenas no modo "issue".
  * ============================================================================
+ *
+ * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "../_shared/deps/http.ts";
 // IMPORTANTE: Import corrigido, refletindo EXATAMENTE o que existe no jwt.ts
 import {
   EXCHANGE_TTL_SECONDS,

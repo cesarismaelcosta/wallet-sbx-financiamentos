@@ -12,6 +12,7 @@
  * outro. Assim o mesmo arquivo serve aos dois repositórios e acusa a função de um ambiente copiada para o outro.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: login conforme o ambiente (Google ou SAML) e mais tempo para carregar os gráficos (v122).
  * - 25/12/2026: criado (estratégia de testes, Backoffice e relatórios, que não tinham teste).
  */
@@ -26,7 +27,7 @@ const state = vi.hoisted(() => ({
   usersListed: false,
 }));
 
-vi.mock("https://deno.land/std@0.168.0/http/server.ts", () => ({ serve: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/server.ts", () => ({
   withSecurity: (_name: string, handler: Handler) => {
     state.handler = handler;
@@ -37,7 +38,7 @@ vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn()
 vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/backoffice-access-email.ts", () => ({ queueAccessEmail: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabasePublishableKey: () => "sb_publishable_teste", getSupabaseSecretKey: () => "sb_secret_teste" }));
-vi.mock("https://esm.sh/@supabase/supabase-js@2.103.3", () => ({
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
   createClient: () => {
     const chain: Record<string, unknown> = {};
     for (const m of ["select", "eq", "order", "ilike", "limit", "in"]) chain[m] = () => chain;

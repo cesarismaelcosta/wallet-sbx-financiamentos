@@ -8,12 +8,13 @@
  * nome e login preservados). A Superbid (`fetch`), os tokens (`_shared/jwt.ts`) e o servidor são simulados.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: cabeçalho e histórico no padrão (v121). Os testes não mudam.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ handler: undefined as undefined | ((req: Request) => Promise<{ status: number; data: Record<string, unknown> }>), issue: vi.fn(), session: vi.fn(), verify: vi.fn() }));
-vi.mock("https://deno.land/std@0.168.0/http/server.ts", () => ({ serve: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/server.ts", () => ({ withSecurity: (_name: string, handler: typeof state.handler) => { state.handler = handler; return handler; } }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/jwt.ts", () => ({ EXCHANGE_TTL_SECONDS: 60, generateExchangeToken: state.issue, generateSessionToken: state.session, verifyExchangeToken: state.verify, hashUserAgent: () => "test-agent" }));

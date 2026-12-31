@@ -48,6 +48,7 @@
  * nossa (a FlowCredi tenta de novo). Erros no log com logError (sem dados pessoais).
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: os alertas dizem a visita, o cliente (mascarado) e a oferta da simulação; o de assinatura inválida, o IP e o
  *   motivo (v190).
  * - 29/12/2026: o alerta por resposta vai para o grupo escolhido na tela Resultados (`alert_group`) (v180).
@@ -62,7 +63,7 @@
  * @author Claude
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "../_shared/deps/supabase.ts";
 import { sql } from "../_shared/db.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";

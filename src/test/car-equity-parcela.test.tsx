@@ -8,6 +8,7 @@
  * Valores fictícios; não chama a FlowCredi nem envia e-mail.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: criado (v172).
  */
 import { act } from "react";
@@ -31,7 +32,7 @@ vi.mock("@/features/financial-hub/components/shared/WizardProvider", () => ({
 }));
 vi.mock("@/design-system/sbx-design-system-9f1c03/components/ThemeProvider", () => ({ useTheme: () => ({ resolvedTheme: "light" }) }));
 vi.mock("@/features/financial-hub/core/services/gateway", () => ({ callSimulation: mocks.call, saveChosenCondition: vi.fn() }));
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: vi.fn() }));

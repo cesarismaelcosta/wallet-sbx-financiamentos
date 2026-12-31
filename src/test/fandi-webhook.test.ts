@@ -8,6 +8,7 @@
  * Supabase, alerta e captura de IP simulados; a assinatura é calculada de verdade com um segredo falso.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: criado (estratégia de testes, produto Fandi, que não tinha teste).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,7 +21,7 @@ const state = vi.hoisted(() => ({
   alert: vi.fn(),
 }));
 
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
   createClient: () => ({
     from: () => ({ select: () => ({ eq: async () => ({ data: state.simulations, error: state.dbError }) }) }),
   }),

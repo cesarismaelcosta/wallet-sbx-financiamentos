@@ -8,6 +8,7 @@
  * têm todos a mesma largura.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: criado (v171).
  */
 import { readFileSync } from "node:fs";
@@ -22,7 +23,7 @@ import { STATUS } from "@/features/financial-hub/components/shared/types";
 import { lotLine, lotText } from "../../supabase/functions/_shared/lot-text";
 
 const mocks = vi.hoisted(() => ({ data: {} as Record<string, unknown>, redirect: vi.fn() }));
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: vi.fn() }));

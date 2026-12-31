@@ -31,6 +31,7 @@
  *    corpo bruto — evita persistir PII/valores injetados pelo cliente.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: erro técnico responde como indisponibilidade (`_shared/customer-error.ts`); o original vai só para o log.
  * - 27/12/2026: step `CHOOSE_CONDITION`: grava a condição que o cliente marcou no passo de ofertas (`chosen-condition.ts`).
  *
@@ -38,8 +39,8 @@
  * @author Gemini Pro
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { serve } from "../_shared/deps/http.ts";
+import { createClient } from "../_shared/deps/supabase.ts";
 
 // Importações do ecossistema local e de parceiros
 import { processSimulation } from "./simulation-handler.ts";

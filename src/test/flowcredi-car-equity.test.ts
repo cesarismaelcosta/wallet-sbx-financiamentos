@@ -9,13 +9,14 @@
  * teste: o pedido vai sem o código do produto, só o produto da rota é gravado e mostrado, e a etapa de ofertas ligada por padrão.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: pedido sem o código do produto e parcelas com banco e código (v168).
  * - 28/12/2026: produtos da rota e etapa de ofertas por padrão (v167).
  * - 25/12/2026: criado (estratégia de testes, produto Car Equity, que não tinha teste).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: vi.fn() }));

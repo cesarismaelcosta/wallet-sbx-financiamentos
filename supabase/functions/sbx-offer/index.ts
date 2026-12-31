@@ -18,13 +18,14 @@
  *    realiza o proxy de forma anônima e limpa, eliminando a dependência de tokens opacos no banco.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: lint sem erro: tipo do lote no lugar de `any`; comentário na função (v124). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
  * @version 4.1.0 (Sessão centralizada no wrapper — v2.0.0 do registry/server)
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "../_shared/deps/http.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { Vehicle } from "../_shared/types.ts";
 import type { UpstreamGroup, UpstreamOfferDetail, UpstreamProperty, UpstreamPhoto } from "../_shared/hydrate-data.ts";

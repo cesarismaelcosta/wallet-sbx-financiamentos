@@ -7,6 +7,7 @@
  * `financial-gateway-webhook/fandi-service.ts` (`alertRefusal`). Banco, envio e rede simulados; nenhum dado real.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: criação (v190).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,10 +21,9 @@ const state = vi.hoisted(() => ({
   task: {} as Record<string, unknown>, savedStatus: "processing", updates: [] as Record<string, unknown>[],
 }));
 
-vi.mock("https://deno.land/std@0.168.0/http/server.ts", () => ({ serve: vi.fn() }));
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: () => ({}) }));
+vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
 // Fila: devolve a notificação do teste, deixa travar e guarda o que foi gravado
-vi.mock("jsr:@supabase/supabase-js@2", () => ({
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
   createClient: () => ({
     from: () => {
       const q = {

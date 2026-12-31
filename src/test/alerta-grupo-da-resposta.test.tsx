@@ -7,6 +7,7 @@
  * Banco, RPCs e e-mail simulados, sem rede; nenhum dado real.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: criado com o campo "Quem recebe" (v180).
  */
 import { readFileSync } from "node:fs";
@@ -32,7 +33,7 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "chave-de-teste" }));
 // Cliente do banco: nome do parceiro, destinatários ativos e a fila de e-mails
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
   createClient: () => ({
     from: (table: string) => ({
       select: () => ({

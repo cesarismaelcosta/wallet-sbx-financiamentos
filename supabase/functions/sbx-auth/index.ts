@@ -3,6 +3,7 @@
  * @path supabase/functions/sbx-auth/index.ts
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: lint sem erro: explicação nos dois `catch` que ignoram o erro (v124). Nada muda no funcionamento.
  *
  * @version 3.7.0 (refaz a ação pedida antes do login)
@@ -53,7 +54,7 @@
  * @author Claude
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "../_shared/deps/http.ts";
 import { generateSessionToken } from "../_shared/jwt.ts";
 import { hasBackofficeAccess } from "../_shared/backoffice-access.ts";
 import { getEdgeClientIp, signedClientIpHeaders } from "../_shared/client-ip.ts";

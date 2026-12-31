@@ -5,12 +5,13 @@
  * Serviços externos simulados; não grava no banco nem chama a Superbid.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: simula a conexão do banco e o cliente do Supabase, para rodar sem configuração (v119).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ validate: vi.fn(), sign: vi.fn() }));
-vi.mock('https://esm.sh/@supabase/supabase-js@2', () => ({ createClient: vi.fn() }));
+vi.mock('../../supabase/functions/_shared/deps/supabase.ts', () => ({ createClient: vi.fn() }));
 vi.mock('../../supabase/functions/_shared/db.ts', () => ({ sql: vi.fn() }));
 vi.mock('../../supabase/functions/_shared/auth.ts', () => ({ validateRequest: state.validate }));
 vi.mock('../../supabase/functions/_shared/s2s.ts', () => ({ signSigninParameters: state.sign }));

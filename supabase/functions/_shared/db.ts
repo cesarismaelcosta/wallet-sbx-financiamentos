@@ -83,6 +83,7 @@
  * -- dois lados (ALTER ROLE e secret) precisam ficar sincronizados.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
@@ -90,8 +91,7 @@
 // "latest" do módulo, com aviso `x-deno-warning: Implicitly using latest
 // version` no deploy; qualquer alteração a montante entrava em produção sem
 // revisão nem sinal, no módulo que abre conexão direta ao banco fora de RLS).
-// @deno-types="https://deno.land/x/postgresjs@v3.4.8/mod.js"
-import postgres from "https://deno.land/x/postgresjs@v3.4.8/mod.js";
+import postgres from "./deps/postgres.ts";
 
 // 🛡️ [FIX - 2026-09-17]: Voltamos pro Transaction Pooler (Supavisor) — mas
 // não como `postgres`. O incidente de 16/09 ("password authentication

@@ -49,6 +49,7 @@
  * (ausente = production). O token da secret FLOWCREDI_API_KEY precisa ser do mesmo ambiente.
  *
  * --- HISTÓRICO ---
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: `simulateConditions` não manda mais o `idProduto` no pedido; o filtro é só nosso (v168).
  * - 28/12/2026: `simulateConditions` com `onlyProducts`: pede e mostra só os produtos da rota (Car Equity) (v167).
  * - 28/12/2026: aviso dos termos sem o nome do parceiro; falha do envio marcada como mensagem para o cliente.
@@ -65,7 +66,7 @@ import { STATUS } from "../_shared/types.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
 import { normalizeInstitution, resolveInstitutions, type ResolvedInstitution } from "../_shared/financial-institutions.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "../_shared/deps/supabase.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import type { AlertKey } from "../_shared/alert-catalog.ts";
 import { parseRateCatalog, rateKey, type FlowRateInfo } from "./flowcredi-rate.ts";

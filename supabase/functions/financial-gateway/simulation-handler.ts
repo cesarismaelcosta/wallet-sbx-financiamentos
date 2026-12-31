@@ -19,6 +19,7 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: FlowCredi: o e-mail ao cliente sai no envio da solicitação, com o protocolo, e não mais na simulação (v165).
  * - 28/12/2026: na falha do parceiro, o texto técnico fica só no banco; ao navegador vai a indisponibilidade.
  * - 27/12/2026: a resposta do parceiro gravada em cada condição (`partner_response`) não vai ao navegador.
@@ -28,7 +29,7 @@
  * @version 2.0.0 (Zero-Trust Trusted Data Consumer)
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "../_shared/deps/supabase.ts";
 import { insertSimulationData, updateSimulationData } from "./persist-data.ts";
 import { sql } from '../_shared/db.ts';
 import { validateSimulationIntegrity } from "../_shared/gateKeeper.ts"

@@ -23,6 +23,7 @@
  * `src/routes/backoffice.categories.lazy.tsx`.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: o alerta leva o número e a descrição da oferta (v190).
  * - 24/12/2026: criação (categoria sem cadastro grava sem categoria, com alerta).
  * - 25/12/2026: leitura com `sql`; limite do alerta com `claim_rate_limit_alert`, chamada pelo `sql`
@@ -34,7 +35,7 @@
  * @version 1.1.0 (mesmo padrão dos outros de-paras)
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "./deps/supabase.ts";
 import { sql } from "./db.ts";
 import { logError } from "./logger.ts";
 import { sendSystemAlert } from "./alert.ts";

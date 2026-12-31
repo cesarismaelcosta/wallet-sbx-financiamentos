@@ -28,6 +28,7 @@
  *    em comunicações Server-to-Server seguras.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: erro técnico responde como indisponibilidade, com o original só no log; erro já tratado mantém o código;
  *   mensagens ao cliente com acento.
  * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v112). Nada muda no funcionamento.
@@ -37,8 +38,8 @@
  * @author Claude
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { serve } from "../_shared/deps/http.ts";
+import { createClient } from "../_shared/deps/supabase.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { HOME_ROUTES } from "../_shared/app-routes.ts";
 import { sql } from "../_shared/db.ts";

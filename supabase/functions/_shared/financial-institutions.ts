@@ -24,6 +24,7 @@
  *   O alerta usa o cliente de serviço do módulo, criado uma vez (mesmo padrão de `_shared/rate-limit.ts`).
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: o alerta leva o parceiro, a visita e a oferta, inclusive nas simulações da FlowCredi (v190).
  * - 24/12/2026: criação (de-para dos bancos, banco novo "a associar" com alerta).
  * - 25/12/2026: cliente de serviço do alerta criado uma vez no módulo, como em `partner-results.ts` e
@@ -35,7 +36,7 @@
  * @version 1.1.0 (mesmo padrão dos outros de-paras)
  */
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "./deps/supabase.ts";
 import { sql } from "./db.ts";
 import { logError } from "./logger.ts";
 import { sendSystemAlert } from "./alert.ts";

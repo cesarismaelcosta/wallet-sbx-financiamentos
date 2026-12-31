@@ -75,6 +75,8 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 29/12/2026: bibliotecas das Edge Functions em `_shared/deps/` (item "O que fica em _shared?" e 5.1 do roteiro; teste
+ *   versoes-das-edge-functions) (v195).
  * - 29/12/2026: efeito da seta e do cadeado dos botões (item Cards de lote) (v194).
  * - 29/12/2026: imagens de dez bancos novos da FlowCredi (abas Imagens e Ambiente novo) (v193).
  * - 29/12/2026: linha "Lote # · Oferta" dos cards abre o painel do lote (abas de ofertas e Simulações do cliente; teste
@@ -1936,6 +1938,7 @@ $$);`} />,
                       <><Code>jwt.ts</Code> e <Code>auth.ts</Code> (emitir e conferir a sessão), <Code>s2s.ts</Code> (tokens entre funções e destino do login), <Code>visit-signature.ts</Code> (assinatura da visita anônima).</>,
                       <><Code>gateKeeper.ts</Code> e <Code>hydrate-data.ts</Code> (quem pode acessar o quê), <Code>db.ts</Code> (conexão com o banco), <Code>logger.ts</Code>.</>,
                       <><Code>home-products.ts</Code> e <Code>offer-query.ts</Code> (botões da home e consulta de lotes, usados com e sem login).</>,
+                      <><Code>deps/</Code> (bibliotecas externas, um arquivo por biblioteca, com a versão exata): <Code>supabase.ts</Code>, <Code>http.ts</Code>, <Code>jose.ts</Code>, <Code>postgres.ts</Code>, <Code>nodemailer.ts</Code> e <Code>encoding.ts</Code>. As funções importam daqui, nunca do endereço externo; o teste <Code>versoes-das-edge-functions</Code> confere.</>,
                       <>Mudou um arquivo de <Code>_shared</Code>: publique de novo as funções que o usam.</>,
                     ],
                   },
@@ -3107,11 +3110,12 @@ $$);`} />,
                   },
                   {
                     q: "5.1. Pacotes de terceiros: conferir antes de publicar",
-                    a: <>As versões vão junto com o código: as do site em <Code>package.json</Code> e <Code>bun.lockb</Code>; as das Edge Functions, no <Code>import</Code> de cada arquivo. Falhas novas aparecem com o tempo, por isso a conferência é refeita perto da data de publicar.</>,
+                    a: <>As versões vão junto com o código: as do site em <Code>package.json</Code> e <Code>bun.lockb</Code>; as das Edge Functions, em <Code>supabase/functions/_shared/deps/</Code>, um arquivo por biblioteca. Falhas novas aparecem com o tempo, por isso a conferência é refeita perto da data de publicar.</>,
                     bullets: [
                       <>Partir do código mais recente e levar o <Code>bun.lockb</Code> junto: é ele que garante as versões já testadas.</>,
                       <>Na pasta do projeto, rodar <Code>bun install --frozen-lockfile</Code> e depois <Code>bun audit</Code>. Aviso crítico ou alto: avaliar e resolver antes de publicar.</>,
-                      <>O <Code>bun audit</Code> não vê as Edge Functions. Conferir à parte, em <Code>{"https://github.com/advisories"}</Code>, os pacotes importados nelas: <Code>nodemailer</Code> (e-mail), <Code>jose</Code> (tokens), <Code>postgresjs</Code> (banco) e <Code>supabase-js</Code>.</>,
+                      <>O <Code>bun audit</Code> não vê as Edge Functions. Conferir à parte, em <Code>{"https://github.com/advisories"}</Code>, os pacotes de <Code>_shared/deps/</Code>: <Code>nodemailer</Code> (e-mail), <Code>jose</Code> (tokens), <Code>postgresjs</Code> (banco), <Code>supabase-js</Code>, <Code>std/http</Code> e <Code>std/encoding</Code>.</>,
+                      <>Para trocar a versão de uma biblioteca das Edge Functions: mudar o número no arquivo dela em <Code>_shared/deps/</Code>, rodar os testes e publicar de novo as funções que a usam. Cada função leva uma cópia da biblioteca quando é publicada; sem publicar, continua na versão antiga.</>,
                       <>Os alertas do GitHub vêm do <Code>package-lock.json</Code>, que o ambiente de dev usa para instalar (npm). Homologação instala pelo <Code>bun.lockb</Code>. Trocou uma versão: atualizar os dois arquivos na mesma entrega.</>,
                       <>O <Code>xlsx</Code> (exportar planilha) vem do site do fabricante (<Code>cdn.sheetjs.com</Code>), porque a versão corrigida não existe no npm. Não trocar pela do npm.</>,
                       <>Trocou uma versão: testar antes em homologação. <Code>nodemailer</Code>: enviar um e-mail real. <Code>jose</Code>: publicar todas as Edge Functions e fazer um login. <Code>xlsx</Code>: exportar uma planilha e abrir.</>,

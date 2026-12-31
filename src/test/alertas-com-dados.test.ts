@@ -8,6 +8,7 @@
  * `_shared/registry.ts`. Banco em memória, sem rede; pessoas, documentos e IPs inventados.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: criação (v190).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,7 +39,7 @@ function query(table: string) {
 }
 const client = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), auth: { getUser: vi.fn() } }));
 
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: () => client }));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: () => client }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "chave-de-teste" }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/jwt.ts", () => ({ verifySessionToken: async () => ({ valid: true, data: state.session }) }));

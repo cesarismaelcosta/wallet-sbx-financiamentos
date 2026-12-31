@@ -17,13 +17,14 @@
  *   simulations, simulation_offers, partners e product_types. Nenhuma função nova no banco.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: criação (v190). Antes o e-mail mostrava quatro ids, `null` quando não havia, e não dizia quem foi.
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
  */
 
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient } from "./deps/supabase.ts";
 import { captureInfrastructure } from "./infrastructure.ts";
 
 /** Pessoa do alerta. Os valores chegam inteiros e só saem mascarados (`personText`). */

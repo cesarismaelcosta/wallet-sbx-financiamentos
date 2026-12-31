@@ -9,6 +9,7 @@
  * `simulation-handler.ts` só chama no envio. Banco simulado; não envia e-mail.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: logo de banco só em imóveis e Home Equity; o Car Equity é produto da própria FlowCredi (v172).
  * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
  * - 28/12/2026: criado (v165).
@@ -18,7 +19,7 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const log = vi.hoisted(() => ({ logError: vi.fn() }));
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: log.logError }));
 vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: vi.fn() }));

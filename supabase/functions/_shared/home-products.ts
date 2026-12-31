@@ -16,9 +16,12 @@
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
+ *
+ * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient } from "./deps/supabase.ts";
 import { logError } from "./logger.ts";
 import { appendOpenOffersScope, OFFER_BASE_URLS, routesAllowPrivateEvents } from "./offer-query.ts";
 

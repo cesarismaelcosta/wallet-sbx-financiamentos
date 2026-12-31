@@ -8,11 +8,12 @@
  * flowcredi-service.ts).
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: lint sem erro: chaves no `case` da Fandi (v124). Nada muda no funcionamento.
  * - 25/12/2026: nome, caminho e explicação do endereço no cabeçalho (v114). Nada muda no funcionamento.
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "../_shared/deps/http.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { tratarWebhookFandi } from './fandi-service.ts';
 import { tratarWebhookFlowcredi } from './flowcredi-service.ts';

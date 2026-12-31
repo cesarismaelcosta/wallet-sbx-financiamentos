@@ -46,6 +46,7 @@
  *     (home sem login).
  * 
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: erro interno responde como indisponibilidade; o texto original fica só no log.
  *
  * @author César Ismael Pereira da Costa
@@ -53,8 +54,8 @@
  * @description Single Source of Truth para metadados e regras de páginas do ecossistema sbX.
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { serve } from "../_shared/deps/http.ts";
+import { createClient, type SupabaseClient } from "../_shared/deps/supabase.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { UNAVAILABLE_MESSAGE } from "../_shared/customer-error.ts";
 import { debugLog, logError } from "../_shared/logger.ts";

@@ -186,6 +186,7 @@
  * grant execute on function public.claim_rate_limit_alert(text) to db_edge_worker, service_role;
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: aviso de novo quando a pessoa insiste (10, 50 e 200 bloqueios na hora), com quem tentou, a visita e a
  *   origem (`_shared/alert-request.ts`) (v190). O bloqueio não muda.
  * - 25/12/2026: SQL completo de claim_rate_limit_alert, igual ao do banco (v105).
@@ -222,7 +223,7 @@
 //   grant  execute on function public.check_rate_limit(text, integer, integer) to service_role;
 //
 // RATE_LIMIT_TIMEOUT_MS: quanto esperamos o banco antes de considerar a checagem indisponível (503).
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "./deps/supabase.ts";
 import { sendSystemAlert } from "./alert.ts";
 import { requestDetails } from "./alert-request.ts";
 import { debugLog } from "./logger.ts";

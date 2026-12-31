@@ -67,6 +67,9 @@
  *
  * @author Cesar Ismael Pereira da Costa
  * @author Claude
+ *
+ * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
 /**
@@ -136,8 +139,8 @@
  * apagar e recriar com `cron.schedule`.
  */
 
-import { createClient } from "jsr:@supabase/supabase-js@2";
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "../_shared/deps/supabase.ts";
+import { serve } from "../_shared/deps/http.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { resolveGeoFallback } from "../_shared/infrastructure.ts";
 import { debugLog } from "../_shared/logger.ts";

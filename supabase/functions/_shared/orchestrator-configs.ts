@@ -37,6 +37,7 @@
  * chamadores desta função.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v111). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -45,7 +46,7 @@
  */
 
 import { debugLog } from "./logger.ts";
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient } from "./deps/supabase.ts";
 import type { IntegrationDetails, JourneyRules, PageConfigs } from "./types.ts";
 
 /** Linha de orchestrator_configs devolvida pela consulta combinada. */

@@ -11,6 +11,7 @@
  * Banco e serviços externos simulados.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 27/12/2026: `offers_refreshed` falso quando nenhum lote pedido volta.
  * - 27/12/2026: páginas (seções, aba, página e `refresh`) e resumo só com as quantidades.
  * - 27/12/2026: CET da FlowCredi (gravação, tela e e-mail) e resposta inteira do parceiro.
@@ -31,8 +32,8 @@ const h = vi.hoisted(() => ({
   refresh: vi.fn(),
 }));
 
-vi.mock("https://deno.land/std@0.168.0/http/server.ts", () => ({ serve: vi.fn() }));
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/server.ts", () => ({
   withSecurity: (_name: string, fn: unknown) => {
     h.handler = fn;

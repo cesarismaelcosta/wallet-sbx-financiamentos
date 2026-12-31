@@ -23,9 +23,12 @@
  * @author Gemini Pro
  * @author Claude
  * @version 1.1.0 (ação pedida antes do login)
+ *
+ * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
-import { SignJWT, jwtVerify } from "https://deno.land/x/jose@v4.15.5/index.ts";
+import { SignJWT, jwtVerify } from "./deps/jose.ts";
 import { debugLog } from "./logger.ts";
 import { getSigningSecret } from "./signing-secret.ts";
 

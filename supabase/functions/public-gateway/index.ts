@@ -34,6 +34,7 @@
  * Erros: código para a tela; detalhe só no log (`logError`).
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: a lista de ofertas que falha para quem está sem login avisa a equipe, no máximo um por hora por código de
  *   erro (`alertOfferSearch`) (v190). A resposta à tela não muda.
  * - 25/12/2026: lint sem erro: tipo do banco no lugar de `any` (v124). Nada muda no funcionamento.
@@ -42,8 +43,8 @@
  * @author Claude
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { serve } from "../_shared/deps/http.ts";
+import { createClient } from "../_shared/deps/supabase.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { logError } from "../_shared/logger.ts";
 import { sql } from "../_shared/db.ts";

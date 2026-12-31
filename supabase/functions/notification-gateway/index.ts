@@ -15,14 +15,15 @@
  *   Letter Queue (DLQ) com alerta.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: o alerta de falha definitiva mostra o destinatário mascarado, a visita e o cliente (`_shared/dead-letter-alert.ts`) (v190).
  * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v112). Nada muda no funcionamento.
  */
 
-import { createClient } from 'jsr:@supabase/supabase-js@2'
-import nodemailer from "npm:nodemailer@10.6.7";
-import { encodeBase64 } from "jsr:@std/encoding/base64";
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from '../_shared/deps/supabase.ts'
+import nodemailer from "../_shared/deps/nodemailer.ts";
+import { encodeBase64 } from "../_shared/deps/encoding.ts";
+import { serve } from "../_shared/deps/http.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { verifyInternalCall } from "../_shared/internal-signature.ts";
 

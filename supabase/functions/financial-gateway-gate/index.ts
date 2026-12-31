@@ -48,6 +48,7 @@
  * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: oferta inexistente ou indisponível sai como `OFFER_NOT_FOUND`, pelo código que o orquestrador devolve. Antes
  *   virava `GENERIC_ERROR`: o alerta ia para o grupo errado e a tela pedia para tentar de novo (v191).
  * - 29/12/2026: o alerta diz quem foi (quando a Superbid confirmou), a oferta, o domínio que chamou, a cidade e as contas
@@ -60,7 +61,7 @@
  * @author Claude
  */
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { serve } from "../_shared/deps/http.ts";
 import { generateSessionToken, generateExchangeToken, hashUserAgent } from "../_shared/jwt.ts";
 import { hasBackofficeAccess } from "../_shared/backoffice-access.ts";
 import { getEdgeClientIp, signedClientIpHeaders } from "../_shared/client-ip.ts";
@@ -69,7 +70,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import { gateAlertKey } from "../_shared/alert-catalog.ts";
 import { type AlertPerson, cleanUrl, originFromRequest, recentAccounts } from "../_shared/alert-details.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "../_shared/deps/supabase.ts";
 import { getSafeRedirectUrl, getSafeCorsOrigin } from "../_shared/security.ts";
 import { matchesDomain, PARTNER_DOMAINS } from "../_shared/allowed-domains.ts";
 import type { BFFUserProfile, UpstreamDocument, UpstreamPhone } from "../_shared/types.ts";

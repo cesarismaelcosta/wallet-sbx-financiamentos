@@ -36,6 +36,7 @@
  * técnico: nenhum `null` no e-mail. E-mail, CPF, CNPJ e telefone em textos livres saem mascarados, e segredos, ocultos.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: linhas "quem, onde e oferta" no e-mail, sem `null`; textos mascarados (v190).
  * - 29/12/2026: `group` no lugar do grupo do catálogo, só para quem chama no servidor (alerta de resposta de parceiro) (v180).
  * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
@@ -45,7 +46,7 @@ import { debugLog } from "./logger.ts";
 import { ALERT_GROUPS, ALERTS, type AlertGroup, type AlertKey } from "./alert-catalog.ts";
 import { type AlertDetails, buildAlertRows, maskDeep, maskText, prune } from "./alert-details.ts";
 import { stripSecrets } from "./strip-secrets.ts";
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import type { SupabaseClient } from "./deps/supabase.ts";
 
 // -----------------------------------------------------------------------
 // [CONTRATO]: Formato aceito por `dispatchSystemAlert` (chamada HTTP ou interna)
@@ -279,7 +280,7 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
  * @param options.group - Grupo no lugar do grupo do catálogo. Nunca vem do corpo da chamada.
  */
 export async function dispatchSystemAlert(
-  client: unknown, // supabase-js de jsr: ou esm.sh (cópias diferentes do mesmo tipo)
+  client: unknown, // supabase-js de `deps/supabase.ts` (já foi de jsr: ou esm.sh, cópias diferentes do mesmo tipo)
   alertKey: AlertKey,
   rawPayload: Record<string, unknown>,
   options: { untrusted?: boolean; group?: AlertGroup | null; details?: AlertDetails } = {},

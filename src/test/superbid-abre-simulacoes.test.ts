@@ -8,6 +8,7 @@
  * resposta da Superbid, o banco (guarda o que seria gravado), as assinaturas e a camada de sessão. Pessoa e token fictícios.
  *
  * Histórico:
+ * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: chamada com oferta que não existe: código, alerta e tela (v191).
  * - 28/12/2026: criado com a chamada de Minhas simulações pelo `?flow=`.
  */
@@ -18,8 +19,8 @@ type Handler = (req: Request, ctx?: unknown) => Promise<unknown>;
 type Write = { text: string; values: unknown[] };
 const state = vi.hoisted(() => ({ handlers: {} as Record<string, unknown>, writes: [] as { text: string; values: unknown[] }[], alert: vi.fn() }));
 
-vi.mock("https://deno.land/std@0.168.0/http/server.ts", () => ({ serve: vi.fn() }));
-vi.mock("https://esm.sh/@supabase/supabase-js@2", () => ({ createClient: vi.fn(() => ({})) }));
+vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: vi.fn(() => ({})) }));
 vi.mock("../../supabase/functions/_shared/server.ts", () => ({
   withSecurity: (name: string, handler: unknown) => { state.handlers[name] = handler; return handler; },
 }));

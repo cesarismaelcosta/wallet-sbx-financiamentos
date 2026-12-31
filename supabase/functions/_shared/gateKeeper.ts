@@ -18,6 +18,7 @@
  * 2. {Skip vazio}: Otimização Fast Path para requisições vazias.
  *
  * Histórico:
+ * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: volta de comentário antigo que tinha saído, com a regra atual (v111). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -25,7 +26,7 @@
  * @version 6.1.0 (Stateless, I/O Free & Race-Aware Validations)
  */
 
-import { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { SupabaseClient } from "./deps/supabase.ts";
 
 /** visits com vínculos (select visit_entities(entity_id), visit_offers(offer_id)). */
 type VisitLinks = {
