@@ -1,9 +1,11 @@
 /**
- * @fileoverview Cadastro da própria pessoa logada, lido da última visita dela (segunda aba, no login por cookie)
- * @path supabase/functions/orchestrator/own-entity.ts
+ * @fileoverview Cadastro da própria pessoa logada, lido da última visita dela
+ * @path supabase/functions/_shared/own-entity.ts
  *
  * No login por cookie, a pessoa já está logada em qualquer aba nova, mas a aba nova não tem visita. O cadastro vem da
  * Superbid só no login; aqui ele é lido da visita mais recente da própria pessoa, para a visita nova nascer com dono.
+ *
+ * Usado por `orchestrator` (segunda aba, acima) e `orchestrator-configs` (se a pessoa é PF ou PJ, para os botões da home).
  *
  * Segurança: o código do usuário e o login saem do token assinado, nunca da tela, e os dois têm de bater com o cadastro
  * gravado. Só o código não basta: homologação e produção da Superbid podem repetir o mesmo número para pessoas diferentes.
@@ -12,12 +14,13 @@
  * (índice `idx_visits_created_at`). Sem visita nesse prazo, devolve null e a pessoa vai para o login.
  *
  * Histórico:
+ * - 31/12/2026: sai de `orchestrator/` para `_shared/`; usado também pela `orchestrator-configs` (v221).
  * - 30/12/2026: criação (v211).
  */
 
-import type { sql as Database } from "../_shared/db.ts";
-import type { AuthContext } from "../_shared/auth.ts";
-import type { S2SEntity } from "../_shared/s2s.ts";
+import type { sql as Database } from "./db.ts";
+import type { AuthContext } from "./auth.ts";
+import type { S2SEntity } from "./s2s.ts";
 
 /** Cadastro da pessoa da sessão, ou null. */
 export async function findOwnEntity(sql: typeof Database, auth: AuthContext): Promise<S2SEntity | null> {

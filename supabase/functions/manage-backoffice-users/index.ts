@@ -10,8 +10,8 @@
  * RESPONSABILIDADES:
  * 1. Auditoria de Identidade: Validação criptográfica do JWT do solicitante.
  * 2. Verificação de Privilégios: admin ativo, conferido pela RPC `is_backoffice_admin`. As RPCs de gravação conferem de novo.
- *    `backoffice_users`, `backoffice_user_details` e `backoffice_access_requests` não têm acesso direto, nem pela chave
- *    secreta: aqui só por RPC. A chave secreta fica para a conta de login (auth.admin), as tabelas de apoio e os e-mails.
+ *    `backoffice_users`, `backoffice_user_details`, `backoffice_access_requests` e `allowed_email_domains` não têm acesso
+ *    direto, nem pela chave secreta: aqui só por RPC. A chave secreta fica para a conta de login (auth.admin), as tabelas de apoio e os e-mails.
  * 3. Gestão de Ciclo de Vida: Registro, alteração de papéis, permissões granulares e desativação 
  *    com encerramento forçado de sessão (Kill Switch).
  * 4. Login Superbid (`sbx_login`): login do usuário interno na Superbid; mostra o link "Backoffice"
@@ -70,7 +70,7 @@
  * joao.freitas (auditoria ROLE_CHANGE pela trigger); e o CHECK de context_type de
  * notification_outbox e notifications passa a aceitar 'BACKOFFICE_ACCESS'.
  * Lê também (service_role): orchestrator_configs (partner_id, config_type, lookup_id, is_active),
- * category_types (id, product_id), partners, product_types, allowed_email_domains.
+ * category_types (id, product_id), partners, product_types.
  *
  * -------------------------------------------------------------------------
  * [BANCO] RPCs de usuários e pedidos de acesso (31/12/2026) — só db_edge_worker, chamadas só por esta Edge Function
@@ -98,6 +98,10 @@
  *  set search_path to 'public', 'pg_temp'
  * as $function$
  *   select jsonb_build_object(
+ *     'domain_allowed', exists (
+ *       select 1 from public.allowed_email_domains d
+ *        where d.is_active and lower(btrim(d.domain)) = split_part(lower(btrim(p_email)), '@', 2)
+ *     ),
  *     'registered', exists (select 1 from public.backoffice_users where lower(email) = lower(btrim(p_email))),
  *     'request', (
  *       select jsonb_build_object('id', r.id, 'status', r.status, 'partners', r.partners, 'products', r.products, 'reason', r.reason,
@@ -299,6 +303,8 @@
  * grant execute on function public.save_backoffice_user(p_actor text, p_payload jsonb) to db_edge_worker;
  *
  * Histórico:
+ * - 31/12/2026: domínio do e-mail conferido pela RPC `get_backoffice_access_state`, e não mais direto na tabela com a chave
+ *   secreta. Falha do banco nessa conferência responde erro interno, e não mais "domínio não permitido" (v221).
  * - 31/12/2026: usuários e pedidos de acesso só por RPC, com o db_edge_worker; a chave secreta não toca mais nas tabelas deles. Usuário
  *   que não existe responde 404 (antes, 500) (v220).
  * - 31/12/2026: usuário do Screening lido pela RPC `get_screening_users`, e não mais direto na tabela com a chave secreta (v219).
@@ -526,7 +532,7 @@ type AccessRequest = { id: string; status: string; partners: string[]; products:
 
 /**
  * Quem pede acesso: sessão válida, login pelo GOOGLE, e-mail de domínio ativo em
- * `allowed_email_domains` e ainda fora de `backoffice_users`.
+ * `allowed_email_domains` e ainda fora de `backoffice_users`. O domínio e o cadastro vêm da RPC `get_backoffice_access_state`.
  */
 async function ensureRequester(authHeader: string | null) {
   if (!authHeader) return { ok: false as const, status: 401, error: "missing_authorization" };
@@ -537,13 +543,9 @@ async function ensureRequester(authHeader: string | null) {
   if (!isGoogleSession(token)) return { ok: false as const, status: 403, error: "google_only" };
 
   const email = user.email.toLowerCase();
-  const domain = email.split("@")[1] || "";
-  const { data: domainRow } = await adminClient
-    .from("allowed_email_domains").select("domain").eq("domain", domain).eq("is_active", true).maybeSingle();
-  if (!domainRow) return { ok: false as const, status: 403, error: "domain_not_allowed" };
-
   const [row] = await sql`select public.get_backoffice_access_state(${email}) as state`;
-  const access = row.state as { registered: boolean; request: AccessRequest | null };
+  const access = row.state as { domain_allowed: boolean; registered: boolean; request: AccessRequest | null };
+  if (access.domain_allowed !== true) return { ok: false as const, status: 403, error: "domain_not_allowed" };
   if (access.registered) return { ok: false as const, status: 409, error: "already_registered" };
 
   const meta = (user.user_metadata || {}) as Record<string, unknown>;

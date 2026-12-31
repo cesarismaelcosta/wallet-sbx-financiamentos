@@ -17,6 +17,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: `get_backoffice_access_state` devolve também se o domínio do e-mail é permitido; `check_user_role` não vale mais para a tabela
+ *   `allowed_email_domains` (v221; seguem 146 no total).
  * - 31/12/2026: seis funções novas dos usuários e pedidos de acesso do backoffice, chamadas só pela `manage-backoffice-users`;
  *   `get_backoffice_users_data` também nela (v220; 146 no total).
  * - 31/12/2026: nenhuma função do Screening aceita mais a chave secreta (`service_role`); `get_screening_users` também na
@@ -218,7 +220,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_access_state",
     group: "Backoffice",
-    objective: "Pedido de acesso — se o e-mail já tem cadastro no backoffice e o último pedido dele: { registered, request }. Só db_edge_worker.",
+    objective: "Pedido de acesso — se o domínio do e-mail está ativo em Domínios, se a pessoa já tem cadastro no backoffice e o último pedido dela: { domain_allowed, registered, request }. Só db_edge_worker.",
     args: "p_email text",
     returns: "jsonb",
     executors: ["db_edge_worker"],
@@ -1373,7 +1375,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "boolean",
     executors: ["authenticated"],
     securityDefiner: true,
-    usedBy: ["src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "supabase/functions/_shared/db.ts"],
+    usedBy: ["src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "supabase/functions/_shared/db.ts"],
   },
   {
     name: "current_backoffice_actor",

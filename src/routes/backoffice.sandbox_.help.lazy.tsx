@@ -75,6 +75,8 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 31/12/2026: domínios de e-mail só por função do banco (abas Segurança, Banco de dados e RPCs do banco); botões da home por PF e PJ,
+ *   pela última visita da pessoa (rotas do Ambiente novo e _shared); linhas dos testes (v221).
  * - 31/12/2026: tabelas de usuários do backoffice só por função do banco (abas Segurança, Banco de dados e RPCs do banco e linhas dos testes) (v220).
  * - 31/12/2026: Screening fechado também para a chave secreta do Supabase (abas Segurança e Screening e linhas dos testes) (v219).
  * - 31/12/2026: Total nos gráficos Consultas e Consultas Cartão do Funil (aba Front-end) (v218).
@@ -1004,7 +1006,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Jornada", "Dono do lote, simulação x visita x cliente, rota mais específica vale (evento > vendedor > produto > subcategoria > categoria), evento privado", <Code>jornada-regras</Code>],
   ["Erros e indisponibilidade", "Tela padrão de erro (texto, código entre parênteses, contagem que para com a aba escondida); limite de uso com a mesma resposta da indisponibilidade; rede, limite e servidor fora voltam para a mesma página e só sessão vencida leva ao login; texto do banco, do parceiro ou do navegador nunca chega ao cliente; passo que não existe na jornada; termo sem o nome do parceiro", <><Code>erro-padrao-e-limite</Code> <Code>erro-nas-jornadas</Code> <Code>erro-no-servidor</Code></>],
   ["Fontes do site", "Todo arquivo declarado existe, com a licença; nenhuma chamada ao Google Fonts; texto visível enquanto a fonte carrega; prioridade só para as do alto da página", <Code>fontes-do-site</Code>],
-  ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"; o botão Simulações trava junto com os de produto, grava a visita e abre pelo nome do produto; falha ao gravar não impede de abrir", <><Code>botao-aguarde</Code> <Code>abrir-minhas-simulacoes</Code></>],
+  ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"; o botão Simulações trava junto com os de produto, grava a visita e abre pelo nome do produto; falha ao gravar não impede de abrir; com login, só os botões do perfil da pessoa (PF ou PJ), e os dos dois perfis quando não há cadastro ou o banco falha", <><Code>botao-aguarde</Code> <Code>abrir-minhas-simulacoes</Code> <Code>home-perfil-pf-pj</Code></>],
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita; login certo no \"Voltar\" do navegador e mantido em falha de rede", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code> <Code>voltar-do-navegador</Code></>],
   ["Trava de ambiente", "Com e sem a secret: login, sessão e chegada da Superbid de cada ambiente; valor com maiúsculas ou desconhecido; .env e secret iguais, diferentes ou faltando; home, ofertas e Webdesk; Sandbox sem a escolha quando o .env está preenchido", <Code>trava-de-ambiente</Code>],
   ["Login por cookie", "Quem está logado: só nome, login e link do backoffice, e \"não\" para quem não entrou, login falso, vencido ou chamada de outro endereço; token fora do corpo da resposta; aba nova já logada; chegada da Superbid; \"Sair\" em todas as abas, mesmo com queda de rede", <><Code>login-por-cookie</Code> <Code>login-por-cookie-servidor</Code></>],
@@ -1024,7 +1026,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Consulta de endereço", "CEP, endereço e cidades só com sessão e pelo servidor; pedido fora do formato não sai daqui; CEP que não existe é resposta normal; falha registrada com o produto, a tela e a visita só de quem é dono, sem o CEP nem a rua; resposta guardada; na tela, falha libera o preenchimento", <Code>consulta-de-endereco</Code>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
-  ["Acesso ao banco e mapa da segurança", "No arquivo que cria o banco: toda tabela com RLS e política, nada para a chave pública, só leitura para quem entra no backoffice; o usuário das Edge Functions não apaga nem lê tabela do backoffice; a chave secreta não toca nas tabelas de usuários do backoffice nem em tabela ou função do Screening; todo arquivo citado no mapa da aba Segurança existe", <Code>mapa-da-seguranca</Code>],
+  ["Acesso ao banco e mapa da segurança", "No arquivo que cria o banco: toda tabela com RLS e política, nada para a chave pública, só leitura para quem entra no backoffice; o usuário das Edge Functions não apaga nem lê tabela do backoffice; a chave secreta não toca nas tabelas de usuários e de domínios do backoffice nem em tabela ou função do Screening; todo arquivo citado no mapa da aba Segurança existe", <Code>mapa-da-seguranca</Code>],
   ["Profissões", "Leitura dos arquivos da CBO (acento, espaço dobrado, arquivo trocado ou de outro tipo), sugestões por nome e sinônimo, todas as que combinam, sem acento, no feminino e com as marcadas primeiro, campo que aceita texto livre com e sem a lista; a função exige sessão e não recebe parâmetro; na tela: conferir não grava, importar grava, painel com origem, versão e frequência; no SQL: quem executa cada função e só admin", <Code>profissoes</Code>],
   ["Proteção das páginas", "Iframe: nenhum outro site em produção, só o editor do Lovable fora dela, nenhum na ponte /gate; lista do que a página pode carregar; código dos scripts novo a cada página e nunca o que veio do navegador; arquivos e redirecionamentos sem mudança; nenhuma página com script sem o código; impressão e PDF sem os scripts da página; o teste do Sandbox acerta quando o navegador bloqueia e erra em modo de aviso", <><Code>cabecalhos-de-seguranca</Code> <Code>impressao-sem-scripts</Code> <Code>protecao-no-sandbox</Code></>],
   ["Contrato com a Superbid", "Os códigos do Sandbox só enviam campos que a ponte /gate e a financial-gateway-gate leem, ambiente válido, UTMs, banners e endereço de produção", <Code>contrato-superbid-sandbox</Code>],
@@ -2224,9 +2226,9 @@ $$);`} />,
                         rows={[
                           ["Visitas, simulações, ofertas, aceites e fila de e-mails", <Code>Leitura_Staff</Code>, "Sem permissão. O backoffice vê por função do banco", "Lê, inclui e altera"],
                           ["Domínio: parceiros, produtos, etapas, status, bancos, categorias", <Code>Leitura_Staff</Code>, "Funcionário ativo só lê", "Só as que a jornada usa: categorias, bancos e resultados dos parceiros"],
-                          [<>Usuários do backoffice, histórico deles e pedidos de acesso (<Code>backoffice_users</Code>, <Code>backoffice_user_details</Code>, <Code>backoffice_access_requests</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só por função do banco"],
+                          [<>Usuários do backoffice, histórico deles, pedidos de acesso e domínios de e-mail (<Code>backoffice_users</Code>, <Code>backoffice_user_details</Code>, <Code>backoffice_access_requests</Code>, <Code>allowed_email_domains</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só por função do banco"],
                           [<><Code>orchestrator_configs</Code>, e-mails enviados e destinatários dos alertas</>, <Code>Leitura_Staff</Code>, "Sem permissão", "Nada"],
-                          ["Histórico de login e domínios de e-mail", <><Code>Acesso_Admin_Total</Code>, só admin</>, "Sem permissão. Só por função do banco", "Nada"],
+                          ["Histórico de login", <><Code>Acesso_Admin_Total</Code>, só admin</>, "Sem permissão. Só por função do banco", "Nada"],
                           ["Rate limit", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão", "Nada"],
                           ["Screening e Profissões", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só por função do banco"],
                           [<>Eventos das simulações (<Code>simulation_events</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só pelas 3 funções do banco dela (aba Falhas)"],
@@ -2317,7 +2319,7 @@ $$);`} />,
                   },
                   {
                     q: "Como a aba nova abre logada?",
-                    a: <>O login vale, mas a aba nova não tem visita. O <Code>orchestrator</Code> abre uma visita nova com o cadastro da última visita da própria pessoa, das últimas 24 horas (<Code>orchestrator/own-entity.ts</Code>).</>,
+                    a: <>O login vale, mas a aba nova não tem visita. O <Code>orchestrator</Code> abre uma visita nova com o cadastro da última visita da própria pessoa, das últimas 24 horas (<Code>_shared/own-entity.ts</Code>).</>,
                     bullets: [
                       <>O código do usuário e o login saem do token assinado, nunca da tela, e os dois têm de bater com o cadastro gravado.</>,
                       <>Sem visita nesse prazo, a pessoa vai para o login e volta para a página.</>,
@@ -2809,6 +2811,7 @@ $$);`} />,
                       <><Code>gateKeeper.ts</Code> e <Code>hydrate-data.ts</Code> (quem pode acessar o quê), <Code>db.ts</Code> (conexão com o banco), <Code>logger.ts</Code>.</>,
                       <><Code>simulation-events.ts</Code> (registro das etapas das simulações e dos avisos dos parceiros; aba Falhas).</>,
                       <><Code>home-products.ts</Code> e <Code>offer-query.ts</Code> (botões da home e consulta de lotes, usados com e sem login).</>,
+                      <><Code>own-entity.ts</Code> (cadastro da própria pessoa, lido da última visita dela: aba nova já logada e PF ou PJ na home).</>,
                       <><Code>deps/</Code> (bibliotecas externas, um arquivo por biblioteca, com a versão exata): <Code>supabase.ts</Code>, <Code>http.ts</Code>, <Code>jose.ts</Code>, <Code>postgres.ts</Code>, <Code>nodemailer.ts</Code> e <Code>encoding.ts</Code>. As funções importam daqui, nunca do endereço externo; o teste <Code>versoes-das-edge-functions</Code> confere.</>,
                       <>Mudou um arquivo de <Code>_shared</Code>: publique de novo as funções que o usam.</>,
                     ],
@@ -3207,6 +3210,7 @@ $$);`} />,
                       <><Code>equityImovel</Code>: PRODUCT 6, PF+PJ → <Code>/emprestimos/home-equity</Code>.</>,
                       <><Code>seguroAuto</Code>: PRODUCT 9, PF+PJ → <Code>/seguros/auto</Code>.</>,
                       <><Code>seguroResidencial</Code>: PRODUCT 10, PF+PJ, inativa (sem página).</>,
+                      <><b>Botões da home por perfil:</b> com login, a home usa só as linhas do perfil da pessoa (PF ou PJ) e as PF+PJ. O perfil vem do cadastro da última visita dela (<Code>visit_entities</Code>). Sem login, ou sem esse cadastro, valem as linhas dos dois perfis.</>,
                       <><b>Quem cadastrou e quem alterou:</b> salvar em Rotas grava no banco o e-mail de quem criou (<Code>created_by</Code>) e de quem salvou por último (<Code>updated_by</Code>).</>,
                       <>Os códigos de categoria vêm da Superbid; os de produto, de <Code>product_types</Code>. Cada linha leva também o parceiro, <Code>rules</Code>, textos, aceites, FAQ, <Code>integration_details</Code> (por ambiente: <Code>partner_environment</Code>, URLs do parceiro) e, para a home, <Code>home_status</Code>, <Code>home_order</Code>, <Code>home_offer_filter</Code> e <Code>offer_query_keyword</Code>. Conferir no Sandbox ("Consultar rota") depois de cadastrar.</>,
                     ],
@@ -3497,8 +3501,8 @@ $$);`} />,
                     a: <>Todas as tabelas de <Code>public</Code> têm RLS ligado: sem política, ninguém lê nem grava. Hoje as políticas são só de leitura; toda gravação passa por Edge Functions (<Code>db_edge_worker</Code>) ou RPCs <Code>security definer</Code>:</>,
                     bullets: [
                       <><Code>Leitura_Staff</Code>: leitura para usuário logado no backoffice cujo cargo (<Code>backoffice_users.role</Code>) está na lista, conferido por <Code>check_user_role(ARRAY[...])</Code>.</>,
-                      <><Code>Acesso_Admin_Total</Code>: só admin (domínios permitidos e histórico de login).</>,
-                      <><Code>Sem_Acesso_Direto</Code>: nega o navegador nas tabelas só do servidor (ex.: <Code>backoffice_users</Code>, <Code>edge_rate_limits</Code>, <Code>simulation_events</Code> e as <Code>screening_*</Code>). Tabela nova: nada para <Code>anon</Code>/<Code>authenticated</Code>; leitura do backoffice por RPC.</>,
+                      <><Code>Acesso_Admin_Total</Code>: só admin (histórico de login).</>,
+                      <><Code>Sem_Acesso_Direto</Code>: nega o navegador nas tabelas só do servidor (ex.: <Code>backoffice_users</Code>, <Code>allowed_email_domains</Code>, <Code>edge_rate_limits</Code>, <Code>simulation_events</Code> e as <Code>screening_*</Code>). Tabela nova: nada para <Code>anon</Code>/<Code>authenticated</Code>; leitura do backoffice por RPC.</>,
                     ],
                   },
                   {

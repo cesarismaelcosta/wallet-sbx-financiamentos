@@ -43,11 +43,11 @@
  * CREATE TRIGGER trg_updated_at_allowed_email_domains BEFORE UPDATE ON public.allowed_email_domains FOR EACH ROW EXECUTE FUNCTION public.handle_updated_at();
  *
  * alter table public.allowed_email_domains enable row level security;
- * create policy "Acesso_Admin_Total" on public.allowed_email_domains for all to authenticated
- *   using (public.check_user_role(ARRAY['admin'::text]));
+ * create policy "Sem_Acesso_Direto" on public.allowed_email_domains as restrictive for all to anon, authenticated using (false) with check (false);
  *
  * revoke all on table public.allowed_email_domains from public, anon, authenticated, service_role, db_edge_worker;
- * grant references, select, trigger, truncate on table public.allowed_email_domains to service_role;
+ * -- ninguém acessa direto, nem a chave secreta: a tela usa as RPCs abaixo, e a Edge Function manage-backoffice-users
+ * -- confere o domínio de quem pede acesso pela RPC get_backoffice_access_state (SQL no cabeçalho dela)
  *
  * -------------------------------------------------------------------------
  * PROCEDURE 1: Listagem (só admin)
@@ -124,6 +124,7 @@
  * Permissão das RPCs: EXECUTE só para authenticated (sem public, anon e service_role).
  *
  * Histórico:
+ * - 31/12/2026: permissões da tabela: ninguém acessa direto, só por RPC (v221). Nada muda na tela.
  * - 25/12/2026: caminho do arquivo corrigido no cabeçalho (v114). Nada muda no funcionamento.
  * - 25/12/2026: created_by e updated_by na tabela e nas RPCs de gravação; SQL das três RPCs igual ao do banco (v103).
  * ============================================================================

@@ -29,9 +29,10 @@
  *
  * 5. {Aba nova já logada}:
  *    Só no login por cookie: VISIT ou CONSULT sem visita da pessoa (aba nova, ou visita aberta antes de entrar) abre uma
- *    visita nova com o cadastro da última visita dela (`own-entity.ts`). Sem cadastro, segue o erro de sempre (login).
+ *    visita nova com o cadastro da última visita dela (`_shared/own-entity.ts`). Sem cadastro, segue o erro de sempre (login).
  *
  * Histórico:
+ * - 31/12/2026: `own-entity.ts` agora fica em `_shared/` (v221). Nada muda no funcionamento.
  * - 31/12/2026: a falha da sbX ao devolver a oferta é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não
  *   muda (v216).
  * - 30/12/2026: aba nova já logada no login por cookie (item 5, v211).
@@ -56,7 +57,7 @@ import { validateOfferAccess } from "../_shared/gateKeeper.ts";
 import { hydrateVisitContext, pickThin, type HydratedContext, type HydrationMode } from "../_shared/hydrate-data.ts";
 import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { persistVisitData, syncHydratedOffer } from "./persist-data.ts";
-import { findOwnEntity } from "./own-entity.ts";
+import { findOwnEntity } from "../_shared/own-entity.ts";
 import { UNAVAILABLE_MESSAGE } from "../_shared/customer-error.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";

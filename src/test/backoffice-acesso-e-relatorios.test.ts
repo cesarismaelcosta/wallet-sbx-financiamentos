@@ -13,6 +13,7 @@
  * outro. Assim o mesmo arquivo serve aos dois repositórios e acusa a função de um ambiente copiada para o outro.
  *
  * Histórico:
+ * - 31/12/2026: domínio do e-mail de quem pede acesso conferido pela RPC, e não mais direto na tabela (v221).
  * - 31/12/2026: usuários e pedidos de acesso só por RPC, conferida em cada ação (v220).
  * - 31/12/2026: alerta do usuário do Screening, lido pela RPC e não pela tabela (v219).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
@@ -68,7 +69,7 @@ vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
   createClient: (_url: string, _key: string, options?: { global?: { headers?: Record<string, string> } }) => {
     const chain: Record<string, unknown> = {};
     for (const m of ["select", "eq", "order", "ilike", "limit", "in"]) chain[m] = () => chain;
-    chain.maybeSingle = async () => ({ data: { domain: "superbid.net" }, error: null });
+    chain.maybeSingle = async () => ({ data: null, error: null });
     chain.then = (resolve: (r: unknown) => unknown) => resolve({ data: [{ id: 7, name: "Produto 7", email: "x@superbid.net" }], error: null });
     return {
       auth: {
@@ -305,17 +306,32 @@ describe("manage-backoffice-users: usuários e pedidos de acesso só por RPC", (
 
   it("pedir acesso: só quem não tem cadastro, com o e-mail do login, e avisa os admins", async () => {
     state.user = { email: "Nova@Superbid.net" };
-    state.replies.get_backoffice_access_state = { registered: false, request: null };
+    state.replies.get_backoffice_access_state = { domain_allowed: true, registered: false, request: null };
     state.replies.create_backoffice_access_request = { ok: true, request: { id: "p2", status: "pending" }, admin_emails: ["admin@superbid.net"] };
     const reply = await send({ action: "request_access", email: "outra@superbid.net", products: ["7", "999"], reason: "Preciso ver" });
     expect(reply).toMatchObject({ status: 200, data: { request: { id: "p2" } } });
     expect(state.worker[1]).toEqual({ name: "create_backoffice_access_request", args: ["nova@superbid.net", null, ["7"], "Preciso ver"] });
     expect(state.email.mock.calls[0][1]).toMatchObject({ kind: "pedido", to: ["admin@superbid.net"], email: "nova@superbid.net" });
 
-    state.replies.get_backoffice_access_state = { registered: true, request: null };
+    state.replies.get_backoffice_access_state = { domain_allowed: true, registered: true, request: null };
     expect(await send({ action: "request_access", products: ["7"], reason: "x" })).toEqual({ status: 409, data: { error: "already_registered" } });
-    state.replies.get_backoffice_access_state = { registered: false, request: { id: "p2", status: "pending" } };
+    state.replies.get_backoffice_access_state = { domain_allowed: true, registered: false, request: { id: "p2", status: "pending" } };
     expect(await send({ action: "request_access", products: ["7"], reason: "x" })).toEqual({ status: 409, data: { error: "request_pending" } });
+  });
+
+  it("pedir acesso: domínio fora do cadastro Domínios é recusado, sem ler a tabela direto e sem gravar nada", async () => {
+    state.user = { email: "Pessoa@Outro.com" };
+    state.tables.length = 0;
+    for (const domain_allowed of [false, undefined]) {
+      state.replies.get_backoffice_access_state = { domain_allowed, registered: false, request: null };
+      for (const action of ["my_access_request", "request_access"]) {
+        expect(await send({ action, products: ["7"], reason: "x" })).toEqual({ status: 403, data: { error: "domain_not_allowed" } });
+      }
+    }
+    expect(state.worker.map((rpc) => rpc.name)).toEqual(Array(4).fill("get_backoffice_access_state"));
+    expect(state.worker[0].args).toEqual(["pessoa@outro.com"]);
+    expect(state.tables).not.toContain("allowed_email_domains");
+    expect(state.email).not.toHaveBeenCalled();
   });
 });
 

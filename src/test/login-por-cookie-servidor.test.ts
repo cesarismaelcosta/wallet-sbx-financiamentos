@@ -5,10 +5,11 @@
  *
  * Cobre `supabase/functions/wallet-session/index.ts` com a camada de segurança real (`_shared/server.ts`, `registry.ts`,
  * `security.ts`, `jwt.ts` e `session-cookie.ts`), `_shared/auth.ts` (cookie só do endereço da Wallet), o token fora do
- * corpo na `sbx-auth-exchange` e na `sbx-auth`, e a aba nova já logada (`orchestrator/own-entity.ts`). A biblioteca de
+ * corpo na `sbx-auth-exchange` e na `sbx-auth`, e a aba nova já logada (`_shared/own-entity.ts`). A biblioteca de
  * assinatura, o banco e o limite por IP são simulados, sem rede.
  *
  * Histórico:
+ * - 31/12/2026: `own-entity.ts` agora fica em `_shared/` (v221).
  * - 31/12/2026: a falha de consulta à sbX é registrada: banco simulado no teste (v216).
  * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: criado com o login por cookie (v211).
@@ -59,7 +60,7 @@ const load = (path: string) => import(/* @vite-ignore */ String(root + path));
 const { generateSessionToken } = await load("_shared/jwt.ts");
 const { validateRequest } = await load("_shared/auth.ts");
 const { FUNCTION_CONFIGS } = await load("_shared/registry.ts");
-const { findOwnEntity } = await load("orchestrator/own-entity.ts");
+const { findOwnEntity } = await load("_shared/own-entity.ts");
 await load("wallet-session/index.ts");
 const session = h.served.at(-1) as Handler;
 

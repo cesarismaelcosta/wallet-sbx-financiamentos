@@ -63,6 +63,8 @@
 -- 31/12/2026: usuários do backoffice: backoffice_users, backoffice_user_details e backoffice_access_requests sem acesso direto, nem
 -- pela chave secreta; seis funções novas, só para o db_edge_worker (is_backoffice_admin, get_backoffice_access_state,
 -- create_backoffice_access_request, get_backoffice_access_requests, reject_backoffice_access_request e save_backoffice_user).
+-- 31/12/2026: allowed_email_domains sem acesso direto, nem pela chave secreta; get_backoffice_access_state diz também se o domínio
+-- do e-mail é permitido.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -1195,6 +1197,10 @@ create or replace function public.get_backoffice_access_state(p_email text)
  set search_path to 'public', 'pg_temp'
 as $function$
   select jsonb_build_object(
+    'domain_allowed', exists (
+      select 1 from public.allowed_email_domains d
+       where d.is_active and lower(btrim(d.domain)) = split_part(lower(btrim(p_email)), '@', 2)
+    ),
     'registered', exists (select 1 from public.backoffice_users where lower(email) = lower(btrim(p_email))),
     'request', (
       select jsonb_build_object('id', r.id, 'status', r.status, 'partners', r.partners, 'products', r.products, 'reason', r.reason,
@@ -1211,7 +1217,7 @@ $function$;
 ALTER FUNCTION "public"."get_backoffice_access_state"("p_email" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_backoffice_access_state"("p_email" "text") IS 'Backoffice: Pedido de acesso — se o e-mail já tem cadastro no backoffice e o último pedido dele: { registered, request }. Só db_edge_worker.';
+COMMENT ON FUNCTION "public"."get_backoffice_access_state"("p_email" "text") IS 'Backoffice: Pedido de acesso — se o domínio do e-mail está ativo em Domínios, se a pessoa já tem cadastro no backoffice e o último pedido dela: { domain_allowed, registered, request }. Só db_edge_worker.';
 
 
 
@@ -10440,10 +10446,6 @@ ALTER TABLE ONLY "public"."visit_updates"
 
 
 
-CREATE POLICY "Acesso_Admin_Total" ON "public"."allowed_email_domains" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
-
-
-
 CREATE POLICY "Acesso_Admin_Total" ON "public"."login_history" TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text"]));
 
 
@@ -10549,6 +10551,10 @@ CREATE POLICY "Leitura_Staff" ON "public"."visits" FOR SELECT TO "authenticated"
 
 
 CREATE POLICY "Leitura_Staff_Outbox" ON "public"."notification_outbox" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
+
+
+
+CREATE POLICY "Sem_Acesso_Direto" ON "public"."allowed_email_domains" AS RESTRICTIVE TO "authenticated", "anon" USING (false) WITH CHECK (false);
 
 
 
@@ -11665,7 +11671,7 @@ GRANT ALL ON FUNCTION "public"."visit_stats"("p_from" timestamp with time zone, 
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."allowed_email_domains" TO "service_role";
+REVOKE ALL ON TABLE "public"."allowed_email_domains" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 

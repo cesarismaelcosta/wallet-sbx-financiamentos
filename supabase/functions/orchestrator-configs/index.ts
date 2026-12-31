@@ -24,7 +24,9 @@
  *   home_status e home_order de `orchestrator_configs`:
  *     { products: [{ key, status: "visible" | "coming_soon" | "no_offers", order }] }
  *   - Considera só linhas com home_key preenchido e compatíveis com o perfil
- *     (PF, PJ ou PF+PJ; sem perfil conhecido, considera todas).
+ *     (PF, PJ ou PF+PJ; sem perfil conhecido, considera todas). O perfil vem do cadastro da
+ *     última visita da própria pessoa (`_shared/own-entity.ts`, tabela `visit_entities`), pelo
+ *     código e pelo login do token; `entity_type` na URL vale no lugar dele.
  *   - Mais de uma linha para o mesmo botão (ex.: Carros PF e PJ): vale o
  *     estado mais aberto (visible > coming_soon > hidden) e a menor ordem.
  *   - `hidden` e botões sem linha na tabela NÃO vêm na resposta (não aparecem).
@@ -46,6 +48,8 @@
  *     (home sem login).
  * 
  * Histórico:
+ * - 31/12/2026: PF ou PJ lido da última visita da pessoa; antes procurava na tabela `entities`, que não existe, e a home
+ *   nunca sabia o perfil. Sem cadastro ou com falha do banco, mostra os botões dos dois perfis, como antes (v221).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: erro interno responde como indisponibilidade; o texto original fica só no log.
  *
@@ -61,6 +65,8 @@ import { UNAVAILABLE_MESSAGE } from "../_shared/customer-error.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
 import { resolveHomeProducts } from "../_shared/home-products.ts";
+import { sql } from "../_shared/db.ts";
+import { findOwnEntity } from "../_shared/own-entity.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 /**
@@ -192,19 +198,16 @@ serve(withSecurity('orchestrator-configs', async (req: Request, ctx?: RequestCon
     );
 
     // =========================================================================
-    // 5. HIDRATAÇÃO DO PERFIL DO USUÁRIO (Fallback via tabela entities)
+    // 5. PERFIL DO USUÁRIO (PF ou PJ): cadastro da última visita da própria pessoa.
+    //    Falha do banco não derruba a home: segue sem perfil, como quem não tem visita.
     // =========================================================================
-    let resolvedType = entityType;
+    let resolvedType: string | null | undefined = entityType;
 
-    if (!resolvedType && auth?.user_id) {
-      const { data: entityData } = await supabase
-        .from("entities")
-        .select("entity_type")
-        .eq("id", auth.user_id)
-        .maybeSingle();
-
-      if (entityData) {
-        resolvedType = entityData.entity_type;
+    if (!resolvedType && auth) {
+      try {
+        resolvedType = (await findOwnEntity(sql, auth))?.entity_type;
+      } catch (err) {
+        logError("orchestrator-configs: perfil da pessoa", err);
       }
     }
 
