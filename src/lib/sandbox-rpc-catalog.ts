@@ -17,6 +17,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 30/12/2026: get_backoffice_simulations devolve os bancos com condição (v213).
  * - 30/12/2026: seis funções novas do cadastro de Profissões (v209; 135 no total).
  * - 30/12/2026: `get_backoffice_report_notifications` usa o produto do e-mail quando a simulação não tem (v206).
  * - 30/12/2026: função nova `get_backoffice_report_notifications`, do relatório Notificações (v202; 129 no total).
@@ -406,7 +407,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "get_backoffice_simulations",
     group: "Backoffice",
-    objective: "Simulações — lista paginada das simulações, com filtros, no escopo de parceiros e produtos do usuário; dados pessoais mascarados.",
+    objective: "Simulações — lista paginada das simulações, com filtros e os bancos com condição, no escopo de parceiros e produtos do usuário; dados pessoais mascarados.",
     args: "p_limit integer, p_offset integer, p_date_from timestamp with time zone, p_date_to timestamp with time zone, p_search text, p_partner_ids integer[], p_product_ids integer[], p_status text[]",
     returns: "jsonb",
     executors: ["authenticated"],

@@ -49,6 +49,7 @@
 -- result_types, que nunca foi usada: a resposta do parceiro aponta direto para status_types.
 -- 30/12/2026: função nova get_backoffice_report_notifications (relatório Notificações do backoffice).
 -- 30/12/2026: get_backoffice_report_notifications usa o produto gravado no e-mail quando a simulação foi apagada ou está sem produto.
+-- 30/12/2026: get_backoffice_simulations devolve também os bancos com condição (banks), um por banco.
 -- 30/12/2026: cadastro de Profissões: tabela profession_types e seis funções (get_profession_types, da jornada, e as cinco da tela
 -- do backoffice). log_access_event aceita /backoffice/professions.
 -- =============================================================================
@@ -2632,6 +2633,15 @@ BEGIN
     'stage_types', CASE WHEN ps.st_id IS NOT NULL THEN jsonb_build_object('id', ps.st_id, 'name', ps.st_name) ELSE NULL END,
     'status_types', CASE WHEN ps.stt_id IS NOT NULL THEN jsonb_build_object('id', ps.stt_id, 'name', ps.stt_name) ELSE NULL END,
     'financial_institutions', CASE WHEN ps.fi_id IS NOT NULL THEN jsonb_build_object('id', ps.fi_id, 'name', ps.fi_name, 'logo_url', ps.fi_logo_url) ELSE NULL END,
+    'banks', (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'name', b.name, 'logo_url', b.logo_url, 'installments', b.installments, 'installment_value', b.installment_value) ORDER BY (b.id = ps.fi_id) DESC, b.installment_value NULLS LAST, b.id)
+      -- Bancos com condição exibida ao cliente, um por banco. O principal vem na frente, com a parcela gravada na simulação; os outros, com a menor parcela
+      FROM (
+        SELECT DISTINCT ON (cfi.id) cfi.id, cfi.name, cfi.logo_url, c.installments, c.installment_value
+        FROM simulation_consults c
+        JOIN financial_institutions cfi ON cfi.id = c.financial_institution_id
+        WHERE c.simulation_id = ps.id AND c.is_selected
+        ORDER BY cfi.id, (cfi.id = ps.fi_id AND c.installment_value = ps.installment_value AND c.installments = ps.installments) DESC NULLS LAST, c.installment_value NULLS LAST
+      ) b),
     'simulation_offers', (SELECT jsonb_agg(jsonb_build_object('offer_description', so.offer_description, 'offer_value', so.offer_value, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date)) FROM simulation_offers so WHERE so.simulation_id = ps.id)
   )) INTO v_result FROM paginated_simulations ps;
 
@@ -2643,7 +2653,7 @@ $$;
 ALTER FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[], "p_status" "text"[]) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[], "p_status" "text"[]) IS 'Backoffice: Simulações — lista paginada das simulações, com filtros, no escopo de parceiros e produtos do usuário; dados pessoais mascarados.';
+COMMENT ON FUNCTION "public"."get_backoffice_simulations"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text", "p_partner_ids" integer[], "p_product_ids" integer[], "p_status" "text"[]) IS 'Backoffice: Simulações — lista paginada das simulações, com filtros e os bancos com condição, no escopo de parceiros e produtos do usuário; dados pessoais mascarados.';
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_user_history"("p_user_id" "uuid") RETURNS "jsonb"

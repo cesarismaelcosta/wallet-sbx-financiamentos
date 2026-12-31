@@ -93,6 +93,15 @@
  *     'stage_types', CASE WHEN ps.st_id IS NOT NULL THEN jsonb_build_object('id', ps.st_id, 'name', ps.st_name) ELSE NULL END,
  *     'status_types', CASE WHEN ps.stt_id IS NOT NULL THEN jsonb_build_object('id', ps.stt_id, 'name', ps.stt_name) ELSE NULL END,
  *     'financial_institutions', CASE WHEN ps.fi_id IS NOT NULL THEN jsonb_build_object('id', ps.fi_id, 'name', ps.fi_name, 'logo_url', ps.fi_logo_url) ELSE NULL END,
+ *     'banks', (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'name', b.name, 'logo_url', b.logo_url, 'installments', b.installments, 'installment_value', b.installment_value) ORDER BY (b.id = ps.fi_id) DESC, b.installment_value NULLS LAST, b.id)
+ *       -- Bancos com condição exibida ao cliente, um por banco. O principal vem na frente, com a parcela gravada na simulação; os outros, com a menor parcela
+ *       FROM (
+ *         SELECT DISTINCT ON (cfi.id) cfi.id, cfi.name, cfi.logo_url, c.installments, c.installment_value
+ *         FROM simulation_consults c
+ *         JOIN financial_institutions cfi ON cfi.id = c.financial_institution_id
+ *         WHERE c.simulation_id = ps.id AND c.is_selected
+ *         ORDER BY cfi.id, (cfi.id = ps.fi_id AND c.installment_value = ps.installment_value AND c.installments = ps.installments) DESC NULLS LAST, c.installment_value NULLS LAST
+ *       ) b),
  *     'simulation_offers', (SELECT jsonb_agg(jsonb_build_object('offer_description', so.offer_description, 'offer_value', so.offer_value, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date)) FROM simulation_offers so WHERE so.simulation_id = ps.id)
  *   )) INTO v_result FROM paginated_simulations ps;
  *
@@ -208,7 +217,11 @@
  *   última página visitada pelo usuário (linha 'page_view' do menu onde ele está). Só cria linha em login_history, com o
  *   evento 'pii_view', quando não há nenhum 'page_view' da pessoa.
  *
+ * [BANCOS NA LISTA]: a coluna Parceiro / Bancos mostra todos os bancos com condição, em carrossel (`BankStack.tsx`). Começa no
+ * banco principal; ao trocar, a parcela da linha passa a ser a do banco na frente. O Excel leva o banco principal.
+ *
  * Histórico:
+ * - 30/12/2026: carrossel de bancos na lista, com a parcela de cada um; get_backoffice_simulations devolve `banks` (v213).
  * - 30/12/2026: a impressão não copia mais os scripts da página (v208).
  * - 25/12/2026: o filtro Situação passa a ser feito no banco (p_status em get_backoffice_simulations): vale para a lista
  *   inteira, e não só para a página aberta, e os cartões acompanham a escolha (v109).
@@ -230,11 +243,12 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useEffect, useState, useRef } from "react";
-import { RefreshCw, Search, Filter, FileSpreadsheet, ChevronDown, ChevronLeft, ChevronRight, Camera, Printer, Loader2 } from "lucide-react";
+import { RefreshCw, Search, Filter, FileSpreadsheet, ChevronDown, ChevronLeft, ChevronRight, Printer, Loader2 } from "lucide-react";
 import { DateRange } from "react-day-picker";
 import { useAuth } from "@/integrations/auth/AuthContext";
 
 import { Button } from "@/components/ui/button";
+import { BankStack, banksOfRow, type SimulationBank } from "@/components/backoffice/BankStack";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -308,6 +322,8 @@ export type SimulationRow = {
   stage_types?: { id: number; name: string } | null;
   status_types?: { id: number; name: string } | null;
   financial_institutions?: { id: number; name: string; logo_url: string } | null;
+  /** Bancos com condição, o principal na frente (só na lista). */
+  banks?: SimulationBank[] | null;
   simulation_offers?: Array<Record<string, unknown>> | null;
   simulation_consents?: Array<Record<string, unknown>> | null;
   simulation_updates?: Array<Record<string, unknown>> | null;
@@ -402,6 +418,8 @@ function SimulationsPage() {
   const { backofficeUser } = useAuth();
   const isMobile = useIsMobile();
   const [rows, setRows] = useState<SimulationRow[]>([]);
+  /** Banco na frente do carrossel, por simulação; sem escolha, vale o principal. */
+  const [shownBank, setShownBank] = useState<Record<string, number>>({});
   const [search, setSearch] = useState("");
   const [statusOptions, setStatusOptions] = useState<string[]>([]);
   const [selectedStatus, setSelectedStatus] = useState<string[]>([]);
@@ -780,7 +798,7 @@ function SimulationsPage() {
                 <th className="px-3 py-2.5 w-[190px]">Oferta</th>
                 <th className="px-3 py-2.5 w-[130px] text-right">Financiado</th>
                 <th className="px-3 py-2.5 w-[150px]">Situação</th>
-                <th className="px-3 py-2.5 w-[130px]">Parceiro / Banco</th>
+                <th className="px-3 py-2.5 w-[130px]">Parceiro / Bancos</th>
               </tr>
             </thead>
             <tbody>
@@ -790,11 +808,14 @@ function SimulationsPage() {
                 const statusName = r.status_types?.name ?? "—";
                 const stageName = r.stage_types?.name ?? "—";
                 const productName = r.product_types?.name ?? "—";
-                const parcela = r.installments && r.installment_value ? `${r.installments}x ${BRL(r.installment_value)}` : "—";
+                const banks = banksOfRow(r);
+                const bankIndex = Math.min(shownBank[r.id] ?? 0, Math.max(banks.length - 1, 0));
+                // A parcela é a do banco na frente do carrossel
+                const shown = banks.length > 1 ? banks[bankIndex] : r;
+                const parcela = shown.installments && shown.installment_value ? `${shown.installments}x ${BRL(shown.installment_value)}` : "—";
                 const rawOffers = safeArray<Record<string, unknown>>(r.simulation_offers);
                 const offer = rawOffers[0] || {};
                 const endEvent = offer?.event_end_date ? new Date(String(offer.event_end_date)).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : "";
-                const bank = r.financial_institutions;
                 const rawDoc = r.document?.replace(/\D/g, "") || "";
                 const doc = rawDoc.length === 14 ? rawDoc.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : rawDoc.length === 11 ? rawDoc.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : r.document || "—";
                 const phone = r.phone?.replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3") ?? "";
@@ -808,7 +829,7 @@ function SimulationsPage() {
                   <td className="px-3 py-2.5 w-[130px] text-right"><div className="font-semibold text-foreground">{BRL(r.financed_amount)}</div><div className="text-[10px] text-muted-foreground">{r.down_payment_percentage === 0 ? "Sem entrada" : r.down_payment_percentage != null ? `Entrada: ${r.down_payment_percentage.toFixed(0)}%` : "—"}</div><div className="text-[10px] text-muted-foreground">{parcela}</div></td>
                   <td className="px-3 py-2.5 w-[150px]"><div className="flex flex-col items-start gap-1"><span className={`inline-flex items-center whitespace-nowrap rounded-none px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${statusClass(statusName)}`}>{statusName}</span><span className="text-[11px] font-medium text-foreground">{stageName}</span><span className="text-[10px] text-muted-foreground">{updated.d} {updated.h}</span></div></td>
                   <td className="px-3 py-2.5 w-[130px]">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-start gap-1.5">
                         <div className="flex h-9 w-9 items-center justify-center bg-transparent shrink-0 rounded-[6px] overflow-hidden">
                           {r.partners?.logo_url ? (
                             <img src={r.partners.logo_url} className="h-full w-full object-cover" alt={r.partners.name} />
@@ -818,18 +839,10 @@ function SimulationsPage() {
                             </span>
                           )}
                         </div>
-                        {bank && (
+                        {banks.length > 0 && (
                           <>
-                            <span className="text-muted-foreground text-xs">/</span>
-                            <div className="flex h-9 w-9 items-center justify-center bg-transparent shrink-0 rounded-[6px] overflow-hidden">
-                              {bank?.logo_url ? (
-                                <img src={bank.logo_url} className="h-full w-full object-cover" alt={bank?.name} />
-                              ) : (
-                                <div className="flex h-full w-full items-center justify-center bg-muted border border-border">
-                                  <Camera className="h-4 w-4 text-muted-foreground" />
-                                </div>
-                              )}
-                            </div>
+                            <span className="text-muted-foreground text-xs leading-9">/</span>
+                            <BankStack banks={banks} index={bankIndex} onChange={(next) => setShownBank((current) => ({ ...current, [r.id]: next }))} />
                           </>
                         )}
                       </div>
