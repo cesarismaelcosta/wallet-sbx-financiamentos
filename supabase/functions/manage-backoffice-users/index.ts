@@ -32,6 +32,8 @@
  *    Produtos. Gravação que não muda nada não gera alerta.
  * 7. `save_screening_user` [23/12/2026]: grava pela RPC de mesmo nome com a sessão de quem chamou (a RPC, versão 4,
  *    confere o admin de novo, exige cadastro ativo no backoffice e registra o autor) e dispara o alerta aqui, no servidor. Antes a tela chamava a RPC direto.
+ *    A situação antes e depois, para o texto do alerta, vem da RPC `get_screening_users`, com a mesma sessão: a chave
+ *    secreta não tem permissão nas tabelas `screening_*`.
  * 8. Inativar usuário inativa os alertas do mesmo e-mail [25/12/2026], no banco (gatilho inactivate_user_alerts; SQL em
  *    backoffice.users.lazy.tsx): do backoffice, os do sistema e os do Screening; do Screening, só os dele. O último
  *    destinatário ativo dos alertas do sistema continua ativo; nesse caso `set_active` devolve `alert_kept: true`
@@ -70,6 +72,7 @@
  * category_types (id, product_id), partners, product_types, allowed_email_domains.
  *
  * Histórico:
+ * - 31/12/2026: usuário do Screening lido pela RPC `get_screening_users`, e não mais direto na tabela com a chave secreta (v219).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: supabase-js 2.45.0 → 2.103.3, a mesma do site (alerta de segurança) (v118).
  * - 25/12/2026: created_by gravado ao cadastrar e ao liberar um pedido de acesso (v103).
@@ -711,17 +714,19 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
     case "save_screening_user": {
       const input = payload.user;
       if (!input || typeof input !== "object" || Array.isArray(input)) return { status: 400, data: { ok: false, error: "invalid_payload" } };
-      const state = async (id: string): Promise<UserState | null> => {
-        const { data } = await adminClient.from("screening_users").select("email, role, is_active").eq("id", id).maybeSingle();
-        return (data as UserState | null) ?? null;
-      };
-      const isEdit = input.id !== undefined;
-      const before = isEdit ? await state(String(input.id)) : null;
-
       const callerClient = createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
         auth: { persistSession: false, autoRefreshToken: false },
         global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
       });
+      /** Situação do usuário do Screening, para comparar no alerta. Lida com a sessão do admin; sem resposta, null. */
+      const state = async (id: string): Promise<UserState | null> => {
+        const { data } = await callerClient.rpc("get_screening_users");
+        const { users } = (data ?? {}) as { users?: (UserState & { id: string })[] };
+        return users?.find((user) => user.id === id) ?? null;
+      };
+      const isEdit = input.id !== undefined;
+      const before = isEdit ? await state(String(input.id)) : null;
+
       const { data, error } = await callerClient.rpc("save_screening_user", { p_payload: input });
       if (error) {
         debugLog("[manage-backoffice-users] Erro na save_screening_user:", error.message);

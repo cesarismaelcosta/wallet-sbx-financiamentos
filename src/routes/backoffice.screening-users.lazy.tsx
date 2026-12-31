@@ -18,6 +18,7 @@
  * O cadastro e a edição mostram o aviso do grupo Wallet Produtos (AccessGroupNotice) [23/12/2026].
  *
  * [HISTÓRICO]
+ * - 2026-12-31: a chave secreta (`service_role`) perde o acesso à tabela; o alerta lê pela RPC get_screening_users (v219).
  * - 2026-12-25: created_by na tabela; save_screening_user grava quem cadastrou (v103).
  * - 2026-12-25: sai o e-mail diário (liga/desliga, dias, buscas, alertas e a coluna Alertas), que passa a ser
  *   só da tela Alertas; inativar o usuário inativa os alertas dele.
@@ -63,7 +64,6 @@
  *   with check (false);
  *
  * revoke all on table public.screening_users from public, anon, authenticated, service_role, db_edge_worker;
- * grant all on table public.screening_users to service_role;
  *
  * -------------------------------------------------------------------------
  * RPC save_screening_user — versão 4 (25/12/2026: grava created_by no cadastro)

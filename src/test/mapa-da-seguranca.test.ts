@@ -8,6 +8,7 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 31/12/2026: ninguém tem permissão nas tabelas do Screening, e a chave secreta não executa função dele (v219).
  * - 31/12/2026: `simulation_events` entra nas tabelas que o usuário das Edge Functions não toca (v215).
  * - 30/12/2026: `profession_types` entra nas tabelas que o usuário das Edge Functions não lê (v209).
  * - 30/12/2026: criação (v208).
@@ -59,6 +60,18 @@ describe("acesso direto ao banco (baseline)", () => {
     for (const role of ["anon", "authenticated", "service_role", "db_edge_worker"]) {
       expect(grants(role).filter((g) => g.on.includes("simulation_events") && g.kind.includes("TABLE"))).toEqual([]);
     }
+  });
+
+  it("Screening: ninguém tem permissão nas tabelas, e a chave secreta não executa nenhuma função dele", () => {
+    const screening = created.filter((table) => table.startsWith("screening_"));
+    expect(screening).toHaveLength(9);
+    for (const role of ["anon", "authenticated", "service_role", "db_edge_worker"]) {
+      const direct = grants(role).filter((g) => g.kind.includes("TABLE"));
+      expect(direct.filter((g) => screening.some((table) => g.on.includes(`"${table}"`)))).toEqual([]);
+    }
+    expect(grants("service_role").filter((g) => g.kind === "FUNCTION" && g.on.includes("screening"))).toEqual([]);
+    // O motor continua com as funções dele
+    expect(grants("db_edge_worker").filter((g) => g.on.includes('"start_screening_run"'))).toHaveLength(1);
   });
 
   it("o usuário das Edge Functions não apaga nem lê tabela do backoffice, do rate limit e do Screening", () => {

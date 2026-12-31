@@ -58,6 +58,8 @@
 -- 31/12/2026: simulation_events com o produto (product_id) e a tela (step), e com as consultas que falharam (ViaCEP, IBGE e sbX).
 -- 31/12/2026: função nova get_backoffice_report_failures (relatório Falhas do backoffice); o índice idx_simulation_events_failures
 -- cobre também os eventos ignorados.
+-- 31/12/2026: a chave secreta (service_role) perde o acesso às 9 tabelas e às 23 funções do Screening que ainda a aceitavam: o motor usa
+-- só o db_edge_worker e a tela, só o login do funcionário.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -3641,7 +3643,7 @@ $function$;
 ALTER FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") IS 'Screening: E-mail diário, só db_edge_worker/service_role: { ok, run_id, started_at, generated_at, run{…}, recipients[{kind, id, ids[], email, name, alerts, search_ids, send_days, send_today, since}] }. Entram usuários ativos com email_enabled e destinatários ativos, com algum alerta; mesmo e-mail = uma entrada.';
+COMMENT ON FUNCTION "public"."get_screening_daily_digest"("p_run_id" "uuid") IS 'Screening: E-mail diário, só db_edge_worker: { ok, run_id, started_at, generated_at, run{…}, recipients[{kind, id, ids[], email, name, alerts, search_ids, send_days, send_today, since}] }. Entram usuários ativos com email_enabled e destinatários ativos, com algum alerta; mesmo e-mail = uma entrada.';
 
 
 
@@ -3745,7 +3747,7 @@ $$;
 ALTER FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) IS 'Screening: E-mail diário, só db_edge_worker/service_role: seções de uma janela (since) por busca ativa (p_search_ids vazio = todas): pré-selecionados novos e antigos, novos fora dos filtros (por motivo e cards), Habilitados novos, com erro e todos. Até 500 cards por lista (opção Todos); totais em *_total.';
+COMMENT ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) IS 'Screening: E-mail diário, só db_edge_worker: seções de uma janela (since) por busca ativa (p_search_ids vazio = todas): pré-selecionados novos e antigos, novos fora dos filtros (por motivo e cards), Habilitados novos, com erro e todos. Até 500 cards por lista (opção Todos); totais em *_total.';
 
 
 
@@ -10695,9 +10697,8 @@ GRANT ALL ON FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_
 
 
 
-REVOKE ALL ON FUNCTION "public"."check_screening_runner"() FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."check_screening_runner"() FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."check_screening_runner"() TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."check_screening_runner"() TO "service_role";
 
 
 
@@ -10717,9 +10718,8 @@ GRANT ALL ON FUNCTION "public"."claim_rate_limit_alert"(p_bucket_key text) TO "d
 
 
 
-REVOKE ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."close_screening_expired_offers"("p_run_id" "uuid", "p_search_id" "uuid") TO "service_role";
 
 
 
@@ -10782,9 +10782,8 @@ REVOKE ALL ON FUNCTION public.delete_simulation_events() FROM PUBLIC, "anon", "a
 
 
 
-REVOKE ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."disable_screening_missing_keyword"("p_run_id" "uuid", "p_search_id" "uuid", "p_offer_ids" bigint[]) TO "service_role";
 
 
 
@@ -10796,9 +10795,8 @@ REVOKE ALL ON FUNCTION "public"."document_sha256"("p" "text") FROM PUBLIC;
 
 
 
-REVOKE ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."finish_screening_run"("p_run_id" "uuid", "p_status" "text", "p_counts" "jsonb", "p_error_message" "text") TO "service_role";
 
 
 
@@ -10972,38 +10970,32 @@ GRANT ALL ON FUNCTION "public"."get_screening_config"() TO "authenticated";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_daily_digest"(p_run_id uuid) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_screening_daily_digest"(p_run_id uuid) TO "service_role";
+REVOKE ALL ON FUNCTION "public"."get_screening_daily_digest"(p_run_id uuid) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_screening_daily_digest"(p_run_id uuid) TO "db_edge_worker";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."get_screening_digest_sections"("p_run_id" "uuid", "p_since" timestamp with time zone, "p_search_ids" "uuid"[]) TO "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_enabled_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_skip_ids" bigint[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."get_screening_enabled_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_skip_ids" bigint[]) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_screening_enabled_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_skip_ids" bigint[]) TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."get_screening_enabled_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_skip_ids" bigint[]) TO "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_exclusion_reasons"("p_search_id" "uuid", "p_manager_id" bigint, "p_seller_id" "text", "p_manufacture_year" integer, "p_model_year" integer, "p_subcategory_id" integer, "p_text" "text", "p_offer_value" numeric, "p_fipe_value" numeric, "p_channel" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_screening_exclusion_reasons"("p_search_id" "uuid", "p_manager_id" bigint, "p_seller_id" "text", "p_manufacture_year" integer, "p_model_year" integer, "p_subcategory_id" integer, "p_text" "text", "p_offer_value" numeric, "p_fipe_value" numeric, "p_channel" "jsonb") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."get_screening_exclusion_reasons"("p_search_id" "uuid", "p_manager_id" bigint, "p_seller_id" "text", "p_manufacture_year" integer, "p_model_year" integer, "p_subcategory_id" integer, "p_text" "text", "p_offer_value" numeric, "p_fipe_value" numeric, "p_channel" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."get_screening_financing_target"("p_screening_offer_id" "uuid") TO "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p_limit" integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p_limit" integer) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p_limit" integer) TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."get_screening_fipe_targets"("p_ids" "uuid"[], "p_limit" integer) TO "service_role";
 
 
 
@@ -11012,9 +11004,8 @@ GRANT ALL ON FUNCTION "public"."get_screening_lost_opportunities"("p_search_id" 
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer) FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer) TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."get_screening_missing_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_limit" integer) TO "service_role";
 
 
 
@@ -11033,9 +11024,8 @@ GRANT ALL ON FUNCTION "public"."get_screening_recipients"() TO "authenticated";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."get_screening_run_config"("p_run_id" "uuid") TO "service_role";
 
 
 
@@ -11049,9 +11039,8 @@ GRANT ALL ON FUNCTION "public"."get_screening_session"() TO "authenticated";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_screening_user_role"("p_email" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."get_screening_user_role"("p_email" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_screening_user_role"("p_email" "text") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."get_screening_user_role"("p_email" "text") TO "service_role";
 
 
 
@@ -11064,7 +11053,7 @@ REVOKE ALL ON FUNCTION "public"."handle_updated_at"() FROM PUBLIC;
 
 
 
-REVOKE ALL ON FUNCTION "public"."has_active_backoffice_user"("p_email" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."has_active_backoffice_user"("p_email" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
@@ -11073,9 +11062,8 @@ GRANT ALL ON FUNCTION "public"."has_backoffice_access"("p_login" "text") TO "db_
 
 
 
-REVOKE ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."has_screening_access"("p_login" "text") TO "service_role";
 
 
 
@@ -11098,7 +11086,7 @@ GRANT ALL ON FUNCTION "public"."is_current_user_backoffice_admin"() TO "authenti
 
 
 
-REVOKE ALL ON FUNCTION "public"."locate_screening_city"("p_city" "text", "p_state" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."locate_screening_city"("p_city" "text", "p_state" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
@@ -11115,8 +11103,7 @@ REVOKE ALL ON FUNCTION "public"."log_pii_view"("p_record_type" "text", "p_record
 
 
 
-REVOKE ALL ON FUNCTION "public"."mark_screening_digest_sent"(p_targets jsonb, p_sent_at timestamp with time zone) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."mark_screening_digest_sent"(p_targets jsonb, p_sent_at timestamp with time zone) TO "service_role";
+REVOKE ALL ON FUNCTION "public"."mark_screening_digest_sent"(p_targets jsonb, p_sent_at timestamp with time zone) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."mark_screening_digest_sent"(p_targets jsonb, p_sent_at timestamp with time zone) TO "db_edge_worker";
 
 
@@ -11139,15 +11126,15 @@ GRANT ALL ON FUNCTION "public"."normalize_partner_description"(p_text text) TO "
 
 
 
-REVOKE ALL ON FUNCTION "public"."normalize_screening_name"("p_name" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."normalize_screening_name"("p_name" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."normalize_screening_text"("p_text" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."normalize_screening_text"("p_text" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid", "p_actor" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."recalculate_screening_search"("p_search_id" "uuid", "p_actor" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
@@ -11180,9 +11167,8 @@ GRANT ALL ON FUNCTION "public"."save_screening_event_review"("p_event_id" bigint
 
 
 
-REVOKE ALL ON FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."save_screening_financing"("p_screening_offer_id" "uuid", "p_actor" "text", "p_payload" "jsonb") TO "service_role";
 
 
 
@@ -11191,15 +11177,13 @@ GRANT ALL ON FUNCTION "public"."save_screening_manager"("p_search_id" "uuid", "p
 
 
 
-REVOKE ALL ON FUNCTION "public"."save_screening_offer"(p_run_id uuid, p_search_id uuid, p_offer jsonb) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."save_screening_offer"(p_run_id uuid, p_search_id uuid, p_offer jsonb) TO "service_role";
+REVOKE ALL ON FUNCTION "public"."save_screening_offer"(p_run_id uuid, p_search_id uuid, p_offer jsonb) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."save_screening_offer"(p_run_id uuid, p_search_id uuid, p_offer jsonb) TO "db_edge_worker";
 
 
 
-REVOKE ALL ON FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."save_screening_offer_fipe"("p_screening_offer_id" "uuid", "p_result" "jsonb", "p_actor" "text") TO "service_role";
 
 
 
@@ -11208,15 +11192,13 @@ GRANT ALL ON FUNCTION "public"."save_screening_offer_review"("p_screening_offer_
 
 
 
-REVOKE ALL ON FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."save_screening_offers"("p_run_id" "uuid", "p_search_id" "uuid", "p_offers" "jsonb") TO "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."save_screening_progress"("p_run_id" "uuid", "p_progress" "jsonb", "p_counts" "jsonb") TO "service_role";
 
 
 
@@ -11245,41 +11227,39 @@ GRANT ALL ON FUNCTION "public"."screening_default_email_alerts"() TO "authentica
 
 
 
-GRANT ALL ON TABLE "public"."screening_offers" TO "service_role";
+REVOKE ALL ON TABLE "public"."screening_offers" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-REVOKE ALL ON FUNCTION "public"."screening_digest_card"("o" "public"."screening_offers") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."screening_digest_card"("o" "public"."screening_offers") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."screening_laudo"("p_text" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."screening_laudo"("p_text" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."screening_matched_terms"("p_alerts" "jsonb") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."screening_matched_terms"("p_alerts" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."screening_mileage_from_text"("p_text" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."screening_mileage_from_text"("p_text" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."screening_parse_search_ids"("p" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."screening_parse_search_ids"("p" "jsonb") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."screening_parse_search_ids"("p" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."screening_parse_send_days"("p" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."screening_parse_send_days"("p" "jsonb") TO "service_role";
+REVOKE ALL ON FUNCTION "public"."screening_parse_send_days"("p" "jsonb") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."screening_search_options"() FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."screening_search_options"() FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-REVOKE ALL ON FUNCTION "public"."screening_term_matches"("p_terms" "text"[], "p_text" "text", "p_type" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."screening_term_matches"("p_terms" "text"[], "p_text" "text", "p_type" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
@@ -11288,7 +11268,7 @@ GRANT ALL ON FUNCTION "public"."screening_valid_email_alerts"("p" "jsonb") TO "a
 
 
 
-REVOKE ALL ON FUNCTION "public"."screening_years_from_title"("p_title" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."screening_years_from_title"("p_title" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
@@ -11297,9 +11277,8 @@ GRANT ALL ON FUNCTION "public"."simulation_stats"("p_from" timestamp with time z
 
 
 
-REVOKE ALL ON FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[], "p_mode" "text") FROM PUBLIC;
+REVOKE ALL ON FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[], "p_mode" "text") FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[], "p_mode" "text") TO "db_edge_worker";
-GRANT ALL ON FUNCTION "public"."start_screening_run"("p_trigger_type" "text", "p_triggered_by" "text", "p_search_ids" "uuid"[], "p_mode" "text") TO "service_role";
 
 
 
@@ -11488,35 +11467,35 @@ GRANT SELECT ON TABLE "public"."result_partner_types" TO "authenticated";
 
 
 
-GRANT ALL ON TABLE "public"."screening_blocked_sellers" TO "service_role";
+REVOKE ALL ON TABLE "public"."screening_blocked_sellers" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."screening_managers" TO "service_role";
+REVOKE ALL ON TABLE "public"."screening_managers" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."screening_municipalities" TO "service_role";
+REVOKE ALL ON TABLE "public"."screening_municipalities" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."screening_offer_updates" TO "service_role";
+REVOKE ALL ON TABLE "public"."screening_offer_updates" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."screening_recipients" TO "service_role";
+REVOKE ALL ON TABLE "public"."screening_recipients" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."screening_runs" TO "service_role";
+REVOKE ALL ON TABLE "public"."screening_runs" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."screening_searches" TO "service_role";
+REVOKE ALL ON TABLE "public"."screening_searches" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."screening_users" TO "service_role";
+REVOKE ALL ON TABLE "public"."screening_users" FROM PUBLIC, "anon", "authenticated", "service_role", "db_edge_worker";
 
 
 

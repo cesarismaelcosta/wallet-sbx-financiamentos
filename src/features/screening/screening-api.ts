@@ -90,7 +90,6 @@
  *   with check (false);
  *
  * revoke all on table public.screening_searches from public, anon, authenticated, service_role, db_edge_worker;
- * grant all on table public.screening_searches to service_role;
  *
  * -------------------------------------------------------------------------
  * [BANCO] save_screening_search — só admin do Screening; cria (sem id) ou edita (com id)
@@ -197,6 +196,7 @@
  * $function$;
  *
  * Histórico:
+ * - 31/12/2026: a chave secreta (`service_role`) não acessa mais as tabelas do Screening (v219).
  * - 25/12/2026: screening_searches com allowed_channel_ids e allow_no_channel depois das subcategorias e com created_by;
  *   save_screening_search e save_screening_user gravam created_by (v103).
  *

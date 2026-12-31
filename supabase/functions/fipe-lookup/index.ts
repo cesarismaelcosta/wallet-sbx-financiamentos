@@ -35,11 +35,12 @@
  *   p_result = resultado da busca { status found|options|not_found, candidates[] } ou { status: 'chosen', fipe_code };
  *   grava fipe_code, fipe_model, fipe_value, fipe_reference, fipe_status, fipe_candidates, fipe_checked_at;
  *   pré-selecionado com offer_value < fipe_value × min_fipe_percent/100 → excluded (below_fipe, histórico EXCLUDE).
- *   (ambas security definer; só db_edge_worker e service_role)
+ *   (ambas security definer; só o db_edge_worker)
  * get_screening_user_role(p_email text) — versão 2, no baseline (perfil ativo ou null; exige também
  *   cadastro ativo em backoffice_users; SQL no topo de screening-run/index.ts)
  *
  * Histórico:
+ * - 31/12/2026: a chave secreta (`service_role`) não acessa mais o Screening (v219).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: supabase-js 2.45.0 → 2.103.3, a mesma do site (alerta de segurança) (v118).
  *

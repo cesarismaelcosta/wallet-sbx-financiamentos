@@ -38,7 +38,7 @@
  * [BANCO] migração 20261206120000_screening_financing (SQL completo na migração)
  * -------------------------------------------------------------------------
  * get_screening_financing_target(p_screening_offer_id uuid) -> { ok, offer_id, product_id (20261206150000), fipe_vehicle_type (20261206160000), status, closed_at,
- *   search_key, keyword, title, model_year, financing (20261206170000), fipe{code,value,status} }  (security definer; só db_edge_worker e service_role)
+ *   search_key, keyword, title, model_year, financing (20261206170000), fipe{code,value,status} }  (security definer; só o db_edge_worker)
  * save_screening_financing(p_screening_offer_id uuid, p_actor text, p_payload jsonb) -> { ok, status }
  *   payload.action enable (approved→enabled, ENABLE) | back_to_approved (enabled→approved, DISABLE)
  *   | reject (enabled→rejected, REJECT, payload.reason); na 20261206170000 enable parte também de
@@ -48,6 +48,7 @@
  *   cadastro ativo em backoffice_users; SQL no topo de screening-run/index.ts)
  *
  * Histórico:
+ * - 31/12/2026: a chave secreta (`service_role`) não acessa mais o Screening (v219).
  * - 30/12/2026: com a secret `ENVIRONMENT`, só o Webdesk do ambiente dela é aceito (v212).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: supabase-js 2.45.0 → 2.103.3, a mesma do site (alerta de segurança) (v118).

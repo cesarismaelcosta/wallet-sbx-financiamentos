@@ -26,12 +26,13 @@
  * Não lança: falha no e-mail não desfaz a busca. Logs sem e-mail de ninguém.
  *
  * [HISTÓRICO]
+ * - 2026-12-31: a chave secreta (`service_role`) não acessa mais o Screening (v219).
  * - 2026-12-28: sem lote novo, o assunto e a 1ª frase dizem "sem novos", e não "0 novos" (v174).
  * - 2026-12-25: só `screening_recipients`; sai o tipo "usuário" (rodapé, agrupamento e envio marcado).
  * - 2026-12-25: comentários nas funções que não tinham (v111). Nada muda no funcionamento.
  *
  * -------------------------------------------------------------------------
- * [BANCO] só db_edge_worker e service_role executam
+ * [BANCO] só o db_edge_worker executa
  * -------------------------------------------------------------------------
  * get_screening_daily_digest(p_run_id) -> { ok, started_at, generated_at, run{status, mode, started_at,
  *   finished_at, error_message, found, changes}, recipients[{id, email, name, alerts,

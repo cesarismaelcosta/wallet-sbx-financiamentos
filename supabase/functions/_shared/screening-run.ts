@@ -62,8 +62,8 @@
  * com `offer.product_id` (número do produto da Superbid, para o Habilitar ir direto ao Webdesk).
  * Nada de dado pessoal no log: só ids de lote, página e contagens.
  *
- * Funções do banco (todas `security definer`, `search_path` fixo; só db_edge_worker e service_role
- * executam; o db_edge_worker não tem permissão nas tabelas screening_*). Tabelas: migrações
+ * Funções do banco (todas `security definer`, `search_path` fixo; só o db_edge_worker
+ * executa; ninguém tem permissão nas tabelas screening_*, nem a chave secreta). Tabelas: migrações
  * 20261205120000, 20261205170000 (progress, closed_at) e 20261205180000 (screening_runs.mode).
  *
  * -------------------------------------------------------------------------
@@ -101,7 +101,6 @@
  *   with check (false);
  *
  * revoke all on table public.screening_runs from public, anon, authenticated, service_role, db_edge_worker;
- * grant all on table public.screening_runs to service_role;
  *
  * -------------------------------------------------------------------------
  * [BANCO] start_screening_run — migrações 20261205180000 e 20261205390000 (agendada 1x a cada 20 h)
@@ -180,8 +179,8 @@
  *   return jsonb_build_object('ok', true, 'run_id', v_run_id);
  * end;
  * $$;
- * revoke execute on function public.start_screening_run(text, text, uuid[], text) from public, anon, authenticated;
- * grant execute on function public.start_screening_run(text, text, uuid[], text) to db_edge_worker, service_role;
+ * revoke execute on function public.start_screening_run(text, text, uuid[], text) from public, anon, authenticated, service_role;
+ * grant execute on function public.start_screening_run(text, text, uuid[], text) to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] get_screening_run_config — migração 20261205300000
@@ -233,8 +232,8 @@
  *   );
  * end;
  * $$;
- * revoke execute on function public.get_screening_run_config(uuid) from public, anon, authenticated;
- * grant execute on function public.get_screening_run_config(uuid) to db_edge_worker, service_role;
+ * revoke execute on function public.get_screening_run_config(uuid) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_screening_run_config(uuid) to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] save_screening_offers — migração 20261205180000 (na 20261206170000 conta enabled_error)
@@ -281,8 +280,8 @@
  *   return jsonb_build_object('ok', true, 'counts', v_counts);
  * end;
  * $function$;
- * revoke execute on function public.save_screening_offers(uuid, uuid, jsonb) from public, anon, authenticated;
- * grant execute on function public.save_screening_offers(uuid, uuid, jsonb) to db_edge_worker, service_role;
+ * revoke execute on function public.save_screening_offers(uuid, uuid, jsonb) from public, anon, authenticated, service_role;
+ * grant execute on function public.save_screening_offers(uuid, uuid, jsonb) to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] save_screening_offer (texto inteiro abaixo, igual ao do banco):
@@ -587,8 +586,8 @@
  *                             'exclusion_reasons', to_jsonb(case when v_status in ('excluded', 'enabled', 'enabled_error') then v_reasons else '{}' end));
  * end;
  * $function$;
- * revoke execute on function public.save_screening_offer(uuid, uuid, jsonb) from public, anon, authenticated;
- * grant execute on function public.save_screening_offer(uuid, uuid, jsonb) to db_edge_worker, service_role;
+ * revoke execute on function public.save_screening_offer(uuid, uuid, jsonb) from public, anon, authenticated, service_role;
+ * grant execute on function public.save_screening_offer(uuid, uuid, jsonb) to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] get_screening_exclusion_reasons — migração 20261205280000; na 20261206110000 ganha o 9º
@@ -671,8 +670,7 @@
  *   return v_reasons;
  * end;
  * $function$;
- * revoke execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer, text, numeric, numeric, jsonb) from public, anon, authenticated;
- * grant execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer, text, numeric, numeric, jsonb) to service_role;
+ * revoke execute on function public.get_screening_exclusion_reasons(uuid, bigint, text, integer, integer, integer, text, numeric, numeric, jsonb) from public, anon, authenticated, service_role;
  *
  * -------------------------------------------------------------------------
  * [BANCO] save_screening_progress — migração 20261205170000
@@ -696,8 +694,8 @@
  *   return jsonb_build_object('ok', true);
  * end;
  * $$;
- * revoke execute on function public.save_screening_progress(uuid, jsonb, jsonb) from public, anon, authenticated;
- * grant execute on function public.save_screening_progress(uuid, jsonb, jsonb) to db_edge_worker, service_role;
+ * revoke execute on function public.save_screening_progress(uuid, jsonb, jsonb) from public, anon, authenticated, service_role;
+ * grant execute on function public.save_screening_progress(uuid, jsonb, jsonb) to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] get_screening_missing_offers — migração 20261205170000
@@ -724,8 +722,8 @@
  *              limit least(greatest(coalesce(p_limit, 100), 1), 500)) o), '[]'::jsonb));
  * end;
  * $$;
- * revoke execute on function public.get_screening_missing_offers(uuid, uuid, integer) from public, anon, authenticated;
- * grant execute on function public.get_screening_missing_offers(uuid, uuid, integer) to db_edge_worker, service_role;
+ * revoke execute on function public.get_screening_missing_offers(uuid, uuid, integer) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_screening_missing_offers(uuid, uuid, integer) to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] disable_screening_missing_keyword — migração 20261205180000 (sem uso desde a
@@ -761,8 +759,8 @@
  *   return jsonb_build_object('ok', true, 'disabled', v_count);
  * end;
  * $$;
- * revoke execute on function public.disable_screening_missing_keyword(uuid, uuid, bigint[]) from public, anon, authenticated;
- * grant execute on function public.disable_screening_missing_keyword(uuid, uuid, bigint[]) to db_edge_worker, service_role;
+ * revoke execute on function public.disable_screening_missing_keyword(uuid, uuid, bigint[]) from public, anon, authenticated, service_role;
+ * grant execute on function public.disable_screening_missing_keyword(uuid, uuid, bigint[]) to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] close_screening_expired_offers — migração 20261205180000
@@ -802,8 +800,8 @@
  *   return jsonb_build_object('ok', true, 'closed', v_closed, 'hidden', v_hidden);
  * end;
  * $$;
- * revoke execute on function public.close_screening_expired_offers(uuid, uuid) from public, anon, authenticated;
- * grant execute on function public.close_screening_expired_offers(uuid, uuid) to db_edge_worker, service_role;
+ * revoke execute on function public.close_screening_expired_offers(uuid, uuid) from public, anon, authenticated, service_role;
+ * grant execute on function public.close_screening_expired_offers(uuid, uuid) to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] get_screening_daily_digest — migração 20261205370000 (SQL em screening-email.ts;
@@ -839,8 +837,8 @@
  *   return jsonb_build_object('ok', true);
  * end;
  * $$;
- * revoke execute on function public.finish_screening_run(uuid, text, jsonb, text) from public, anon, authenticated;
- * grant execute on function public.finish_screening_run(uuid, text, jsonb, text) to db_edge_worker, service_role;
+ * revoke execute on function public.finish_screening_run(uuid, text, jsonb, text) from public, anon, authenticated, service_role;
+ * grant execute on function public.finish_screening_run(uuid, text, jsonb, text) to db_edge_worker;
  *
  * -------------------------------------------------------------------------
  * [BANCO] get_screening_fipe_targets(p_ids uuid[], p_limit int) e
@@ -861,9 +859,10 @@
  * as $$
  *   select translate(lower(btrim(p_name)), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc');
  * $$;
- * revoke execute on function public.normalize_screening_name(text) from public, anon, authenticated;
+ * revoke execute on function public.normalize_screening_name(text) from public, anon, authenticated, service_role;
  *
  * Histórico:
+ * - 31/12/2026: a chave secreta (`service_role`) não acessa mais o Screening (v219).
  * - 26/12/2026: a busca grava também a situação e o valor dos lotes em visit_offers e simulation_offers (páginas da
  *   listagem e releitura pelo id), pela `saveOfferStatuses` (`_shared/offer-status.ts`). Só muda lote com
  *   offer_available true ou null; falha só vai ao log e não muda a busca.

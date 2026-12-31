@@ -39,12 +39,13 @@
  *     and public.has_active_backoffice_user(email)
  *   limit 1;
  * $function$;
- * revoke execute on function public.get_screening_user_role(text) from public, anon, authenticated;
- * grant execute on function public.get_screening_user_role(text) to db_edge_worker, service_role;
+ * revoke execute on function public.get_screening_user_role(text) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_screening_user_role(text) to db_edge_worker;
  *
  * Demais funções do banco usadas na execução: ver `_shared/screening-run.ts`.
  *
  * Histórico:
+ * - 31/12/2026: a chave secreta (`service_role`) não acessa mais o Screening (v219).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: supabase-js 2.45.0 → 2.103.3, a mesma do site (alerta de segurança) (v118).
  *

@@ -3,7 +3,8 @@
  * @fileoverview Testes do backoffice: quem pode administrar usuários, rótulos dos relatórios e nome das logos
  * @path src/test/backoffice-acesso-e-relatorios.test.ts
  *
- * Cobre a barreira de acesso da Edge Function `manage-backoffice-users` (login corporativo + admin ativo), as funções de
+ * Cobre a barreira de acesso da Edge Function `manage-backoffice-users` (login corporativo + admin ativo), o alerta de
+ * usuário do Screening criado ou alterado, as funções de
  * `src/features/reports/report-ui.tsx` usadas nos gráficos (`barLabel`, `monthOptions`, `fromFirstData`) e os nomes
  * de arquivo das logos dos bancos (`src/lib/bank-logo.ts`). Supabase Auth e banco simulados; nenhum usuário real.
  *
@@ -12,6 +13,7 @@
  * outro. Assim o mesmo arquivo serve aos dois repositórios e acusa a função de um ambiente copiada para o outro.
  *
  * Histórico:
+ * - 31/12/2026: alerta do usuário do Screening, lido pela RPC e não pela tabela (v219).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: login conforme o ambiente (Google ou SAML) e mais tempo para carregar os gráficos (v122).
  * - 25/12/2026: criado (estratégia de testes, Backoffice e relatórios, que não tinham teste).
@@ -25,6 +27,12 @@ const state = vi.hoisted(() => ({
   user: null as null | { email: string },
   profile: null as null | { role: string },
   usersListed: false,
+  /** Usuários do Screening no banco simulado; `save_screening_user` grava aqui. */
+  screening: [] as { id: string; email: string; role: string; is_active: boolean }[],
+  /** Tabelas lidas direto e cabeçalho de login de cada RPC. */
+  tables: [] as string[],
+  rpcs: [] as { name: string; auth: string | undefined }[],
+  alert: vi.fn(),
 }));
 
 vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
@@ -35,11 +43,11 @@ vi.mock("../../supabase/functions/_shared/server.ts", () => ({
   },
 }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
-vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: state.alert }));
 vi.mock("../../supabase/functions/_shared/backoffice-access-email.ts", () => ({ queueAccessEmail: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabasePublishableKey: () => "sb_publishable_teste", getSupabaseSecretKey: () => "sb_secret_teste" }));
 vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
-  createClient: () => {
+  createClient: (_url: string, _key: string, options?: { global?: { headers?: Record<string, string> } }) => {
     const chain: Record<string, unknown> = {};
     for (const m of ["select", "eq", "order", "ilike", "limit", "in"]) chain[m] = () => chain;
     chain.single = async () => ({ data: state.profile, error: state.profile ? null : { message: "0 rows" } });
@@ -49,7 +57,17 @@ vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
     };
     return {
       auth: { getUser: async () => ({ data: { user: state.user }, error: state.user ? null : { message: "invalid" } }) },
-      from: () => chain,
+      from: (table: string) => {
+        state.tables.push(table);
+        return chain;
+      },
+      rpc: async (name: string, args?: { p_payload: { id?: string; email: string; role: string; is_active: boolean } }) => {
+        state.rpcs.push({ name, auth: options?.global?.headers?.Authorization });
+        if (name === "get_screening_users") return { data: { ok: true, users: state.screening.map((user) => ({ ...user })) }, error: null };
+        const { id = "novo", ...fields } = args!.p_payload;
+        state.screening = [...state.screening.filter((user) => user.id !== id), { id, ...fields }];
+        return { data: { ok: true, id }, error: null };
+      },
     };
   },
 }));
@@ -113,6 +131,56 @@ describe("manage-backoffice-users: só admin ativo com o login do ambiente", () 
   it("só POST e corpo em JSON", async () => {
     expect((await state.handler!(new Request("https://x", { method: "GET" }))).status).toBe(405);
     expect((await state.handler!(new Request("https://x", { method: "POST", body: "não é json" }))).status).toBe(400);
+  });
+});
+
+describe("manage-backoffice-users: alerta de usuário do Screening", () => {
+  beforeEach(async () => {
+    vi.stubGlobal("Deno", { env: { get: () => "https://x" } });
+    state.user = { email: "admin@superbid.net" };
+    state.profile = { role: "admin" };
+    state.screening = [{ id: "u1", email: "pessoa@superbid.net", role: "viewer", is_active: true }];
+    state.tables = [];
+    state.rpcs = [];
+    state.alert.mockClear();
+    if (!state.handler) await import(/* @vite-ignore */ String("../../supabase/functions/manage-backoffice-users/index.ts"));
+  });
+
+  /** Salva um usuário do Screening e devolve a resposta e o texto do alerta (vazio sem alerta). */
+  const save = async (user: Record<string, unknown>) => {
+    const reply = await state.handler!(new Request("https://x/functions/v1/manage-backoffice-users", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token(ACCEPTED)}` },
+      body: JSON.stringify({ action: "save_screening_user", user }),
+    }));
+    return { reply, message: String(state.alert.mock.calls[0]?.[1]?.message ?? "") };
+  };
+
+  it("perfil alterado: alerta diz o que mudou, com o e-mail mascarado", async () => {
+    const { reply, message } = await save({ id: "u1", email: "pessoa@superbid.net", role: "manager", is_active: false });
+    expect(reply).toMatchObject({ status: 200, data: { ok: true, id: "u1" } });
+    expect(state.alert).toHaveBeenCalledTimes(1);
+    expect(state.alert.mock.calls[0][1].alert).toBe("screening_user_changed");
+    expect(message).toContain("Perfil: Visualizador → Gerente");
+    expect(message).toContain("Usuário inativado");
+    expect(message).not.toContain("pessoa@");
+  });
+
+  it("cadastro novo: alerta de criação", async () => {
+    const { message } = await save({ email: "nova@superbid.net", role: "viewer", is_active: true });
+    expect(message).toContain("Cadastro com perfil Visualizador");
+  });
+
+  it("nada mudou: sem alerta", async () => {
+    await save({ id: "u1", email: "pessoa@superbid.net", role: "viewer", is_active: true });
+    expect(state.alert).not.toHaveBeenCalled();
+  });
+
+  it("não lê a tabela do Screening: tudo por RPC, com o login do admin", async () => {
+    await save({ id: "u1", email: "pessoa@superbid.net", role: "manager", is_active: true });
+    expect(state.tables).toEqual(["backoffice_users"]);
+    expect(state.rpcs.map((rpc) => rpc.name)).toEqual(["get_screening_users", "save_screening_user", "get_screening_users"]);
+    for (const rpc of state.rpcs) expect(rpc.auth).toBe(`Bearer ${token(ACCEPTED)}`);
   });
 });
 
