@@ -7,6 +7,7 @@
  * contagem feita no banco (`get_backoffice_report_funnel`) não é testada aqui.
  *
  * Histórico:
+ * - 31/12/2026: linha Total dos gráficos Consultas e Consultas Cartão (v218).
  * - 27/12/2026: criado com o retorno do parceiro no relatório.
  */
 import { act } from "react";
@@ -115,6 +116,36 @@ describe("relatório Funil", () => {
     await open();
     expect(texts(section("Seguros por dia"), "thead th")).toEqual([]);
     expect(section("Seguros · ").textContent).toContain("Nenhuma consulta no mês.");
+  });
+
+  it("gráfico Consultas: Total do período e de cada grupo; com um grupo, os produtos dele", async () => {
+    const data = report();
+    const [bar] = data.bars;
+    const caminhoes = { id: 5, name: "Fin. Caminhões", group: "vehicles", ...counts({ consults: 3 }) };
+    data.products.push(caminhoes);
+    data.bars.push({ ...bar, start: "2026-12-11", end: "2026-12-11", by: { vehicles: 3, realestate: 1000 }, products: [caminhoes] });
+    state.rpc.mockImplementation(async () => ({ data, error: null }));
+    await open();
+    expect(section("Consultas · ").textContent).toContain("Total: 1.055 · Carros e Caminhões: 15 · Imobiliário e Equity: 1.040 · Seguros: 0");
+    /** Escolhe um grupo nos botões do gráfico. */
+    const choose = async (label: string) => {
+      const button = [...section("Consultas · ").querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === label);
+      await act(async () => { button?.click(); });
+    };
+    await choose("Carros e Caminhões");
+    expect(section("Consultas · Carros e Caminhões").textContent).toContain("Total: 15 · Carros: 12 · Caminhões: 3");
+    await choose("Imobiliário e Equity");
+    expect(section("Consultas · Imobiliário e Equity").querySelectorAll("p")[1].textContent).toBe("Total: 40");
+  });
+
+  it("gráfico Consultas Cartão: só o Total, também quando é zero", async () => {
+    await open();
+    expect(section("Consultas Cartão").querySelectorAll("p")[1].textContent).toBe("Total: 0");
+    const data = report();
+    data.bars = [3, 4].map((card, i) => ({ ...data.bars[0], start: `2026-12-1${i}`, end: `2026-12-1${i}`, card }));
+    state.rpc.mockImplementation(async () => ({ data, error: null }));
+    await act(async () => { [...box.querySelectorAll("button")].find((b) => b.textContent === "Semana")?.click(); });
+    expect(section("Consultas Cartão").querySelectorAll("p")[1].textContent).toBe("Total: 7");
   });
 
   it("Excel: as mesmas colunas da tabela, com Simulações e Canceladas em Imobiliário e Equity", async () => {

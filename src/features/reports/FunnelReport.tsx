@@ -17,10 +17,11 @@
  *     aparecem sempre. Todos marcados ao abrir,
  *     e sempre fica pelo menos um. Valem só para o quadro.
  *  3. Consultas por dia, semana ou mês. Botões: Todos (barra dividida pelos grupos) ou um grupo (dividida pelos produtos dele).
+ *     A linha de cima mostra o Total do período e o de cada parte da barra.
  *  4. Uma tabela por grupo: uma linha por dia, semana ou mês com consulta, os passos do grupo e, sob um título comum, os
  *     retornos do parceiro; a linha Total e
  *     os mesmos botões de produto, que valem só para a tabela.
- *  5. Consultas Cartão: consultas de Cartão de Crédito por dia, semana ou mês, numa cor só.
+ *  5. Consultas Cartão: consultas de Cartão de Crédito por dia, semana ou mês, numa cor só, com o Total em cima.
  * A consulta conta uma vez, mesmo com várias simulações; conta na data da visita. Todo percentual dos grupos é sobre
  * as consultas, porque o Car Equity pode ir direto para a proposta. Cartão de Crédito só entra no 5.
  * Usuário = cliente com login; as visitas sem login aparecem à parte. Só contagens: nenhum dado pessoal.
@@ -252,6 +253,7 @@
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
  * Histórico:
+ * - 31/12/2026: linha Total nos gráficos Consultas e Consultas Cartão (v218).
  * - 27/12/2026: retorno do parceiro nos quadros, nas tabelas e no Excel (v138): negadas e erros em Carros e Caminhões;
  *   consulta de condições, enviadas e as cinco respostas em Imobiliário e Equity.
  * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
@@ -267,7 +269,9 @@ import { Building2, Car, House, Tractor, Truck, type LucideIcon } from "lucide-r
 import { toast } from "sonner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { supabase } from "@/integrations/supabase/client";
-import { ChartPanel, Choice, MonthSelect, PERIODS, ReportFrame, dayMonth, monthLabel, number, type Period } from "./report-ui";
+import {
+  ChartPanel, Choice, MonthSelect, PERIODS, ReportFrame, dayMonth, monthLabel, number, type ChartBar, type ChartSeries, type Period,
+} from "./report-ui";
 
 /** Grupo de produtos do relatório. */
 type GroupKey = "vehicles" | "realestate" | "insurance";
@@ -392,6 +396,20 @@ function Step({ label, value, base, color, note, info = [], aligned, small }: {
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * Linha "Total · parte · parte" de um gráfico, no mesmo formato de Notificações e Falhas. Soma todas as barras do período.
+ * Com uma parte só, mostra apenas o Total, que seria igual a ela.
+ */
+function ChartTotals({ bars, series }: { bars: ChartBar[]; series: ChartSeries[] }) {
+  const parts = series.map((s) => ({ ...s, total: bars.reduce((total, b) => total + (b.by[s.key] ?? 0), 0) }));
+  return (
+    <p className="mt-1 text-xs text-muted-foreground">
+      Total: <b className="font-semibold text-foreground">{number(parts.reduce((total, p) => total + p.total, 0))}</b>
+      {parts.length > 1 && parts.map((p) => <span key={p.key}> · {p.label}: <b className="font-semibold text-foreground">{number(p.total)}</b></span>)}
+    </p>
   );
 }
 
@@ -699,7 +717,12 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
           </div>
           <ChartPanel
             title={`Consultas${chartLabel} · ${range}${originLabel}`} hint="Cada consulta conta uma vez, mesmo com várias simulações."
-            controls={<SmallChoice label="Produtos do gráfico" list={GROUP_OPTIONS} value={chartGroup} onChange={setChartGroup} />}
+            controls={(
+              <>
+                <ChartTotals bars={bars} series={series} />
+                <SmallChoice label="Produtos do gráfico" list={GROUP_OPTIONS} value={chartGroup} onChange={setChartGroup} />
+              </>
+            )}
             empty="Nenhuma consulta no período." bars={bars} categories={series} period={report.period}
           />
           {GROUPS.map((g) => (
@@ -707,6 +730,7 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
           ))}
           <ChartPanel
             title={`Consultas Cartão · ${range}${originLabel}`} hint="Cada consulta conta uma vez, mesmo com várias simulações."
+            controls={<ChartTotals bars={cardBars} series={CARD_SERIES} />}
             empty="Nenhuma consulta no período." bars={cardBars} categories={CARD_SERIES} period={report.period}
           />
         </div>
