@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 29/12/2026: efeito da seta e do cadeado dos botões (item Cards de lote) (v194).
  * - 29/12/2026: imagens de dez bancos novos da FlowCredi (abas Imagens e Ambiente novo) (v193).
  * - 29/12/2026: linha "Lote # · Oferta" dos cards abre o painel do lote (abas de ofertas e Simulações do cliente; teste
  *   linha-do-lote) (v192).
@@ -1613,7 +1614,7 @@ $$);`} />,
                       <><b>Passos das jornadas:</b> cada produto tem seus passos (ex.: Car Equity, <Code>Step1Vehicle.tsx</Code> a <Code>Step6Confirm.tsx</Code>), montados pelo <Code>WizardEngine.tsx</Code>, que na troca de passo volta ao topo e foca o primeiro campo.</>,
                       <><b>Estado e navegação:</b> hooks <Code>useOrchestrator.ts</Code>, <Code>useNavigation.ts</Code>, <Code>useOrchestratorHistorySync.ts</Code> (botão voltar do navegador) e <Code>useHandoffRedeem.ts</Code>. No "Voltar", o navegador pode devolver a página guardada na memória, como estava antes do login: o <Code>FinancialAuthContext.tsx</Code> lê de novo a sessão da aba e atualiza a tela (entrou, saiu ou trocou de conta).</>,
                       <><b>Chamadas ao servidor:</b> <Code>core/services/gateway.ts</Code> (orquestrador, configurações e <Code>public-gateway</Code>) e <Code>src/services/offer.ts</Code> (lotes).</>,
-                      <><b>Cards de lote:</b> <Code>CardOfferV.tsx</Code>; sem login, o botão de simular mostra um cadeado no lugar da seta (prop <Code>requiresLogin</Code>). O painel lateral do lote abre pela linha "Lote # · Oferta →" (<Code>OfferLotLink.tsx</Code>) ou pelo nome do lote. A foto não abre o painel: no celular, arrastar para trocar a foto abriria sem querer.</>,
+                      <><b>Cards de lote:</b> <Code>CardOfferV.tsx</Code>; sem login, o botão de simular mostra um cadeado no lugar da seta (prop <Code>requiresLogin</Code>). O painel lateral do lote abre pela linha "Lote # · Oferta →" (<Code>OfferLotLink.tsx</Code>) ou pelo nome do lote. A foto não abre o painel: no celular, arrastar para trocar a foto abriria sem querer. A seta e o cadeado dos botões andam um pouco para a direita só com o mouse no próprio botão; nos cards, a classe do botão é <Code>group/cta</Code>, porque o card já usa <Code>group</Code> para mostrar as setas da foto.</>,
                     ],
                   },
                   {

@@ -8,6 +8,7 @@
  * curto: "Simular" e "WhatsApp".
  *
  * Histórico:
+ * - 29/12/2026: a seta de "Simular novamente" anda só com o mouse no botão (`group/cta`), não no card inteiro (v194).
  * - 28/12/2026: `message`: texto pronto do WhatsApp, usado nos três produtos da FlowCredi (v165).
  * - 28/12/2026: `verb`: "Cotar novamente" no seguro.
  * - 27/12/2026: `sideBySide`: os dois botões lado a lado no card horizontal de imóveis, que ficava alto com um embaixo do outro.
@@ -60,7 +61,7 @@ export function SimulationActions({
           onClick={onSimulateAgain}
           disabled={simulating}
           variant="outline"
-          className={`group flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-all duration-300 ease-out hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900 ${inRow ? SIDE_BY_SIDE_BUTTON : ""}`}
+          className={`group/cta flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-none border border-neutral-200 bg-white text-[13px] font-medium text-neutral-900 shadow-xs transition-all duration-300 ease-out hover:border-neutral-900 hover:bg-neutral-900 hover:text-white dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:border-white dark:hover:bg-white dark:hover:text-neutral-900 ${inRow ? SIDE_BY_SIDE_BUTTON : ""}`}
         >
           {simulating ? (
             <>
@@ -73,7 +74,7 @@ export function SimulationActions({
               <ArrowRight
                 size={15}
                 strokeWidth={1.5}
-                className="transition-transform duration-300 group-hover:translate-x-1"
+                className="transition-transform duration-300 group-hover/cta:translate-x-1"
               />
             </>
           )}

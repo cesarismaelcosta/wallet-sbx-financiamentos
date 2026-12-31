@@ -30,6 +30,7 @@
  * [PAINEL DO LOTE]: com `onOpenDetail`, a linha "Lote # · Oferta" (`OfferLotLink`, com setinha) e o título abrem o painel lateral.
  *
  * Histórico:
+ * - 29/12/2026: a seta do botão de simular anda só com o mouse no botão (`group/cta`), não no card inteiro; o cadeado anda igual (v194).
  * - 29/12/2026: a linha "Lote # · Oferta" também abre o painel lateral, com setinha (v192).
  * - 25/12/2026: caminho do arquivo corrigido no cabeçalho (v114). Nada muda no funcionamento.
  */
@@ -441,7 +442,7 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
             onClick={() => onSimulate(item, idx)}
             disabled={loading || disabled}
             variant="outline"
-            className="group flex items-center justify-center gap-2 w-full rounded-none shadow-xs bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white font-medium text-[13px] h-11 cursor-pointer transition-all duration-300 ease-out"
+            className="group/cta flex items-center justify-center gap-2 w-full rounded-none shadow-xs bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white font-medium text-[13px] h-11 cursor-pointer transition-all duration-300 ease-out"
           >
             {loading ? (
               <>
@@ -454,12 +455,12 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
                   {item.is_simulated ? "Refazer Simulação" : isCartao ? "Simular parcelamento" : "Simular financiamento"}
                 </span>
                 {requiresLogin ? (
-                  <Lock size={15} strokeWidth={1.5} aria-label="Exige login" />
+                  <Lock size={15} strokeWidth={1.5} aria-label="Exige login" className="transition-transform duration-300 group-hover/cta:translate-x-1" />
                 ) : (
                   <ArrowRight
                     size={15}
                     strokeWidth={1.5}
-                    className="transition-transform duration-300 group-hover:translate-x-1"
+                    className="transition-transform duration-300 group-hover/cta:translate-x-1"
                   />
                 )}
               </>

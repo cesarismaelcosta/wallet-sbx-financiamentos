@@ -32,6 +32,7 @@
  * /backoffice/screening). Sem elas, o card fica como antes.
  *
  * Histórico:
+ * - 29/12/2026: a seta do botão de simular anda só com o mouse no botão (`group/cta`), não no card inteiro; o cadeado anda igual (v194).
  * - 25/12/2026: título do componente principal de volta ao lugar, com o nome certo (v110). Nada muda na tela.
  *
  * @author Cesar Ismael Pereira da Costa
@@ -472,7 +473,7 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
             onClick={() => onSimulate(item, idx)}
             disabled={loading || disabled}
             variant="outline"
-            className="group flex items-center justify-center gap-2 w-full rounded-none shadow-xs bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white font-medium text-[13px] h-11 cursor-pointer transition-all duration-300 ease-out"
+            className="group/cta flex items-center justify-center gap-2 w-full rounded-none shadow-xs bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-900 hover:text-white hover:border-neutral-900 dark:hover:bg-white dark:hover:text-neutral-900 dark:hover:border-white font-medium text-[13px] h-11 cursor-pointer transition-all duration-300 ease-out"
           >
             {loading ? (
               <>
@@ -485,12 +486,12 @@ function ScreeningOfferCardComponent({ item, idx, isCartao, loading, disabled, h
                   {item.is_simulated ? "Refazer Simulação" : isCartao ? "Simular parcelamento" : "Simular financiamento"}
                 </span>
                 {requiresLogin ? (
-                  <Lock size={15} strokeWidth={1.5} aria-label="Exige login" />
+                  <Lock size={15} strokeWidth={1.5} aria-label="Exige login" className="transition-transform duration-300 group-hover/cta:translate-x-1" />
                 ) : (
                   <ArrowRight
                     size={15}
                     strokeWidth={1.5}
-                    className="transition-transform duration-300 group-hover:translate-x-1"
+                    className="transition-transform duration-300 group-hover/cta:translate-x-1"
                   />
                 )}
               </>

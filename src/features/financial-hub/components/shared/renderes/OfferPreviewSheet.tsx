@@ -18,6 +18,7 @@
  * diz isso (`simulatedValueLabel`); na lista de ofertas, os rótulos são os do card de ofertas.
  *
  * Histórico:
+ * - 29/12/2026: o cadeado anda como a seta com o mouse no botão; setas na mesma velocidade dos outros botões (v194).
  * - 29/12/2026: comentário: abre também pela linha "Lote # · Oferta" (v192).
  * - 28/12/2026: rótulo do valor simulado, por modalidade, quando aberto por Minhas simulações (`simulated`).
  * - 26/12/2026: bloco "Dados da oferta" com a categoria sozinha na 1ª linha e encerramento + evento na linha de baixo.
@@ -212,7 +213,7 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
           )}
           <div className="flex gap-2">
             <Button variant="outline" onClick={onClose} className="group h-11 gap-2 rounded-none text-[13px]">
-              <ArrowLeft size={15} strokeWidth={1.5} className="transition-transform group-hover:-translate-x-1" /> Voltar
+              <ArrowLeft size={15} strokeWidth={1.5} className="transition-transform duration-300 group-hover:-translate-x-1" /> Voltar
             </Button>
             {!isSold && !isOutOfRange && item && (
               <Button
@@ -225,7 +226,7 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
                 ) : (
                   <>
                     {simulateLabel}
-                    {requiresLogin ? <Lock size={15} strokeWidth={1.5} aria-label="Exige login" /> : <ArrowRight size={15} strokeWidth={1.5} className="transition-transform group-hover:translate-x-1" />}
+                    {requiresLogin ? <Lock size={15} strokeWidth={1.5} aria-label="Exige login" className="transition-transform duration-300 group-hover:translate-x-1" /> : <ArrowRight size={15} strokeWidth={1.5} className="transition-transform duration-300 group-hover:translate-x-1" />}
                   </>
                 )}
               </Button>

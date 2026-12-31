@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 29/12/2026: o cadeado dos botões que pedem login anda como a seta com o mouse no botão (v194).
  * - 29/12/2026: no tema escuro, o desenho do tema claro não aparece mais enquanto a página carrega: misturado com a
  *   mancha escura, parecia estar atrás dela (v186).
  * - 29/12/2026: mancha atrás dos desenhos um tom mais clara no tema escuro (`ART_BLOB_FILL`) (v182).
@@ -843,7 +844,7 @@ export function ProdutosHome() {
 
           {/* Sem login, os botões que levam direto ao formulário pedem login: cadeado no lugar da seta */}
           {!sessionToken && config.isDirect ? (
-            <Lock className="w-4 h-4" strokeWidth={1.25} aria-label="Exige login" />
+            <Lock className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" strokeWidth={1.25} aria-label="Exige login" />
           ) : (
             <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" strokeWidth={1.25} />
           )}
