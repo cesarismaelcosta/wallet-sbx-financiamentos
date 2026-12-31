@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 29/12/2026: tela Resultados com "Quem recebe" o alerta da resposta e teste alerta-grupo-da-resposta (v180).
  * - 29/12/2026: imagens do banco Volpi Tech (abas Imagens e Ambiente novo) (v179).
  * - 29/12/2026: percentual do bem no valor e botão "Consultar condições" nas 3 jornadas da FlowCredi; teste flowcredi-valor-e-passos (v178).
  * - 29/12/2026: fontes do próprio site, no lugar do Google Fonts (aba Front-end) e teste fontes-do-site (v177).
@@ -671,7 +672,7 @@ function HelpTabsCarousel({ onSelect }: { onSelect: (value: TabValue) => void })
 }
 
 /** Data da última revisão, mostrada no rodapé. Atualizar sempre que o texto da Ajuda mudar. */
-const REVIEWED_AT = "28/12/2026";
+const REVIEWED_AT = "29/12/2026";
 
 /** Classe do conteúdo de cada aba. */
 const tabContentClass = "space-y-6 animate-in fade-in duration-300";
@@ -848,6 +849,7 @@ const TEST_PRODUCT_ROWS: ReactNode[][] = [
   ["Car Equity (FlowCredi)", "Placa, ano, UF aceitas, % do veículo menos saldo, banco do financiamento, parcelas da lista, motivo, aceites obrigatórios, renda mínima, prazo pela idade; na simulação, só os produtos da rota (CGA_PRICE), pedidos sem o código e com as parcelas mês a mês; etapa de ofertas ligada por padrão", <Code>flowcredi-car-equity</Code>],
   ["Botão do passo de ofertas da FlowCredi", "\"Solicitar análise\" em Imóveis, Home Equity e Car Equity; o clique leva ao próximo passo; aviso do Car Equity com taxa, valor e prazo finais; opção única sem carrossel; \"Consultar condições\" ou \"Continuar\" no passo do crédito.", <Code>flowcredi-botao-ofertas</Code>],
   ["Valor e passos das jornadas da FlowCredi", "Percentual do imóvel ou do veículo no campo do valor, sem percentual no prazo; botão \"Consultar condições\" e frases de espera iguais em Imóveis, Home Equity e Car Equity; quadrados dos passos", <Code>flowcredi-valor-e-passos</Code>],
+  ["Grupo do alerta por resposta de parceiro", "E-mail só para o grupo escolhido em Resultados; sem grupo, Operação; grupo sem ninguém ativo, todos; \"Quem recebe\" obrigatório com o alerta ligado; colunas de result_partner_types no baseline e grupos no seed", <Code>alerta-grupo-da-resposta</Code>],
   ["Etapas e parcela do Car Equity", "Renda antes do crédito, com e sem a etapa de ofertas; renda enviada na simulação; uma parcela só, a maior (\"de até\"), na tela, em Minhas simulações e no e-mail; frase dos seguros; \"*\" no fim do \"Ver detalhes\", também no Home Equity", <Code>car-equity-parcela</Code>],
   ["WhatsApp nas jornadas da FlowCredi", "Botão no último passo, no e-mail do envio e em Minhas simulações só com contato na rota e protocolo; mensagem com o produto, o protocolo e o nome e sem o documento; em imóveis, a entrada e o valor financiado devolvidos pela FlowCredi; mensagem do site igual à do e-mail; texto do lote não quebra o HTML; Fandi e parceiros com a mensagem de sempre", <><Code>flowcredi-whatsapp-email</Code> <Code>flowcredi-whatsapp-passos</Code></>],
   ["Home Equity, etapa Seu imóvel", "Linha \"Crédito de até…\" com o espaço reservado antes de o cliente responder se o imóvel está quitado", <Code>home-equity-imovel</Code>],
@@ -2773,7 +2775,8 @@ $$);`} />,
                       <><b>Mensagem nova:</b> a simulação é gravada com o status que o sistema deu, e a mensagem entra em "Pendentes" com esse status na coluna "Sugestão". Confirme ou escolha outro.</>,
                       <><b>Código de banco novo:</b> entra em "Pendentes" sem sugestão e não conta para o status da simulação até ser associado.</>,
                       <><b>Resposta nova:</b> cada uma gera um e-mail, uma vez só ("Resposta de parceiro a associar", grupo Operação).</>,
-                      <><b>Avisar a equipe quando a resposta chega:</b> clique em "Editar" (ou em "Novo resultado"), ligue "Avisa a equipe" na seção "3. Alerta" e escreva o que a equipe deve fazer. O e-mail vai para o grupo Operação, com a mensagem do parceiro, esse texto e os dados da oferta. A resposta com alerta tem um sino ao lado. Para parar, desligue no mesmo lugar.</>,
+                      <><b>Avisar a equipe quando a resposta chega:</b> clique em "Editar" (ou em "Novo resultado"), ligue "Avisa a equipe" na seção "3. Alerta", escolha "Quem recebe" e escreva o que a equipe deve fazer. O e-mail vai para o grupo escolhido, com a mensagem do parceiro, esse texto e os dados da oferta. A resposta com alerta tem um sino ao lado. Para parar, desligue no mesmo lugar.</>,
+                      <><b>Quem recebe:</b> Integração, Operação ou Segurança, com a explicação de cada grupo embaixo da lista. É obrigatório com o alerta ligado e fica em <Code>alert_group</Code>. As pessoas de cada grupo ficam em Configuração → Alertas; grupo sem ninguém ativo manda para todos, com um aviso no e-mail.</>,
                       <><b>Quantos e-mails saem:</b> mensagem, um a cada vez que chega, sem limite. Código de banco da FlowCredi, um quando o status daquele banco muda na simulação: ela reenvia a lista inteira de bancos a cada aviso, e banco que não mudou não avisa de novo.</>,
                       <><b>Associar:</b> clique em "Associar" na linha, escolha o status e confirme. As simulações que já chegaram com a resposta são corrigidas na hora, e a tela mostra quantas. No caso dos bancos, a simulação volta a seguir o banco de status mais avançado do último aviso. A que já andou para outro status não muda.</>,
                       <><b>Ignorar:</b> só para resposta sem sugestão. Sai da contagem, vai para o fim da lista e não gera novo alerta; "Voltar" desfaz.</>,

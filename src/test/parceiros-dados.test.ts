@@ -8,6 +8,7 @@
  * Banco e cliente do Supabase simulados; nenhum dado real.
  *
  * Histórico:
+ * - 29/12/2026: linha de teste com o grupo do alerta (`alert_group`) (v180).
  * - 25/12/2026: criado (estratégia de testes, camada de dados dos parceiros).
  */
 import { describe, expect, it, vi } from "vitest";
@@ -41,11 +42,11 @@ describe("partnerResultText: resposta do parceiro sem dado pessoal", () => {
 });
 
 describe("statusFromTable: o status da tabela Resultados só vale se confirmado", () => {
-  type Row = { id: string; status_id: number | null; is_confirmed: boolean; alert_enabled: boolean; alert_action: string | null };
+  type Row = { id: string; status_id: number | null; is_confirmed: boolean; alert_enabled: boolean; alert_group: string | null; alert_action: string | null };
   /** Carrega a escolha do status (código x tabela Resultados). */
   const load = async () => ((await import(/* @vite-ignore */ `${SHARED}/partner-results.ts`)) as { statusFromTable: (code: number, row: Row) => number }).statusFromTable;
   /** Linha da tabela Resultados com o status e a confirmação dados. */
-  const row = (status_id: number | null, is_confirmed: boolean): Row => ({ id: "x", status_id, is_confirmed, alert_enabled: false, alert_action: null });
+  const row = (status_id: number | null, is_confirmed: boolean): Row => ({ id: "x", status_id, is_confirmed, alert_enabled: false, alert_group: null, alert_action: null });
 
   it("linha não confirmada ou sem status: vale o status do código", async () => {
     const s = await load();

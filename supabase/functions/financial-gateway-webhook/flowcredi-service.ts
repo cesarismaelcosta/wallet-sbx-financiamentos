@@ -48,6 +48,7 @@
  * nossa (a FlowCredi tenta de novo). Erros no log com logError (sem dados pessoais).
  *
  * Histórico:
+ * - 29/12/2026: o alerta por resposta vai para o grupo escolhido na tela Resultados (`alert_group`) (v180).
  * - 27/12/2026: comentários sobre o CET corrigidos (ele vem na simulação). Nada muda no funcionamento.
  * - 25/12/2026: `resolveInstitutions` sem o cliente (o módulo cria o seu); alertas do webhook (token ausente, token
  *   recusado e assinatura inválida) com o limite de um por hora contado para todas as instâncias (`claim_rate_limit_alert`,
@@ -135,13 +136,14 @@ async function alert(key: AlertKey, kind: string, subject: string, message: stri
  * Resultados. Os 12 status que a FlowCredi informou em 21/12/2026 estão cadastrados. [2026-12-21] Antes era uma conversão por pedaço de
  * palavra no código, e o que não reconhecia virava "Em análise".
  */
-type StatusMapRow = { id: string; status_id: number; alert_enabled: boolean; alert_action: string | null };
+type StatusMapRow = { id: string; status_id: number; alert_enabled: boolean; alert_group: string | null; alert_action: string | null };
 async function loadStatusMap(): Promise<Map<string, StatusMapRow>> {
   const rows = await sql`
-    select id, status_id, description, alert_enabled, alert_action from result_partner_types
+    select id, status_id, description, alert_enabled, alert_group, alert_action from result_partner_types
      where partner_id = ${FLOWCREDI_PARTNER_ID} and is_confirmed and status_id is not null`;
   return new Map(rows.map((r: StatusMapRow & { description: string }) => [String(r.description).trim(), {
-    id: r.id, status_id: Number(r.status_id), alert_enabled: r.alert_enabled === true, alert_action: r.alert_action ?? null,
+    id: r.id, status_id: Number(r.status_id), alert_enabled: r.alert_enabled === true, alert_group: r.alert_group ?? null,
+    alert_action: r.alert_action ?? null,
   }]));
 }
 

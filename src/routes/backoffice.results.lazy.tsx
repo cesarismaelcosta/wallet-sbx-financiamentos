@@ -31,8 +31,9 @@
  * já andou para outro status não muda. Trocar o status de uma cadastrada vale só para as próximas. "Ignorar" só para
  * resposta sem sugestão.
  *
- * [ALERTA DA RESPOSTA] alert_enabled = a equipe recebe um e-mail (grupo Operação) quando a resposta chega;
- * alert_action = o que a equipe deve fazer, no corpo do e-mail. Liga no painel de cadastro e edição, seção "3. Alerta";
+ * [ALERTA DA RESPOSTA] alert_enabled = a equipe recebe um e-mail quando a resposta chega; alert_group = o grupo que
+ * recebe (Integração, Operação ou Segurança: PARTNER_RESULT_ALERT_GROUPS em _shared/alert-catalog.ts), obrigatório com o
+ * alerta ligado; alert_action = o que a equipe deve fazer, no corpo do e-mail. Liga no painel de cadastro e edição, seção "3. Alerta";
  * na lista, um ícone ao lado da resposta. Quem envia é _shared/partner-results.ts (alertPartnerResult): mensagem,
  * um e-mail a cada vez que chega; código de banco, só quando o status daquele banco muda na simulação.
  *
@@ -55,9 +56,9 @@
  *   partner_id integer not null,
  *   status_id integer,
  *   description text not null,
- *   result_id varchar,
  *   is_confirmed boolean not null default false,
  *   alert_enabled boolean not null default false,
+ *   alert_group text,
  *   alert_action text,
  *   created_at timestamptz not null default now(),
  *   updated_at timestamptz not null default now(),
@@ -66,11 +67,11 @@
  *   constraint result_partner_types_pkey primary key (id),
  *   constraint unique_partner_message unique (partner_id, description),
  *   constraint result_partner_types_id_check check (length((id)::text) = 8),
- *   constraint result_partner_types_result_id_fkey foreign key (result_id) references public.result_types (id),
+ *   constraint result_partner_types_alert_group_check check (alert_group in ('INTEGRATION', 'OPERATION', 'SECURITY')),
+ *   constraint result_partner_types_alert_group_required check (not alert_enabled or alert_group is not null),
  *   constraint result_partner_types_partner_id_fkey foreign key (partner_id) references public.partners (id),
  *   constraint result_partner_types_status_id_fkey foreign key (status_id) references public.status_types (id)
  * );
- * create index idx_result_partner_types_result_id on public.result_partner_types (result_id);
  * create index idx_result_partner_types_status_id on public.result_partner_types (status_id);
  *
  * alter table public.simulations add constraint simulations_result_partner_id_fkey
@@ -81,13 +82,15 @@
  * create trigger trg_updated_at_result_partner_types before update on public.result_partner_types
  *   for each row execute function public.handle_updated_at();
  *
- * comment on table public.result_partner_types is 'Mapeamento de mensagens brutas de parceiros para resultados sbX.';
+ * comment on table public.result_partner_types is 'De-para: resposta do parceiro (partner_id + description) para o nosso status (status_id).';
  * comment on column public.result_partner_types.status_id is
  *   'Status nosso (status_types). Vazio e não confirmado = pendente; vazio e confirmado = ignorado.';
  * comment on column public.result_partner_types.is_confirmed is
  *   'false = pendente: a resposta chegou do parceiro e ninguém confirmou o status ainda.';
  * comment on column public.result_partner_types.alert_enabled is
- *   'true = a equipe recebe um e-mail (alerta do grupo Operação) quando esta resposta chega.';
+ *   'true = a equipe recebe um e-mail quando esta resposta chega. Quem recebe: alert_group.';
+ * comment on column public.result_partner_types.alert_group is
+ *   'Grupo que recebe o alerta (notification_alert_recipients.alert_categories): INTEGRATION, OPERATION ou SECURITY. Obrigatório com alert_enabled.';
  * comment on column public.result_partner_types.alert_action is
  *   'O que a equipe deve fazer. Vai no corpo do e-mail do alerta.';
  * comment on column public.result_partner_types.created_by is
@@ -150,7 +153,8 @@
  *     'results', coalesce((
  *       select jsonb_agg(jsonb_build_object(
  *         'id', r.id, 'partner_id', r.partner_id, 'status_id', r.status_id, 'description', r.description,
- *         'is_confirmed', r.is_confirmed, 'alert_enabled', r.alert_enabled, 'alert_action', r.alert_action,
+ *         'is_confirmed', r.is_confirmed, 'alert_enabled', r.alert_enabled, 'alert_group', r.alert_group,
+ *         'alert_action', r.alert_action,
  *         'created_at', r.created_at, 'updated_at', r.updated_at, 'updated_by', r.updated_by,
  *         'simulations_count', coalesce((v_waiting ->> r.id)::integer, 0)
  *       ) order by p.name, r.description)
@@ -268,7 +272,7 @@
  * -- 3. Cadastro pela tela. O id segue o padrão da tabela: parceiro (2) + status (2) + sequência (4)
  * create or replace function public.create_backoffice_result_partner_type(
  *   p_partner_id integer, p_description text, p_status_id integer,
- *   p_alert_enabled boolean default false, p_alert_action text default null)
+ *   p_alert_enabled boolean default false, p_alert_group text default null, p_alert_action text default null)
  * returns integer
  * language plpgsql security definer
  * set search_path to 'public', 'pg_temp'
@@ -278,6 +282,7 @@
  *   v_id varchar;
  *   v_prefix text;
  *   v_description text := btrim(coalesce(p_description, ''));
+ *   v_alert_group text := nullif(btrim(coalesce(p_alert_group, '')), '');
  *   v_alert_action text := nullif(btrim(coalesce(p_alert_action, '')), '');
  * begin
  *   select * into v_actor from public.current_backoffice_actor();
@@ -293,6 +298,9 @@
  *   if p_partner_id is null or not exists (select 1 from public.partners where id = p_partner_id) then
  *     raise exception 'invalid_partner';
  *   end if;
+ *   if v_alert_group not in ('INTEGRATION', 'OPERATION', 'SECURITY') or (v_alert_group is null and p_alert_enabled) then
+ *     raise exception 'invalid_alert_group';
+ *   end if;
  *   if length(v_alert_action) > 500 then
  *     raise exception 'invalid_alert_action';
  *   end if;
@@ -305,9 +313,9 @@
  *
  *   begin
  *     insert into public.result_partner_types
- *       (id, partner_id, status_id, description, is_confirmed, alert_enabled, alert_action, created_by, updated_by)
- *     values (v_id, p_partner_id, p_status_id, v_description, true, coalesce(p_alert_enabled, false), v_alert_action,
- *             lower(auth.email()), lower(auth.email()));
+ *       (id, partner_id, status_id, description, is_confirmed, alert_enabled, alert_group, alert_action, created_by, updated_by)
+ *     values (v_id, p_partner_id, p_status_id, v_description, true, coalesce(p_alert_enabled, false), v_alert_group,
+ *             v_alert_action, lower(auth.email()), lower(auth.email()));
  *   exception
  *     when unique_violation then raise exception 'description_in_use';
  *   end;
@@ -319,7 +327,8 @@
  * -- para as próximas). p_alert_enabled vazio = o alerta não muda (é o caso de "Associar"). Devolve quantas simulações
  * -- foram corrigidas
  * create or replace function public.update_backoffice_result_partner_type(
- *   p_id varchar, p_status_id integer, p_alert_enabled boolean default null, p_alert_action text default null)
+ *   p_id varchar, p_status_id integer, p_alert_enabled boolean default null, p_alert_group text default null,
+ *   p_alert_action text default null)
  * returns integer
  * language plpgsql security definer
  * set search_path to 'public', 'pg_temp'
@@ -327,6 +336,7 @@
  * declare
  *   v_actor record;
  *   v_old record;
+ *   v_alert_group text := nullif(btrim(coalesce(p_alert_group, '')), '');
  *   v_alert_action text := nullif(btrim(coalesce(p_alert_action, '')), '');
  * begin
  *   select * into v_actor from public.current_backoffice_actor();
@@ -335,6 +345,9 @@
  *   end if;
  *   if p_status_id is null or not exists (select 1 from public.status_types where id = p_status_id) then
  *     raise exception 'invalid_status';
+ *   end if;
+ *   if v_alert_group not in ('INTEGRATION', 'OPERATION', 'SECURITY') or (v_alert_group is null and p_alert_enabled) then
+ *     raise exception 'invalid_alert_group';
  *   end if;
  *   if length(v_alert_action) > 500 then
  *     raise exception 'invalid_alert_action';
@@ -348,6 +361,7 @@
  *   update public.result_partner_types
  *      set status_id = p_status_id, is_confirmed = true,
  *          alert_enabled = coalesce(p_alert_enabled, alert_enabled),
+ *          alert_group = case when p_alert_enabled is null then alert_group else v_alert_group end,
  *          alert_action = case when p_alert_enabled is null then alert_action else v_alert_action end,
  *          updated_by = lower(auth.email())
  *    where id = p_id;
@@ -388,15 +402,17 @@
  *
  * revoke all on function public.get_backoffice_result_partner_types() from public, anon, service_role;
  * revoke all on function public.apply_result_partner_type(varchar, integer) from public, anon, authenticated, service_role;
- * revoke all on function public.create_backoffice_result_partner_type(integer, text, integer, boolean, text) from public, anon, service_role;
- * revoke all on function public.update_backoffice_result_partner_type(varchar, integer, boolean, text) from public, anon, service_role;
+ * revoke all on function public.create_backoffice_result_partner_type(integer, text, integer, boolean, text, text) from public, anon, service_role;
+ * revoke all on function public.update_backoffice_result_partner_type(varchar, integer, boolean, text, text) from public, anon, service_role;
  * revoke all on function public.toggle_backoffice_result_partner_type(varchar, boolean) from public, anon, service_role;
  * grant execute on function public.get_backoffice_result_partner_types() to authenticated;
- * grant execute on function public.create_backoffice_result_partner_type(integer, text, integer, boolean, text) to authenticated;
- * grant execute on function public.update_backoffice_result_partner_type(varchar, integer, boolean, text) to authenticated;
+ * grant execute on function public.create_backoffice_result_partner_type(integer, text, integer, boolean, text, text) to authenticated;
+ * grant execute on function public.update_backoffice_result_partner_type(varchar, integer, boolean, text, text) to authenticated;
  * grant execute on function public.toggle_backoffice_result_partner_type(varchar, boolean) to authenticated;
  *
  * Histórico:
+ * - 29/12/2026: grupo que recebe o alerta (alert_group), com a explicação de cada grupo no painel; sai a coluna result_id, com a
+ *   tabela result_types, que nunca foi usada (v180).
  * - 25/12/2026: o visitante (anon) perde a leitura de result_partner_types, que a política já não deixava usar (v113).
  *   Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
@@ -425,6 +441,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/design-system/sbx-design-system-9f1c03/components/ui/badge";
 import { useAuth } from "@/integrations/auth/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import { ALERT_GROUPS, PARTNER_RESULT_ALERT_GROUPS } from "../../supabase/functions/_shared/alert-catalog";
 
 export const Route = createLazyFileRoute("/backoffice/results")({
   component: ResultsPage,
@@ -439,6 +456,8 @@ type Result = {
   is_confirmed: boolean;
   /** A equipe recebe um e-mail quando esta resposta chega. */
   alert_enabled: boolean;
+  /** Grupo que recebe o e-mail (código de ALERT_GROUPS). Vazio só com o alerta desligado. */
+  alert_group: string | null;
   /** O que a equipe deve fazer (vai no e-mail). */
   alert_action: string | null;
   created_at: string;
@@ -452,7 +471,7 @@ type Partner = { id: number; name: string };
 type PageData = { results: Result[]; statuses: Status[]; partners: Partner[] };
 
 /** Painel de cadastro e edição. `result` = edição. */
-type Draft = { result?: Result; partnerId: string; description: string; statusId: string; alertEnabled: boolean; alertAction: string };
+type Draft = { result?: Result; partnerId: string; description: string; statusId: string; alertEnabled: boolean; alertGroup: string; alertAction: string };
 
 /** Abas e o botão de instruções de cada uma. */
 const TABS = [
@@ -473,6 +492,7 @@ const RPC_ERRORS: Record<string, string> = {
   invalid_description: "Preencha a resposta do parceiro, com até 500 letras.",
   invalid_status: "Escolha o status.",
   invalid_partner: "Escolha o parceiro.",
+  invalid_alert_group: "Escolha quem recebe o alerta.",
   invalid_alert_action: "Escreva o que a equipe deve fazer com até 500 letras.",
   description_in_use: "Este parceiro já tem esta resposta. Procure em \"Cadastrados\" ou em \"Pendentes\".",
   has_status: "Esta resposta já tem um status e não pode ser ignorada. Use \"Associar\".",
@@ -553,8 +573,13 @@ function ResultsPage() {
     if (!d.partnerId) return void toast.error(RPC_ERRORS.invalid_partner);
     if (!d.description.trim()) return void toast.error(RPC_ERRORS.invalid_description);
     if (d.statusId === NONE) return void toast.error(RPC_ERRORS.invalid_status);
+    if (d.alertEnabled && d.alertGroup === NONE) return void toast.error(RPC_ERRORS.invalid_alert_group);
     setSaving(true);
-    const alertArgs = { p_alert_enabled: d.alertEnabled, p_alert_action: d.alertAction.trim() || null };
+    const alertArgs = {
+      p_alert_enabled: d.alertEnabled,
+      p_alert_group: d.alertGroup === NONE ? null : d.alertGroup,
+      p_alert_action: d.alertAction.trim() || null,
+    };
     try {
       const fixed = d.result
         ? await callRpc<number>("update_backoffice_result_partner_type", { p_id: d.result.id, p_status_id: Number(d.statusId), ...alertArgs }, "Erro ao salvar o resultado.")
@@ -619,7 +644,7 @@ function ResultsPage() {
             <ListChecks className="mr-2 h-4 w-4" /> {guideTitle}
           </Button>
           {isAdmin && tab === "registered" && (
-            <Button variant="outline" size="sm" onClick={() => setDraft({ partnerId: "", description: "", statusId: NONE, alertEnabled: false, alertAction: "" })} className={OUTLINE}>
+            <Button variant="outline" size="sm" onClick={() => setDraft({ partnerId: "", description: "", statusId: NONE, alertEnabled: false, alertGroup: NONE, alertAction: "" })} className={OUTLINE}>
               <Plus className="mr-2 h-4 w-4" /> Novo resultado
             </Button>
           )}
@@ -755,7 +780,7 @@ function ResultsPage() {
                           className={ROW_BUTTON}
                           onClick={() => setDraft({
                             result: r, partnerId: String(r.partner_id), description: r.description, statusId: String(r.status_id),
-                            alertEnabled: r.alert_enabled, alertAction: r.alert_action ?? "",
+                            alertEnabled: r.alert_enabled, alertGroup: r.alert_group ?? NONE, alertAction: r.alert_action ?? "",
                           })}
                         >
                           <Pencil className="mr-1 h-3.5 w-3.5" /> Editar
@@ -784,7 +809,7 @@ function ResultsPage() {
               <p className="text-muted-foreground">Clique em "Editar". O status novo vale para as próximas simulações; as antigas ficam como estão.</p>
             </FormSheetSection>
             <FormSheetSection title="4. Avisar a equipe" icon={<BellRing className="h-3.5 w-3.5" />}>
-              <p className="text-muted-foreground">No cadastro ou em "Editar", ligue "Avisa a equipe" e escreva o que a equipe deve fazer. Quando a resposta chegar, sai um e-mail para o grupo Operação. A resposta com alerta tem um sino ao lado.</p>
+              <p className="text-muted-foreground">No cadastro ou em "Editar", ligue "Avisa a equipe", escolha quem recebe e escreva o que a equipe deve fazer. Quando a resposta chegar, sai um e-mail para o grupo escolhido. A resposta com alerta tem um sino ao lado.</p>
             </FormSheetSection>
           </>
         )}
@@ -894,17 +919,37 @@ function ResultsPage() {
                 <Switch id="result-alert" checked={draft.alertEnabled} onCheckedChange={(v) => setDraft({ ...draft, alertEnabled: v })} />
               </div>
               {draft.alertEnabled && (
-                <div className="space-y-1">
-                  <Label htmlFor="result-alert-action" className="text-xs text-foreground">O que a equipe deve fazer</Label>
-                  <Textarea
-                    id="result-alert-action"
-                    maxLength={500}
-                    rows={3}
-                    value={draft.alertAction}
-                    onChange={(e) => setDraft({ ...draft, alertAction: e.target.value })}
-                    className={FIELD}
-                  />
-                </div>
+                <>
+                  <div className="space-y-1">
+                    <Label className="text-xs text-foreground">Quem recebe *</Label>
+                    <Select value={draft.alertGroup} onValueChange={(v) => setDraft({ ...draft, alertGroup: v })}>
+                      <SelectTrigger aria-label="Quem recebe" className={TRIGGER}><SelectValue /></SelectTrigger>
+                      <SelectContent className="rounded-none border-border">
+                        <SelectItem value={NONE} className="rounded-none text-xs">Escolha o grupo</SelectItem>
+                        {PARTNER_RESULT_ALERT_GROUPS.map((g) => (
+                          <SelectItem key={g} value={g} className="rounded-none text-xs">{ALERT_GROUPS[g].label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {/* O que cada grupo recebe: o mesmo texto da tela Alertas, para escolher antes de salvar */}
+                    {PARTNER_RESULT_ALERT_GROUPS.map((g) => (
+                      <p key={g} className="text-[11px] text-muted-foreground">
+                        <b className="font-medium text-foreground">{ALERT_GROUPS[g].label}:</b> {ALERT_GROUPS[g].description}
+                      </p>
+                    ))}
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="result-alert-action" className="text-xs text-foreground">O que a equipe deve fazer</Label>
+                    <Textarea
+                      id="result-alert-action"
+                      maxLength={500}
+                      rows={3}
+                      value={draft.alertAction}
+                      onChange={(e) => setDraft({ ...draft, alertAction: e.target.value })}
+                      className={FIELD}
+                    />
+                  </div>
+                </>
               )}
             </FormSheetSection>
           </>

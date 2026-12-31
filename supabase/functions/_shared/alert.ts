@@ -14,6 +14,7 @@
  * para os destinatários ativos do grupo dela (`notification_alert_recipients.alert_categories`):
  * Acesso, Integração, Operação ou Segurança. Grupo sem ninguém ativo: vai para todos os destinatários
  * ativos, com um aviso no e-mail, para o alerta não se perder.
+ * Exceção: o alerta de uma resposta de parceiro vai para o grupo que o admin escolheu na tela Resultados (`group`).
  * [REGRA]: todo alerta novo entra no catálogo com o seu grupo; a chave (`alert`) é obrigatória aqui.
  *
  * Chamado de duas formas:
@@ -31,11 +32,12 @@
  * em processo (as engines) chama a função direto.
  *
  * Histórico:
+ * - 29/12/2026: `group` no lugar do grupo do catálogo, só para quem chama no servidor (alerta de resposta de parceiro) (v180).
  * - 25/12/2026: descrição e caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  */
 
 import { debugLog } from "./logger.ts";
-import { ALERT_GROUPS, ALERTS, type AlertKey } from "./alert-catalog.ts";
+import { ALERT_GROUPS, ALERTS, type AlertGroup, type AlertKey } from "./alert-catalog.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // -----------------------------------------------------------------------
@@ -66,6 +68,8 @@ export interface SystemAlertPayload {
 export interface AlertPayload {
   /** Chave do alerta no catálogo (`alert-catalog.ts`): define o grupo que recebe. */
   alert: AlertKey;
+  /** Grupo que recebe, no lugar do grupo do catálogo. Vazio = o do catálogo. */
+  group?: AlertGroup | null;
   context: string;
   message: string;
   subject?: string;
@@ -252,15 +256,16 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
  * @param supabase - Client Supabase (Service Role) já instanciado pelo chamador.
  * @param alertKey - Chave do alerta no catálogo. Quem define é sempre o servidor, nunca o corpo da chamada.
  * @param rawPayload - Corpo cru (ainda não escapado) do alerta.
+ * @param options.group - Grupo no lugar do grupo do catálogo. Nunca vem do corpo da chamada.
  */
 export async function dispatchSystemAlert(
   client: unknown, // supabase-js de jsr: ou esm.sh (cópias diferentes do mesmo tipo)
   alertKey: AlertKey,
   rawPayload: Record<string, unknown>,
-  options: { untrusted?: boolean } = {},
+  options: { untrusted?: boolean; group?: AlertGroup | null } = {},
 ): Promise<{ status: "queued" | "ignored"; reason?: string }> {
   const supabase = client as SupabaseClient;
-  const group = ALERTS[alertKey].group;
+  const group: AlertGroup = options.group ?? ALERTS[alertKey].group;
   if (!rawPayload?.context || !rawPayload?.message) {
     throw new Error("Parâmetros contratuais obrigatórios ('context' e 'message') ausentes.");
   }
@@ -370,7 +375,7 @@ export async function sendSystemAlert(supabase: unknown, params: AlertPayload): 
       raw_payload: params.rawPayload || {
         timestamp: new Date().toISOString(),
       },
-    });
+    }, { group: params.group });
   } catch (caught: unknown) {
     const err = caught as Error;
     debugLog("[CRITICAL] Falha ao despachar alerta de sistema:", err.message);

@@ -17,6 +17,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 29/12/2026: `p_alert_group` no cadastro e na edição dos Resultados (v180).
  * - 28/12/2026: `get_customer_simulations` devolve o protocolo da solicitação enviada à FlowCredi (v165).
  * - 28/12/2026: seguro em `get_customer_simulations` (consultas, WhatsApp e selo; expirada não aparece) e em
  *   `route_simulations_to_update`.
@@ -151,7 +152,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     name: "create_backoffice_result_partner_type",
     group: "Backoffice",
     objective: "Resultados — cadastra o de-para resposta do parceiro → nosso status. Só admin.",
-    args: "p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_action text",
+    args: "p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text",
     returns: "integer",
     executors: ["authenticated"],
     securityDefiner: true,
@@ -571,7 +572,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     name: "update_backoffice_result_partner_type",
     group: "Backoffice",
     objective: "Resultados — altera um de-para de resposta e corrige as simulações (apply_result_partner_type). Só admin.",
-    args: "p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_action text",
+    args: "p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text",
     returns: "integer",
     executors: ["authenticated"],
     securityDefiner: true,

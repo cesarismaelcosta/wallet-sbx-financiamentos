@@ -17,7 +17,7 @@
  * nova da mesma hora nunca geraria alerta.
  *
  * [RESPOSTA COM ALERTA]: linha com `alert_enabled` avisa a equipe por e-mail (`partner_result_alert`) quando a resposta
- * chega; `alert_action` é o que a equipe deve fazer. Quem liga é o admin, na tela Resultados: o texto da resposta nunca
+ * chega; `alert_group` é o grupo que recebe e `alert_action`, o que a equipe deve fazer. Quem liga é o admin, na tela Resultados: o texto da resposta nunca
  * decide no código. Vale para qualquer parceiro. Sem limite de envio, por decisão do Cesar: mensagem, um e-mail a cada
  * vez que chega; código de banco, só quando o status daquele banco muda na simulação (o parceiro reenvia a lista
  * inteira a cada aviso).
@@ -38,8 +38,8 @@
  * Quem usa: financial-gateway (persist-data) e financial-gateway-webhook (flowcredi-service).
  *
  * [BANCO] SQL completo no topo de `src/routes/backoffice.results.lazy.tsx`
- *   result_partner_types (id, partner_id, status_id, description, result_id, is_confirmed, alert_enabled,
- *     alert_action, created_at, updated_at, created_by, updated_by); único por partner_id + description. Aqui só SELECT e INSERT (db_edge_worker).
+ *   result_partner_types (id, partner_id, status_id, description, is_confirmed, alert_enabled,
+ *     alert_group, alert_action, created_at, updated_at, created_by, updated_by); único por partner_id + description. Aqui só SELECT e INSERT (db_edge_worker).
  *   O alerta usa o cliente de serviço do módulo, criado uma vez.
  *
  * Histórico:
@@ -49,24 +49,28 @@
  * - 25/12/2026: alerta ligado por resposta na tela Resultados (`alertPartnerResult`), no lugar dos dois alertas da
  *   Fandi que estavam no código.
  * - 25/12/2026: comentário na função `toResult` (v111). Nada muda no funcionamento.
+ * - 29/12/2026: o alerta da resposta vai para o grupo escolhido na tela Resultados (`alert_group`) (v180).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
- * @version 1.2.0 (alerta por resposta)
+ * @version 1.3.0 (grupo do alerta por resposta)
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sql } from "./db.ts";
 import { logError } from "./logger.ts";
 import { sendSystemAlert } from "./alert.ts";
+import { PARTNER_RESULT_ALERT_GROUPS } from "./alert-catalog.ts";
 import { getSupabaseSecretKey } from "./supabase-keys.ts";
 import { STATUS } from "./types.ts";
 
 export type PartnerResult = {
-  id: string; status_id: number | null; is_confirmed: boolean; alert_enabled: boolean; alert_action: string | null;
+  id: string; status_id: number | null; is_confirmed: boolean; alert_enabled: boolean; alert_group: string | null;
+  alert_action: string | null;
 };
 type ResultRow = {
-  id: string; status_id: number | string | null; is_confirmed: boolean; alert_enabled: boolean; alert_action: string | null;
+  id: string; status_id: number | string | null; is_confirmed: boolean; alert_enabled: boolean; alert_group: string | null;
+  alert_action: string | null;
 };
 
 /** Id de linha criada sem status (o status de verdade fica em status_id). */
@@ -90,7 +94,7 @@ export const partnerResultText = (value: unknown): string =>
  */
 const toResult = (row: ResultRow): PartnerResult => ({
   id: row.id, status_id: row.status_id == null ? null : Number(row.status_id), is_confirmed: row.is_confirmed === true,
-  alert_enabled: row.alert_enabled === true, alert_action: row.alert_action ?? null,
+  alert_enabled: row.alert_enabled === true, alert_group: row.alert_group ?? null, alert_action: row.alert_action ?? null,
 });
 
 /** Status que vale: o da tabela quando a linha está cadastrada; senão, o do código. Aprovação é sempre do código. */
@@ -114,7 +118,7 @@ export async function findOrCreatePartnerResult(
   if (!text || !partnerId) return null;
 
   const [known] = (await sql`
-    select id, status_id, is_confirmed, alert_enabled, alert_action from result_partner_types
+    select id, status_id, is_confirmed, alert_enabled, alert_group, alert_action from result_partner_types
      where partner_id = ${partnerId} and description = ${text}`) as unknown as ResultRow[];
   if (known) return { ...toResult(known), created: false };
 
@@ -123,7 +127,7 @@ export async function findOrCreatePartnerResult(
     // transação anterior gravou.
     await t`select pg_advisory_xact_lock(1000, ${partnerId}::integer)`;
     const [other] = (await t`
-      select id, status_id, is_confirmed, alert_enabled, alert_action from result_partner_types
+      select id, status_id, is_confirmed, alert_enabled, alert_group, alert_action from result_partner_types
        where partner_id = ${partnerId} and description = ${text}`) as unknown as ResultRow[];
     if (other) return { ...toResult(other), created: false };
 
@@ -133,7 +137,7 @@ export async function findOrCreatePartnerResult(
       select ${prefix}::text || lpad((coalesce(max(right(id, 4)::integer), 0) + 1)::text, 4, '0'),
              ${partnerId}, ${suggestedStatusId}, ${text}, false
         from result_partner_types where left(id, 4) = ${prefix}::text
-      returning id, status_id, is_confirmed, alert_enabled, alert_action`) as unknown as ResultRow[];
+      returning id, status_id, is_confirmed, alert_enabled, alert_group, alert_action`) as unknown as ResultRow[];
     return { ...toResult(row), created: true };
   });
 }
@@ -182,13 +186,14 @@ const SUBJECT_TEXT_MAX = 100;
 
 /**
  * E-mail da resposta que o admin marcou com "Avisa a equipe" (`alert_enabled`). Sem a marca, não faz nada.
+ * Vai para o grupo da linha (`alert_group`); sem grupo conhecido, para o do catálogo (Operação).
  * Falha aqui não muda nada.
  * @param details dados que ajudam a equipe a resolver (oferta, vendedor, banco), sem dado do cliente. Vazios não vão.
  */
 export async function alertPartnerResult(
   partnerId: number,
   description: unknown,
-  result: Pick<PartnerResult, "alert_enabled" | "alert_action">,
+  result: Pick<PartnerResult, "alert_enabled" | "alert_group" | "alert_action">,
   context: {
     simulationId?: string | null; visitId?: string | null; visitUpdateId?: string | null;
     details?: Record<string, unknown>;
@@ -202,6 +207,7 @@ export async function alertPartnerResult(
     const partner = await partnerName(alertClient, partnerId);
     await sendSystemAlert(alertClient, {
       alert: "partner_result_alert",
+      group: PARTNER_RESULT_ALERT_GROUPS.find((g) => g === result.alert_group),
       context: "partner-results: RESPOSTA_COM_ALERTA",
       subject: `Alerta ${partner}: ${short} ⚠️`,
       message: result.alert_action ? `${text}\n\nO que fazer: ${result.alert_action}` : text,

@@ -1,8 +1,8 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (43 tabelas, 128 funções, 43 políticas de RLS,
--- 40 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
+-- O que tem: tudo do schema public (42 tabelas, 128 funções, 42 políticas de RLS,
+-- 39 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql e supabase/seed_municipalities.sql), senhas, Secrets, Vault,
 -- jobs do cron (supabase/crons.sql) e o bucket "logos" do Storage (criado pelo seed).
@@ -14,7 +14,7 @@
 -- - DEV e HOMOLOGAÇÃO: NÃO executar (a estrutura já existe). Só registrar como
 --   aplicada: supabase migration repair 20261217210000 --status applied
 --
--- Igual à estrutura do banco de homologação em 27/12/2026.
+-- Igual à estrutura do banco de homologação em 29/12/2026.
 -- 25/12/2026: 15 funções do Screening (12 RPCs de tela, current_screening_actor e as duas do e-mail diário)
 -- ficam só com postgres e authenticated; handle_updated_at (função de gatilho) só com postgres.
 -- 25/12/2026: apagada log_simulation_status_change (função de gatilho sem lógica e sem gatilho; o histórico de
@@ -45,6 +45,8 @@
 -- 28/12/2026: seguro: get_customer_simulations traz também quem só consultou, com o WhatsApp e o selo, e deixa de fora as
 -- consultas expiradas; route_simulations_to_update e save_backoffice_orchestrator_config mudam também o WhatsApp delas.
 -- 28/12/2026: get_customer_simulations devolve o protocolo da solicitação enviada à FlowCredi (protocol).
+-- 29/12/2026: result_partner_types com alert_group (grupo que recebe o alerta da resposta) e sem result_id; apagada a tabela
+-- result_types, que nunca foi usada: a resposta do parceiro aponta direto para status_types.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -759,7 +761,7 @@ ALTER FUNCTION "public"."create_backoffice_product_type"(p_name text) OWNER TO "
 COMMENT ON FUNCTION "public"."create_backoffice_product_type"(p_name text) IS 'Backoffice: Produtos — cadastra um produto. Só admin.';
 
 
-CREATE OR REPLACE FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean DEFAULT false, p_alert_action text DEFAULT NULL::text)
+CREATE OR REPLACE FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean DEFAULT false, p_alert_group text DEFAULT NULL::text, p_alert_action text DEFAULT NULL::text)
  RETURNS integer
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -770,6 +772,7 @@ declare
   v_id varchar;
   v_prefix text;
   v_description text := btrim(coalesce(p_description, ''));
+  v_alert_group text := nullif(btrim(coalesce(p_alert_group, '')), '');
   v_alert_action text := nullif(btrim(coalesce(p_alert_action, '')), '');
 begin
   select * into v_actor from public.current_backoffice_actor();
@@ -785,6 +788,9 @@ begin
   if p_partner_id is null or not exists (select 1 from public.partners where id = p_partner_id) then
     raise exception 'invalid_partner';
   end if;
+  if v_alert_group not in ('INTEGRATION', 'OPERATION', 'SECURITY') or (v_alert_group is null and p_alert_enabled) then
+    raise exception 'invalid_alert_group';
+  end if;
   if length(v_alert_action) > 500 then
     raise exception 'invalid_alert_action';
   end if;
@@ -797,9 +803,9 @@ begin
 
   begin
     insert into public.result_partner_types
-      (id, partner_id, status_id, description, is_confirmed, alert_enabled, alert_action, created_by, updated_by)
-    values (v_id, p_partner_id, p_status_id, v_description, true, coalesce(p_alert_enabled, false), v_alert_action,
-            lower(auth.email()), lower(auth.email()));
+      (id, partner_id, status_id, description, is_confirmed, alert_enabled, alert_group, alert_action, created_by, updated_by)
+    values (v_id, p_partner_id, p_status_id, v_description, true, coalesce(p_alert_enabled, false), v_alert_group,
+            v_alert_action, lower(auth.email()), lower(auth.email()));
   exception
     when unique_violation then raise exception 'description_in_use';
   end;
@@ -808,10 +814,10 @@ end;
 $function$;
 
 
-ALTER FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_action text) OWNER TO "postgres";
+ALTER FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_action text) IS 'Backoffice: Resultados — cadastra o de-para resposta do parceiro → nosso status. Só admin.';
+COMMENT ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) IS 'Backoffice: Resultados — cadastra o de-para resposta do parceiro → nosso status. Só admin.';
 
 
 CREATE OR REPLACE FUNCTION "public"."current_backoffice_actor"() RETURNS TABLE("role" "text", "allowed_partners" "jsonb", "allowed_products" "jsonb")
@@ -2055,7 +2061,8 @@ begin
     'results', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', r.id, 'partner_id', r.partner_id, 'status_id', r.status_id, 'description', r.description,
-        'is_confirmed', r.is_confirmed, 'alert_enabled', r.alert_enabled, 'alert_action', r.alert_action,
+        'is_confirmed', r.is_confirmed, 'alert_enabled', r.alert_enabled, 'alert_group', r.alert_group,
+        'alert_action', r.alert_action,
         'created_at', r.created_at, 'updated_at', r.updated_at, 'updated_by', r.updated_by,
         'simulations_count', coalesce((v_waiting ->> r.id)::integer, 0)
       ) order by p.name, r.description)
@@ -6841,7 +6848,7 @@ ALTER FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name te
 COMMENT ON FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_name text) IS 'Backoffice: Produtos — altera um produto. Só admin.';
 
 
-CREATE OR REPLACE FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean DEFAULT NULL::boolean, p_alert_action text DEFAULT NULL::text)
+CREATE OR REPLACE FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean DEFAULT NULL::boolean, p_alert_group text DEFAULT NULL::text, p_alert_action text DEFAULT NULL::text)
  RETURNS integer
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -6850,6 +6857,7 @@ AS $function$
 declare
   v_actor record;
   v_old record;
+  v_alert_group text := nullif(btrim(coalesce(p_alert_group, '')), '');
   v_alert_action text := nullif(btrim(coalesce(p_alert_action, '')), '');
 begin
   select * into v_actor from public.current_backoffice_actor();
@@ -6858,6 +6866,9 @@ begin
   end if;
   if p_status_id is null or not exists (select 1 from public.status_types where id = p_status_id) then
     raise exception 'invalid_status';
+  end if;
+  if v_alert_group not in ('INTEGRATION', 'OPERATION', 'SECURITY') or (v_alert_group is null and p_alert_enabled) then
+    raise exception 'invalid_alert_group';
   end if;
   if length(v_alert_action) > 500 then
     raise exception 'invalid_alert_action';
@@ -6871,6 +6882,7 @@ begin
   update public.result_partner_types
      set status_id = p_status_id, is_confirmed = true,
          alert_enabled = coalesce(p_alert_enabled, alert_enabled),
+         alert_group = case when p_alert_enabled is null then alert_group else v_alert_group end,
          alert_action = case when p_alert_enabled is null then alert_action else v_alert_action end,
          updated_by = lower(auth.email())
    where id = p_id;
@@ -6883,10 +6895,10 @@ end;
 $function$;
 
 
-ALTER FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_action text) OWNER TO "postgres";
+ALTER FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_action text) IS 'Backoffice: Resultados — altera um de-para de resposta e corrige as simulações (apply_result_partner_type). Só admin.';
+COMMENT ON FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) IS 'Backoffice: Resultados — altera um de-para de resposta e corrige as simulações (apply_result_partner_type). Só admin.';
 
 
 CREATE OR REPLACE FUNCTION "public"."visit_stats"("p_from" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_to" timestamp with time zone DEFAULT NULL::timestamp with time zone, "p_partner_ids" bigint[] DEFAULT NULL::bigint[], "p_product_ids" integer[] DEFAULT NULL::integer[], "p_search" "text" DEFAULT NULL::"text", "p_status" "text"[] DEFAULT NULL::"text"[]) RETURNS TABLE("total" bigint, "consultas" bigint, "sites_parceiros" bigint, "simulacoes" bigint)
@@ -7440,14 +7452,16 @@ CREATE TABLE IF NOT EXISTS "public"."result_partner_types" (
     "partner_id" integer NOT NULL,
     "status_id" integer,
     "description" "text" NOT NULL,
-    "result_id" character varying,
     "is_confirmed" boolean DEFAULT false NOT NULL,
     "alert_enabled" boolean DEFAULT false NOT NULL,
+    "alert_group" "text",
     "alert_action" "text",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "created_by" "text",
     "updated_by" "text",
+    CONSTRAINT "result_partner_types_alert_group_check" CHECK (("alert_group" = ANY (ARRAY['INTEGRATION'::"text", 'OPERATION'::"text", 'SECURITY'::"text"]))),
+    CONSTRAINT "result_partner_types_alert_group_required" CHECK (((NOT "alert_enabled") OR ("alert_group" IS NOT NULL))),
     CONSTRAINT "result_partner_types_id_check" CHECK (("length"(("id")::"text") = 8))
 );
 
@@ -7455,7 +7469,7 @@ CREATE TABLE IF NOT EXISTS "public"."result_partner_types" (
 ALTER TABLE "public"."result_partner_types" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."result_partner_types" IS 'Mapeamento de mensagens brutas de parceiros para resultados sbX.';
+COMMENT ON TABLE "public"."result_partner_types" IS 'De-para: resposta do parceiro (partner_id + description) para o nosso status (status_id).';
 
 
 
@@ -7467,7 +7481,11 @@ COMMENT ON COLUMN "public"."result_partner_types"."is_confirmed" IS 'false = pen
 
 
 
-COMMENT ON COLUMN "public"."result_partner_types"."alert_enabled" IS 'true = a equipe recebe um e-mail (alerta do grupo Operação) quando esta resposta chega.';
+COMMENT ON COLUMN "public"."result_partner_types"."alert_enabled" IS 'true = a equipe recebe um e-mail quando esta resposta chega. Quem recebe: alert_group.';
+
+
+
+COMMENT ON COLUMN "public"."result_partner_types"."alert_group" IS 'Grupo que recebe o alerta (notification_alert_recipients.alert_categories): INTEGRATION, OPERATION ou SECURITY. Obrigatório com alert_enabled.';
 
 
 
@@ -7480,25 +7498,6 @@ COMMENT ON COLUMN "public"."result_partner_types"."created_by" IS 'E-mail de que
 
 
 COMMENT ON COLUMN "public"."result_partner_types"."updated_by" IS 'E-mail de quem alterou pela tela. Vazio = criado pelo sistema ou por migration.';
-
-
-
-
-CREATE TABLE IF NOT EXISTS "public"."result_types" (
-    "id" character varying NOT NULL,
-    "description" "text" NOT NULL,
-    "status_id" integer NOT NULL,
-    "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
-    CONSTRAINT "result_types_id_check" CHECK (("char_length"(("id")::"text") = 5))
-);
-
-
-ALTER TABLE "public"."result_types" OWNER TO "postgres";
-
-
-COMMENT ON TABLE "public"."result_types" IS 'Dicionário mestre de resultados padronizados sbX.';
-
 
 
 CREATE TABLE IF NOT EXISTS "public"."screening_blocked_sellers" (
@@ -8340,11 +8339,6 @@ ALTER TABLE ONLY "public"."result_partner_types"
 
 
 
-ALTER TABLE ONLY "public"."result_types"
-    ADD CONSTRAINT "result_types_pkey" PRIMARY KEY ("id");
-
-
-
 ALTER TABLE ONLY "public"."screening_blocked_sellers"
     ADD CONSTRAINT "screening_blocked_sellers_pkey" PRIMARY KEY ("id");
 
@@ -8595,15 +8589,7 @@ CREATE INDEX "idx_orchestrator_configs_lookup_composite" ON "public"."orchestrat
 
 
 
-CREATE INDEX "idx_result_partner_types_result_id" ON "public"."result_partner_types" USING "btree" ("result_id");
-
-
-
 CREATE INDEX "idx_result_partner_types_status_id" ON "public"."result_partner_types" USING "btree" ("status_id");
-
-
-
-CREATE INDEX "idx_result_types_status_id" ON "public"."result_types" USING "btree" ("status_id");
 
 
 
@@ -8951,10 +8937,6 @@ CREATE OR REPLACE TRIGGER "trg_updated_at_result_partner_types" BEFORE UPDATE ON
 
 
 
-CREATE OR REPLACE TRIGGER "trg_updated_at_result_types" BEFORE UPDATE ON "public"."result_types" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
-
-
-
 CREATE OR REPLACE TRIGGER "trg_updated_at_screening_blocked_sellers" BEFORE UPDATE ON "public"."screening_blocked_sellers" FOR EACH ROW EXECUTE FUNCTION "public"."handle_updated_at"();
 
 
@@ -9083,17 +9065,7 @@ ALTER TABLE ONLY "public"."result_partner_types"
 
 
 ALTER TABLE ONLY "public"."result_partner_types"
-    ADD CONSTRAINT "result_partner_types_result_id_fkey" FOREIGN KEY ("result_id") REFERENCES "public"."result_types"("id");
-
-
-
-ALTER TABLE ONLY "public"."result_partner_types"
     ADD CONSTRAINT "result_partner_types_status_id_fkey" FOREIGN KEY ("status_id") REFERENCES "public"."status_types"("id");
-
-
-
-ALTER TABLE ONLY "public"."result_types"
-    ADD CONSTRAINT "result_types_status_id_fkey" FOREIGN KEY ("status_id") REFERENCES "public"."status_types"("id");
 
 
 
@@ -9333,10 +9305,6 @@ CREATE POLICY "Leitura_Staff" ON "public"."result_partner_types" FOR SELECT TO "
 
 
 
-CREATE POLICY "Leitura_Staff" ON "public"."result_types" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
-
-
-
 CREATE POLICY "Leitura_Staff" ON "public"."simulation_collateral_home" FOR SELECT TO "authenticated" USING ("public"."check_user_role"(ARRAY['admin'::"text", 'manager'::"text", 'viewer'::"text"]));
 
 
@@ -9502,9 +9470,6 @@ ALTER TABLE "public"."product_types" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."result_partner_types" ENABLE ROW LEVEL SECURITY;
-
-
-ALTER TABLE "public"."result_types" ENABLE ROW LEVEL SECURITY;
 
 
 ALTER TABLE "public"."screening_blocked_sellers" ENABLE ROW LEVEL SECURITY;
@@ -9842,8 +9807,8 @@ GRANT ALL ON FUNCTION "public"."create_backoffice_product_type"(p_name text) TO 
 
 
 
-REVOKE ALL ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_action text) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_action text) TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."create_backoffice_result_partner_type"(p_partner_id integer, p_description text, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) TO "authenticated";
 
 
 
@@ -10398,8 +10363,8 @@ GRANT ALL ON FUNCTION "public"."update_backoffice_product_type"(p_id integer, p_
 
 
 
-REVOKE ALL ON FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_action text) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_action text) TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."update_backoffice_result_partner_type"(p_id character varying, p_status_id integer, p_alert_enabled boolean, p_alert_group text, p_alert_action text) TO "authenticated";
 
 
 
@@ -10520,11 +10485,6 @@ GRANT USAGE ON SEQUENCE "public"."product_types_id_seq" TO "db_edge_worker";
 GRANT ALL ON TABLE "public"."result_partner_types" TO "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."result_partner_types" TO "db_edge_worker";
 GRANT SELECT ON TABLE "public"."result_partner_types" TO "authenticated";
-
-
-
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."result_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."result_types" TO "authenticated";
 
 
 

@@ -23,6 +23,8 @@
  *   `seller_not_registered` e `vehicle_code_invalid`.
  * - 2026-12-25: texto do alerta de cadastro de usuário do Screening sem a parte do e-mail diário, que saiu do
  *   cadastro (v93).
+ * - 2026-12-29: `partner_result_alert` vai para o grupo escolhido na tela Resultados (`PARTNER_RESULT_ALERT_GROUPS`), e não mais
+ *   sempre para Operação (v180).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
@@ -50,6 +52,12 @@ export const ALERT_GROUPS = {
 export type AlertGroup = keyof typeof ALERT_GROUPS;
 
 export const ALERT_GROUP_CODES = Object.keys(ALERT_GROUPS) as AlertGroup[];
+
+/**
+ * Grupos que o admin pode escolher para o alerta de uma resposta de parceiro (tela Resultados). Os mesmos do CHECK de
+ * `result_partner_types.alert_group`. Acesso fica de fora: é só de usuários do backoffice e do Screening.
+ */
+export const PARTNER_RESULT_ALERT_GROUPS = ["INTEGRATION", "OPERATION", "SECURITY"] as const satisfies readonly AlertGroup[];
 
 type AlertDefinition = {
   group: AlertGroup;
@@ -157,8 +165,8 @@ export const ALERTS = {
     group: "OPERATION",
     name: "Resposta de parceiro com alerta",
     source: "_shared/partner-results.ts",
-    when: "Chega de um parceiro uma resposta marcada com \"Avisa a equipe\" em Configuração › Resultados. Mensagem: a cada vez que chega. Código de banco: quando o status daquele banco muda na simulação.",
-    action: "Fazer o que está escrito no e-mail em \"O que fazer\". Quem escreve esse texto e liga ou desliga o alerta é o admin, em Configuração › Resultados.",
+    when: "Chega de um parceiro uma resposta marcada com \"Avisa a equipe\" em Configuração › Resultados. Mensagem: a cada vez que chega. Código de banco: quando o status daquele banco muda na simulação. Vai para o grupo escolhido em \"Quem recebe\" (Integração, Operação ou Segurança).",
+    action: "Fazer o que está escrito no e-mail em \"O que fazer\". Quem escreve esse texto, escolhe o grupo e liga ou desliga o alerta é o admin, em Configuração › Resultados.",
   },
   financial_institution_unmapped: {
     group: "OPERATION",
