@@ -37,6 +37,7 @@
  * Restrição SPC/Serasa (Sim/Não) e banco do saldo devedor (veículo financiado) vêm da tela.
  *
  * Histórico:
+ * - 28/12/2026: comentários: a renda é pedida antes do crédito e chega já na simulação (v172). Nada muda no funcionamento.
  * - 28/12/2026: comentário do limite de 80% usado na rota (v170). Nada muda no funcionamento.
  * - 28/12/2026: a simulação é pedida sem o código do produto; o filtro dos produtos da rota é só nosso (v168).
  * - 28/12/2026: só os produtos da rota na simulação (a FlowCredi devolve também Crédito Pessoal e Cheque Especial, que
@@ -95,7 +96,7 @@ function eligibility(rules: FlowRules | null | undefined) {
 }
 
 /**
- * Veículo e crédito (Steps 1 e 2): validados na simulação e de novo no envio. Devolve o pedido
+ * Veículo e crédito (passos 1 e 3): validados na simulação e de novo no envio. Devolve o pedido
  * do simulador (CGA) e os dados do veículo usados no processo.
  */
 export function buildAutoEquityInputs(payload: SimulationPayload, rules: FlowRules = {}) {
@@ -132,7 +133,7 @@ export function buildAutoEquityInputs(payload: SimulationPayload, rules: FlowRul
   if (!PURPOSES.includes(motivo)) throw businessError("Escolha o motivo do crédito.");
   const bancoSaldo = quitado ? "" : text(sim.outstanding_bank, 100);
   if (!quitado && bancoSaldo.length < 2) throw businessError("Informe o banco do financiamento do veículo.");
-  // Renda: opcional no simulador (a tela pede depois, no Step 4 "Sua renda"); se informada, respeita a mínima
+  // Renda: opcional no simulador; a tela pede antes, no passo "Sua renda", e ela já vem na simulação; se informada, respeita a mínima
   const renda = optionalIncome(sim.monthly_income, rules.min_monthly_income);
 
   const req: FlowSimRequest = {

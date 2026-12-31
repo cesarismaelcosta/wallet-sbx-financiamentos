@@ -4,9 +4,10 @@
  *
  * Cobre `FlowOffersStep` na tela: "Solicitar análise" nos três produtos; o clique, que leva ao próximo passo sem enviar
  * a solicitação; e, no Car Equity, o aviso do rodapé e a opção única, sem carrossel. No passo
- * do crédito do Car Equity (`Step2Credit`), o texto do botão com e sem a etapa de ofertas.
+ * do crédito do Car Equity (`Step3Credit`), o texto do botão com e sem a etapa de ofertas.
  *
  * Histórico:
+ * - 28/12/2026: opção única conferida no Home Equity; a do Car Equity está em `car-equity-parcela.test.tsx` (v172).
  * - 28/12/2026: opção única sem carrossel e botão "Consultar condições" do Car Equity (v169).
  * - 28/12/2026: Car Equity também com "Solicitar análise", aviso e caixa única (v167).
  * - 28/12/2026: criado (v166).
@@ -14,7 +15,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Step2Credit } from "@/features/financial-hub/components/products/credit/auto-equity/steps/Step2Credit";
+import { Step3Credit } from "@/features/financial-hub/components/products/credit/auto-equity/steps/Step3Credit";
 import { FlowOffersStep } from "@/features/financial-hub/components/shared/flowcredi/FlowOffersStep";
 import type { FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import { STATUS } from "@/features/financial-hub/components/shared/types";
@@ -77,8 +78,8 @@ describe("botão do passo de ofertas", () => {
     expect(box.textContent).toContain("A taxa, o valor e o prazo finais dependem da análise e da política de cada banco.");
   });
 
-  it("uma opção só: sem carrossel, com as parcelas, a taxa e \"Ver detalhes\"", async () => {
-    await show("auto_equity");
+  it("Home Equity, uma opção só: sem carrossel, com as parcelas, a taxa e \"Ver detalhes\"", async () => {
+    await show("home_equity");
     expect(box.querySelectorAll("[data-option]")).toHaveLength(0);
     const text = (box.textContent ?? "").replace(/\u00a0/g, " ");
     expect(text).toContain("R$ 3.000,00");
@@ -89,7 +90,7 @@ describe("botão do passo de ofertas", () => {
 
   it.each([[true, "Consultar condições"], [false, "Continuar"]])("Car Equity, passo do crédito com a etapa de ofertas %s: botão \"%s\"", async (on, label) => {
     mocks.data = { rules: { show_offers_step: on }, flowInputs: { vehicle_value: 80000, vehicle_paid: true } };
-    await act(async () => root.render(<Step2Credit />));
+    await act(async () => root.render(<Step3Credit />));
     expect(button(label)).toBeDefined();
     expect(button("Simular crédito")).toBeUndefined();
   });

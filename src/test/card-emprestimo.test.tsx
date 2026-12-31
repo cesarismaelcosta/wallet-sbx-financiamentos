@@ -8,6 +8,7 @@
  * simulado, sem rede; quem deixa de fora o empréstimo expirado e mascara a placa é a RPC, que não é testada aqui.
  *
  * Histórico:
+ * - 28/12/2026: Car Equity com os valores presos no alto do card (v172).
  * - 28/12/2026: opção única sem carrossel (v169).
  * - 28/12/2026: WhatsApp só depois do envio, com o produto e o protocolo (v165).
  * - 27/12/2026: opções em carrossel e logos dos bancos que responderam.
@@ -219,6 +220,15 @@ describe("card de empréstimo: ações", () => {
 });
 
 describe("card de empréstimo: WhatsApp", () => {
+  it("Car Equity: com ou sem o botão, os valores ficam no alto do meio, sem centralizar na altura", async () => {
+    for (const extra of [{ status_id: 11, whatsapp: "https://wa.me/550000000000", protocol: "p-1" }, { status_id: 9 }]) {
+      await show(simulation({ product_id: 7, credit: VEHICLE, ...extra }));
+      const middle = box.querySelector("dl")?.nextElementSibling;
+      expect(middle?.className).toContain("flex-1");
+      expect(middle?.className).not.toContain("justify-center");
+    }
+  });
+
   const contact = "https://wa.me/550000000000";
 
   it.each([[6, "Home Equity", "600.000,00", HOUSE], [7, "Car Equity", "50.000,00", VEHICLE]] as const)("produto %i: enviada, leva o produto, o protocolo, o valor pedido e o nome", async (product_id, name, value, credit) => {

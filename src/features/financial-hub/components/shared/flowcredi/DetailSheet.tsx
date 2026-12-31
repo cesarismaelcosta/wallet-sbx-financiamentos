@@ -11,6 +11,7 @@
  * mostra o resumo, sem chamar o gateway.
  *
  * Histórico:
+ * - 28/12/2026: Home e Car Equity com o mesmo "*" do passo de ofertas no fim do painel (v172).
  * - 28/12/2026: erro do navegador ao buscar as parcelas não mostra mais o texto técnico.
  * - 27/12/2026: a faixa das condições (`DragStrip`) foi para `simulations/OptionCarousel.tsx`; a condição aberta fica à vista.
  * - 27/12/2026: imóveis com o CET no lugar da taxa de juros.
@@ -27,6 +28,8 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { BRL } from "@/features/financial-hub/components/shared/formatters";
+import { installmentPrefix } from "../../../../../../supabase/functions/_shared/installment-text";
+import { autoEquityNote, HOME_EQUITY_NOTE } from "./offer-notes";
 import type { JourneyError } from "@/features/financial-hub/components/shared/error-view";
 import { callSimulation } from "@/features/financial-hub/core/services/gateway";
 import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
@@ -281,7 +284,7 @@ export function DetailSheet({
           {c && (
             <div className="pt-5 space-y-3">
               <div className={`grid grid-cols-1 ${isEquity ? "sm:grid-cols-[1.15fr_1.25fr_1fr]" : "sm:grid-cols-[1.3fr_1fr_1fr]"} gap-2.5`}>
-                <Tile main label="1ª parcela" value={BRL(c.primeiraParcela)} sub={isAuto ? undefined : isEquity ? "com seguros (MIP e DFI) e tarifa" : "a maior do contrato · com MIP e DFI"} />
+                <Tile main label="1ª parcela" value={BRL(c.primeiraParcela)} sub={isAuto ? "com seguros e tarifa" : isEquity ? "com seguros (MIP e DFI) e tarifa" : "a maior do contrato · com MIP e DFI"} />
                 <Tile
                   label="Última parcela"
                   value={BRL(c.ultimaParcela)}
@@ -488,17 +491,20 @@ export function DetailSheet({
                   </tbody>
                 </table>
               </div>
-              <p className="mt-3 text-[11px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
-                {isAuto ? (
-                  "Valores de referência, sujeitos à análise de crédito e do veículo."
-                ) : (
-                  <>
-                    Valores de referência. {!isEquity && c?.cet ? "O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. " : ""}MIP varia com a idade e o saldo devedor;{" "}
-                    {isEquity ? "registro e avaliação do imóvel não estão incluídos." : "ITBI, registro e avaliação do imóvel não estão incluídos."}
-                  </>
-                )}
-              </p>
+              {!isEquity && (
+                <p className="mt-3 text-[11px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
+                  Valores de referência. {c?.cet ? "O CET reúne juros, seguros e tarifa e não inclui a correção por índice (TR, IPCA), quando houver. " : ""}MIP varia com a idade e o saldo devedor;{" "}
+                  ITBI, registro e avaliação do imóvel não estão incluídos.
+                </p>
+              )}
             </div>
+          )}
+
+          {/* Home e Car Equity: o mesmo "*" do passo de ofertas, com ou sem a tabela de parcelas */}
+          {c && isEquity && !loading && (
+            <p className="mt-3 text-[11px] text-neutral-400 dark:text-neutral-500 leading-relaxed">
+              {isAuto ? autoEquityNote(installmentPrefix(c.tabela, c.primeiraParcela, c.ultimaParcela)) : `${HOME_EQUITY_NOTE} O MIP varia com a idade e o saldo devedor.`}
+            </p>
           )}
         </div>
       </SheetContent>

@@ -1,6 +1,6 @@
 /**
- * @fileoverview Step 2 — Seu crédito (Car Equity · FlowCredi)
- * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step2Credit.tsx
+ * @fileoverview Step 3 — Seu crédito (Car Equity · FlowCredi)
+ * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step3Credit.tsx
  *
  * Saldo devedor e banco do financiamento (veículo não quitado, informado no Step 1), valor do
  * crédito (até rules.max_loan_percentage % do veículo menos o saldo devedor, a partir de
@@ -9,10 +9,11 @@
  * Etapa de ofertas (rules.show_offers_step, offersStepOn) [21/12/2026]:
  * - ligada (padrão): "Consultar condições" chama o gateway (step EXECUTE_SIMULATION, simulador CGA da FlowCredi)
  *   e avança para "Ofertas" (FlowOffersStep), como no home equity;
- * - desligada: "Continuar" guarda os dados e avança para "Sua renda", sem simulação
+ * - desligada: "Continuar" guarda os dados e avança para "Seus dados", sem simulação
  *   (os dados seguem no envio do processo).
  *
  * Histórico:
+ * - 28/12/2026: passo 3, depois da renda, que passa a ir na simulação; era o 2 (`Step2Credit.tsx`) (v172).
  * - 28/12/2026: botão "Consultar condições", no lugar de "Simular crédito" (v169).
  * - 28/12/2026: etapa de ofertas ligada por padrão (v167).
  */
@@ -32,7 +33,8 @@ import { useSafeCall } from "@/features/financial-hub/core/hooks/useSafeCall";
 import { FlowInputs, FlowWizardData, FlowConsult } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
 import { PURPOSES, OUTSTANDING_BANKS, OTHER_BANK, inputClass, labelClass, selectItemClass, digitsToMoney, maxCreditOf, creditLimits, offersStepOn } from "../auto-equity.types";
 
-export function Step2Credit() {
+/** Passo do crédito: valor, parcelas e motivo; simula (com a etapa de ofertas) ou só avança. */
+export function Step3Credit() {
   const { state, update, back } = useWizard<FlowWizardData>();
   const { execute } = useSafeCall();
   const data = state?.data ?? {};
@@ -99,7 +101,7 @@ export function Step2Credit() {
   const handleContinue = () => {
     if (!valid) return;
     update({
-      meta: { ...state.meta, step: Number(state.meta?.step ?? 2) + 1 },
+      meta: { ...state.meta, step: Number(state.meta?.step ?? 3) + 1 },
       data: {
         ...data,
         flowInputs: {
@@ -142,7 +144,7 @@ export function Step2Credit() {
       const result = await execute(() => callSimulation(payload, "EXECUTE_SIMULATION"));
       if (result?.state) setFastPathState(result.state);
       update({
-        meta: { ...state.meta, step: Number(state.meta?.step ?? 2) + 1 },
+        meta: { ...state.meta, step: Number(state.meta?.step ?? 3) + 1 },
         data: {
           ...data,
           flowProduct: "auto_equity",

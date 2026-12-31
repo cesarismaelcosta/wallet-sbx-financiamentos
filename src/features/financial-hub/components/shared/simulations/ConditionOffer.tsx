@@ -6,9 +6,11 @@
  * (`CreditSimulationCard.tsx`). Em cima, uma caixa por opção no `OptionCarousel`; embaixo, o prazo com a 1ª e a última
  * parcela, a taxa de juros e, por último, o "Ver detalhes" de cada tela (`children`).
  * Com uma opção só não há o que escolher: sem carrossel, os valores ficam no meio e a altura é a mesma de quando há mais.
+ * Car Equity no Price: uma parcela só, a maior ("12x de até R$ 7.542,71").
  * As opções vêm prontas de `condition-options.ts`.
  *
  * Histórico:
+ * - 28/12/2026: uma parcela só quando a opção traz `prefix` (Car Equity); `top`; altura da linha igual com e sem rótulo (v172).
  * - 28/12/2026: com uma opção só, o carrossel não aparece e a altura não muda (v169).
  * - 28/12/2026: com uma opção só, a caixa fica no meio, sem ocupar a linha toda (v167).
  * - 27/12/2026: criação.
@@ -19,11 +21,11 @@ import { BRL } from "@/features/financial-hub/components/shared/formatters";
 import { OptionCarousel } from "@/features/financial-hub/components/shared/simulations/OptionCarousel";
 import type { ConditionOption } from "@/features/financial-hub/components/shared/simulations/condition-options";
 
-/** Uma parcela com o rótulo em cima. */
-function Installment({ label, value, large }: { label: string; value: number; large: boolean }) {
+/** Uma parcela com o rótulo em cima; sem rótulo, só o valor. */
+function Installment({ label, value, large }: { label?: string; value: number; large: boolean }) {
   return (
     <span className="flex flex-col items-center">
-      <span className={`${large ? "text-[11px]" : "text-[9px]"} leading-none text-neutral-500 dark:text-neutral-400`}>{label}</span>
+      {label && <span className={`${large ? "text-[11px]" : "text-[9px]"} leading-none text-neutral-500 dark:text-neutral-400`}>{label}</span>}
       <span className={`mt-1 whitespace-nowrap font-bold tabular-nums tracking-tight text-[#2246A7] dark:text-[#64A1E7] ${large ? "text-xl sm:text-[26px] sm:leading-8" : "text-[19px] leading-6 @max-[275px]:text-[15px]"}`}>
         {BRL(value)}
       </span>
@@ -33,19 +35,21 @@ function Installment({ label, value, large }: { label: string; value: number; la
 
 /**
  * Caixas das opções e os valores da escolhida; com uma opção só, apenas os valores. `large`: fontes maiores (passo de
- * ofertas).
+ * ofertas). `top` (card do Car Equity): os valores ficam na mesma altura com ou sem o carrossel, para alinhar os cards da linha.
  */
 export function ConditionOffer({
   options,
   selected,
   onSelect,
   large = false,
+  top = false,
   children,
 }: {
   options: ConditionOption[];
   selected: number;
   onSelect: (index: number) => void;
   large?: boolean;
+  top?: boolean;
   children?: ReactNode;
 }) {
   const current = options[selected] ?? options[0];
@@ -53,7 +57,8 @@ export function ConditionOffer({
   const single = options.length === 1;
   // Sem o carrossel, a altura dele e o espaço até as parcelas (56 + 20 px; no card, 48 + 12 px) ficam metade em cima e
   // metade embaixo: o box não muda de altura
-  const spacing = single ? (large ? "py-[38px]" : "py-[30px]") : "";
+  // `top`: a altura do carrossel fica toda em cima, e os valores ficam onde ficariam com ele
+  const spacing = !single ? "" : large ? "py-[38px]" : top ? "pt-[60px]" : "py-[30px]";
   return (
     // @container: numa coluna estreita (tablet), a letra das parcelas diminui para as duas caberem na mesma linha
     <div className={`@container ${spacing}`}>
@@ -83,10 +88,12 @@ export function ConditionOffer({
           }))}
         />
       )}
-      <div className={`flex flex-wrap items-end justify-center text-neutral-500 dark:text-neutral-400 ${single ? "" : large ? "mt-5" : "mt-3"} ${large ? "gap-x-2 text-[13px] sm:gap-x-2.5 sm:text-[15px]" : "gap-x-2 text-sm @max-[275px]:gap-x-1.5 @max-[275px]:text-xs"}`}>
-        <span className="leading-6">{current.installments}x</span>
-        <Installment label="1ª parcela" value={current.first} large={large} />
-        {current.last != null && (
+      <div className={`flex flex-wrap items-end justify-center text-neutral-500 dark:text-neutral-400 ${large ? "" : "min-h-[37px]"} ${single ? "" : large ? "mt-5" : "mt-3"} ${large ? "gap-x-2 text-[13px] sm:gap-x-2.5 sm:text-[15px]" : "gap-x-2 text-sm @max-[275px]:gap-x-1.5 @max-[275px]:text-xs"}`}>
+        <span className="leading-6">
+          {current.installments}x{current.prefix && ` ${current.prefix}`}
+        </span>
+        <Installment label={current.prefix ? undefined : "1ª parcela"} value={current.first} large={large} />
+        {!current.prefix && current.last != null && (
           // Juntos: se mesmo assim não couber (valor muito alto), o "a" desce com a última parcela
           <span className={`flex items-end ${large ? "gap-x-2 sm:gap-x-2.5" : "gap-x-2 @max-[275px]:gap-x-1.5"}`}>
             <span className="leading-6">a</span>

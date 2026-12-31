@@ -9,6 +9,7 @@
  * `simulation-handler.ts` só chama no envio. Banco simulado; não envia e-mail.
  *
  * Histórico:
+ * - 28/12/2026: logo de banco só em imóveis e Home Equity; o Car Equity é produto da própria FlowCredi (v172).
  * - 28/12/2026: o texto traz o número do lote e o da oferta (v171).
  * - 28/12/2026: criado (v165).
  */
@@ -73,7 +74,7 @@ describe("E-mail do envio à FlowCredi", () => {
     }
     expect(emails[0].email_body).not.toContain("00000000000&");
     expect(text).not.toContain("00000000000");
-    expect(emails[0].attachments.map((a) => a.storage_path)).toContain("logos/a_email_96.png");
+    expect(emails[0].attachments.some((a) => a.storage_path === "logos/a_email_96.png")).toBe(product !== 7);
   });
 
   it("sem condições gravadas: sai só com os valores enviados, sem cards nem texto de taxas", async () => {

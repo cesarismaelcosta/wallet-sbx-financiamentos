@@ -9,11 +9,13 @@
  * `sortForPanel`: a mesma ordem no painel lateral ("Ver detalhes"), nos dois lugares.
  *
  * Histórico:
+ * - 28/12/2026: Car Equity no Price com uma parcela só, a maior (`prefix`) (v172).
  * - 27/12/2026: painel lateral com a mesma ordem das caixas (`sortForPanel`).
  * - 27/12/2026: criação.
  */
 
 import { isBalcao, isPosFixado, pct, rateIndexSuffix, type FlowCondition, type FlowProduct } from "@/features/financial-hub/components/shared/flowcredi/flowcredi.types";
+import { installmentPrefix } from "../../../../../../supabase/functions/_shared/installment-text";
 import type { CustomerBank } from "@/features/financial-hub/simulations/simulation-rules";
 
 /** Uma opção pronta para a tela. */
@@ -27,6 +29,8 @@ export interface ConditionOption {
   installments: number;
   first: number;
   last: number | null;
+  /** Car Equity no Price: "de até" ou "de", e aparece só a 1ª parcela, a maior. `null` = 1ª e última. */
+  prefix: string | null;
   /** Taxa ao mês, como "1,29% a.m.", e o índice do pós-fixado, como " + IPCA". */
   rate: string | null;
   rateIndex: string;
@@ -57,6 +61,7 @@ function toOption(c: ConditionFields, product: FlowProduct): ConditionOption {
     installments: c.prazo,
     first: c.primeiraParcela,
     last: c.ultimaParcela,
+    prefix: isAuto ? installmentPrefix(c.tabela, c.primeiraParcela, c.ultimaParcela) : null,
     rate: c.taxaJurosMensal != null ? `${pct(c.taxaJurosMensal)} a.m.` : null,
     rateIndex: rateIndexSuffix(c),
   };

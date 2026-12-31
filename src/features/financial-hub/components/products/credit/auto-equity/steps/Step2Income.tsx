@@ -1,10 +1,13 @@
 /**
- * @fileoverview Step 4 — Sua renda (Car Equity · FlowCredi)
- * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step4Income.tsx
+ * @fileoverview Step 2 — Sua renda (Car Equity · FlowCredi)
+ * @path src/features/financial-hub/components/products/credit/auto-equity/steps/Step2Income.tsx
  *
  * Renda, situação profissional, profissão e restrição no SPC/Serasa (POST /processos,
  * produto CGA). CEP e endereço vêm do cadastro (data.address); só são pedidos se faltarem.
- * Ficam em `data.flowInputs`.
+ * Ficam em `data.flowInputs` e vão também na simulação. Vem antes do crédito: depois das ofertas só falta "Seus dados".
+ *
+ * Histórico:
+ * - 28/12/2026: passo 2, antes do crédito; era o 4, depois das ofertas (`Step4Income.tsx`) (v172).
  */
 
 import { useState } from "react";
@@ -26,7 +29,8 @@ const addressLine = (a: FlowWizardData["address"] | undefined) =>
         .join(" · ")
     : "";
 
-export function Step4Income() {
+/** Passo da renda e da ocupação do cliente; guarda os dados e avança. */
+export function Step2Income() {
   const { state, update, back } = useWizard<FlowWizardData>();
   const data = state?.data ?? {};
   const saved: Partial<FlowInputs> = data.flowInputs ?? {};
@@ -51,7 +55,7 @@ export function Step4Income() {
   const handleContinue = () => {
     if (!valid) return;
     update({
-      meta: { ...state.meta, step: Number(state.meta?.step ?? 3) + 1 },
+      meta: { ...state.meta, step: Number(state.meta?.step ?? 2) + 1 },
       data: {
         ...data,
         flowInputs: {

@@ -15,6 +15,8 @@
  * Empréstimo expirado não chega aqui: a RPC `get_customer_simulations` já o deixa de fora.
  *
  * Histórico:
+ * - 28/12/2026: Car Equity com uma parcela só; valores presos no alto do meio, na mesma altura em
+ *   todos os cards da linha, com ou sem o botão do WhatsApp (v172).
  * - 28/12/2026: WhatsApp só depois do envio da solicitação, com o produto e o protocolo na mensagem (v165).
  * - 28/12/2026: o selo de parceria só vem com selos diferentes na aba; com um só, fica no alto da tela.
  * - 28/12/2026: o selo de parceria aparece sempre que a simulação tem um, e não só com selos diferentes na aba. Fica em
@@ -67,6 +69,8 @@ export function CreditSimulationCard({
   assetValueLabel: string;
 }) {
   const detail = useSavedDetail(simulation.id);
+  // Car Equity: valores presos no alto do meio
+  const isAuto = product === "auto_equity";
   const created = formatDate(simulation.created_at);
   const credit = simulation.credit;
   const { stage, sent, label: status, banks: answered } = proposalStage(simulation);
@@ -128,11 +132,12 @@ export function CreditSimulationCard({
             ))}
           </dl>
 
-          {/* Meio: ocupa o espaço que sobra, para os cards da mesma linha terem a mesma altura */}
+          {/* Meio: ocupa o espaço que sobra, para os cards da mesma linha terem a mesma altura.
+              Car Equity: o conteúdo fica no alto, e não no meio: com ou sem o botão do WhatsApp, os valores ficam na mesma linha */}
           {(options.length > 0 || answered.length > 0 || (stage === "waiting" && sent)) && (
-            <div className="mt-2 flex flex-1 flex-col justify-center border-t border-neutral-200 py-3 dark:border-neutral-800">
+            <div className={`mt-2 flex flex-1 flex-col border-t border-neutral-200 py-3 dark:border-neutral-800 ${isAuto ? "" : "justify-center"}`}>
               {options.length > 0 ? (
-                <ConditionOffer options={options} selected={selected} onSelect={setSelected}>
+                <ConditionOffer top={isAuto} options={options} selected={selected} onSelect={setSelected}>
                   {simulation.has_detail && <SavedDetailLink detail={detail} />}
                 </ConditionOffer>
               ) : answered.length > 0 ? (
