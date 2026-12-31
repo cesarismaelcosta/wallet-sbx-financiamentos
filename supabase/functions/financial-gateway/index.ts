@@ -31,6 +31,7 @@
  *    corpo bruto — evita persistir PII/valores injetados pelo cliente.
  *
  * Histórico:
+ * - 31/12/2026: `validateSimulationIntegrity` lê o banco pela conexão direta e não recebe mais o cliente do Supabase (v223).
  * - 31/12/2026: oferta que não veio porque a sbX falhou é gravada com a origem `sbx` (v216). A resposta ao cliente não muda.
  * - 31/12/2026: cada etapa da simulação vira um evento em simulation_events (`_shared/simulation-events.ts`), inclusive o
  *   pedido recusado antes de simular. A resposta ao cliente não muda (v215).
@@ -241,7 +242,6 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
       // `waitUntil` do Orchestrator — a oferta aqui veio do upstream, não do cliente.
       debugLog("🚨 [Gateway POST] Validando integridade relacional da simulação...");
       await validateSimulationIntegrity(
-        supabase,
         thin.visit_id,
         {
           simulation_id: thin.simulation_id ?? null,

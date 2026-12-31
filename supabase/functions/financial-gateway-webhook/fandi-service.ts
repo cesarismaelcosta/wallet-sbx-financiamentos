@@ -14,6 +14,7 @@
  * [BANCO] Funções de simulation_events: SQL completo no cabeçalho de `_shared/simulation-events.ts`.
  *
  * Histórico:
+ * - 31/12/2026: a simulação do aviso é lida pela conexão direta (`findFandiSimulation`) (v223). Nada muda no funcionamento.
  * - 31/12/2026: a busca da simulação e a gravação do aviso passam para `_shared/fandi-notice.ts` (v216). Nada muda no
  *   funcionamento.
  * - 31/12/2026: aviso adiantado é guardado e aplicado quando a simulação é salva; todo aviso é registrado em simulation_events;
@@ -26,10 +27,10 @@
  * - 25/12/2026: descrição e caminho no cabeçalho; comentário em `tratarWebhookFandi` (v112). Nada muda no funcionamento.
  */
 
-// 1. Cliente REST (para leitura rápida com RLS e Outer Joins)
+// 1. Cliente REST (para o alerta de banco não cadastrado, em `processFandiNotice`)
 import { createClient } from "../_shared/deps/supabase.ts";
 
-// 2. Driver SQL Transacional (para escritas ACID)
+// 2. Driver SQL Transacional (para as leituras e as escritas ACID)
 import { sql } from '../_shared/db.ts';
 
 // 3. Utilitários internos
@@ -210,7 +211,7 @@ async function handleFandiNotice(req: Request, params: string[], raw: string): P
 
   let simulation: FandiSimulation;
   try {
-    simulation = await findFandiSimulation(supabase, simulationId);
+    simulation = await findFandiSimulation(simulationId);
   } catch (error: unknown) {
     if ((error as Error).message !== "SIMULATION_NOT_FOUND") throw error;
     // Race condition: a assinatura é nossa e a simulação ainda não está salva. Guarda, confere de novo e responde sucesso

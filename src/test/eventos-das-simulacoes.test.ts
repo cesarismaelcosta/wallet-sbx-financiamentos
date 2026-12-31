@@ -11,6 +11,7 @@
  * Sem rede; pessoas, documentos e chaves inventados.
  *
  * Histórico:
+ * - 31/12/2026: a simulação do aviso da Fandi é lida pela conexão direta (v223). Os testes não mudam.
  * - 31/12/2026: produto e tela em cada evento (v216).
  * - 31/12/2026: criação (v215).
  */
@@ -73,6 +74,10 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => {
       state.claims.push(String(values[0]));
       return [{ ok: isFirst }];
     }
+    // `partner_id` é bigint: a conexão direta devolve texto
+    if (text.includes("from simulation_updates u")) {
+      return state.simulations.filter((s) => s.id === values[0]).map((s) => ({ id: s.id, partner_id: String(s.partner_id), simulation_updates: s.updates.map((id) => ({ id })) }));
+    }
     if (text.includes("select 1 as found from simulations")) return state.simulations.filter((s) => s.id === values[0]);
     if (text.includes("external_operation_id =")) return state.simulations.filter((s) => s.external_operation_id === values[0]).map((s) => ({ ...s, env: "staging" }));
     if (text.includes("from result_partner_types")) return [{ id: "de-para-1", status_id: 1, description: "APROVADO", alert_enabled: false }];
@@ -81,17 +86,7 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => {
   };
   return { sql: Object.assign(sql, { begin: async (run: (t: typeof tx) => unknown) => run(tx) }) };
 });
-vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
-  createClient: () => ({
-    from: () => ({
-      select: () => ({
-        eq: async (_column: string, id: string) => ({
-          data: state.simulations.filter((s) => s.id === id).map((s) => ({ ...s, simulation_updates: s.updates.map((update) => ({ id: update })) })), error: null,
-        }),
-      }),
-    }),
-  }),
-}));
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: () => ({}) }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: state.logError }));
 vi.mock("../../supabase/functions/_shared/alert.ts", () => ({ sendSystemAlert: state.alert }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "chave-de-teste" }));

@@ -8,6 +8,7 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 31/12/2026: a chave secreta não tem permissão nas tabelas de visita, de simulação e de bancos; o usuário das Edge Functions lê, inclui e altera (v223).
  * - 31/12/2026: ninguém tem permissão nas tabelas do histórico de acessos nem na `register_access_log` (v222).
  * - 31/12/2026: ninguém tem permissão na tabela de domínios de e-mail do backoffice (v221).
  * - 31/12/2026: ninguém tem permissão nas tabelas de usuários do backoffice; as funções de gravação, só o db_edge_worker (v220).
@@ -103,6 +104,37 @@ describe("acesso direto ao banco (baseline)", () => {
     expect(allowed("get_pending_login_locations")).toEqual(["db_edge_worker"]);
     expect(allowed("save_login_location")).toEqual(["db_edge_worker"]);
     expect(allowed("register_access_log")).toEqual([]);
+  });
+
+  it("visitas e simulações: só o usuário das Edge Functions tem permissão, para ler, incluir e alterar; nem a chave secreta", () => {
+    // `simulation_events` é ainda mais fechada: tem o próprio teste, acima
+    const journey = created.filter((table) => /^(visit|simulation)(s$|_)/.test(table) && table !== "simulation_events");
+    expect(journey).toHaveLength(13);
+    for (const table of journey) {
+      for (const role of ["anon", "authenticated", "service_role"]) {
+        expect(grants(role).filter((g) => g.kind.includes("TABLE") && g.on.includes(`"${table}"`))).toEqual([]);
+      }
+      const worker = grants("db_edge_worker").filter((g) => g.kind.includes("TABLE") && g.on.includes(`"${table}"`));
+      expect(worker.map((g) => g.rights.split(/, ?/).sort())).toEqual([["INSERT", "SELECT", "UPDATE"]]);
+    }
+  });
+
+  it("bancos: a chave secreta não tem permissão; o usuário das Edge Functions lê os dois e só inclui no de-para", () => {
+    const rights = (role: string, table: string) => grants(role).filter((g) => g.kind.includes("TABLE") && g.on.includes(`"${table}"`)).map((g) => g.rights);
+    for (const table of ["financial_institutions", "financial_institution_partners"]) {
+      expect(created).toContain(table);
+      expect(rights("service_role", table)).toEqual([]);
+      expect(rights("anon", table)).toEqual([]);
+    }
+    expect(rights("db_edge_worker", "financial_institutions")).toEqual(["SELECT"]);
+    expect(rights("db_edge_worker", "financial_institution_partners")).toEqual(["SELECT,INSERT"]);
+  });
+
+  it("nenhuma Edge Function lê ou grava tabela de visita, de simulação ou de bancos pela Data API", () => {
+    const files = readdirSync("supabase/functions", { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
+    expect(files.length).toBeGreaterThan(50);
+    const direct = files.filter((file) => /\.from\(\s*["'`](visit|simulation|financial_institution)(s|_\w+)["'`]/.test(readFileSync(`supabase/functions/${file}`, "utf8")));
+    expect(direct).toEqual([]);
   });
 
   it("o usuário das Edge Functions não apaga nem lê tabela do backoffice, do rate limit e do Screening", () => {

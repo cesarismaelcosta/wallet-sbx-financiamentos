@@ -8,10 +8,26 @@
  * teste confere o endereço montado para a Superbid, o limite por página e a marca de "já simulado".
  *
  * Histórico:
+ * - 31/12/2026: os lotes já simulados são lidos pela conexão direta, só os da pessoa e do produto; banco fora não derruba a lista (v223).
  * - 25/12/2026: criado (estratégia de testes, consulta de ofertas, que não tinha teste).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+/** Simulações do banco de mentira, erro a devolver e os valores de cada consulta. */
+const db = vi.hoisted(() => ({
+  simulations: [] as { id: string; entity_id: string; product_id: number; offer_id: string }[],
+  error: null as null | Error,
+  calls: [] as unknown[][],
+}));
+// Conexão direta: a pessoa, o produto e os lotes separados por vírgula, nesta ordem
+vi.mock("../../supabase/functions/_shared/db.ts", () => ({
+  sql: async (_parts: string[], ...values: unknown[]) => {
+    db.calls.push(values);
+    if (db.error) throw db.error;
+    const [userId, productId, offers] = values;
+    return db.simulations.filter((s) => s.entity_id === userId && s.product_id === productId && String(offers).split(",").includes(s.offer_id));
+  },
+}));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 
 type Params = { productId: string | null; pageNumber: number; pageSize: number; sort: string; categoryFilter: string | null; propertyCategory?: string | null; state?: string | null; environment: "production" | "staging"; userId?: string | null };
@@ -47,6 +63,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const calledUrl = () => new URL(String(fetchMock.mock.calls.at(-1)?.[0]));
 
 beforeEach(() => {
+  Object.assign(db, { simulations: [], error: null, calls: [] });
   fetchMock = vi.fn(async () => new Response(JSON.stringify({ offers: [{ id: 101 }, { id: 102 }], total: 2 }), { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -147,8 +164,14 @@ describe("queryOffers: endereço montado para a Superbid", () => {
 describe("queryOffers: lote já simulado pelo cliente", () => {
   it("marca is_simulated só nos lotes que o próprio cliente já simulou", async () => {
     const { queryOffers } = await load();
-    const db = fakeSupabase({ simulations: [{ id: "sim-9", simulation_offers: [{ offer_id: 102 }] }] });
-    const r = await queryOffers(db, params({ userId: "cliente-1" }));
+    db.simulations = [
+      { id: "sim-antiga", entity_id: "cliente-1", product_id: 2, offer_id: "102" },
+      { id: "sim-9", entity_id: "cliente-1", product_id: 2, offer_id: "102" },
+      { id: "de-outra-pessoa", entity_id: "cliente-2", product_id: 2, offer_id: "101" },
+      { id: "de-outro-produto", entity_id: "cliente-1", product_id: 5, offer_id: "101" },
+    ];
+    const r = await queryOffers(fakeSupabase({}), params({ userId: "cliente-1" }));
+    expect(db.calls).toEqual([["cliente-1", 2, "101,102"]]);
     const byId = Object.fromEntries(r.offers.map((o) => [o.data.offer.offer_id, o.data]));
     expect(byId["101"]).toMatchObject({ is_simulated: false, simulation_id: null });
     expect(byId["102"]).toMatchObject({ is_simulated: true, simulation_id: "sim-9" });
@@ -157,7 +180,16 @@ describe("queryOffers: lote já simulado pelo cliente", () => {
 
   it("sem login não consulta simulações", async () => {
     const { queryOffers } = await load();
-    const r = await queryOffers(fakeSupabase({ simulations: [{ id: "x", simulation_offers: [{ offer_id: 101 }] }] }), params());
+    const r = await queryOffers(fakeSupabase({}), params());
+    expect(r.offers.every((o) => o.data.is_simulated === false)).toBe(true);
+    expect(db.calls).toEqual([]);
+  });
+
+  it("banco fora: a lista vem inteira, só sem a marca", async () => {
+    const { queryOffers } = await load();
+    db.error = new Error("banco fora");
+    const r = await queryOffers(fakeSupabase({}), params({ userId: "cliente-1" }));
+    expect(r.offers).toHaveLength(2);
     expect(r.offers.every((o) => o.data.is_simulated === false)).toBe(true);
   });
 });

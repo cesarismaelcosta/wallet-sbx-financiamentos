@@ -8,6 +8,7 @@
  * Supabase, alerta e captura de IP simulados; a assinatura é calculada de verdade com um segredo falso.
  *
  * Histórico:
+ * - 31/12/2026: a simulação é lida pela conexão direta, com o parceiro em texto, como o banco devolve; banco fora recusa (v223).
  * - 31/12/2026: assinatura certa e simulação que ainda não existe: guarda o aviso e responde sucesso (v215).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: criado (estratégia de testes, produto Fandi, que não tinha teste).
@@ -16,18 +17,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** O que cada teste simula e o que foi gravado. */
 const state = vi.hoisted(() => ({
-  simulations: [] as unknown[] | null,
+  simulations: [] as unknown[],
   dbError: null as null | { message: string },
   knownBanks: [] as { id: number }[],
   writes: [] as { text: string; values: unknown[] }[],
   alert: vi.fn(),
 }));
 
-vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
-  createClient: () => ({
-    from: () => ({ select: () => ({ eq: async () => ({ data: state.simulations, error: state.dbError }) }) }),
-  }),
-}));
+// Nada mais é lido pelo cliente do Supabase: uma leitura por ele quebraria o teste
+vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: () => ({}) }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => {
   /** Comando dentro da transação: guarda o texto e os valores, e devolve o id gravado. */
   const tx = (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -38,6 +36,7 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => {
     (strings: TemplateStringsArray, ..._values: unknown[]) => {
       const text = strings.join("");
       if (text.includes("save_simulation_events")) return Promise.resolve([{ r: { ok: true } }]);
+      if (text.includes("FROM simulations s")) return state.dbError ? Promise.reject(state.dbError) : Promise.resolve(state.simulations);
       return Promise.resolve(text.includes("financial_institutions") ? state.knownBanks : []);
     },
     { begin: async (cb: (t: typeof tx) => unknown) => cb(tx) },
@@ -88,7 +87,7 @@ async function handler() {
 
 beforeEach(() => {
   vi.stubGlobal("Deno", { env: { get: (n: string) => ({ WEBHOOK_MASTER_SECRET: SECRET, SUPABASE_URL: "https://x" })[n] } });
-  state.simulations = [{ id: SIM, partner_id: 2, simulation_updates: [] }];
+  state.simulations = [{ id: SIM, partner_id: "2", simulation_updates: [] }];
   state.dbError = null;
   state.knownBanks = [{ id: 341 }];
   state.writes = [];
@@ -129,9 +128,16 @@ describe("tratarWebhookFandi: segurança", () => {
     vi.useRealTimers();
   });
 
+  it("banco fora na busca da simulação: erro sem detalhe do banco, e nada é gravado", async () => {
+    const fn = await handler();
+    state.dbError = { message: "permission denied for table simulations" };
+    await expect(fn(body("341"), await signedParams())).rejects.toThrow("Falha interna de banco de dados");
+    expect(state.writes).toHaveLength(0);
+  });
+
   it("recusa simulação que não é da Fandi", async () => {
     const fn = await handler();
-    state.simulations = [{ id: SIM, partner_id: 5, simulation_updates: [] }];
+    state.simulations = [{ id: SIM, partner_id: "5", simulation_updates: [] }];
     await expect(fn(body("341"), await signedParams())).rejects.toThrow("Cross-Tenant");
     expect(state.writes).toHaveLength(0);
   });
@@ -140,7 +146,7 @@ describe("tratarWebhookFandi: segurança", () => {
 describe("tratarWebhookFandi: gravação", () => {
   it("aviso repetido responde sucesso e não grava de novo", async () => {
     const fn = await handler();
-    state.simulations = [{ id: SIM, partner_id: 2, simulation_updates: [{ id: UPD }] }];
+    state.simulations = [{ id: SIM, partner_id: "2", simulation_updates: [{ id: UPD }] }];
     const r = await fn(body("341"), await signedParams());
     expect(r).toMatchObject({ success: true, message: "Evento já registrado" });
     expect(state.writes).toHaveLength(0);
@@ -223,7 +229,7 @@ describe("simulação da Fandi (carros e caminhões): pedido enviado e endereço
     expect(callback.origin).toBe("https://x");
     const params = callback.pathname.split("/fandi/")[1].split("/");
     expect(params[0]).toBe(SIM);
-    state.simulations = [{ id: SIM, partner_id: 2, simulation_updates: [] }];
+    state.simulations = [{ id: SIM, partner_id: "2", simulation_updates: [] }];
     const fn = await handler();
     await expect(fn(body("341"), params)).resolves.toMatchObject({ success: true, status_applied: 1, update_id: params[1] });
   });

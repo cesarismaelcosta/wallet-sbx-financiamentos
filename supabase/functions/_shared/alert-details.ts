@@ -13,10 +13,12 @@
  * 5. Visita ou simulação informada por quem chama de fora (`untrustedIds`) só vale se existir e, com sessão, se for da
  *    mesma pessoa; senão, um id inventado colocaria outra pessoa no e-mail.
  *
- * [BANCO] Só leitura, com o cliente de serviço de quem chama: visits, visit_entities, visit_updates, visit_offers,
- *   simulations, simulation_offers, partners e product_types. Nenhuma função nova no banco.
+ * [BANCO] Só leitura. Pela conexão direta (`_shared/db.ts`): visits, visit_entities, visit_updates, visit_offers, simulations e
+ *   simulation_offers. Com o cliente de serviço de quem chama: partners e product_types. Nenhuma função nova no banco.
  *
  * Histórico:
+ * - 31/12/2026: visita e simulação lidas pela conexão direta (`db_edge_worker`), e não mais pela Data API com a chave secreta (v223).
+ *   O e-mail não muda.
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: criação (v190). Antes o e-mail mostrava quatro ids, `null` quando não havia, e não dizia quem foi.
  *
@@ -25,6 +27,7 @@
  */
 
 import type { SupabaseClient } from "./deps/supabase.ts";
+import { sql } from "./db.ts";
 import { captureInfrastructure } from "./infrastructure.ts";
 
 /** Pessoa do alerta. Os valores chegam inteiros e só saem mascarados (`personText`). */
@@ -255,6 +258,20 @@ async function read<T = Row>(query: PromiseLike<{ data: unknown }>): Promise<T |
   }
 }
 
+/**
+ * Espera uma consulta feita pela conexão direta (`sql`) e devolve as linhas dela.
+ *
+ * Com erro (banco fora, id fora do formato), devolve lista vazia em vez de lançar: é a regra 4 do topo, o alerta sai com
+ * o que houver. Quem usa não distingue "não achei" de "não consegui ler", e nos dois casos a linha some do e-mail.
+ */
+async function rowsOf(query: PromiseLike<unknown>): Promise<Row[]> {
+  try {
+    return (await query) as Row[];
+  } catch {
+    return [];
+  }
+}
+
 /** Tempo máximo da busca: o alerta é esperado por quem chama e não pode prender a resposta. */
 const LOOKUP_TIMEOUT_MS = 5_000;
 
@@ -273,20 +290,26 @@ async function withTimeout<T>(work: Promise<T>, fallback: T): Promise<T> {
 /** Quantas contas do IP aparecem no e-mail. */
 const MAX_IP_ACCOUNTS = 5;
 
-/** Contas (mascaradas) das visitas abertas por um IP nas últimas 24 h, sem a pessoa `except`. */
-export function recentAccounts(client: SupabaseClient, ip: string, except?: string | null): Promise<string[]> {
+/**
+ * Contas (mascaradas) das visitas abertas por um IP nas últimas 24 h, sem a pessoa `except`. Serve para a equipe ver se o
+ * mesmo endereço está usando várias contas.
+ *
+ * Uma consulta só: as 100 visitas mais novas do IP (`visits`) e a dona de cada uma (`visit_entities`). Visita anônima não
+ * tem dona e não entra. A mesma conta em várias visitas aparece uma vez, na ordem da visita mais nova. Mostra até
+ * `MAX_IP_ACCOUNTS` contas e, passando disso, "e mais N". Nunca lança: com o banco fora, lista vazia.
+ */
+export function recentAccounts(ip: string, except?: string | null): Promise<string[]> {
   if (!filled(ip) || ip === "0.0.0.0") return Promise.resolve([]);
   const work = async (): Promise<string[]> => {
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const visits = await read<Row[]>(
-      client.from("visits").select("id").eq("ip_address", ip).gte("created_at", since).order("created_at", { ascending: false }).limit(100),
-    );
-    if (!visits || visits.length === 0) return [];
-    const people = await read<Row[]>(
-      client.from("visit_entities").select("entity_id, email, login:entity_details->>login").in("visit_id", visits.map((v) => v.id)),
-    );
+    const people = await rowsOf(sql`
+      SELECT e.entity_id, e.email, e.entity_details->>'login' AS login
+        FROM (SELECT id, created_at FROM visits
+               WHERE ip_address = ${ip} AND created_at >= now() - interval '24 hours'
+               ORDER BY created_at DESC LIMIT 100) v
+        JOIN visit_entities e ON e.visit_id = v.id
+       ORDER BY v.created_at DESC`);
     const byUser = new Map<string, string>();
-    for (const person of people ?? []) {
+    for (const person of people) {
       const userId = filled(person.entity_id);
       if (!userId || userId === filled(except) || byUser.has(userId)) continue;
       byUser.set(userId, personText({ email: person.email as string, login: person.login as string, userId }));
@@ -316,7 +339,6 @@ const offerOf = (row: Row | null | undefined): AlertOffer | null =>
     }
     : null;
 
-const OFFER_COLUMNS = "offer_id, offer_description, event_id, event_description, seller_id, trade_name, legal_name";
 const money = (value: unknown): string =>
   filled(value) && Number.isFinite(Number(value)) ? Number(value).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "";
 
@@ -336,7 +358,19 @@ export function conditionsText(sim: Row | null | undefined): string {
   ].filter(Boolean).join(", ");
 }
 
-/** Busca, pela visita e pela simulação, a pessoa, a oferta, o produto e o parceiro. */
+/**
+ * Busca, pela visita e pela simulação, a pessoa, a oferta, o produto e o parceiro.
+ *
+ * Ordem das leituras:
+ * 1. a simulação (`simulations`), que também diz de qual visita é, quando a chamada não disse;
+ * 2. a visita e a dona dela (`visits` e `visit_entities`, numa consulta só);
+ * 3. a conferência da regra 5: id que veio de fora só vale se existir e for da mesma pessoa;
+ * 4. ao mesmo tempo, os 20 últimos passos da visita (`visit_updates`, de onde saem produto e parceiro) e a oferta, da
+ *    simulação (`simulation_offers`) ou, sem ela, a última da visita (`visit_offers`);
+ * 5. os nomes do produto e do parceiro (`product_types` e `partners`).
+ *
+ * Os passos 1 a 4 usam a conexão direta; o 5, o cliente de quem chama. Leitura que falha conta como não encontrada.
+ */
 async function loadJourney(client: SupabaseClient, given: AlertIds, details: AlertDetails): Promise<JourneyFacts> {
   let simulationId = validId(given.simulationId);
   let visitId = validId(given.visitId);
@@ -345,11 +379,10 @@ async function loadJourney(client: SupabaseClient, given: AlertIds, details: Ale
 
   // Simulação que ainda não foi gravada (alerta no meio da simulação) não tem linha: segue pela visita
   let sim = simulationId
-    ? await read(
-      client.from("simulations").select(
-        "visit_id, entity_id, email, login:entity_details->>login, product_id, partner_id, requested_value, down_payment_amount, financed_amount, installments, installment_value",
-      ).eq("id", simulationId).maybeSingle(),
-    )
+    ? (await rowsOf(sql`
+        SELECT visit_id, entity_id, email, entity_details->>'login' AS login, product_id, partner_id,
+               requested_value, down_payment_amount, financed_amount, installments, installment_value
+          FROM simulations WHERE id = ${simulationId}`))[0] ?? null
     : null;
   if (details.untrustedIds && simulationId && (!sim || (visitId && sim.visit_id !== visitId))) {
     sim = null;
@@ -357,13 +390,16 @@ async function loadJourney(client: SupabaseClient, given: AlertIds, details: Ale
   }
   visitId ??= validId(sim?.visit_id);
 
-  const [savedEntity, visit] = visitId
-    ? await Promise.all([
-      read(client.from("visit_entities").select("entity_id, email, login:entity_details->>login").eq("visit_id", visitId).maybeSingle()),
-      details.untrustedIds ? read(client.from("visits").select("id").eq("id", visitId).maybeSingle()) : null,
-    ])
-    : [null, null];
-  let entity = savedEntity;
+  // Uma linha quando a visita existe; sem dono (visita anônima), as colunas da pessoa vêm vazias
+  const [visit] = visitId
+    ? await rowsOf(sql`
+        SELECT v.id, e.entity_id, e.email, e.entity_details->>'login' AS login
+          FROM visits v
+          LEFT JOIN visit_entities e ON e.visit_id = v.id
+         WHERE v.id = ${visitId}
+         LIMIT 1`)
+    : [];
+  let entity: Row | null = visit && filled(visit.entity_id) ? visit : null;
 
   if (details.untrustedIds) {
     // Regra 5: visita que não existe, ou de outra pessoa, não entra no e-mail
@@ -378,15 +414,19 @@ async function loadJourney(client: SupabaseClient, given: AlertIds, details: Ale
 
   const [update, simOffer, visitOffer] = await Promise.all([
     visitId
-      ? read<Row[]>(
-        client.from("visit_updates").select("id, product_id, partner_id").eq("visit_id", visitId).order("created_at", { ascending: false }).limit(20),
-      )
+      ? rowsOf(sql`
+          SELECT id, product_id, partner_id FROM visit_updates
+           WHERE visit_id = ${visitId} ORDER BY created_at DESC LIMIT 20`)
       : null,
     simulationId && sim
-      ? read<Row[]>(client.from("simulation_offers").select(OFFER_COLUMNS).eq("simulation_id", simulationId).limit(1))
+      ? rowsOf(sql`
+          SELECT offer_id, offer_description, event_id, event_description, seller_id, trade_name, legal_name
+            FROM simulation_offers WHERE simulation_id = ${simulationId} LIMIT 1`)
       : null,
     visitId
-      ? read<Row[]>(client.from("visit_offers").select(OFFER_COLUMNS).eq("visit_id", visitId).order("created_at", { ascending: false }).limit(1))
+      ? rowsOf(sql`
+          SELECT offer_id, offer_description, event_id, event_description, seller_id, trade_name, legal_name
+            FROM visit_offers WHERE visit_id = ${visitId} ORDER BY created_at DESC LIMIT 1`)
       : null,
   ]);
   if (details.untrustedIds && visitUpdateId && !update?.some((u) => u.id === visitUpdateId)) visitUpdateId = null;

@@ -9,6 +9,8 @@
  * Fica em `_shared` porque uma função que importa da pasta de outra não era publicada junto com as demais.
  *
  * Histórico:
+ * - 31/12/2026: `findFandiSimulation` lê a simulação pela conexão direta (`db_edge_worker`), e não mais pela Data API com a chave
+ *   secreta (v223). O que é aceito ou recusado não muda.
  * - 31/12/2026: criação, com o código que estava em `financial-gateway-webhook/fandi-service.ts` (v216).
  *
  * @author César Ismael Pereira da Costa
@@ -138,7 +140,7 @@ export async function applyFandiPending(simulationId: string, pending: PendingWe
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
   let simulation: FandiSimulation;
   try {
-    simulation = await findFandiSimulation(supabase, simulationId);
+    simulation = await findFandiSimulation(simulationId);
   } catch (error: unknown) {
     // Simulação de outro parceiro: recusado, como no aviso que chega na hora certa
     if (error instanceof RefusedNotice) return { status: "refused", reason: error.reason, error_message: eventErrorText(error) };
@@ -152,32 +154,41 @@ export async function applyFandiPending(simulationId: string, pending: PendingWe
 /** Simulação como a consulta devolve: o parceiro e os registros já gravados. */
 export type FandiSimulation = { id: string; partner_id: number; simulation_updates?: { id: string }[] };
 
-/** Busca a simulação do aviso. Não existe: `SIMULATION_NOT_FOUND`. É de outro parceiro: recusa. */
-export async function findFandiSimulation(supabase: SupabaseClient, simulationId: string): Promise<FandiSimulation> {
-  // Removido o .maybeSingle(). Agora tratamos como array, impossível dar PGRST116.
-  const { data: simulations, error: dbError } = await supabase
-    .from('simulations')
-    .select(`
-      id,
-      partner_id,
-      simulation_updates ( id )
-    `)
-    .eq('id', simulationId);
-
-  // 1. Tratamento de Erro Real do Banco
-  if (dbError) {
+/**
+ * Busca a simulação do aviso, com o parceiro e os registros já gravados, e confere se ela é da Fandi.
+ *
+ * Tabelas: `simulations` e `simulation_updates` (só os ids, para quem chama saber se o aviso é repetido).
+ *
+ * `partner_id` é `bigint`, e a conexão direta entrega `bigint` como texto ("2"): por isso o `Number` antes de comparar.
+ * Sem ele, toda simulação da Fandi pareceria de outro parceiro e o aviso seria recusado.
+ *
+ * @param simulationId - Simulação que veio no endereço do aviso, com a assinatura já conferida por quem chama.
+ * @returns A simulação, sempre da Fandi.
+ * @throws `SIMULATION_NOT_FOUND` se não existe (quem chama guarda o aviso); `RefusedNotice` se é de outro parceiro; erro
+ *         genérico se o banco não respondeu ou o id está fora do formato (o motivo vai só para o log).
+ */
+export async function findFandiSimulation(simulationId: string): Promise<FandiSimulation> {
+  let simulations: FandiSimulation[];
+  try {
+    simulations = await sql`
+      SELECT s.id, s.partner_id,
+             COALESCE((SELECT json_agg(json_build_object('id', u.id)) FROM simulation_updates u WHERE u.simulation_id = s.id), '[]') AS simulation_updates
+        FROM simulations s
+       WHERE s.id = ${simulationId}`;
+  } catch (dbError) {
+    // 1. Tratamento de Erro Real do Banco
     logError("ERRO-DB: erro ao buscar no banco", dbError);
     throw new Error("Falha interna de banco de dados na validação de integridade.");
   }
 
   // 2. Validação de Existência (Se o array estiver vazio, a simulação não existe)
-  if (!simulations || simulations.length === 0) {
+  if (simulations.length === 0) {
     debugLog(`Alerta: Simulação ${simulationId} não localizada.`);
     throw new Error("SIMULATION_NOT_FOUND");
   }
 
   // Pegamos o objeto único, já que garantimos que o array tem algo
-  const simulation = simulations[0] as FandiSimulation;
+  const simulation = { ...simulations[0], partner_id: Number(simulations[0].partner_id) };
 
   // 3. Barreira Cross-Tenant
   if (simulation.partner_id !== MERESOLVE_PARTNER_ID) {

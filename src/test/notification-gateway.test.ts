@@ -5,6 +5,7 @@
  * Usa SMTP e banco simulados para não enviar mensagens nem modificar dados reais.
  *
  * Histórico:
+ * - 31/12/2026: a conexão direta com o banco também é simulada, porque o alerta passou a usá-la (v223). Os testes não mudam.
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 25/12/2026: histórico no cabeçalho (v121). Os testes não mudam.
  */
@@ -23,6 +24,7 @@ vi.mock('../../supabase/functions/_shared/deps/http.ts', () => ({ serve: vi.fn()
 vi.mock('../../supabase/functions/_shared/server.ts', () => ({
   withSecurity: (_name: string, handler: typeof state.handler) => { state.handler = handler; return handler; },
 }));
+vi.mock('../../supabase/functions/_shared/db.ts', () => ({ sql: async () => [] }));
 vi.mock('../../supabase/functions/_shared/logger.ts', () => ({ logError: state.log }));
 vi.mock('../../supabase/functions/_shared/alert.ts', () => ({ sendSystemAlert: vi.fn() }));
 vi.mock('../../supabase/functions/_shared/internal-signature.ts', () => ({ verifyInternalCall: async () => true }));

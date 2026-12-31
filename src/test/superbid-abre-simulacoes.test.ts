@@ -8,6 +8,7 @@
  * resposta da Superbid, o banco (guarda o que seria gravado), as assinaturas e a camada de sessão. Pessoa e token fictícios.
  *
  * Histórico:
+ * - 31/12/2026: a leitura das contas do IP, para o alerta, não conta como gravação (v223). Os testes não mudam.
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: chamada com oferta que não existe: código, alerta e tela (v191).
  * - 28/12/2026: criado com a chamada de Minhas simulações pelo `?flow=`.
@@ -25,9 +26,10 @@ vi.mock("../../supabase/functions/_shared/server.ts", () => ({
   withSecurity: (name: string, handler: unknown) => { state.handlers[name] = handler; return handler; },
 }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => {
-  /** Guarda cada comando com os valores, no lugar do banco. */
+  /** Guarda cada comando com os valores, no lugar do banco. A busca das contas do IP (`recentAccounts`) só lê e fica de fora. */
   const run = (parts: TemplateStringsArray, ...values: unknown[]) => {
-    state.writes.push({ text: parts.join("?").replace(/\s+/g, " ").trim(), values });
+    const text = parts.join("?").replace(/\s+/g, " ").trim();
+    if (!/^SELECT .*ip_address = \?/.test(text)) state.writes.push({ text, values });
     return Promise.resolve([]);
   };
   return { sql: Object.assign(run, { begin: (work: (t: typeof run) => unknown) => work(run) }) };

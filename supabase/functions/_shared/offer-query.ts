@@ -15,26 +15,22 @@
  * Usado por `sbx-offer-query` (com sessão: marca os lotes já simulados pelo cliente) e
  * `public-gateway` (`?action=offers`, sem login: sem marcação de simulação).
  * Cliente Supabase com service role (o `db_edge_worker` não lê `orchestrator_configs` nem
- * `category_types`), só leitura.
+ * `category_types`), só leitura. As simulações da pessoa vêm pela conexão direta (`findSimulatedOffers`).
  *
  * @author César Ismael Pereira da Costa
  * @author Claude
  *
  * Histórico:
+ * - 31/12/2026: os lotes já simulados são lidos pela conexão direta (`db_edge_worker`), e não mais pela Data API com a chave secreta (v223).
  * - 31/12/2026: o erro da sbX vem marcado (`upstream`), para quem chama registrar a falha (v216).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
 import type { SupabaseClient } from "./deps/supabase.ts";
+import { sql } from "./db.ts";
 import { debugLog, logError } from "./logger.ts";
 import type { Vehicle } from "./types.ts";
 import type { UpstreamOffer, UpstreamAuction, UpstreamGroup, UpstreamProperty, UpstreamPhoto } from "./hydrate-data.ts";
-
-/** Simulação do cliente com os lotes vinculados (select ... simulation_offers!inner(offer_id)). */
-type UserSimulation = {
-  id: string | number;
-  simulation_offers: { offer_id?: string | number } | { offer_id?: string | number }[] | null;
-};
 
 /** Imóveis: categoria escolhida na tela → categoria da Superbid (lista fechada). */
 export const PROPERTY_CATEGORY_MAP: Record<string, string> = {
@@ -148,6 +144,30 @@ export function readOfferQueryParams(
     environment,
     userId: userId ?? null,
   };
+}
+
+/**
+ * Quais destes lotes a pessoa já simulou neste produto, para o card mostrar "já simulado" e abrir a simulação.
+ *
+ * Tabelas: `simulations` e `simulation_offers`. O filtro pela pessoa (`entity_id`) é obrigatório e vem da sessão conferida,
+ * nunca da tela: é ele que impede de ver a simulação dos outros. A lista de lotes vai num parâmetro só, separada por
+ * vírgula (são números da Superbid, sem vírgula dentro). Da mais antiga para a mais nova: quando há mais de uma simulação
+ * do mesmo lote, quem monta o mapa fica com a última, a mais nova.
+ *
+ * @param userId - Código da pessoa na Superbid, da sessão.
+ * @param productId - Produto da lista.
+ * @param offerIds - Lotes desta página (até 60).
+ * @returns Um par lote e simulação por linha. Lança se o banco falhar; quem chama segue sem a marca.
+ */
+async function findSimulatedOffers(userId: string, productId: number, offerIds: string[]): Promise<{ id: string; offer_id: string }[]> {
+  return await sql`
+    SELECT s.id, o.offer_id
+      FROM simulations s
+      JOIN simulation_offers o ON o.simulation_id = s.id
+     WHERE s.entity_id = ${userId}
+       AND s.product_id = ${productId}
+       AND o.offer_id = ANY (string_to_array(${offerIds.join(",")}, ','))
+     ORDER BY s.created_at`;
 }
 
 /**
@@ -338,39 +358,11 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
   // FASE 5: ENRIQUECIMENTO DE SIMULAÇÕES DO CLIENTE (Esquema DDL Correto)
   // =========================================================================
   const offerIds = rawOffers.map((o: UpstreamOffer) => String(o.id));
-  const simulatedMap = new Map();
+  const simulatedMap = new Map<string, string>();
 
   if (offerIds.length > 0 && params.userId) {
     try {
-      const { data: userSims, error: simError } = await supabase
-        .from("simulations")
-        .select(
-          `
-        id,
-        product_id,
-        entity_id,
-        simulation_offers!inner (
-          offer_id
-        )
-      `,
-        )
-        .eq("entity_id", params.userId)
-        .eq("product_id", Number(productId))
-        .in("simulation_offers.offer_id", offerIds);
-
-      if (simError) {
-        debugLog(`[ERROR] Erro na query do Supabase: ${JSON.stringify(simError)}`);
-      } else if (userSims) {
-        (userSims as unknown as UserSimulation[]).forEach((sim) => {
-          const offers = Array.isArray(sim.simulation_offers) ? sim.simulation_offers : [sim.simulation_offers];
-
-          offers.forEach((so) => {
-            if (so?.offer_id) {
-              simulatedMap.set(String(so.offer_id), sim.id);
-            }
-          });
-        });
-      }
+      for (const { offer_id, id } of await findSimulatedOffers(params.userId, Number(productId), offerIds)) simulatedMap.set(String(offer_id), id);
     } catch (e) {
       debugLog("[WARNING] Erro ao buscar simulações no banco:", e);
     }

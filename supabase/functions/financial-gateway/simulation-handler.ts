@@ -19,6 +19,7 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 31/12/2026: `validateSimulationIntegrity` lê o banco pela conexão direta e não recebe mais o cliente do Supabase (v223).
  * - 31/12/2026: `applyFandiPending` e `applyFlowcrediPending` vêm de `_shared` (v216). Nada muda no funcionamento.
  * - 31/12/2026: grava cada etapa em simulation_events e, depois de salvar, aplica o aviso do parceiro que chegou antes da
  *   simulação (v215).
@@ -119,7 +120,6 @@ export async function processSimulation(
   try {
     // IMPORTANTE: Aqui usamos o `entity_id` já garantido (Server-Side) pelo Gateway Hydration
     await validateSimulationIntegrity(
-      supabase,
       payload.visit_id,
       {
         simulation_id: payload.simulation_id ?? null,

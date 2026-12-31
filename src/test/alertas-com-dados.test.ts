@@ -8,10 +8,11 @@
  * `_shared/registry.ts`. Banco em memória, sem rede; pessoas, documentos e IPs inventados.
  *
  * Histórico:
+ * - 31/12/2026: a visita e a simulação são lidas pela conexão direta, nunca pela Data API; banco fora, visita sem dono e contas do IP (v223).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: criação (v190).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
 type Mail = { subject: string; rendered_content: string; visit_id: string | null; simulation_id: string | null; raw_payload: Row };
@@ -20,6 +21,7 @@ const state = vi.hoisted(() => ({
   tables: {} as Record<string, Record<string, unknown>[]>,
   claims: new Set<string>(),
   session: null as null | { userId: string; login: string },
+  directDown: false, // conexão direta com o banco fora do ar
 }));
 
 /** Consulta em memória com o que o código usa do supabase-js: filtros, ordem, limite e linha única. */
@@ -37,9 +39,31 @@ function query(table: string) {
   };
   return q;
 }
+/** Conexão direta em memória: as seis leituras de visita e de simulação do `alert-details.ts`, com os mesmos filtros, ordem e limite. */
+async function direct(parts: string[], ...values: unknown[]): Promise<Row[]> {
+  if (state.directDown) throw new Error("banco fora");
+  const text = parts.join("?").replace(/\s+/g, " ");
+  /** Linhas da tabela, da mais nova para a mais antiga. */
+  const newest = (table: string) => [...(state.tables[table] ?? [])].sort((x, y) => String(y.created_at ?? "").localeCompare(String(x.created_at ?? "")));
+  /** Dono da visita. */
+  const owner = (visitId: unknown) => (state.tables.visit_entities ?? []).find((e) => e.visit_id === visitId);
+  if (text.includes("FROM simulations")) return (state.tables.simulations ?? []).filter((r) => r.id === values[0]);
+  if (text.includes("FROM simulation_offers")) return (state.tables.simulation_offers ?? []).filter((r) => r.simulation_id === values[0]).slice(0, 1);
+  if (text.includes("FROM visit_updates")) return newest("visit_updates").filter((r) => r.visit_id === values[0]).slice(0, 20);
+  if (text.includes("FROM visit_offers")) return newest("visit_offers").filter((r) => r.visit_id === values[0]).slice(0, 1);
+  if (text.includes("ip_address = ?")) {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    return newest("visits").filter((v) => v.ip_address === values[0] && String(v.created_at) >= since).slice(0, 100).map((v) => owner(v.id)).filter((e): e is Row => e !== undefined);
+  }
+  if (text.includes("FROM visits v LEFT JOIN visit_entities")) {
+    return newest("visits").filter((v) => v.id === values[0]).map((v) => ({ entity_id: null, email: null, login: null, ...owner(v.id), id: v.id }));
+  }
+  throw new Error(`consulta sem resposta no teste: ${text}`);
+}
 const client = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), auth: { getUser: vi.fn() } }));
 
 vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({ createClient: () => client }));
+vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: direct }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "chave-de-teste" }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/jwt.ts", () => ({ verifySessionToken: async () => ({ valid: true, data: state.session }) }));
@@ -79,6 +103,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.claims = new Set();
   state.session = null;
+  state.directDown = false;
   client.from.mockImplementation(query);
   client.rpc.mockImplementation((_name: string, { p_bucket_key }: { p_bucket_key: string }) => ({
     abortSignal: async () => {
@@ -101,6 +126,11 @@ beforeEach(() => {
     product_types: [{ id: 7, name: "Produto Teste" }],
     partners: [{ id: 3, name: "Parceiro Teste" }],
   };
+});
+
+// Vale para todos os testes do arquivo: a chave secreta não tem mais acesso às tabelas de visita nem de simulação
+afterEach(() => {
+  expect(client.from.mock.calls.flat().filter((table) => /^(visit|simulation)(s$|_)/.test(String(table)))).toEqual([]);
 });
 
 describe("máscaras", () => {
@@ -174,9 +204,89 @@ describe("e-mail de alerta", () => {
       if (["notification_alert_recipients", "notification_outbox"].includes(table)) return query(table);
       throw new Error("banco fora");
     });
+    state.directDown = true;
     await sendSystemAlert(client, { alert: "webhook_token_refused", context: "teste", message: "Falhou.", simulationId: SIM });
     expect(mails()).toHaveLength(1);
     expect(textOf(mails()[0])).toContain(SIM);
+  });
+});
+
+describe("dados da visita e da simulação pela conexão direta", () => {
+  /** Manda um alerta com estes ids e devolve o texto do e-mail. */
+  const send = async (ids: object, extra: object = {}) => {
+    await sendSystemAlert(client, { alert: "webhook_token_refused", context: "teste", message: "Falhou.", ...ids, details: extra });
+    return textOf(mails()[mails().length - 1]);
+  };
+
+  it("só com a visita: cliente, produto, parceiro e oferta", async () => {
+    const text = await send({ visitId: VISIT });
+    for (const part of ["Cliente jo***@empresa.com, login joa***, usuário 12345", "Produto Teste", "Parceiro Teste", "987654 - Caminhão de teste"]) expect(text).toContain(part);
+    expect(text).not.toContain("67890");
+    expectClean(mails()[0]);
+  });
+
+  it("com a oferta da simulação gravada, é ela que aparece, e não a última da visita", async () => {
+    state.tables.simulation_offers = [{ simulation_id: SIM, offer_id: "111222", offer_description: "Lote simulado" }];
+    const text = await send({ simulationId: SIM });
+    expect(text).toContain("111222 - Lote simulado");
+    expect(text).not.toContain("987654");
+    expectClean(mails()[0]);
+  });
+
+  it("valores que o banco devolve como texto saem em reais", async () => {
+    Object.assign(state.tables.simulations[0], { requested_value: "50000.00", installment_value: "1500.00", partner_id: "3" });
+    const text = (await send({ simulationId: SIM }, { showConditions: true })).replaceAll("\u00A0", " ");
+    for (const part of ["valor R$ 50.000,00", "48 parcelas de R$ 1.500,00", "Parceiro Teste"]) expect(text).toContain(part);
+  });
+
+  it("conexão direta fora: o alerta sai, com a simulação que quem chama informou", async () => {
+    state.directDown = true;
+    const text = await send({ simulationId: SIM });
+    expect(text).toContain(SIM);
+    expect(text).toContain("Falhou.");
+    expectClean(mails()[0]);
+  });
+
+  it("conexão direta fora e id vindo de fora: nada da visita entra no e-mail", async () => {
+    state.directDown = true;
+    const text = await send({ visitId: VISIT }, { untrustedIds: true, who: { userId: "12345", login: "joaosilva" } });
+    expect(text).not.toContain("Visita ");
+    expect(text).toContain("usuário 12345");
+    expectClean(mails()[0]);
+  });
+
+  it("visita anônima: a visita aparece, sem cliente e sem linha vazia", async () => {
+    state.tables.visit_entities = [];
+    const text = await send({ visitId: VISIT });
+    expect(text).toContain(`Visita ${VISIT}`);
+    expect(text).not.toContain("Cliente");
+    expectClean(mails()[0]);
+  });
+
+  it("id que não é nosso nem chega ao banco", async () => {
+    const text = await send({ visitId: "x' or 1=1 --" });
+    expect(text).not.toContain("or 1=1");
+    expect(text).not.toContain("Visita ");
+  });
+
+  it("contas do IP: sem repetir, sem a própria pessoa, só 24 h, cinco no máximo", async () => {
+    const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const people = Array.from({ length: 8 }, (_, i) => ({ visit_id: `visita-${i}`, entity_id: String(100 + i), email: null, login: `pessoa${i}` }));
+    state.tables.visits = [
+      ...people.map((p, i) => ({ id: p.visit_id, ip_address: IP, created_at: at(i + 1) })),
+      { id: "repetida", ip_address: IP, created_at: at(30) },
+      { id: "antiga", ip_address: IP, created_at: at(25 * 60) },
+      { id: "outro-ip", ip_address: "192.0.2.99", created_at: at(1) },
+    ];
+    state.tables.visit_entities = [...people, { ...people[0], visit_id: "repetida" }, { visit_id: "antiga", entity_id: "900", login: "antiga" }, { visit_id: "outro-ip", entity_id: "901", login: "outra" }];
+    const list: string[] = await details.recentAccounts(IP, "100");
+    expect(list).toHaveLength(6);
+    expect(list[0]).toBe("login pes***, usuário 101");
+    expect(list[5]).toBe("e mais 2");
+    expect(list.join()).not.toMatch(/usuário (100|900|901)/);
+    state.directDown = true;
+    expect(await details.recentAccounts(IP)).toEqual([]);
+    expect(await details.recentAccounts("0.0.0.0")).toEqual([]);
   });
 });
 

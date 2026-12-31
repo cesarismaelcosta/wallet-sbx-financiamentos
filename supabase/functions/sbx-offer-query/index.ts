@@ -39,6 +39,7 @@
  * @author Claude
  *
  * Histórico:
+ * - 31/12/2026: comentário do cliente do Supabase: as simulações da pessoa vêm pela conexão direta (v223). Nada muda no funcionamento.
  * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
@@ -70,7 +71,7 @@ serve(
     const auth = ctx?.auth;
     const environment = auth?.environment === "production" ? "production" : "staging";
 
-    // Cliente com service role (leitura de orchestrator_configs, category_types e simulations)
+    // Cliente com service role (leitura de orchestrator_configs e category_types; as simulações da pessoa vêm pela conexão direta, em `_shared/offer-query.ts`)
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
       auth: { persistSession: false },
     });

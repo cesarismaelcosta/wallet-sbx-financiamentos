@@ -15,6 +15,7 @@
  * `_shared/alert-details.ts`).
  *
  * Histórico:
+ * - 31/12/2026: `recentAccounts` lê o banco pela conexão direta e não recebe mais o cliente (v223).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: criação (v190).
  *
@@ -110,7 +111,7 @@ export async function requestDetails(
   };
 
   const who = await personOf(client, functionName, req);
-  const [origin, ipAccounts] = await Promise.all([originFromRequest(req, ip), recentAccounts(client, ip, who?.userId)]);
+  const [origin, ipAccounts] = await Promise.all([originFromRequest(req, ip), recentAccounts(ip, who?.userId)]);
   // `step` só existe na financial-gateway; sem ele, ela simula
   const step = pick("step") ?? (functionName === "financial-gateway" && req.method === "POST" ? "EXECUTE_SIMULATION" : pick("action"));
   return {

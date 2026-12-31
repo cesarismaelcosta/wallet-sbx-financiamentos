@@ -48,6 +48,7 @@
  * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
  * Histórico:
+ * - 31/12/2026: `recentAccounts` lê o banco pela conexão direta e não recebe mais o cliente (v223).
  * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 30/12/2026: a ponte /gate avisa quando o login é por cookie (`session_mode: "cookie"`), e o token não vai no corpo (v211).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -655,7 +656,7 @@ async function alertGateError(
       auth: { persistSession: false },
     });
     const ip = getEdgeClientIp(req);
-    const [origin, ipAccounts] = await Promise.all([originFromRequest(req, ip), recentAccounts(supabase, ip, caller?.userId)]);
+    const [origin, ipAccounts] = await Promise.all([originFromRequest(req, ip), recentAccounts(ip, caller?.userId)]);
     await sendSystemAlert(supabase, {
       alert: gateAlertKey(code),
       context: "financial-gateway-gate",

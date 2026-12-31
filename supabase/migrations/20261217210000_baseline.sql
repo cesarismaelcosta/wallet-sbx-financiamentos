@@ -68,6 +68,10 @@
 -- 31/12/2026: histórico de acessos ao backoffice: login_history e login_history_details sem acesso direto, nem pela chave secreta; duas
 -- funções novas, só para o db_edge_worker (get_pending_login_locations e save_login_location). register_access_log, sem uso, fica sem
 -- permissão para ninguém.
+-- 31/12/2026: visitas e simulações: as 6 tabelas de visita (visits e visit_*) e as 7 de simulação (simulations e simulation_*, menos
+-- simulation_events, que já era fechada) sem acesso pela chave secreta (service_role). As Edge Functions leem, incluem e alteram pelo
+-- db_edge_worker, como antes; o backoffice vê por função. Também financial_institutions e financial_institution_partners, que a chave
+-- secreta podia ler e ninguém usava assim.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -11767,12 +11771,12 @@ GRANT SELECT,INSERT,UPDATE ON TABLE "public"."edge_rate_limits" TO "service_role
 
 
 GRANT SELECT ON TABLE "public"."financial_institution_partners" TO "authenticated";
-GRANT SELECT ON TABLE "public"."financial_institution_partners" TO "service_role";
+REVOKE ALL ON TABLE "public"."financial_institution_partners" FROM PUBLIC, "anon", "service_role";
 GRANT SELECT,INSERT ON TABLE "public"."financial_institution_partners" TO "db_edge_worker";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."financial_institutions" TO "service_role";
+REVOKE ALL ON TABLE "public"."financial_institutions" FROM PUBLIC, "anon", "service_role";
 GRANT SELECT ON TABLE "public"."financial_institutions" TO "db_edge_worker";
 GRANT SELECT ON TABLE "public"."financial_institutions" TO "authenticated";
 
@@ -11861,22 +11865,22 @@ REVOKE ALL ON TABLE "public"."screening_users" FROM PUBLIC, "anon", "authenticat
 
 
 
-GRANT ALL ON TABLE "public"."simulation_collateral_home" TO "service_role";
+REVOKE ALL ON TABLE "public"."simulation_collateral_home" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_collateral_home" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."simulation_collateral_vehicle" TO "service_role";
+REVOKE ALL ON TABLE "public"."simulation_collateral_vehicle" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_collateral_vehicle" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."simulation_consents" TO "service_role";
+REVOKE ALL ON TABLE "public"."simulation_consents" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_consents" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."simulation_consults" TO "service_role";
+REVOKE ALL ON TABLE "public"."simulation_consults" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_consults" TO "db_edge_worker";
 
 
@@ -11885,17 +11889,17 @@ REVOKE ALL ON TABLE "public"."simulation_events" FROM PUBLIC, "anon", "authentic
 
 
 
-GRANT ALL ON TABLE "public"."simulation_offers" TO "service_role";
+REVOKE ALL ON TABLE "public"."simulation_offers" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_offers" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."simulation_updates" TO "service_role";
+REVOKE ALL ON TABLE "public"."simulation_updates" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulation_updates" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."simulations" TO "service_role";
+REVOKE ALL ON TABLE "public"."simulations" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulations" TO "db_edge_worker";
 
 
@@ -11910,32 +11914,32 @@ GRANT SELECT ON TABLE "public"."status_types" TO "authenticated";
 
 
 
-GRANT ALL ON TABLE "public"."visit_consents" TO "service_role";
+REVOKE ALL ON TABLE "public"."visit_consents" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_consents" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."visit_entities" TO "service_role";
+REVOKE ALL ON TABLE "public"."visit_entities" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_entities" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."visit_offers" TO "service_role";
+REVOKE ALL ON TABLE "public"."visit_offers" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_offers" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."visit_orchestrator_configs" TO "service_role";
+REVOKE ALL ON TABLE "public"."visit_orchestrator_configs" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_orchestrator_configs" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."visit_updates" TO "service_role";
+REVOKE ALL ON TABLE "public"."visit_updates" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visit_updates" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."visits" TO "service_role";
+REVOKE ALL ON TABLE "public"."visits" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."visits" TO "db_edge_worker";
 
 
