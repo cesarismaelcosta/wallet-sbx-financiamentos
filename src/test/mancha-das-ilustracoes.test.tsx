@@ -6,6 +6,7 @@
  * e que o tom é um só na home, nos quadros e nos steps, com um cinza por tema.
  *
  * Histórico:
+ * - 29/12/2026: no tema escuro, o desenho claro da home fica escondido até o tema ser conhecido (v186).
  * - 29/12/2026: criado (v182).
  */
 import { readFileSync } from "node:fs";
@@ -34,6 +35,12 @@ describe("mancha atrás das ilustrações", () => {
     expect(home.match(/viewBox="0 0 200 200"/g)).toHaveLength(14);
     expect(home.match(/w-full h-full \$\{ART_BLOB_FILL\}/g)).toHaveLength(14);
     expect(ART_BLOB_FILL).toMatch(/^fill-neutral-\d+ dark:fill-neutral-\d+$/);
+  });
+
+  it("home: no escuro, o desenho claro não aparece sobre a mancha enquanto a página carrega", () => {
+    expect(home.match(/mix-blend-multiply/g)).toHaveLength(14);
+    expect(home.match(/mix-blend-multiply dark:invisible /g)).toHaveLength(14);
+    expect(home.match(/key=\{nightMode \? "dark" : "light"\} \{\.\.\.revealOnLoad\}/g)).toHaveLength(14);
   });
 
   it("quadros e steps com ilustração de produto têm a mancha", () => {

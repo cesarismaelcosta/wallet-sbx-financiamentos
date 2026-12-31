@@ -70,6 +70,8 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 29/12/2026: no tema escuro, o desenho do tema claro não aparece mais enquanto a página carrega: misturado com a
+ *   mancha escura, parecia estar atrás dela (v186).
  * - 29/12/2026: mancha atrás dos desenhos um tom mais clara no tema escuro (`ART_BLOB_FILL`) (v182).
  * - 29/12/2026: a fonte dos títulos em itálico é pedida com prioridade (`preloadSerif`), para não trocar na frente do cliente (v177).
  * - 28/12/2026: o botão Simulações abre pelo nome do produto (`?flow=`) e grava a visita, como os botões das ofertas.
@@ -157,6 +159,10 @@ type FlowConfig = ShowcaseConfig | DirectConfig;
 // O `ref` cobre a imagem que já veio do cache/SSR antes do React ligar o onLoad
 // (sem isso ela ficaria invisível); o onError libera também, para uma imagem
 // quebrada não sumir em silêncio.
+//
+// Tema escuro: o tema só é conhecido depois de montar, e o HTML que chega do servidor traz o desenho claro. A classe
+// `dark:invisible` esconde esse desenho (o espaço continua reservado) e a `key` por tema cria um <img> novo na troca,
+// para o desenho anterior não ficar na tela até o novo carregar.
 const revealOnLoad = {
   onLoad: (e: React.SyntheticEvent<HTMLImageElement>) => {
     e.currentTarget.dataset.loaded = "true";
@@ -940,12 +946,12 @@ export function ProdutosHome() {
                               src={nightMode ? "/assets/home/conta-dark-240.webp" : "/assets/home/conta-240.webp"}
                               width={240}
                               height={222}
-                              {...revealOnLoad}
+                              key={nightMode ? "dark" : "light"} {...revealOnLoad}
                               loading={beforeMount ? "lazy" : undefined}
                               alt="Segurança SBX Wallet"
                               fetchPriority="high"
                               decoding="async"
-                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                             />
                           </div>
                         </div>
@@ -1081,12 +1087,12 @@ export function ProdutosHome() {
                           src={nightMode ? "/assets/home/conta-dark-960.webp" : "/assets/home/conta-960.webp"}
                           width={960}
                           height={888}
-                          {...revealOnLoad}
+                          key={nightMode ? "dark" : "light"} {...revealOnLoad}
                               loading={beforeMount ? "lazy" : undefined}
                           alt="Segurança SBX Wallet"
                           fetchPriority="high"
                           decoding="async"
-                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                         />
                       </div>
                     </div>
@@ -1132,11 +1138,11 @@ export function ProdutosHome() {
                               src={nightMode ? "/assets/home/cartao-dark-240.webp" : "/assets/home/cartao-240.webp"}
                               width={240}
                               height={222}
-                              {...revealOnLoad}
+                              key={nightMode ? "dark" : "light"} {...revealOnLoad}
                               alt="Cartão"
                               loading="lazy"
                               decoding="async"
-                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                             />
                           </div>
                         </div>
@@ -1202,11 +1208,11 @@ export function ProdutosHome() {
                           src={nightMode ? "/assets/home/cartao-dark-960.webp" : "/assets/home/cartao-960.webp"}
                           width={960}
                           height={888}
-                          {...revealOnLoad}
+                          key={nightMode ? "dark" : "light"} {...revealOnLoad}
                           alt="Cartão"
                           loading="lazy"
                           decoding="async"
-                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                         />
                       </div>
                     </div>
@@ -1247,11 +1253,11 @@ export function ProdutosHome() {
                               src={nightMode ? "/assets/home/financiamentoveiculos-dark-240.webp" : "/assets/home/financiamentoveiculos-240.webp"}
                               width={240}
                               height={222}
-                              {...revealOnLoad}
+                              key={nightMode ? "dark" : "light"} {...revealOnLoad}
                               alt="Veículos"
                               loading="lazy"
                               decoding="async"
-                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                             />
                           </div>
                         </div>
@@ -1318,11 +1324,11 @@ export function ProdutosHome() {
                           src={nightMode ? "/assets/home/financiamentoveiculos-dark-960.webp" : "/assets/home/financiamentoveiculos-960.webp"}
                           width={960}
                           height={888}
-                          {...revealOnLoad}
+                          key={nightMode ? "dark" : "light"} {...revealOnLoad}
                           alt="Veículos"
                           loading="lazy"
                           decoding="async"
-                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                         />
                       </div>
                     </div>
@@ -1363,11 +1369,11 @@ export function ProdutosHome() {
                               src={nightMode ? "/assets/home/financiamentoimoveis-dark-240.webp" : "/assets/home/financiamentoimoveis-240.webp"}
                               width={240}
                               height={222}
-                              {...revealOnLoad}
+                              key={nightMode ? "dark" : "light"} {...revealOnLoad}
                               alt="Imóveis"
                               loading="lazy"
                               decoding="async"
-                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                             />
                           </div>
                         </div>
@@ -1406,11 +1412,11 @@ export function ProdutosHome() {
                           src={nightMode ? "/assets/home/financiamentoimoveis-dark-960.webp" : "/assets/home/financiamentoimoveis-960.webp"}
                           width={960}
                           height={888}
-                          {...revealOnLoad}
+                          key={nightMode ? "dark" : "light"} {...revealOnLoad}
                           alt="Imóveis"
                           loading="lazy"
                           decoding="async"
-                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                         />
                       </div>
                     </div>
@@ -1451,11 +1457,11 @@ export function ProdutosHome() {
                               src={nightMode ? "/assets/home/carhomeequity-dark-240.webp" : "/assets/home/carhomeequity-240.webp"}
                               width={240}
                               height={222}
-                              {...revealOnLoad}
+                              key={nightMode ? "dark" : "light"} {...revealOnLoad}
                               alt="Rentabilize Ativos"
                               loading="lazy"
                               decoding="async"
-                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                             />
                           </div>
                         </div>
@@ -1498,11 +1504,11 @@ export function ProdutosHome() {
                           src={nightMode ? "/assets/home/carhomeequity-dark-960.webp" : "/assets/home/carhomeequity-960.webp"}
                           width={960}
                           height={888}
-                          {...revealOnLoad}
+                          key={nightMode ? "dark" : "light"} {...revealOnLoad}
                           alt="Rentabilize Ativos"
                           loading="lazy"
                           decoding="async"
-                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                         />
                       </div>
                     </div>
@@ -1543,11 +1549,11 @@ export function ProdutosHome() {
                               src="/assets/home/floorplan-240.webp"
                               width={240}
                               height={222}
-                              {...revealOnLoad}
+                              key={nightMode ? "dark" : "light"} {...revealOnLoad}
                               alt="Floor Plan"
                               loading="lazy"
                               decoding="async"
-                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                             />
                           </div>
                         </div>
@@ -1586,11 +1592,11 @@ export function ProdutosHome() {
                           src="/assets/home/floorplan-960.webp"
                           width={960}
                           height={888}
-                          {...revealOnLoad}
+                          key={nightMode ? "dark" : "light"} {...revealOnLoad}
                           alt="Floor Plan"
                           loading="lazy"
                           decoding="async"
-                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                         />
                       </div>
                     </div>
@@ -1631,11 +1637,11 @@ export function ProdutosHome() {
                               src={nightMode ? "/assets/home/seguros-dark-240.webp" : "/assets/home/seguros-240.webp"}
                               width={240}
                               height={222}
-                              {...revealOnLoad}
+                              key={nightMode ? "dark" : "light"} {...revealOnLoad}
                               alt="Proteção SBX"
                               loading="lazy"
                               decoding="async"
-                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                              className={nightMode ? "w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-full h-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                             />
                           </div>
                         </div>
@@ -1689,11 +1695,11 @@ export function ProdutosHome() {
                           src={nightMode ? "/assets/home/seguros-dark-960.webp" : "/assets/home/seguros-960.webp"}
                           width={960}
                           height={888}
-                          {...revealOnLoad}
+                          key={nightMode ? "dark" : "light"} {...revealOnLoad}
                           alt="Proteção SBX"
                           loading="lazy"
                           decoding="async"
-                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
+                          className={nightMode ? "w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100" : "mix-blend-multiply dark:invisible w-[90%] h-auto mx-auto object-contain relative opacity-0 transition-opacity duration-300 data-[loaded=true]:opacity-100"}
                         />
                       </div>
                     </div>
