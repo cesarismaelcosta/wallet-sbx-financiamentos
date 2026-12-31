@@ -34,12 +34,15 @@
  * @version 1.0.0 (Stateless & Environment Sealed)
  *
  * Histórico:
+ * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
 import { serve } from "../_shared/deps/http.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { debugLog, logError } from "../_shared/logger.ts";
+import { sql } from "../_shared/db.ts";
+import { recordLookupFailure } from "../_shared/lookup-failures.ts";
 
 /** Estágio do pipeline do evento na API da Superbid. */
 type UpstreamStage = {
@@ -126,11 +129,11 @@ serve(withSecurity('sbx-event', async (req: Request, ctx?: RequestContext) => {
     } catch (fetchErr: unknown) {
       const name = (fetchErr as Error | null)?.name;
       const errorCode = name === "TimeoutError" || name === "AbortError" ? "UPSTREAM_TIMEOUT" : "UPSTREAM_ERROR";
-      throw Object.assign(new Error(`Falha ao chamar a Superbid: ${(fetchErr as Error | null)?.message || name}`), { errorCode });
+      throw Object.assign(new Error(`Falha ao chamar a Superbid: ${(fetchErr as Error | null)?.message || name}`), { errorCode, cause: fetchErr });
     }
 
     if (!response.ok) {
-      throw Object.assign(new Error(`Falha Upstream API: Status ${response.status}`), { errorCode: "UPSTREAM_ERROR" });
+      throw Object.assign(new Error(`Falha Upstream API: Status ${response.status}`), { errorCode: "UPSTREAM_ERROR", status: response.status });
     }
     
     const data = await response.json();
@@ -209,6 +212,11 @@ serve(withSecurity('sbx-event', async (req: Request, ctx?: RequestContext) => {
     const code = err.errorCode || "UNKNOWN_ERROR";
     // Detalhe só no log (sem dados pessoais); o cliente recebe código + mensagem fixa.
     logError("sbx-event", err, { code });
+    if (code === "UPSTREAM_TIMEOUT" || code === "UPSTREAM_ERROR") {
+      recordLookupFailure(sql, req, {
+        origin: "sbx", event: "event_lookup", step: "event_page", error: err, userId: auth?.user_id, raw: { event_id: new URL(req.url).searchParams.get("event_id") },
+      });
+    }
     const clientError = CLIENT_ERRORS[code] || DEFAULT_CLIENT_ERROR;
 
     return {

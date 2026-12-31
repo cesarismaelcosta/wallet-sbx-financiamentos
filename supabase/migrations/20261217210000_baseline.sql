@@ -55,6 +55,7 @@
 -- 31/12/2026: registro das simulações passo a passo: tabela simulation_events e três funções (save_simulation_events,
 -- claim_pending_simulation_events e finish_simulation_event), só para o db_edge_worker. Apagar a simulação ou a visita apaga os
 -- eventos dela (função delete_simulation_events e gatilhos trg_delete_events_simulations e trg_delete_events_visits).
+-- 31/12/2026: simulation_events com o produto (product_id) e a tela (step), e com as consultas que falharam (ViaCEP, IBGE e sbX).
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -213,7 +214,7 @@ declare
   -- Aprovação do parceiro (9 Com ofertas, 12 Pré-aprovado): vem da resposta dele, nunca do texto. A mesma
   -- regra está em _shared/partner-results.ts
   c_approval constant integer[] := array[9, 12];
-  -- Do mais avançado para o menos avançado. Mesma ordem de PRIORITY em financial-gateway-webhook/flowcredi-service.ts
+  -- Do mais avançado para o menos avançado. Mesma ordem de PRIORITY em _shared/flowcredi-notice.ts
   c_priority constant integer[] := array[6, 5, 14, 1, 12, 4, 3, 11, 2, 13, 7, 8];
   -- Só recusas: o banco da simulação não muda (REFUSED no mesmo arquivo)
   c_refused constant integer[] := array[2, 13, 7, 8];
@@ -1142,6 +1143,8 @@ begin
                                                          where o.simulation_id = coalesce(p_simulation_id, e.simulation_id)
                                                            and o.visit_update_id is not null
                                                          order by o.created_at desc limit 1)),
+         product_id = coalesce(e.product_id, (select s.product_id from public.simulations s
+                                               where s.id = coalesce(p_simulation_id, e.simulation_id))),
          processed_at = now()
    where e.id = p_id
      and e.status = 'pending';
@@ -1153,7 +1156,7 @@ $$;
 ALTER FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) IS 'Jornada: fecha um aviso pendente de simulation_events com o resultado (aplicado, falhou ou ignorado) e completa a visita e a simulação. Sem motivo novo, mantém o que o aviso tinha. Devolve false se ele já estava fechado. Só db_edge_worker (financial-gateway e financial-gateway-webhook).';
+COMMENT ON FUNCTION public.finish_simulation_event(uuid, text, text, text, uuid, uuid) IS 'Jornada: fecha um aviso pendente de simulation_events com o resultado (aplicado, falhou ou ignorado) e completa a visita, a simulação e o produto. Sem motivo novo, mantém o que o aviso tinha. Devolve false se ele já estava fechado. Só db_edge_worker (financial-gateway e financial-gateway-webhook).';
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_access_summary"("p_detail_id" "uuid") RETURNS "jsonb"
@@ -6444,12 +6447,13 @@ begin
            case when x->>'visit_id' ~ c_uuid then (x->>'visit_id')::uuid end as visit_id,
            case when x->>'visit_update_id' ~ c_uuid then (x->>'visit_update_id')::uuid end as visit_update_id,
            case when x->>'simulation_id' ~ c_uuid then (x->>'simulation_id')::uuid end as simulation_id,
-           case when x->>'simulation_update_id' ~ c_uuid then (x->>'simulation_update_id')::uuid end as simulation_update_id
+           case when x->>'simulation_update_id' ~ c_uuid then (x->>'simulation_update_id')::uuid end as simulation_update_id,
+           case when x->>'product_id' ~ '^[0-9]{1,6}$' then (x->>'product_id')::integer end as product_id
       from jsonb_array_elements(p_events) x
   )
   insert into public.simulation_events (
-    visit_id, visit_update_id, simulation_id, simulation_update_id, origin, event, status, reason, error_message,
-    ip_address, country, state, city, user_agent, device_type, operating_system, origin_details, raw_payload,
+    visit_id, visit_update_id, simulation_id, simulation_update_id, product_id, step, origin, event, status, reason,
+    error_message, ip_address, country, state, city, user_agent, device_type, operating_system, origin_details, raw_payload,
     processed_at, created_at
   )
   select coalesce(i.visit_id, s.visit_id),
@@ -6460,6 +6464,8 @@ begin
                                          and e.visit_update_id is not null
                                        order by e.created_at desc limit 1)),
          i.simulation_id, i.simulation_update_id,
+         -- Produto que não existe no cadastro não é gravado: vale o da simulação e, sem ela, o da visita
+         coalesce(p.id, s.product_id, u.product_id), left(nullif(i.x->>'step', ''), 40),
          left(i.x->>'origin', 40), left(i.x->>'event', 60), i.x->>'status',
          left(nullif(i.x->>'reason', ''), 60), left(nullif(i.x->>'error_message', ''), 1000),
          left(i.x->>'ip_address', 60), left(i.x->>'country', 100), left(i.x->>'state', 100), left(i.x->>'city', 200),
@@ -6472,7 +6478,9 @@ begin
          case when i.x->>'status' <> 'pending' then now() end,
          coalesce((i.x->>'created_at')::timestamptz, now())
     from items i
-    left join public.simulations s on s.id = i.simulation_id;
+    left join public.simulations s on s.id = i.simulation_id
+    left join public.product_types p on p.id = i.product_id
+    left join public.visit_updates u on u.id = i.visit_update_id;
   get diagnostics v_saved = row_count;
 
   return jsonb_build_object('ok', true, 'saved', v_saved);
@@ -6485,7 +6493,7 @@ $$;
 ALTER FUNCTION public.save_simulation_events(jsonb) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION public.save_simulation_events(jsonb) IS 'Jornada: grava os eventos das simulações em simulation_events (até 50 por chamada), completando a visita pela simulação. Número que não é um id nosso é gravado vazio. Só db_edge_worker (financial-gateway e financial-gateway-webhook).';
+COMMENT ON FUNCTION public.save_simulation_events(jsonb) IS 'Jornada: grava os eventos das simulações e as consultas que falharam em simulation_events (até 50 por chamada), completando a visita pela simulação e o produto pela simulação ou pela visita. Número que não é um id nosso é gravado vazio. Só db_edge_worker (Edge Functions).';
 
 
 CREATE OR REPLACE FUNCTION "public"."screening_default_email_alerts"() RETURNS "jsonb"
@@ -8619,6 +8627,8 @@ CREATE TABLE IF NOT EXISTS "public"."simulation_events" (
     "visit_update_id" "uuid",
     "simulation_id" "uuid",
     "simulation_update_id" "uuid",
+    "product_id" integer,
+    "step" "text",
     "origin" "text" NOT NULL,
     "event" "text" NOT NULL,
     "status" "text" NOT NULL,
@@ -8658,10 +8668,16 @@ COMMENT ON COLUMN "public"."simulation_events"."simulation_id" IS 'Número da si
 COMMENT ON COLUMN "public"."simulation_events"."simulation_update_id" IS 'Registro de simulation_updates criado no evento. Vazio antes de a simulação ser salva.';
 
 
-COMMENT ON COLUMN "public"."simulation_events"."origin" IS 'Quem fez o evento: wallet, fandi ou flowcredi.';
+COMMENT ON COLUMN "public"."simulation_events"."product_id" IS 'Produto (product_types). Sem ligação obrigatória. Vazio quando ainda não se sabe qual é: lista de lotes sem produto, entrada do cliente ou aviso recusado.';
 
 
-COMMENT ON COLUMN "public"."simulation_events"."event" IS 'Etapa: simulation_requested, partner_session, simulation_result, simulation_saved, condition_chosen, proposal_requested, terms_accepted, proposal_sent, proposal_saved, webhook_received ou email_queued.';
+COMMENT ON COLUMN "public"."simulation_events"."step" IS 'Tela em que o cliente estava: property (Seu imóvel), simulation, offers, personal_data (Seus dados), after_submit (aviso do parceiro), page_open (abertura da jornada), offer_page, event_page, offer_list, my_simulations ou sign_in.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."origin" IS 'Quem fez o evento: wallet, fandi, flowcredi ou, numa consulta que falhou, viacep, ibge e sbx.';
+
+
+COMMENT ON COLUMN "public"."simulation_events"."event" IS 'O que aconteceu: simulation_requested, partner_session, simulation_result, simulation_saved, condition_chosen, proposal_requested, terms_accepted, proposal_sent, proposal_saved, webhook_received ou email_queued. Consultas, gravadas só quando falham: address_lookup, cities_lookup, offer_lookup, event_lookup e customer_lookup.';
 
 
 COMMENT ON COLUMN "public"."simulation_events"."status" IS 'Se a etapa funcionou: pending (aviso esperando a simulação), success, failed, refused (barrado por nós) ou ignored. Negado e sem ofertas são success: a resposta do crédito fica em simulation_updates.';

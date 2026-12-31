@@ -31,6 +31,7 @@
  *    corpo bruto — evita persistir PII/valores injetados pelo cliente.
  *
  * Histórico:
+ * - 31/12/2026: oferta que não veio porque a sbX falhou é gravada com a origem `sbx` (v216). A resposta ao cliente não muda.
  * - 31/12/2026: cada etapa da simulação vira um evento em simulation_events (`_shared/simulation-events.ts`), inclusive o
  *   pedido recusado antes de simular. A resposta ao cliente não muda (v215).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -57,6 +58,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 import { hydrateVisitContext, pickThin } from "../_shared/hydrate-data.ts";
 import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { sql } from "../_shared/db.ts";
+import { lookupErrorText, lookupReason } from "../_shared/lookup-failures.ts";
 import type { SimulationPayload } from "../_shared/types.ts";
 
 import { getSafeRedirectUrl } from "../_shared/security.ts";
@@ -77,7 +79,7 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
   const events = createEventTrail(sql);
   let stage: SimulationEventName = "simulation_requested";
   // Parceiro e produto pedidos: valem no evento enquanto o servidor não resolveu os de verdade
-  let asked: { partner_id?: unknown; product_id?: unknown } = {};
+  let asked: { partner_id?: unknown; product_id?: unknown; offer_id?: unknown } = {};
 
   try {
     // =========================================================================
@@ -130,10 +132,18 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
       // Origem sem a consulta externa da cidade: o motor troca pela completa quando ela chega
       const { geoPending: _geoPending, ...fastInfra } = captureInfrastructureSync(req);
       events.infra = fastInfra;
-      events.ids = { visit_id: thin.visit_id, visit_update_id: thin.visit_update_id, simulation_id: thin.simulation_id };
-      asked = { partner_id: thin.partner_id, product_id: thin.product_id };
-      if (thin.step === "CHOOSE_CONDITION") stage = "condition_chosen";
-      else if (thin.step === "SUBMIT_LEAD") stage = "proposal_requested";
+      events.ids = {
+        visit_id: thin.visit_id, visit_update_id: thin.visit_update_id, simulation_id: thin.simulation_id,
+        product_id: thin.product_id, step: "simulation",
+      };
+      asked = { partner_id: thin.partner_id, product_id: thin.product_id, offer_id: thin.offer_id };
+      if (thin.step === "CHOOSE_CONDITION") {
+        stage = "condition_chosen";
+        events.ids.step = "offers";
+      } else if (thin.step === "SUBMIT_LEAD") {
+        stage = "proposal_requested";
+        events.ids.step = "personal_data";
+      }
 
       if (!thin.visit_id || !thin.visit_update_id) {
         debugLog("🚨 [Gateway POST] Requisição recusada: visit_id e visit_update_id são estritamente obrigatórios.");
@@ -276,7 +286,10 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
 
       // Erro que o motor não registrou (pedido recusado antes de simular)
       if (!events.hasFailure) {
-        events.failure("wallet", stage, err, { partner_id: payload?.partner_id ?? asked.partner_id ?? null, product_id: payload?.product_id ?? asked.product_id ?? null });
+        // A oferta não veio porque a sbX falhou: a falha é dela, e não do pedido
+        const upstream = err.message.includes("UPSTREAM_CONNECTION_ERROR");
+        if (upstream) events.failure("sbx", "offer_lookup", lookupErrorText("sbx", err), { offer_id: asked.offer_id ?? null }, lookupReason(err));
+        else events.failure("wallet", stage, err, { partner_id: payload?.partner_id ?? asked.partner_id ?? null, product_id: payload?.product_id ?? asked.product_id ?? null });
       }
 
       let errorCode = "BUSINESS_ERROR";

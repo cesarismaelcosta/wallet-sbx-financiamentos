@@ -39,6 +39,7 @@
  * @author Claude
  *
  * Histórico:
+ * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
@@ -46,6 +47,8 @@ import { serve } from "../_shared/deps/http.ts";
 import { createClient } from "../_shared/deps/supabase.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { debugLog } from "../_shared/logger.ts";
+import { sql } from "../_shared/db.ts";
+import { recordLookupFailure } from "../_shared/lookup-failures.ts";
 import {
   offerQueryErrorStatus,
   queryOffers,
@@ -79,6 +82,12 @@ serve(
     } catch (caught: unknown) {
       const err = caught as OfferQueryError;
       debugLog(`[sbx-offer-query] Erro: ${err.message} | Code: ${err.errorCode || "UNKNOWN"}`);
+      if (err.upstream) {
+        recordLookupFailure(sql, req, {
+          origin: "sbx", event: "offer_lookup", step: "offer_list", error: err, userId: auth?.user_id,
+          productId: new URL(req.url).searchParams.get("productId"), raw: { list: true },
+        });
+      }
       return {
         status: offerQueryErrorStatus(err),
         data: {

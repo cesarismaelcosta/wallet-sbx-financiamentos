@@ -48,6 +48,7 @@
  * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
  * Histórico:
+ * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 30/12/2026: a ponte /gate avisa quando o login é por cookie (`session_mode: "cookie"`), e o token não vai no corpo (v211).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: oferta inexistente ou indisponível sai como `OFFER_NOT_FOUND`, pelo código que o orquestrador devolve. Antes
@@ -62,6 +63,8 @@
  * @author Claude
  */
 
+import { sql } from "../_shared/db.ts";
+import { recordLookupFailure } from "../_shared/lookup-failures.ts";
 import { serve } from "../_shared/deps/http.ts";
 import { generateSessionToken, generateExchangeToken, hashUserAgent } from "../_shared/jwt.ts";
 import { hasBackofficeAccess } from "../_shared/backoffice-access.ts";
@@ -342,9 +345,14 @@ serve(
       sbx_access_token = sanitizedInputToken;
       debugLog("[GATEWAY-AUTH] Validando token bruto da Superbid no endpoint /me...");
 
+      /** Registra que a sbX falhou ao devolver o cadastro. */
+      const recordFailure = (error: unknown) => recordLookupFailure(sql, req, { origin: "sbx", event: "customer_lookup", step: "sign_in", error, raw: { environment: activeEnvironment } });
       const userCheckRes = await fetch(`${urls.api}/account/v2/user/me`, {
         method: "GET",
         headers: { Authorization: `Bearer ${sbx_access_token}` },
+      }).catch((err: unknown) => {
+        recordFailure(err);
+        throw err;
       });
 
       // [F18]: a Superbid responde 403 (não só 401) para token inválido/expirado
@@ -353,6 +361,7 @@ serve(
         throw new Error("SESSION_EXPIRED: O token bruto da Superbid fornecido é inválido ou expirou na origem.");
       }
       if (!userCheckRes.ok) {
+        recordFailure({ status: userCheckRes.status });
         throw new Error(`UPSTREAM_USER_ERROR (${userCheckRes.status}): Falha ao autenticar usuário na Superbid.`);
       }
 

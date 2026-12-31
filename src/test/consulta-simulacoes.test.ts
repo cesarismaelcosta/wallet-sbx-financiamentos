@@ -11,6 +11,7 @@
  * Banco e serviços externos simulados.
  *
  * Histórico:
+ * - 31/12/2026: a falha de consulta à sbX é registrada: banco simulado no teste (v216).
  * - 30/12/2026: e-mail com o CET em coluna própria, também em Home Equity (v204).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 27/12/2026: `offers_refreshed` falso quando nenhum lote pedido volta.
@@ -134,7 +135,7 @@ describe("sbx-simulation-query: quantidades e páginas", () => {
     h.answers.push(answer(), answer());
     h.refresh.mockResolvedValueOnce([{ offer_id: "55", offer_available: true, offer_value: 1 }]);
     const res = await call("mode=full&sections=8;2,3,4,5;1&page=1");
-    expect(h.refresh.mock.calls[0].slice(1)).toEqual(["https://teste", ["55", "66"]]);
+    expect(h.refresh.mock.calls[0].slice(1)).toEqual(["https://teste", ["55", "66"], expect.any(Function)]); // a função registra a falha da sbX
     expect(reads()).toEqual([["cliente-1", null, null, 1, 24], ["cliente-1", "{2,3,4,5}", null, 1, 24]]);
     expect(res.data).toMatchObject({ offers_refreshed: true, products: [2, 3, 4, 5], page: 1, page_size: 24, total: 30, simulations: [{ id: ID }] });
     expect(res.data).not.toHaveProperty("pending_offers");

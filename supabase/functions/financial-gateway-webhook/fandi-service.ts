@@ -8,9 +8,14 @@
  * em simulation_events (`pending`), a Fandi recebe sucesso e quem chegar depois aplica: este webhook, que confere de novo, ou
  * o financial-gateway, depois de salvar (`applyFandiPending`). Todo aviso recebido vira um evento, inclusive o falso.
  *
+ * Aqui fica a entrada: assinatura, prazo, corpo e aviso adiantado. A gravação do aviso está em `_shared/fandi-notice.ts`,
+ * usada também pelo financial-gateway.
+ *
  * [BANCO] Funções de simulation_events: SQL completo no cabeçalho de `_shared/simulation-events.ts`.
  *
  * Histórico:
+ * - 31/12/2026: a busca da simulação e a gravação do aviso passam para `_shared/fandi-notice.ts` (v216). Nada muda no
+ *   funcionamento.
  * - 31/12/2026: aviso adiantado é guardado e aplicado quando a simulação é salva; todo aviso é registrado em simulation_events;
  *   a assinatura é conferida antes do prazo; aviso que não é de simulação nossa avisa a equipe (Segurança) (v215).
  * - 29/12/2026: sai o e-mail de retorno recusado, criado no v190 (v201). O que é aceito ou recusado não muda.
@@ -22,11 +27,10 @@
  */
 
 // 1. Cliente REST (para leitura rápida com RLS e Outer Joins)
-import { createClient, type SupabaseClient } from "../_shared/deps/supabase.ts";
+import { createClient } from "../_shared/deps/supabase.ts";
 
 // 2. Driver SQL Transacional (para escritas ACID)
 import { sql } from '../_shared/db.ts';
-import type { sql as Database } from '../_shared/db.ts';
 
 // 3. Utilitários internos
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
@@ -37,35 +41,19 @@ import { generateSignature } from "../_shared/crypto.ts";
  * Centraliza o rastreio do pipeline respeitando a flag DEBUG_MODE.
  */
 import { debugLog, logError } from "../_shared/logger.ts";
-import type { OriginDetails } from "../_shared/types.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
-import { sendSystemAlert } from "../_shared/alert.ts";
 import {
-  applyPendingWebhooks, eventErrorText, eventReason, type PendingWebhook, runInBackground, saveSimulationEvents,
-  type SimulationEvent, type SimulationEventReason, type WebhookOutcome,
+  applyPendingWebhooks, eventErrorText, eventReason, runInBackground, saveSimulationEvents, type SimulationEvent,
+  type WebhookOutcome,
 } from "../_shared/simulation-events.ts";
 import { captureInfrastructureSync } from "../_shared/infrastructure.ts";
-import { alertForeignWebhook, type ForeignWebhook, watchPendingWebhook } from "./foreign-webhook.ts";
-
-/** Simulação devolvida pela Fandi no webhook (PascalCase ou camelCase). */
-type FandiWebhookSimulacao = {
-  CodigoBacen?: string; codigoBacen?: string;
-  QuantidadeParcelas?: number; quantidadeParcelas?: number;
-  ValorEntrada?: number; valorEntrada?: number;
-  ValorParcela?: number; valorParcela?: number;
-  NomeIF?: string; nomeIF?: string;
-};
-/** Corpo do webhook da Fandi. */
-type FandiWebhookBody = {
-  Simulacao?: FandiWebhookSimulacao; simulacao?: FandiWebhookSimulacao;
-  Veiculo?: { Valor?: number; valor?: number }; veiculo?: { Valor?: number; valor?: number };
-  CodigoProposta?: string | number; codigoProposta?: string | number;
-  [key: string]: unknown;
-};
+import {
+  applyFandiPending, type FandiSimulation, type FandiWebhookBody, findFandiSimulation, processFandiNotice, RefusedNotice,
+} from "../_shared/fandi-notice.ts";
+import { alertForeignWebhook, watchPendingWebhook } from "./foreign-webhook.ts";
 
 // Configurações de Segurança e Negócio
 const MAX_AGE_MS = 5 * 60 * 1000;   // 5 minutos - Janela de validade do Webhook
-const MERESOLVE_PARTNER_ID = 2;     // ID Oficial do Tenant da Fandi no banco
 const MAX_BODY_CHARS = 64 * 1024;   // Aviso maior que isto não é da Fandi: não é guardado nem processado
 
 /**
@@ -91,112 +79,13 @@ function safeCompare(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 // ============================================================================
-// DATA ACCESS LAYER (DAL) - Transacional
+// CONFERÊNCIA DO AVISO ADIANTADO
 // ============================================================================
-
-/**
- * Atualiza o estado da simulação via Webhook com Atomicidade Total (ACID).
- * Se qualquer instrução falhar, o banco executa ROLLBACK automático.
- */
-async function updateSimulationData(
-  sql: typeof Database,
-  simulationId: string,
-  simulationUpdateId: string,
-  statusFinalId: number,
-  financialInstId: number | null,
-  infra: OriginDetails,
-  rawPayload: FandiWebhookBody,
-  simulationDetails: Record<string, unknown>
-) {
-  try {
-    return await sql.begin(async (t: typeof Database) => {
-      // 1. INSERT UPDATES: Grava o rastro de auditoria vinculando o protocolo único
-      const [update] = await t`
-        INSERT INTO simulation_updates (
-          id,                  -- CORRIGIDO: Forçando a chave primária real
-          simulation_id, 
-          operation, 
-          status_id, 
-          stage_id,
-          ip_address, 
-          country, 
-          state, 
-          city, 
-          user_agent, 
-          device_type, 
-          operating_system,
-          origin_details, 
-          simulation_details, 
-          raw_payload
-        ) VALUES (
-          ${simulationUpdateId}, 
-          ${simulationId}, 
-          'UPDATE', 
-          ${statusFinalId}, 
-          2, 
-          ${infra.ip_address}, 
-          ${infra.country}, 
-          ${infra.state}, 
-          ${infra.city}, 
-          ${infra.user_agent},
-          ${infra.device_type}, 
-          ${infra.operating_system}, 
-          ${infra}::jsonb, 
-          ${simulationDetails}::jsonb, 
-          ${rawPayload}::jsonb
-        )
-        RETURNING id
-      `;
-
-      // 2. UPDATE MESTRE: Atualiza os dados finais da simulação
-      await t`
-        UPDATE simulations SET
-          status_id = ${statusFinalId},
-          financial_institution_id = ${financialInstId},
-          updated_at = NOW()
-        WHERE id = ${simulationId}
-      `;
-
-      return update.id;
-    });
-  } catch (error) {
-    logError("FATAL: erro na transação do banco (rollback executado)", error);
-    throw error;
-  }
-}
-
-// ============================================================================
-// REGISTRO DOS AVISOS (simulation_events)
-// ============================================================================
-
-/** Erro de um aviso recusado: leva a categoria do evento e se a equipe precisa saber (não é de simulação nossa). */
-class RefusedNotice extends Error {
-  constructor(message: string, readonly reason: SimulationEventReason, readonly foreign: ForeignWebhook["kind"] | null = null) {
-    super(message);
-  }
-}
 
 /** true se a simulação já está salva. */
 async function simulationExists(simulationId: string): Promise<boolean> {
   const [row] = await sql`select 1 as found from simulations where id = ${simulationId}::uuid`;
   return !!row;
-}
-
-/** Aplica um aviso guardado. Chamada pelo webhook e pelo financial-gateway, sempre com a simulação já salva. */
-export async function applyFandiPending(simulationId: string, pending: PendingWebhook): Promise<WebhookOutcome> {
-  if (!pending.simulation_update_id) return { status: "failed", reason: "invalid_payload", error_message: "Aviso sem o número do registro." };
-  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey());
-  let simulation: FandiSimulation;
-  try {
-    simulation = await findFandiSimulation(supabase, simulationId);
-  } catch (error: unknown) {
-    // Simulação de outro parceiro: recusado, como no aviso que chega na hora certa
-    if (error instanceof RefusedNotice) return { status: "refused", reason: error.reason, error_message: eventErrorText(error) };
-    throw error;
-  }
-  if (simulation.simulation_updates?.some((update) => update.id === pending.simulation_update_id)) return { status: "ignored", reason: "duplicate" };
-  await processFandiNotice(supabase, simulationId, pending.simulation_update_id, (pending.raw_payload?.event ?? {}) as FandiWebhookBody, pending.origin_details ?? ({} as OriginDetails));
-  return { status: "success", simulation_update_id: pending.simulation_update_id };
 }
 
 // ============================================================================
@@ -214,7 +103,7 @@ export async function tratarWebhookFandi(req: Request, params: string[]) {
   const raw = Number(req.headers.get("content-length") ?? 0) > MAX_BODY_CHARS ? "" : await req.text();
   const register = (outcome: WebhookOutcome) => {
     const event: SimulationEvent = {
-      origin: "fandi", event: "webhook_received", simulation_id: simulationId, simulation_update_id: simulationUpdateId, infra,
+      origin: "fandi", event: "webhook_received", step: "after_submit", simulation_id: simulationId, simulation_update_id: simulationUpdateId, infra,
       ...outcome, raw_payload: { event: parseBody(raw) ?? raw.slice(0, 2000) },
     };
     runInBackground("fandi-webhook: evento", () => saveSimulationEvents(sql, [event]));
@@ -327,7 +216,7 @@ async function handleFandiNotice(req: Request, params: string[], raw: string): P
     // Race condition: a assinatura é nossa e a simulação ainda não está salva. Guarda, confere de novo e responde sucesso
     const infra = await captureInfrastructure(req);
     const saved = await saveSimulationEvents(sql, [{
-      origin: "fandi", event: "webhook_received", status: "pending", reason: "simulation_not_found",
+      origin: "fandi", event: "webhook_received", step: "after_submit", status: "pending", reason: "simulation_not_found",
       simulation_id: simulationId, simulation_update_id: simulationUpdateId, infra, raw_payload: { event: body },
     }]);
     if (!saved) throw error; // sem ter onde guardar, responde erro: a Fandi pode tentar de novo
@@ -355,135 +244,4 @@ async function handleFandiNotice(req: Request, params: string[], raw: string): P
   const infra = await captureInfrastructure(req);
   const response = await processFandiNotice(supabase, simulationId, simulationUpdateId, body, infra);
   return { outcome: { status: "success", simulation_update_id: simulationUpdateId }, response };
-}
-
-/** Simulação como a consulta devolve: o parceiro e os registros já gravados. */
-type FandiSimulation = { id: string; partner_id: number; simulation_updates?: { id: string }[] };
-
-/** Busca a simulação do aviso. Não existe: `SIMULATION_NOT_FOUND`. É de outro parceiro: recusa. */
-async function findFandiSimulation(supabase: SupabaseClient, simulationId: string): Promise<FandiSimulation> {
-  // Removido o .maybeSingle(). Agora tratamos como array, impossível dar PGRST116.
-  const { data: simulations, error: dbError } = await supabase
-    .from('simulations')
-    .select(`
-      id,
-      partner_id,
-      simulation_updates ( id )
-    `)
-    .eq('id', simulationId);
-
-  // 1. Tratamento de Erro Real do Banco
-  if (dbError) {
-    logError("ERRO-DB: erro ao buscar no banco", dbError);
-    throw new Error("Falha interna de banco de dados na validação de integridade.");
-  }
-
-  // 2. Validação de Existência (Se o array estiver vazio, a simulação não existe)
-  if (!simulations || simulations.length === 0) {
-    debugLog(`Alerta: Simulação ${simulationId} não localizada.`);
-    throw new Error("SIMULATION_NOT_FOUND");
-  }
-
-  // Pegamos o objeto único, já que garantimos que o array tem algo
-  const simulation = simulations[0] as FandiSimulation;
-
-  // 3. Barreira Cross-Tenant
-  if (simulation.partner_id !== MERESOLVE_PARTNER_ID) {
-    console.error(`[ALERTA CRÍTICO] Simulação ${simulationId} não pertence à MeResolve! ID: ${simulation.partner_id}`);
-    throw new RefusedNotice("Acesso negado. Conflito de propriedade (Cross-Tenant).", "access_denied", "other_partner");
-  }
-
-  return simulation;
-}
-
-/**
- * Lê a proposta do aviso e grava: status, banco, valores e o registro em simulation_updates. Aqui a assinatura e a simulação
- * já foram conferidas.
- */
-async function processFandiNotice(
-  supabase: SupabaseClient,
-  simulationId: string,
-  simulationUpdateId: string,
-  body: FandiWebhookBody,
-  infra: OriginDetails,
-): Promise<Record<string, unknown>> {
-
-  // --------------------------------------------------------------------------
-  // FASE 3: PARSE DO PAYLOAD E LÓGICA DE NEGÓCIO
-  // --------------------------------------------------------------------------
-
-  debugLog("Segurança validada. Iniciando processamento de negócio.", simulationId);
-
-  const s = body.Simulacao || body.simulacao; 
-  const v = body.Veiculo || body.veiculo;     
-  
-  const bacenOriginal = s?.CodigoBacen || s?.codigoBacen;
-  const codigoProposta = body.CodigoProposta || body.codigoProposta;
-
-  const statusFinalId = bacenOriginal ? 1 : 2;
-  // CodigoBacen: só vale se for de um banco nosso (financial_institutions). Fora da tabela, a chave estrangeira
-  // recusaria a gravação inteira: grava sem o banco, guarda o código em simulation_details e avisa. Não entra no
-  // de-para, que é dos códigos internos da Fandi (outra numeração).
-  const bacenId = /^\d{1,9}$/.test(String(bacenOriginal ?? "").trim()) ? Number(bacenOriginal) : null;
-  const [knownBank] = bacenId ? await sql`select id from financial_institutions where id = ${bacenId}` : [];
-  const financialInstId: number | null = knownBank ? Number(knownBank.id) : null;
-  if (bacenOriginal && !knownBank) {
-    try {
-      await sendSystemAlert(supabase, {
-        alert: "financial_institution_unmapped",
-        context: "fandi-webhook: BANCO_NAO_CADASTRADO",
-        subject: "Alerta Fandi: banco do retorno não cadastrado ⚠️",
-        message: `O retorno da Fandi veio com o CodigoBacen ${String(bacenOriginal).slice(0, 20)}, que não está cadastrado. A simulação foi gravada sem o banco.
-
-O que fazer: no backoffice, abra Configuração › Bancos, clique em Novo banco e cadastre com esse código COMPE. Os próximos retornos já gravam o banco.`,
-        simulationId,
-        details: { partnerId: MERESOLVE_PARTNER_ID, rows: [["Banco (CodigoBacen)", String(bacenOriginal).slice(0, 20)]] },
-      });
-    } catch (err: unknown) {
-      logError("fandi-webhook: alerta", err);
-    }
-  }
-
-  const simulationDetails = {
-    installments: s?.QuantidadeParcelas || s?.quantidadeParcelas,
-    down_payment: s?.ValorEntrada || s?.valorEntrada,
-    requested_value: v?.Valor || v?.valor,
-    installment_value: s?.ValorParcela || s?.valorParcela,
-    financial_institution_name: s?.NomeIF || s?.nomeIF,
-    bacen_code: bacenOriginal ?? null,
-    status_fandi: statusFinalId,
-    updated_at: new Date().toISOString()
-  };
-
-  debugLog(`Avaliação concluída. Bacen: ${bacenOriginal} -> Status: ${statusFinalId}`);
-
-  // --------------------------------------------------------------------------
-  // FASE 4: AUDITORIA E CONSOLIDAÇÃO DE DADOS (TRANSAÇÃO SQL)
-  // --------------------------------------------------------------------------
-
-  try {
-    // Chama a função atômica usando o driver 'sql' puro
-    await updateSimulationData(
-      sql,
-      simulationId,
-      simulationUpdateId,
-      statusFinalId,
-      financialInstId,
-      infra,
-      body,
-      simulationDetails
-    );
-
-    debugLog(`Processamento 100% concluído para simulationUpdateId: ${simulationUpdateId}`);
-
-    return { 
-      success: true, 
-      fandi_id: codigoProposta, 
-      status_applied: statusFinalId,
-      update_id: simulationUpdateId
-    };
-  } catch (error) {
-    debugLog("Falha ao consolidar dados no banco de dados.", error);
-    throw new Error("Falha ao consolidar transação financeira no banco de dados.");
-  }
 }

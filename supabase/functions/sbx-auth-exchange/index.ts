@@ -18,6 +18,7 @@
  * ============================================================================
  *
  * Histórico:
+ * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 30/12/2026: no "redeem" com `session_mode: "cookie"`, o token vai só no cookie; o cookie só vai por https em qualquer
  *   ambiente (v211).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -37,6 +38,8 @@ import { hasBackofficeAccess } from "../_shared/backoffice-access.ts";
 
 import { withSecurity } from "../_shared/server.ts";
 import { debugLog } from "../_shared/logger.ts";
+import { sql } from "../_shared/db.ts";
+import { recordLookupFailure } from "../_shared/lookup-failures.ts";
 import type { BFFUserProfile, UpstreamDocument, UpstreamPhone } from "../_shared/types.ts";
 
 const ENV_URLS = {
@@ -127,15 +130,21 @@ serve(
       const baseUrl = ENV_URLS[environment as keyof typeof ENV_URLS];
       debugLog(`[sbx-auth-exchange][issue] Validando OAuth e hidratando perfil em: ${environment}`);
 
+      /** Registra que a sbX falhou ao devolver o cadastro. */
+      const recordFailure = (error: unknown) => recordLookupFailure(sql, req, { origin: "sbx", event: "customer_lookup", step: "sign_in", error, raw: { environment } });
       const userRes = await fetch(`${baseUrl}/account/v2/user/me`, {
         method: "GET",
         headers: { Authorization: `Bearer ${sbxAccessToken}` },
+      }).catch((err: unknown) => {
+        recordFailure(err);
+        throw err;
       });
 
       if (userRes.status === 401 || userRes.status === 403) {
         throw new Error("UNAUTHORIZED: O token OAuth da Superbid é inválido ou expirou.");
       }
       if (!userRes.ok) {
+        recordFailure({ status: userRes.status });
         throw new Error(`UPSTREAM_ERROR: Falha ao carregar perfil na Superbid (${userRes.status})`);
       }
 

@@ -28,6 +28,7 @@
  *    pula o fetch na Superbid.
  *
  * Histórico:
+ * - 31/12/2026: `UPSTREAM_CONNECTION_ERROR` leva a causa, para o registro da falha (v216).
  * - 25/12/2026: lint sem erro: tipos no lugar de `any` e `const`; comentário nas funções (v124). Nada muda no funcionamento.
  * - 26/12/2026: `offer_available` no lote (`classifyOfferAvailable`, `_shared/upstream-offer.ts`), gravado com a
  *   visita e a simulação em `visit_offers` e `simulation_offers`.
@@ -493,7 +494,7 @@ export async function fetchOfferUpstream(
         const reason = (err as Error | null)?.name === "AbortError" ? "TIMEOUT" : "NETWORK";
         debugLog(`🚨 [Hydrate][UPSTREAM_${reason}] Env: ${environment} | Offer: ${offerId}`);
       }
-      throw new Error("UPSTREAM_CONNECTION_ERROR");
+      throw Object.assign(new Error("UPSTREAM_CONNECTION_ERROR"), { cause: err }); // a causa diz se foi demora, no registro da falha
     } finally {
       clearTimeout(timer);
     }

@@ -414,6 +414,7 @@
  * grant execute on function public.get_customer_simulations(text, integer[], text, integer, integer) to db_edge_worker;
  *
  * Histórico:
+ * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: `get_customer_simulations` devolve o protocolo da solicitação enviada à FlowCredi (`protocol`); esta função só
  *   repassa (v165).
@@ -443,6 +444,7 @@
 import { serve } from "../_shared/deps/http.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { sql } from "../_shared/db.ts";
+import { recordLookupFailure } from "../_shared/lookup-failures.ts";
 import { logError } from "../_shared/logger.ts";
 import { OFFER_BASE_URLS } from "../_shared/offer-query.ts";
 import { refreshOfferStatuses } from "../_shared/offer-status.ts";
@@ -534,7 +536,8 @@ serve(
         if (refresh) {
           // Só os lotes que ainda podem mudar (true ou null); depois de false, não consulta de novo
           const pending = overview.pending_offers ?? [];
-          const refreshed = pending.length === 0 ? null : await refreshOfferStatuses(sql, OFFER_BASE_URLS[environment], pending);
+          const refreshed = pending.length === 0 ? null : await refreshOfferStatuses(sql, OFFER_BASE_URLS[environment], pending, (error) =>
+            recordLookupFailure(sql, req, { origin: "sbx", event: "offer_lookup", step: "my_simulations", error, userId: ctx?.auth?.user_id, raw: { list: true, offers: pending.length } }));
           // Sem lote a conferir está em dia; null (falha) ou lista vazia (nenhum voltou) = não conferido
           offersRefreshed = pending.length === 0 || (refreshed !== null && refreshed.length > 0);
         }

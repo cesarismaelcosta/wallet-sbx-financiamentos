@@ -75,6 +75,8 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 31/12/2026: `address-query`: ViaCEP e IBGE pelo servidor (abas Integrações externas, Segurança, Edge Functions e Front-end);
+ *   consultas que falharam, produto e tela nos eventos (aba Falhas); teste consulta-de-endereco (v216).
  * - 31/12/2026: aba Falhas (eventos das simulações, `simulation_events`); aviso de parceiro que chega antes de a simulação ser
  *   salva e aviso que não é nosso (abas Orquestrador e parceiros, Alertas, Segurança e Ambiente novo); tabela só do servidor
  *   (Banco de dados, Gravação); teste eventos-das-simulacoes. Aba Triggers: os gatilhos do banco, um a um, e o que se apaga
@@ -612,6 +614,7 @@ const RATE_LIMIT_ROWS: ReactNode[][] = [
   [<Code>financial-gateway-webhook</Code>, "60 por minuto", "Retornos da Fandi e da FlowCredi"],
   [<Code>notification-gateway</Code>, "60 por minuto", "Envio dos e-mails da fila (até 30 por minuto)"],
   [<Code>public-gateway</Code>, "30 por minuto", "Home e ofertas sem login"],
+  [<Code>address-query</Code>, "30 por minuto", "Home Equity: CEP, busca do CEP pelo endereço e lista de cidades"],
   [<Code>wallet-session</Code>, "30 por minuto", "Só no login por cookie: uma chamada por página aberta"],
   [<Code>fipe-lookup</Code>, "30 por minuto", "Screening (a FIPE gratuita aceita 500 por dia)"],
   [<Code>screening-financing</Code>, "20 por minuto", "Screening"],
@@ -1014,6 +1017,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Simulações do cliente", "Tela em páginas (abrir, trocar de seção, aba e página, carregar mais no celular sem repetir, falha com nova tentativa), quantidades por seção, aba e vigentes, parâmetros inválidos sem chegar ao banco, lotes conferidos só ao abrir; validade, vigência das tarifas do cartão, aviso de valor alterado e rótulo do valor simulado por modalidade; contagem da home e do menu numa chamada só e nova a cada abertura; cards de empréstimo e de imóveis (valores, opções, resposta dos bancos, Ver detalhes carregando); carrossel de opções (caixas iguais, setas, centro) e a mesma ordem no painel Ver detalhes; opção marcada pelo cliente e recusa de dado inválido; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, telas do cliente sem acesso direto ao banco; valor atual do lote no card; painel do lote aberto pela linha do lote e da oferta nos cards; valores e WhatsApp da encerrada ainda na validade; regra lida do histórico da simulação e não da rota de hoje, contato de WhatsApp gravado, selo de parceria no alto (o mesmo na aba) ou em cada card; card de seguro (só consultou, foi ao parceiro, com e sem WhatsApp, Cotar novamente), box sem simulação apagado e tela sem nenhuma simulação; skeleton da foto até ela carregar, com as vizinhas depois; botões lado a lado em imóveis; situação do lote (offer_available), consulta em grupo de 60, falha ou demora da Superbid sem gravar, data de fim no horário de São Paulo e log de lotes não devolvidos", <><Code>minhas-simulacoes-paginas</Code> <Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code> <Code>card-emprestimo</Code> <Code>card-imoveis</Code> <Code>card-seguro</Code> <Code>card-valor-atual</Code> <Code>linha-do-lote</Code> <Code>valor-simulado-modalidade</Code> <Code>contagem-das-simulacoes</Code> <Code>carrossel-de-opcoes</Code> <Code>condicao-marcada</Code> <Code>regra-do-historico</Code> <Code>carrossel-de-fotos</Code></>],
   ["Rotas", "Pergunta ao salvar: só aparece o que mudou e atinge simulação, começa desmarcada, Voltar não salva, o que foi marcado vai na mesma gravação, quantidade com e sem repetição, textos da validade maior e menor, erro ao contar não salva; no SQL, quem executa cada função e só admin", <Code>rota-atualiza-simulacoes</Code>],
   ["Eventos das simulações", "Cada etapa e o motivo de cada falha; Negado e sem ofertas não são falha; dado pessoal e segredo fora do registro; erro ao registrar não atrapalha a simulação; aviso que chega antes é guardado e aplicado uma vez só, na Fandi e na FlowCredi, e mantém o motivo; se falhar ao aplicar, tenta até 3 vezes; lead da FlowCredi separado da simulação; aviso falso, vencido e repetido; alerta depois de 1 minuto e no máximo um por hora; apagar a simulação ou a visita apaga os eventos; todo gatilho do banco está na aba Triggers e todo parceiro do webhook, na aba Webhooks", <Code>eventos-das-simulacoes</Code>],
+  ["Consulta de endereço", "CEP, endereço e cidades só com sessão e pelo servidor; pedido fora do formato não sai daqui; CEP que não existe é resposta normal; falha registrada com o produto, a tela e a visita só de quem é dono, sem o CEP nem a rua; resposta guardada; na tela, falha libera o preenchimento", <Code>consulta-de-endereco</Code>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code></>],
   ["Acesso ao banco e mapa da segurança", "No arquivo que cria o banco: toda tabela com RLS e política, nada para a chave pública, só leitura para quem entra no backoffice; o usuário das Edge Functions não apaga nem lê tabela do backoffice; todo arquivo citado no mapa da aba Segurança existe", <Code>mapa-da-seguranca</Code>],
@@ -1050,6 +1054,26 @@ const EVENT_NAME_ROWS: ReactNode[][] = [
   [<Code>proposal_saved</Code>, "Envio salvo no nosso banco", <Code>wallet</Code>, "FlowCredi, no envio"],
   [<Code>email_queued</Code>, "E-mail do cliente na fila", <Code>wallet</Code>, "Quando a etapa tem e-mail"],
   [<Code>webhook_received</Code>, "Chegou um aviso do parceiro", <><Code>fandi</Code> <Code>flowcredi</Code></>, "Fandi e FlowCredi"],
+  [<Code>address_lookup</Code>, "Consulta do CEP ou do endereço", <Code>viacep</Code>, "Home Equity, só se falhar"],
+  [<Code>cities_lookup</Code>, "Consulta das cidades do estado", <Code>ibge</Code>, "Home Equity, só se falhar"],
+  [<Code>offer_lookup</Code>, "Consulta de lote ou da lista de lotes", <Code>sbx</Code>, "Só se falhar"],
+  [<Code>event_lookup</Code>, "Consulta do evento (leilão)", <Code>sbx</Code>, "Só se falhar"],
+  [<Code>customer_lookup</Code>, "Consulta do cadastro de quem vem da sbX", <Code>sbx</Code>, "Só se falhar"],
+];
+
+/** Telas (aba Falhas). Mesma lista de `SimulationEventStep`, em _shared/simulation-events.ts. */
+const EVENT_STEP_ROWS: ReactNode[][] = [
+  [<Code>property</Code>, "Seu imóvel", "Home Equity: CEP e cidades"],
+  [<Code>simulation</Code>, "Simulação (Seu crédito, no Car Equity)", "Pedido, resposta e gravação da simulação"],
+  [<Code>offers</Code>, "Ofertas", "FlowCredi: marcar uma oferta ou ver as parcelas de outra"],
+  [<Code>personal_data</Code>, "Seus dados", "FlowCredi: envio da proposta"],
+  [<Code>after_submit</Code>, "Nenhuma: o cliente já saiu", "Aviso do parceiro"],
+  [<Code>page_open</Code>, "Abertura da jornada", "O lote não veio da sbX ao abrir a página"],
+  [<Code>offer_page</Code>, "Página do lote", "Consulta do lote"],
+  [<Code>event_page</Code>, "Página do evento", "Consulta do evento"],
+  [<Code>offer_list</Code>, "Lista de lotes", "Consulta da lista, com ou sem login"],
+  [<Code>my_simulations</Code>, "Minhas simulações", "Conferência dos lotes"],
+  [<Code>sign_in</Code>, "Entrada pela sbX", "Consulta do cadastro do cliente"],
 ];
 
 /** Situação de cada evento (aba Falhas). Mesma lista do CHECK da coluna `status`. */
@@ -1082,19 +1106,20 @@ const EVENT_REASON_ROWS: ReactNode[][] = [
 
 /** Uma simulação passo a passo (aba Falhas). */
 const EVENTS_OF_SIMULATION_SQL = `select created_at at time zone 'America/Sao_Paulo' as horario,
-       origin, event, status, reason, error_message
+       step, origin, event, status, reason, error_message
   from public.simulation_events
  where simulation_id = '<id da simulação>'
  order by created_at;`;
 
-/** Falhas dos últimos 7 dias, por parceiro, etapa e motivo (aba Falhas). */
-const EVENTS_FAILURES_SQL = `select origin, event, status, reason, count(*) as quantidade,
-       max(created_at) at time zone 'America/Sao_Paulo' as ultima
-  from public.simulation_events
- where status in ('failed', 'refused')
-   and event <> 'webhook_received'
-   and created_at >= now() - interval '7 days'
- group by origin, event, status, reason
+/** Falhas dos últimos 7 dias, por produto, tela, origem, etapa e motivo (aba Falhas). */
+const EVENTS_FAILURES_SQL = `select p.name as produto, e.step, e.origin, e.event, e.status, e.reason, count(*) as quantidade,
+       max(e.created_at) at time zone 'America/Sao_Paulo' as ultima
+  from public.simulation_events e
+  left join public.product_types p on p.id = e.product_id
+ where e.status in ('failed', 'refused')
+   and e.event <> 'webhook_received'
+   and e.created_at >= now() - interval '7 days'
+ group by p.name, e.step, e.origin, e.event, e.status, e.reason
  order by quantidade desc;`;
 
 /** Avisos guardados e ainda não aplicados (aba Webhooks). */
@@ -1328,7 +1353,7 @@ function SandboxHelpPage() {
                 items={[
                   {
                     q: "Para que serve e onde é usado?",
-                    a: <>Preenche o endereço do imóvel no Home Equity. A chamada é feita em <Code>src/services/viacep.ts</Code>:</>,
+                    a: <>Preenche o endereço do imóvel no Home Equity. A tela chama <Code>src/services/viacep.ts</Code>, que pede à Edge Function <Code>address-query</Code>:</>,
                     bullets: [
                       <><b>1ª etapa, "Seu imóvel"</b> (<Code>home-equity/steps/Step1Property.tsx</Code>): <Code>fetchLocationByCep</Code> preenche estado e cidade pelo CEP. A linha "Crédito de até…" tem o espaço reservado: a caixa não muda de altura quando ela aparece.</>,
                       <><b>Painel "Não sei o CEP"</b> (<Code>home-equity/CepSearchSheet.tsx</Code>): <Code>searchCepByAddress</Code> acha o CEP por estado, cidade e rua.</>,
@@ -1336,7 +1361,7 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Como consulta?",
-                    a: <><Code>GET</Code>, direto do <b>navegador do cliente</b>. Só o CEP, ou o estado, a cidade e a rua, vão na chamada; o número do imóvel não vai.</>,
+                    a: <>O navegador chama a <Code>address-query</Code>, com a sessão do cliente, e ela faz o <Code>GET</Code> no ViaCEP. Só o CEP, ou o estado, a cidade e a rua, vão na chamada; o número do imóvel não vai. A chamada da <Code>address-query</Code> é <Code>POST</Code>, para o CEP e a rua não ficarem no endereço. Do servidor para o ViaCEP:</>,
                     extra: (
                       <>
                         <CodeBlock title="Pelo CEP" code={`curl "https://viacep.com.br/ws/01001000/json/"
@@ -1358,8 +1383,9 @@ function SandboxHelpPage() {
                     a: <>Não tem secret. O que o app faz em cada caso:</>,
                     bullets: [
                       <>Espera no máximo 5 s. Fora do ar, demora ou CEP não encontrado: estado e cidade abrem para o cliente escolher.</>,
+                      <>Fora do ar, demora ou resposta quebrada viram uma linha na aba Falhas (<Code>address_lookup</Code>), sem o CEP nem a rua. CEP que não existe é resposta normal e não entra.</>,
                       <>A busca por endereço devolve no máximo 50 CEPs. Precisa de cidade e rua com 3 letras ou mais.</>,
-                      <>A resposta de cada CEP fica na memória da página: o mesmo CEP não é consultado de novo.</>,
+                      <>A resposta de cada CEP fica na memória da página e, por um dia, na da função: o mesmo CEP não é consultado de novo.</>,
                     ],
                   },
                 ]}
@@ -1371,7 +1397,7 @@ function SandboxHelpPage() {
                 items={[
                   {
                     q: "Para que serve e onde é usado?",
-                    a: <>Sugere as cidades do estado escolhido. A chamada é a <Code>fetchCitiesByUf</Code>, em <Code>src/services/ibge.ts</Code>:</>,
+                    a: <>Sugere as cidades do estado escolhido. A tela chama a <Code>fetchCitiesByUf</Code>, em <Code>src/services/ibge.ts</Code>, que pede à Edge Function <Code>address-query</Code>:</>,
                     bullets: [
                       <><b>Campo de cidade do Home Equity</b> (<Code>home-equity/CityInput.tsx</Code>), usado quando o cliente precisa escolher a cidade.</>,
                       <>O Screening usa cidades do IBGE gravadas no banco (<Code>screening_municipalities</Code>): não consulta o serviço.</>,
@@ -1379,7 +1405,7 @@ function SandboxHelpPage() {
                   },
                   {
                     q: "Como consulta?",
-                    a: <><Code>GET</Code>, direto do <b>navegador do cliente</b>. Só a sigla do estado vai na chamada.</>,
+                    a: <>O navegador chama a <Code>address-query</Code>, com a sessão do cliente, e ela faz o <Code>GET</Code> no IBGE. Só a sigla do estado vai na chamada:</>,
                     extra: (
                       <CodeBlock title="Exemplo" code={`curl "https://servicodados.ibge.gov.br/api/v1/localidades/estados/SP/municipios?orderBy=nome"
 
@@ -1391,8 +1417,8 @@ function SandboxHelpPage() {
                     q: "Secret, limites e falhas",
                     a: <>Não tem secret. O que o app faz em cada caso:</>,
                     bullets: [
-                      <>Espera no máximo 6 s. Fora do ar ou demora: o campo abre para o cliente digitar a cidade.</>,
-                      <>A lista fica na memória da página: uma chamada por estado.</>,
+                      <>Espera no máximo 6 s. Fora do ar ou demora: o campo abre para o cliente digitar a cidade, e a falha vira uma linha na aba Falhas (<Code>cities_lookup</Code>).</>,
+                      <>A lista fica na memória da página e, por um dia, na da função: uma chamada por estado.</>,
                     ],
                   },
                 ]}
@@ -1992,7 +2018,7 @@ $$);`} />,
                 items={[
                   {
                     q: "O que não pode faltar?",
-                    a: <>Um arquivo <Code>{"financial-gateway-webhook/<parceiro>-service.ts"}</Code> e a entrada dele no <Code>index.ts</Code>, com:</>,
+                    a: <>Um arquivo <Code>{"financial-gateway-webhook/<parceiro>-service.ts"}</Code>, que confere o aviso, com a entrada dele no <Code>index.ts</Code>, e um <Code>{"_shared/<parceiro>-notice.ts"}</Code>, que aplica. O segundo fica em <Code>_shared</Code> porque o <Code>financial-gateway</Code> também aplica o aviso guardado:</>,
                     bullets: [
                       <>Assinatura conferida antes de tudo, com a chave num secret.</>,
                       <>Aviso adiantado guardado com <Code>saveSimulationEvents</Code> (<Code>pending</Code>) e aplicado por <Code>watchPendingWebhook</Code> e pelo <Code>financial-gateway</Code>, depois de salvar.</>,
@@ -2488,7 +2514,7 @@ $$);`} />,
                           ["Scripts", "Do próprio site. Script escrito dentro da página só com o código do pedido (nonce), que muda a cada página"],
                           ["Estilos e fontes", "Do próprio site"],
                           ["Imagens", <>Do site, do Supabase do ambiente (logos) e de <Code>ms.sbwebservices.net</Code> (fotos dos lotes)</>],
-                          ["Chamadas do navegador", <>Site, Supabase do ambiente, ViaCEP, IBGE, FlowCredi (texto dos termos) e o login da Superbid usado no Sandbox</>],
+                          ["Chamadas do navegador", <>Site, Supabase do ambiente, FlowCredi (texto dos termos) e o login da Superbid usado no Sandbox. ViaCEP e IBGE não: quem os consulta é a <Code>address-query</Code></>],
                           ["Envio de formulário", "Site e Supabase do ambiente (Sandbox)"],
                         ]}
                       />
@@ -2516,7 +2542,7 @@ $$);`} />,
                     q: "Como testar?",
                     a: <>No fim do Sandbox (<Code>/backoffice/sandbox</Code>), "Testar proteção das páginas". Não precisa do login da Superbid e vale para o ambiente aberto:</>,
                     bullets: [
-                      <><b>Tem de passar:</b> Supabase, ViaCEP, IBGE, termos da FlowCredi e foto de lote.</>,
+                      <><b>Tem de passar:</b> Supabase, termos da FlowCredi e foto de lote.</>,
                       <><b>Tem de falhar:</b> script plantado, script de outro site, evento no HTML, imagem de fora, envio de dados para fora e a Wallet em iframe.</>,
                       <>No iframe, o teste confere a regra que o servidor mandou. A prova completa precisa de um segundo site: uma página de outro endereço com <Code>{"<iframe src=\"https://<domínio do front>/produtos\">"}</Code> tem de mostrar o quadro em branco.</>,
                       <>O console mostra os bloqueios do próprio teste: é o esperado.</>,
@@ -2756,7 +2782,7 @@ $$);`} />,
                     q: "Quais tipos de autenticação existem?",
                     a: <>Cada <Code>authMode.type</Code> cobre um caso real:</>,
                     bullets: [
-                      <><Code>session</Code>: cliente logado, pelo token de sessão. Ex.: <Code>orchestrator</Code>, <Code>sbx-offer</Code>, <Code>sbx-offer-query</Code>, <Code>sbx-simulation-query</Code>, <Code>profession-query</Code>.</>,
+                      <><Code>session</Code>: cliente logado, pelo token de sessão. Ex.: <Code>orchestrator</Code>, <Code>sbx-offer</Code>, <Code>sbx-offer-query</Code>, <Code>sbx-simulation-query</Code>, <Code>profession-query</Code>, <Code>address-query</Code>.</>,
                       <><Code>secret</Code>: outra função com segredo fixo no próprio ambiente. Hoje nenhuma função usa.</>,
                       <><Code>hmac</Code>: chamador que não pode guardar segredo em texto (job do <Code>pg_cron</Code>). Ex.: <Code>notification-dispatcher</Code>, <Code>log-access</Code>. Também a <Code>notification-gateway</Code>, chamada só pela <Code>notification-dispatcher</Code> com assinatura <Code>notify:</Code> do <Code>SIGNING_SECRET</Code> sobre a hora e o corpo, conferida no próprio handler.</>,
                       <><Code>sbx-access-token</Code>: recebe o token da Superbid e emite a nossa sessão. Ex.: <Code>sbx-auth</Code>, <Code>financial-gateway-gate</Code>.</>,
@@ -3380,7 +3406,7 @@ $$);`} />,
                       <>Textos dos aceites: Política de Privacidade e SCR usam o texto do checkbox e o nome do link oficiais da FlowCredi (<Code>checkboxLabel</Code>/<Code>linkLabel</Code> da API de termos), gravados em <Code>orchestrator_configs.consent_configs</Code>; o Termo de Uso mantém o nosso (a FlowCredi não publica). No texto oficial, <Code>---</Code> vira separador e <Code>&gt;</Code> vira citação; erro ao carregar aparece como veio (ex.: HTTP 500).</>,
                       <>Processo criado (só 201, como na doc): <Code>processoId</Code> em <Code>external_operation_id</Code>, retorno em <Code>simulations.raw_payload.gateway_response</Code>, status Enviado (11). Qualquer outra resposta (400 dados inválidos, 409 processo já existe ou CPF duplicado) vira Falha; <Code>code</Code> e <Code>details</Code> ficam em <Code>raw.detail.process</Code>. 201 sem <Code>processoId</Code> também vira Falha, com alerta interno. Falha no envio (termos, processo, rede ou token): o cliente vê só "Não conseguimos enviar sua proposta agora. Tente novamente em instantes."; a mensagem original fica em <Code>raw.detail.message</Code>. Antes do envio conferimos os limites da doc: nome 3 a 200, e-mail até 200, celular com DDD (10 ou 11 dígitos), cidade do imóvel até 100, prazo mínimo do Home Equity 12 meses quando a configuração não tiver.</>,
                       <>Home Equity, CEP do imóvel: a 1ª tela pede o CEP (obrigatório) e o servidor manda em <Code>dados_imovel.cep_imovel</Code> (00000-000). A doc só exige o tipo do imóvel no CGI, mas o banco Bari recusa sem o CEP. Fica gravado em <Code>simulation_collateral_home.collateral_details.zip_code</Code> e aparece em Garantia no backoffice (tela e PDF).</>,
-                      <>Home Equity, estado e cidade pelo CEP: com o CEP completo, a 1ª tela busca no ViaCEP (<Code>src/services/viacep.ts</Code>, direto do navegador; só o CEP é enviado) e preenche estado e cidade, que ficam travados (para mudar, o cliente troca o CEP). Durante a consulta todos os campos ficam bloqueados, com o ícone girando no CEP. CEP não encontrado, ViaCEP fora ou mais de 5 s: os dois campos abrem para o cliente escolher, com a lista de cidades do IBGE. Trocar o CEP refaz a busca e substitui os dois. "Não sei o CEP" abre um painel lateral (<Code>CepSearchSheet.tsx</Code>) que acha o CEP por estado, cidade e rua, também no ViaCEP. Abreviações (Av., Prof., Dr.) são completadas; o número, opcional, filtra a lista pela faixa de cada CEP e não é enviado. O ViaCEP devolve no máximo 50 CEPs por busca; depois de toda busca aparece o link do site dos Correios. O endereço digitado ali não é gravado. Ordem dos campos: tipo, CEP, estado, cidade, valor, quitado e saldo devedor.</>,
+                      <>Home Equity, estado e cidade pelo CEP: com o CEP completo, a 1ª tela busca no ViaCEP (<Code>src/services/viacep.ts</Code>, pela Edge Function <Code>address-query</Code>; só o CEP é enviado) e preenche estado e cidade, que ficam travados (para mudar, o cliente troca o CEP). Durante a consulta todos os campos ficam bloqueados, com o ícone girando no CEP. CEP não encontrado, ViaCEP fora ou mais de 5 s: os dois campos abrem para o cliente escolher, com a lista de cidades do IBGE. Trocar o CEP refaz a busca e substitui os dois. "Não sei o CEP" abre um painel lateral (<Code>CepSearchSheet.tsx</Code>) que acha o CEP por estado, cidade e rua, também no ViaCEP. Abreviações (Av., Prof., Dr.) são completadas; o número, opcional, filtra a lista pela faixa de cada CEP e não é enviado. O ViaCEP devolve no máximo 50 CEPs por busca; depois de toda busca aparece o link do site dos Correios. O endereço digitado ali não é gravado. Ordem dos campos: tipo, CEP, estado, cidade, valor, quitado e saldo devedor.</>,
                       <>Ambiente pela config (<Code>integration_details.partner_environment</Code>); token em <Code>FLOWCREDI_API_KEY</Code>.</>,
                       <>Backoffice e telas: o número do processo aparece como "Processo FlowCredi" (o <Code>refId</Code> é o id da simulação); UFs e motivos do Car Equity em ordem alfabética, "Outros" no fim; Galpão é aceito no Home Equity ("pode ser qualquer galpão", resposta da FlowCredi).</>,
                       <>Alertas internos por e-mail, como na Fandi: token recusado (401/403 na API de Termos ou de Processos) e proposta recusada por dado inválido (400, com a mensagem e o <Code>code</Code> da FlowCredi) e processo criado sem <Code>processoId</Code>. No webhook: assinatura inválida e token ausente ou recusado na API de Bancos (no máximo um por hora por tipo, contado para todas as instâncias).</>,
@@ -3483,7 +3509,7 @@ $$);`} />,
                     bullets: [
                       <><b>Visitas:</b> <Code>visits</Code>, <Code>visit_updates</Code>, <Code>visit_entities</Code> (dono da visita, um só: índice único <Code>visit_entities_visit_id_key</Code>) e <Code>visit_consents</Code>. Guardam UTMs, IP, navegador e cada passo. Visita sem login fica sem linha em <Code>visit_entities</Code> até o login.</>,
                       <><b>Simulações:</b> <Code>simulations</Code> e as tabelas ligadas a ela (atualizações, garantias, auditoria).</>,
-                      <><b>Eventos:</b> <Code>simulation_events</Code>, uma linha por etapa da simulação e por aviso de parceiro (aba Falhas). Guarda os números da visita e da simulação sem ligação obrigatória, porque o aviso pode chegar antes delas ou ser falso.</>,
+                      <><b>Eventos:</b> <Code>simulation_events</Code>, uma linha por etapa da simulação, por aviso de parceiro e por consulta que falhou, com o produto e a tela (aba Falhas). Guarda os números da visita e da simulação sem ligação obrigatória, porque o aviso pode chegar antes delas ou ser falso.</>,
                     ],
                   },
                 ]}
@@ -3758,7 +3784,7 @@ $$);`} />,
             <HelpTab value="failures">
               <HelpCard
                 title="Registro das simulações"
-                description="Cada etapa de uma simulação e cada aviso de parceiro viram uma linha na tabela simulation_events."
+                description="Cada etapa de uma simulação, cada aviso de parceiro e cada consulta que falhou viram uma linha na tabela simulation_events."
                 items={[
                   {
                     q: "Para que serve?",
@@ -3780,8 +3806,14 @@ $$);`} />,
                       <><b>Simulação ou lead, na FlowCredi:</b> simular grava <Code>simulation_requested</Code>, <Code>simulation_result</Code> e <Code>simulation_saved</Code>. Enviar o lead grava <Code>proposal_requested</Code>, <Code>terms_accepted</Code>, <Code>proposal_sent</Code> e <Code>proposal_saved</Code>.</>,
                       <><b>Na Fandi não há lead separado:</b> a proposta segue sozinha depois da simulação pré-aprovada.</>,
                       <>Ver as parcelas de outra oferta não é uma simulação nova: só aparece se falhar.</>,
+                      <><b>Consultas</b> ao ViaCEP, ao IBGE e à sbX: só a falha é gravada, com <Code>timeout</Code> ou <Code>partner_error</Code>. CEP que não existe e lote que não foi encontrado são respostas normais. O login do site e a quantidade de lotes nos botões da home não entram.</>,
                     ],
                     extra: <HelpTable head={["Evento", "O que é", "Origem", "Quando aparece"]} rows={EVENT_NAME_ROWS} />,
+                  },
+                  {
+                    q: "Em que tela o cliente estava?",
+                    a: <>Coluna <Code>step</Code>. O produto fica em <Code>product_id</Code>: quem grava informa; se não souber, vale o da simulação e, sem ela, o da visita. Fica vazio no aviso recusado, na entrada pela sbX e na lista de lotes sem produto.</>,
+                    extra: <HelpTable head={["Tela", "Nome para o cliente", "O que acontece nela"]} rows={EVENT_STEP_ROWS} />,
                   },
                   {
                     q: "O que quer dizer cada situação?",
@@ -3798,6 +3830,8 @@ $$);`} />,
                     a: <>O suficiente para investigar, sem expor o cliente:</>,
                     bullets: [
                       <><b>De quem é:</b> <Code>visit_id</Code>, <Code>visit_update_id</Code>, <Code>simulation_id</Code> e <Code>simulation_update_id</Code>. Um número que ainda não existe fica vazio.</>,
+                      <><b>Produto e tela:</b> <Code>product_id</Code> e <Code>step</Code>.</>,
+                      <><b>Consulta que falhou:</b> a visita só é gravada se for da pessoa da sessão. Nunca vai o CEP nem a rua: só o serviço, o código da resposta e, na oferta, o número dela.</>,
                       <><b>De onde veio:</b> IP, país, estado, cidade e aparelho. Na etapa da simulação, é o cliente; no aviso, é quem chamou o webhook.</>,
                       <><b>Conteúdo</b> (<Code>raw_payload</Code>): o que foi pedido e respondido, sem chaves nem tokens e com nome, documento, e-mail, telefone, endereço e placa trocados por <Code>***</Code>.</>,
                       <><b>Exceção:</b> o aviso que chegou antes da simulação fica inteiro, para poder ser aplicado.</>,
@@ -3817,9 +3851,9 @@ $$);`} />,
                   },
                   {
                     q: "Quem acessa a tabela?",
-                    a: <>Ninguém direto: nem o navegador, nem o backoffice, nem a chave secreta do Supabase, nem o <Code>db_edge_worker</Code>. As Edge Functions <Code>financial-gateway</Code> e <Code>financial-gateway-webhook</Code> usam três funções do banco, liberadas só para o <Code>db_edge_worker</Code>:</>,
+                    a: <>Ninguém direto: nem o navegador, nem o backoffice, nem a chave secreta do Supabase, nem o <Code>db_edge_worker</Code>. As Edge Functions usam três funções do banco, liberadas só para o <Code>db_edge_worker</Code>:</>,
                     bullets: [
-                      <><Code>save_simulation_events</Code>: grava as etapas.</>,
+                      <><Code>save_simulation_events</Code>: grava as etapas, os avisos e as consultas que falharam.</>,
                       <><Code>claim_pending_simulation_events</Code>: reserva o aviso pendente para um só processo aplicar.</>,
                       <><Code>finish_simulation_event</Code>: fecha o aviso pendente com o resultado.</>,
                       <>As consultas desta aba são rodadas no SQL Editor do Supabase, por quem tem acesso ao projeto.</>,
@@ -3844,7 +3878,7 @@ $$);`} />,
                   },
                   {
                     q: "Quais falhas mais acontecem?",
-                    a: <>Quantidade por parceiro, etapa e motivo nos últimos 7 dias. <Code>failed</Code> é defeito; <Code>refused</Code> é regra nossa que barrou.</>,
+                    a: <>Quantidade por produto, tela, origem, etapa e motivo nos últimos 7 dias. <Code>failed</Code> é defeito; <Code>refused</Code> é regra nossa que barrou.</>,
                     extra: <CodeBlock title="Falhas dos últimos 7 dias" code={EVENTS_FAILURES_SQL} />,
                   },
                 ]}

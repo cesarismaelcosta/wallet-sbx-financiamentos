@@ -34,6 +34,7 @@
  * Erros: código para a tela; detalhe só no log (`logError`).
  *
  * Histórico:
+ * - 31/12/2026: a falha da sbX na lista de ofertas é gravada em simulation_events (`_shared/lookup-failures.ts`) (v216).
  * - 30/12/2026: com a secret `ENVIRONMENT`, a home e as ofertas vêm só do ambiente dela (v212).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: a lista de ofertas que falha para quem está sem login avisa a equipe, no máximo um por hora por código de
@@ -50,6 +51,7 @@ import { fixedEnvironment } from "../_shared/sbx-environment.ts";
 import { withSecurity } from "../_shared/server.ts";
 import { logError } from "../_shared/logger.ts";
 import { sql } from "../_shared/db.ts";
+import { recordLookupFailure } from "../_shared/lookup-failures.ts";
 import { getSafeRedirectUrl } from "../_shared/security.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { stripSecrets } from "../_shared/strip-secrets.ts";
@@ -336,6 +338,12 @@ serve(withSecurity("public-gateway", async (req: Request) => {
       const status = offerQueryErrorStatus(err);
       if (status === 500) {
         logError("public-gateway: lista de ofertas", err, { code: err.errorCode });
+        // Página sem login: não há como conferir de quem é a visita, e ela fica vazia
+        if (err.upstream) {
+          recordLookupFailure(sql, req, {
+            origin: "sbx", event: "offer_lookup", step: "offer_list", error: err, productId: searchParams.get("productId"), raw: { list: true },
+          });
+        }
         await alertOfferSearch(req, searchParams, err);
       }
       return {

@@ -17,6 +17,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: `save_simulation_events` e `finish_simulation_event` gravam também o produto; caminhos dos avisos em `_shared` (v216).
  * - 31/12/2026: quatro funções novas dos eventos das simulações, `save_simulation_events`, `claim_pending_simulation_events`,
  *   `finish_simulation_event` e `delete_simulation_events` (gatilho); `claim_rate_limit_alert` também no alerta do aviso que
  *   não é nosso (v215; 139 no total).
@@ -87,7 +88,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "integer",
     executors: [],
     securityDefiner: true,
-    usedBy: ["src/routes/backoffice.results.lazy.tsx", "supabase/functions/_shared/partner-results.ts", "supabase/functions/financial-gateway-webhook/flowcredi-service.ts"],
+    usedBy: ["src/routes/backoffice.results.lazy.tsx", "supabase/functions/_shared/flowcredi-notice.ts", "supabase/functions/_shared/partner-results.ts"],
   },
   {
     name: "audit_login_stats",
@@ -1207,12 +1208,12 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "boolean",
     executors: ["db_edge_worker", "service_role"],
     securityDefiner: true,
-    usedBy: ["supabase/functions/_shared/alert-catalog.ts", "supabase/functions/_shared/rate-limit.ts", "supabase/functions/financial-gateway-webhook/flowcredi-service.ts", "supabase/functions/financial-gateway-webhook/foreign-webhook.ts", "supabase/functions/public-gateway/index.ts"],
+    usedBy: ["supabase/functions/_shared/alert-catalog.ts", "supabase/functions/_shared/flowcredi-notice.ts", "supabase/functions/_shared/rate-limit.ts", "supabase/functions/financial-gateway-webhook/foreign-webhook.ts", "supabase/functions/public-gateway/index.ts"],
   },
   {
     name: "finish_simulation_event",
     group: "Jornada",
-    objective: "fecha um aviso pendente de simulation_events com o resultado (aplicado, falhou ou ignorado) e completa a visita e a simulação. Sem motivo novo, mantém o que o aviso tinha. Devolve false se ele já estava fechado. Só db_edge_worker (financial-gateway e financial-gateway-webhook).",
+    objective: "fecha um aviso pendente de simulation_events com o resultado (aplicado, falhou ou ignorado) e completa a visita, a simulação e o produto. Sem motivo novo, mantém o que o aviso tinha. Devolve false se ele já estava fechado. Só db_edge_worker (financial-gateway e financial-gateway-webhook).",
     args: "p_id uuid, p_status text, p_reason text, p_error_message text, p_simulation_id uuid, p_simulation_update_id uuid",
     returns: "boolean",
     executors: ["db_edge_worker"],
@@ -1272,7 +1273,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
   {
     name: "save_simulation_events",
     group: "Jornada",
-    objective: "grava os eventos das simulações em simulation_events (até 50 por chamada), completando a visita pela simulação. Número que não é um id nosso é gravado vazio. Só db_edge_worker (financial-gateway e financial-gateway-webhook).",
+    objective: "grava os eventos das simulações e as consultas que falharam em simulation_events (até 50 por chamada), completando a visita pela simulação e o produto pela simulação ou pela visita. Número que não é um id nosso é gravado vazio. Só db_edge_worker (Edge Functions).",
     args: "p_events jsonb",
     returns: "jsonb",
     executors: ["db_edge_worker"],

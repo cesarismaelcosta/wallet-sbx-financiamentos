@@ -15,7 +15,7 @@
  * [QUANDO A RESPOSTA CHEGA] supabase/functions/_shared/partner-results.ts
  * - Mensagem (financial-gateway/persist-data.ts): cadastrada → a simulação recebe o status da tabela; nova → recebe
  *   o status do código, que vira a sugestão da linha pendente.
- * - Código de banco (financial-gateway-webhook/flowcredi-service.ts): cadastrado → conta para o status da simulação;
+ * - Código de banco (_shared/flowcredi-notice.ts): cadastrado → conta para o status da simulação;
  *   novo ou ignorado → não conta.
  * - Resposta nova manda um alerta (bank_status_unmapped), uma vez por resposta.
  * - Pré-aprovado e Com ofertas saem do campo de aprovação do parceiro: a tabela não transforma recusa em aprovação
@@ -184,7 +184,7 @@
  *   -- Aprovação do parceiro (9 Com ofertas, 12 Pré-aprovado): vem da resposta dele, nunca do texto. A mesma
  *   -- regra está em _shared/partner-results.ts
  *   c_approval constant integer[] := array[9, 12];
- *   -- Do mais avançado para o menos avançado. Mesma ordem de PRIORITY em financial-gateway-webhook/flowcredi-service.ts
+ *   -- Do mais avançado para o menos avançado. Mesma ordem de PRIORITY em _shared/flowcredi-notice.ts
  *   c_priority constant integer[] := array[6, 5, 14, 1, 12, 4, 3, 11, 2, 13, 7, 8];
  *   -- Só recusas: o banco da simulação não muda (REFUSED no mesmo arquivo)
  *   c_refused constant integer[] := array[2, 13, 7, 8];

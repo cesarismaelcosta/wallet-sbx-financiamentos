@@ -1,27 +1,31 @@
 /**
- * @fileoverview Cidades por UF (API pública do IBGE, sem chave)
+ * @fileoverview Cidades por UF (IBGE, pela Edge Function `address-query`)
  * @path src/services/ibge.ts
  *
- * GET https://servicodados.ibge.gov.br/api/v1/localidades/estados/{UF}/municipios
+ * Quem consulta o IBGE é a função (`supabase/functions/address-query`); a chamada está em `address.ts`.
  * Lista guardada em memória por UF (uma chamada por estado na sessão).
- * Falha ou demora (> 6 s): rejeita, e a tela libera o campo para digitar.
+ * Falha ou demora: rejeita, e a tela libera o campo para digitar.
+ *
+ * Histórico:
+ * - 31/12/2026: a consulta passa para a Edge Function `address-query` (v216). Nada muda na tela.
  */
 
-const IBGE_URL = "https://servicodados.ibge.gov.br/api/v1/localidades/estados";
+import { requestAddress } from "@/services/address";
+
 const cache = new Map<string, Promise<string[]>>();
 
+/** Cidades do estado, em ordem alfabética. Sigla fora do formato: lista vazia, sem chamar. */
 export function fetchCitiesByUf(uf: string): Promise<string[]> {
   const key = String(uf || "").toUpperCase();
   if (!/^[A-Z]{2}$/.test(key)) return Promise.resolve([]);
   const hit = cache.get(key);
   if (hit) return hit;
 
-  const req = fetch(`${IBGE_URL}/${key}/municipios?orderBy=nome`, { signal: AbortSignal.timeout(6000) })
-    .then((r) => {
-      if (!r.ok) throw new Error(`IBGE ${r.status}`);
-      return r.json();
+  const req = requestAddress<{ cities?: string[] }>({ action: "cities", uf: key })
+    .then(({ cities }) => {
+      if (!Array.isArray(cities)) throw new Error("IBGE: resposta inesperada");
+      return cities;
     })
-    .then((rows: { nome?: string }[]) => (Array.isArray(rows) ? rows.map((m) => String(m?.nome ?? "")).filter(Boolean) : []))
     .catch((err) => {
       cache.delete(key); // permite tentar de novo depois
       throw err;

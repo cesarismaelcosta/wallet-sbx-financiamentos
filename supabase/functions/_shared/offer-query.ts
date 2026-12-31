@@ -21,6 +21,7 @@
  * @author Claude
  *
  * Histórico:
+ * - 31/12/2026: o erro da sbX vem marcado (`upstream`), para quem chama registrar a falha (v216).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
 
@@ -127,7 +128,7 @@ export interface OfferQueryParams {
 }
 
 /** Erro de negócio da consulta (código devolvido à tela). */
-export type OfferQueryError = Error & { errorCode?: string };
+export type OfferQueryError = Error & { errorCode?: string; upstream?: boolean };
 
 /** Lê os filtros da URL da requisição (mesmos nomes usados pela tela de ofertas). */
 export function readOfferQueryParams(
@@ -309,7 +310,12 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
   };
 
   debugLog(`[sbx-offer-query] Executando chamada Upstream: ${superbidUrl}`);
-  const upstreamResponse = await fetch(superbidUrl, fetchOptions);
+  let upstreamResponse: Response;
+  try {
+    upstreamResponse = await fetch(superbidUrl, fetchOptions);
+  } catch (err) {
+    throw Object.assign(err as Error, { upstream: true }); // o mesmo erro, marcado: a sbX não respondeu
+  }
   debugLog(`[DEBUG] 📡 Status da resposta Upstream: ${upstreamResponse.status} ${upstreamResponse.statusText}`);
 
   if (!upstreamResponse.ok) {
@@ -317,6 +323,8 @@ export async function queryOffers(supabase: SupabaseClient, params: OfferQueryPa
     debugLog(`[DEBUG] ❌ Erro Retornado pelo Upstream: ${errorBodyText}`);
     throw Object.assign(new Error(`Falha no Upstream (Superbid API): Status ${upstreamResponse.status}`), {
       errorCode: "UPSTREAM_ERROR",
+      upstream: true,
+      status: upstreamResponse.status,
     });
   }
 

@@ -7,6 +7,7 @@
  * categoria e guardar o aviso que chegou antes de a simulação ser salva.
  *
  * - Usado por `financial-gateway` (etapas da simulação) e `financial-gateway-webhook` (avisos).
+ * - As falhas de consulta ao ViaCEP, ao IBGE e à sbX entram aqui por `_shared/lookup-failures.ts`.
  * - O evento diz se a ETAPA funcionou. Negado e sem ofertas são respostas normais (`success`): o resultado do crédito fica em
  *   `simulation_updates`, e não aqui.
  * - Gravação separada da transação da simulação: se ela falha, a transação é desfeita e o evento da falha fica.
@@ -44,12 +45,13 @@
  *            case when x->>'visit_id' ~ c_uuid then (x->>'visit_id')::uuid end as visit_id,
  *            case when x->>'visit_update_id' ~ c_uuid then (x->>'visit_update_id')::uuid end as visit_update_id,
  *            case when x->>'simulation_id' ~ c_uuid then (x->>'simulation_id')::uuid end as simulation_id,
- *            case when x->>'simulation_update_id' ~ c_uuid then (x->>'simulation_update_id')::uuid end as simulation_update_id
+ *            case when x->>'simulation_update_id' ~ c_uuid then (x->>'simulation_update_id')::uuid end as simulation_update_id,
+ *            case when x->>'product_id' ~ '^[0-9]{1,6}$' then (x->>'product_id')::integer end as product_id
  *       from jsonb_array_elements(p_events) x
  *   )
  *   insert into public.simulation_events (
- *     visit_id, visit_update_id, simulation_id, simulation_update_id, origin, event, status, reason, error_message,
- *     ip_address, country, state, city, user_agent, device_type, operating_system, origin_details, raw_payload,
+ *     visit_id, visit_update_id, simulation_id, simulation_update_id, product_id, step, origin, event, status, reason,
+ *     error_message, ip_address, country, state, city, user_agent, device_type, operating_system, origin_details, raw_payload,
  *     processed_at, created_at
  *   )
  *   select coalesce(i.visit_id, s.visit_id),
@@ -60,6 +62,8 @@
  *                                          and e.visit_update_id is not null
  *                                        order by e.created_at desc limit 1)),
  *          i.simulation_id, i.simulation_update_id,
+ *          -- Produto que não existe no cadastro não é gravado: vale o da simulação e, sem ela, o da visita
+ *          coalesce(p.id, s.product_id, u.product_id), left(nullif(i.x->>'step', ''), 40),
  *          left(i.x->>'origin', 40), left(i.x->>'event', 60), i.x->>'status',
  *          left(nullif(i.x->>'reason', ''), 60), left(nullif(i.x->>'error_message', ''), 1000),
  *          left(i.x->>'ip_address', 60), left(i.x->>'country', 100), left(i.x->>'state', 100), left(i.x->>'city', 200),
@@ -72,7 +76,9 @@
  *          case when i.x->>'status' <> 'pending' then now() end,
  *          coalesce((i.x->>'created_at')::timestamptz, now())
  *     from items i
- *     left join public.simulations s on s.id = i.simulation_id;
+ *     left join public.simulations s on s.id = i.simulation_id
+ *     left join public.product_types p on p.id = i.product_id
+ *     left join public.visit_updates u on u.id = i.visit_update_id;
  *   get diagnostics v_saved = row_count;
  *
  *   return jsonb_build_object('ok', true, 'saved', v_saved);
@@ -143,6 +149,8 @@
  *                                                          where o.simulation_id = coalesce(p_simulation_id, e.simulation_id)
  *                                                            and o.visit_update_id is not null
  *                                                          order by o.created_at desc limit 1)),
+ *          product_id = coalesce(e.product_id, (select s.product_id from public.simulations s
+ *                                                where s.id = coalesce(p_simulation_id, e.simulation_id))),
  *          processed_at = now()
  *    where e.id = p_id
  *      and e.status = 'pending';
@@ -180,8 +188,8 @@
  * create or replace trigger trg_delete_events_visits after delete on public.visits
  *   for each row execute function public.delete_simulation_events();
  *
- * Colunas: visit_id, visit_update_id, simulation_id, simulation_update_id (sem ligação obrigatória), origin, event, status,
- * reason, error_message, ip_address, country, state, city, user_agent, device_type, operating_system, origin_details,
+ * Colunas: visit_id, visit_update_id, simulation_id, simulation_update_id, product_id (sem ligação obrigatória), step (tela),
+ * origin, event, status, reason, error_message, ip_address, country, state, city, user_agent, device_type, operating_system, origin_details,
  * raw_payload, processed_at, created_at, updated_at.
  *
  * Índices, um para cada consulta que existe:
@@ -192,6 +200,7 @@
  * - `idx_simulation_events_pending` (created_at, só pending): aviso guardado, na hora de aplicar.
  *
  * Histórico:
+ * - 31/12/2026: origens `viacep`, `ibge` e `sbx`, com as etapas de consulta; colunas `product_id` e `step` (v216).
  * - 31/12/2026: o envio do lead tem pedido e gravação próprios (`proposal_requested` e `proposal_saved`); o aviso que chegou
  *   antes mantém o motivo depois de aplicado; aviso guardado que falha é tentado até 3 vezes (v215).
  * - 31/12/2026: criação (v215).
@@ -211,13 +220,15 @@ import type { OriginDetails } from "./types.ts";
 // ---------------------------------------------------------------------------
 
 /** Quem fez o evento. */
-export type SimulationEventOrigin = "wallet" | "fandi" | "flowcredi";
+export type SimulationEventOrigin = "wallet" | "fandi" | "flowcredi" | "viacep" | "ibge" | "sbx";
 
 /** Etapa da simulação (coluna `event`). */
 export type SimulationEventName =
   | "simulation_requested" | "partner_session" | "simulation_result" | "simulation_saved" | "condition_chosen"
   | "proposal_requested" | "terms_accepted" | "proposal_sent" | "proposal_saved" // FlowCredi: o envio do lead
-  | "webhook_received" | "email_queued";
+  | "webhook_received" | "email_queued"
+  // Consultas das etapas (`lookup-failures.ts`): só a falha é gravada
+  | "address_lookup" | "cities_lookup" | "offer_lookup" | "event_lookup" | "customer_lookup";
 
 /** Se a etapa funcionou (coluna `status`, com CHECK no banco). `pending`: aviso esperando a simulação ser salva. */
 export type SimulationEventStatus = "pending" | "success" | "failed" | "refused" | "ignored";
@@ -229,12 +240,26 @@ export type SimulationEventReason =
   | "missing_signature" | "invalid_signature" | "expired" | "invalid_payload" | "simulation_not_found"
   | "duplicate" | "no_change" | "unsupported_event";
 
-/** Números que ligam o evento à visita e à simulação. Um que ainda não existe fica vazio. */
+/**
+ * Tela em que o cliente estava (coluna `step`). O nome que aparece para a equipe fica na Ajuda e no relatório.
+ * - `property`: Seu imóvel · `simulation`: Simulação (Seu crédito, no Car Equity) · `offers`: Ofertas · `personal_data`: Seus dados;
+ * - `after_submit`: aviso do parceiro, sem o cliente na tela · `page_open`: abertura da jornada;
+ * - `offer_page` e `event_page`: página do lote e do evento · `offer_list`: lista de lotes · `my_simulations`: Minhas simulações;
+ * - `sign_in`: entrada do cliente que vem da sbX.
+ */
+export type SimulationEventStep =
+  | "property" | "simulation" | "offers" | "personal_data" | "after_submit"
+  | "page_open" | "offer_page" | "event_page" | "offer_list" | "my_simulations" | "sign_in";
+
+/** Números que ligam o evento à visita e à simulação, com o produto e a tela. O que ainda não se sabe fica vazio. */
 export interface SimulationEventIds {
   visit_id?: string | null;
   visit_update_id?: string | null;
   simulation_id?: string | null;
   simulation_update_id?: string | null;
+  /** Produto. Sem ele, o banco usa o da simulação ou o da visita. */
+  product_id?: number | string | null;
+  step?: SimulationEventStep | null;
 }
 
 /** Um evento a gravar. */

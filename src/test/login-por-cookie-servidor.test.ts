@@ -9,6 +9,7 @@
  * assinatura, o banco e o limite por IP são simulados, sem rede.
  *
  * Histórico:
+ * - 31/12/2026: a falha de consulta à sbX é registrada: banco simulado no teste (v216).
  * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: criado com o login por cookie (v211).
  */
@@ -43,6 +44,7 @@ vi.mock("../../supabase/functions/_shared/deps/jose.ts", () => {
   return { SignJWT, jwtVerify };
 });
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
+vi.mock("../../supabase/functions/_shared/db.ts", () => ({ sql: vi.fn(async () => []) }));
 vi.mock("../../supabase/functions/_shared/rate-limit.ts", () => ({ checkRateLimit: async () => true, alertRateLimitExceeded: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/client-ip.ts", () => ({ verifySignedClientIp: async () => null }));
 vi.mock("../../supabase/functions/_shared/backoffice-access.ts", () => ({ hasBackofficeAccess: async () => true }));

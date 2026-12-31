@@ -4,7 +4,7 @@
  *
  * Cada linha tenta uma ação e espera o navegador avisar o bloqueio (evento `securitypolicyviolation`). Só conta bloqueio
  * de verdade (`disposition` = "enforce"): em modo de aviso, a linha que deveria falhar aparece como erro.
- * - Tem de passar: Supabase, ViaCEP, IBGE, termos da FlowCredi e fotos dos lotes. Vale a ausência de bloqueio, não a
+ * - Tem de passar: Supabase, termos da FlowCredi e fotos dos lotes. Vale a ausência de bloqueio, não a
  *   resposta do serviço.
  * - Tem de falhar: script plantado, script de outro site, evento no HTML, imagem de fora e envio para fora.
  * - Iframe: provar no navegador exige um segundo site. A linha confere se a regra que o servidor mandou é a do ambiente.
@@ -15,6 +15,7 @@
  * A lista de endereços é a de `src/lib/security-headers.ts`. Usado por: PageProtectionTest.tsx.
  *
  * Histórico:
+ * - 31/12/2026: saem o ViaCEP e o IBGE: o navegador não os chama mais (v216).
  * - 30/12/2026: criação (v208).
  */
 import { frameAncestors } from "@/lib/security-headers";
@@ -76,8 +77,6 @@ const fromUrl = (url: string) => (event: SecurityPolicyViolationEvent) => event.
 /** O que tem de passar: os endereços que as telas chamam. */
 const allowedRequests = (supabaseUrl: string): [string, string, "chamada" | "imagem"][] => [
   ["Chamar o Supabase do ambiente", `${supabaseUrl}/functions/v1/`, "chamada"],
-  ["Consultar o ViaCEP", "https://viacep.com.br/ws/01310100/json/", "chamada"],
-  ["Consultar os municípios do IBGE", "https://servicodados.ibge.gov.br/api/v1/localidades/estados/AL/municipios", "chamada"],
   ["Ler os termos da FlowCredi", "https://api.staging.flowcredi.com.br/terms-service/v1/terms", "chamada"],
   ["Carregar foto de lote", "https://ms.sbwebservices.net/", "imagem"],
 ];

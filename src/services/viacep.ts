@@ -1,23 +1,26 @@
 /**
- * @fileoverview Estado e cidade pelo CEP, e CEP pelo endereço (API pública ViaCEP, sem chave)
+ * @fileoverview Estado e cidade pelo CEP, e CEP pelo endereço (ViaCEP, pela Edge Function `address-query`)
  * @path src/services/viacep.ts
  *
- * GET https://viacep.com.br/ws/{CEP}/json/ (só o CEP vai na chamada, nenhum outro dado do cliente)
- * CEP inexistente volta com HTTP 200 e `erro`: resolve `null`.
- * Falha, demora (> 5 s) ou resposta sem UF/cidade: rejeita, e a tela libera a escolha manual.
+ * Quem consulta o ViaCEP é a função (`supabase/functions/address-query`); aqui ficam o que a tela chama, a memória da sessão e o
+ * preparo do texto da rua. A chamada está em `address.ts`.
+ * CEP inexistente: resolve `null`.
+ * Falha, demora ou resposta sem UF/cidade: rejeita, e a tela libera a escolha manual.
  * Respostas guardadas em memória por CEP (na sessão).
  *
- * GET https://viacep.com.br/ws/{UF}/{Cidade}/{Rua}/json/ (até 50 CEPs; cidade e rua com 3 letras ou mais)
+ * CEP pelo endereço: até 50 CEPs; cidade e rua com 3 letras ou mais.
  * A busca só acha o trecho como está na base: `cleanStreet` completa abreviações (Av. → Avenida,
- * Prof. → Professor) e tira o número do imóvel. Sem resultado, tenta de novo sem a primeira palavra
+ * Prof. → Professor) e tira o número do imóvel. Sem resultado, a função tenta de novo sem a primeira palavra
  * ("Rua Alfredo Gomes" → "Alfredo Gomes"). O número não vai na chamada: `filterByNumber` compara com a
  * faixa que vem em cada CEP. Cidade de CEP único volta sem o nome da rua.
  *
  * Histórico:
+ * - 31/12/2026: a consulta passa para a Edge Function `address-query` (v216). Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham (v110). Nada muda na tela.
  */
 
-const VIACEP_URL = "https://viacep.com.br/ws";
+import { requestAddress } from "@/services/address";
+
 const cache = new Map<string, Promise<CepLocation | null>>();
 
 export interface CepLocation {
@@ -35,17 +38,11 @@ export function fetchLocationByCep(cep: string): Promise<CepLocation | null> {
   const hit = cache.get(key);
   if (hit) return hit;
 
-  const req = fetch(`${VIACEP_URL}/${key}/json/`, { signal: AbortSignal.timeout(5000) })
-    .then((r) => {
-      if (!r.ok) throw new Error(`ViaCEP ${r.status}`);
-      return r.json();
-    })
-    .then((row: { erro?: boolean | string; uf?: string; localidade?: string } | null) => {
-      if (String(row?.erro) === "true") return null; // CEP não existe na base
-      const uf = String(row?.uf ?? "").trim().toUpperCase();
-      const city = String(row?.localidade ?? "").trim();
-      if (!/^[A-Z]{2}$/.test(uf) || !city) throw new Error("ViaCEP: resposta sem UF ou cidade");
-      return { uf, city };
+  const req = requestAddress<{ location?: CepLocation | null }>({ action: "cep", cep: key })
+    .then(({ location }) => {
+      if (location === null) return null; // CEP não existe na base
+      if (!location?.uf || !location.city) throw new Error("ViaCEP: resposta sem UF ou cidade");
+      return { uf: location.uf, city: location.city };
     })
     .catch((err) => {
       cache.delete(key); // permite tentar de novo depois
@@ -109,7 +106,7 @@ const TITLE_ABBREVIATIONS: Record<string, string> = {
   ver: "Vereador",
 };
 
-/** Só letras, números, espaço, hífen e apóstrofo (o texto vai no caminho da URL). */
+/** Só letras, números, espaço, hífen e apóstrofo. */
 const cleanText = (s: string) =>
   String(s || "")
     .replace(/[^\p{L}\p{N}\s'-]/gu, " ")
@@ -170,40 +167,15 @@ export function filterByNumber(list: CepAddress[], n: number): CepAddress[] {
   return list.filter((a) => coversNumber(a.complement, n) !== false).sort((a, b) => rank(a) - rank(b));
 }
 
-/** Nome completo e, se não achar, sem a primeira palavra (até 2 vezes): tipo ou título diferente da base. */
-const streetAttempts = (street: string): string[] => {
-  const words = street.split(" ");
-  return [0, 1, 2].map((n) => words.slice(n).join(" ")).filter((s) => s.length >= 3);
-};
-
-/** CEPs do endereço. Nada encontrado: lista vazia. Falha ou demora (> 5 s no total): rejeita. */
+/** CEPs do endereço. Nada encontrado: lista vazia. Falha ou demora: rejeita. */
 export async function searchCepByAddress(uf: string, city: string, street: string): Promise<CepAddress[]> {
   const state = String(uf || "").toUpperCase();
   const cityName = cleanText(city);
   const streetName = cleanStreet(street);
   if (!/^[A-Z]{2}$/.test(state) || cityName.length < 3 || streetName.length < 3) return [];
 
-  const signal = AbortSignal.timeout(5000);
-  let rows: Record<string, string | undefined>[] = [];
-  for (const attempt of streetAttempts(streetName)) {
-    const path = [state, cityName, attempt].map(encodeURIComponent).join("/");
-    const r = await fetch(`${VIACEP_URL}/${path}/json/`, { signal });
-    if (!r.ok) throw new Error(`ViaCEP ${r.status}`);
-    rows = await r.json();
-    if (!Array.isArray(rows)) throw new Error("ViaCEP: resposta inesperada");
-    if (rows.length) break;
-  }
-
-  const list = rows
-    .map((row) => ({
-      cep: String(row?.cep ?? "").replace(/\D/g, ""),
-      street: String(row?.logradouro ?? "").trim(),
-      complement: String(row?.complemento ?? "").trim(),
-      district: String(row?.bairro ?? "").trim(),
-      uf: String(row?.uf ?? "").trim().toUpperCase(),
-      city: String(row?.localidade ?? "").trim(),
-    }))
-    .filter((a) => a.cep.length === 8 && /^[A-Z]{2}$/.test(a.uf) && a.city);
+  const { addresses: list } = await requestAddress<{ addresses?: CepAddress[] }>({ action: "address", uf: state, city: cityName, street: streetName });
+  if (!Array.isArray(list)) throw new Error("ViaCEP: resposta inesperada");
 
   // O CEP escolhido já traz estado e cidade: evita outra consulta
   list.forEach((a) => cache.set(a.cep, Promise.resolve({ uf: a.uf, city: a.city })));

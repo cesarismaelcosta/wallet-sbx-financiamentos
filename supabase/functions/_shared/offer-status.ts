@@ -89,6 +89,7 @@
  * `(offer_id) where offer_available is not false` nas duas.
  *
  * Histórico:
+ * - 31/12/2026: `refreshOfferStatuses` avisa a falha a quem chamou (`onFailure`) (v216).
  * - 27/12/2026: limite de 5 segundos na consulta da tela Simulações.
  * - 27/12/2026: log de quantos lotes foram pedidos e devolvidos na tela Simulações.
  * - 27/12/2026: `refreshOfferStatuses` não muda lote que a Superbid não devolveu (antes gravava false).
@@ -146,9 +147,12 @@ const REFRESH_TIMEOUT_MS = 5000;
 /**
  * Consulta na Superbid os lotes pedidos (todos de uma vez, em grupos de 60) e grava a situação. Devolve os itens
  * gravados, ou `null` se a Superbid falhou ou passou do tempo (aí nada é gravado e a tela mostra o que está no banco). Lote que não voltou
- * pode ser do outro ambiente: não é gravado. Lista vazia com lotes pedidos = nenhum voltou.
+ * pode ser do outro ambiente: não é gravado. Lista vazia com lotes pedidos = nenhum voltou. `onFailure`: avisa quem chamou, para
+ * registrar a falha.
  */
-export async function refreshOfferStatuses(sql: typeof Database, baseUrl: string, offerIds: string[]): Promise<OfferStatusItem[] | null> {
+export async function refreshOfferStatuses(
+  sql: typeof Database, baseUrl: string, offerIds: string[], onFailure?: (error: unknown) => void,
+): Promise<OfferStatusItem[] | null> {
   const ids = [...new Set(offerIds.filter(Boolean))];
   if (ids.length === 0) return [];
   let offers: UpstreamOfferWithId[];
@@ -159,6 +163,7 @@ export async function refreshOfferStatuses(sql: typeof Database, baseUrl: string
     });
   } catch (err) {
     logError("offer-status.fetch", err, { offers: ids.length });
+    onFailure?.(err);
     return null;
   }
   const returned = new Set(offers.map((offer) => String(offer.id)));

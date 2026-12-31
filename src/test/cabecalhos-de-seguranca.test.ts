@@ -7,6 +7,7 @@
  * erro. No fim, lê os arquivos do site e recusa script sem o código do pedido e evento escrito no HTML.
  *
  * Histórico:
+ * - 31/12/2026: sem o ViaCEP e o IBGE, que o navegador não chama mais (v216).
  * - 30/12/2026: a lista passa a bloquear, no mesmo cabeçalho do iframe (v208).
  * - 30/12/2026: criação (v207).
  */
@@ -65,7 +66,7 @@ describe("o que a página pode carregar", () => {
   it("imagens, chamadas e formulários nos endereços usados pelo site", () => {
     expect(rule(policy, "img-src")).toEqual(["'self'", "data:", "blob:", SUPABASE, "https://ms.sbwebservices.net"]);
     expect(rule(policy, "connect-src")).toEqual([
-      "'self'", SUPABASE, "https://viacep.com.br", "https://servicodados.ibge.gov.br", "https://*.flowcredi.com.br",
+      "'self'", SUPABASE, "https://*.flowcredi.com.br",
       "https://api.s4bdigital.net", "https://stgapi.s4bdigital.net",
     ]);
     expect(rule(policy, "form-action")).toEqual(["'self'", SUPABASE]);

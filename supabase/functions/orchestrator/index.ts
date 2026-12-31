@@ -32,6 +32,8 @@
  *    visita nova com o cadastro da última visita dela (`own-entity.ts`). Sem cadastro, segue o erro de sempre (login).
  *
  * Histórico:
+ * - 31/12/2026: a falha da sbX ao devolver a oferta é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não
+ *   muda (v216).
  * - 30/12/2026: aba nova já logada no login por cookie (item 5, v211).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: erro técnico responde como indisponibilidade, com o original só no log; erro já tratado mantém o código;
@@ -48,6 +50,7 @@ import { createClient } from "../_shared/deps/supabase.ts";
 import { captureInfrastructure } from "../_shared/infrastructure.ts";
 import { HOME_ROUTES } from "../_shared/app-routes.ts";
 import { sql } from "../_shared/db.ts";
+import { recordLookupFailure } from "../_shared/lookup-failures.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { validateOfferAccess } from "../_shared/gateKeeper.ts";
 import { hydrateVisitContext, pickThin, type HydratedContext, type HydrationMode } from "../_shared/hydrate-data.ts";
@@ -176,6 +179,16 @@ function toUiError(err: unknown, fallbacks: { origin: string; auth: string }, me
   uiError.errorCode = code;
   uiError.fallback_url = fallback_url;
   return uiError;
+}
+
+/** Visita, oferta e produto pedidos numa chamada. */
+type AskedOffer = { visitId?: string | null; visitUpdateId?: string | null; offerId?: string | null; productId?: number | string | null };
+
+/** A jornada parou porque a sbX não devolveu a oferta: registra a falha. Outros erros não são de consulta. */
+function recordOfferFailure(req: Request, error: Error | undefined, userId: string | null | undefined, asked: AskedOffer): void {
+  if (!error?.message?.includes("UPSTREAM_CONNECTION_ERROR")) return;
+  const { offerId, ...visit } = asked;
+  recordLookupFailure(sql, req, { origin: "sbx", event: "offer_lookup", step: "page_open", error, userId, ...visit, raw: { offer_id: offerId ?? null } });
 }
 
 /** Runtime do Supabase Edge (waitUntil para tarefas em segundo plano). */
@@ -398,6 +411,8 @@ serve(
           return { status: 200, data: hydratedPayload };
         } catch (caught: unknown) {
           const error = caught as UiError;
+          const query = new URL(req.url).searchParams;
+          recordOfferFailure(req, error, sessionUserId, { visitId: query.get("visit_id"), visitUpdateId: query.get("visit_update_id") });
           const uiError = toUiError(error, fallbacks, req.method);
           debugLog(`[Orquestrador GET Error]: ${error?.message} -> ${uiError.errorCode}`);
 
@@ -417,6 +432,7 @@ serve(
       // PIPELINE DE ESCRITA (POST): Orquestracao do Clique
       // =====================================================================
       if (req.method === "POST") {
+        const asked: AskedOffer = {}; // o que foi pedido, para o registro da falha
         try {
           debugLog("[POST STEP 1] Iniciando parsing do body...");
           // [v2.0.0]: corpo já lido uma vez pelo wrapper (necessário pra montar o
@@ -441,6 +457,7 @@ serve(
 
           let targetVisitId = thin.visit_id || null;
           const targetOfferId = thin.offer_id || null;
+          Object.assign(asked, { visitId: thin.visit_id, visitUpdateId: thin.visit_update_id, offerId: thin.offer_id, productId: thin.product_id });
 
           // ✨ [S2S TRUST]: Validação de Entidade Assinada pelo sbx-auth
           let validatedS2SEntity: S2SEntity | null = null;
@@ -708,6 +725,7 @@ serve(
 
           // ✨ Aplica o formatador de erros visuais (toUiError) 
           // para padronizar as respostas de falha no POST, igual já fazemos no GET.
+          recordOfferFailure(req, error, sessionUserId, asked);
           const uiError = toUiError(error, fallbacks, req.method);
 
           return {

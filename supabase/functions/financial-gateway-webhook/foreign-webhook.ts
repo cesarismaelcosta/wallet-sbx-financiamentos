@@ -13,6 +13,7 @@
  * [BANCO] `claim_rate_limit_alert`: reserva o envio do alerta. O SQL completo está no cabeçalho de `_shared/rate-limit.ts`.
  *
  * Histórico:
+ * - 31/12/2026: os motivos (`ForeignKind`) vêm de `_shared/fandi-notice.ts` (v216). Nada muda no funcionamento.
  * - 31/12/2026: criação (v215).
  *
  * @author César Ismael Pereira da Costa
@@ -22,6 +23,7 @@
 import { createClient } from "../_shared/deps/supabase.ts";
 import { sendSystemAlert } from "../_shared/alert.ts";
 import { sql } from "../_shared/db.ts";
+import type { ForeignKind } from "../_shared/fandi-notice.ts";
 import { runInBackground } from "../_shared/simulation-events.ts";
 import { getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 import type { OriginDetails } from "../_shared/types.ts";
@@ -29,7 +31,7 @@ import type { OriginDetails } from "../_shared/types.ts";
 /** Aviso que não é nosso. `signature`: assinatura falsa ou ausente; `simulation`: simulação que não existe. */
 export interface ForeignWebhook {
   partner: "fandi" | "flowcredi";
-  kind: "signature" | "simulation" | "other_partner";
+  kind: ForeignKind;
   /** Número que veio no aviso. Pode ser inventado: vai como texto, e não como a simulação do alerta. */
   simulationId?: string | null;
   /** Número do processo no parceiro (FlowCredi). */

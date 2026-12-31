@@ -18,6 +18,7 @@
  *    realiza o proxy de forma anônima e limpa, eliminando a dependência de tokens opacos no banco.
  *
  * Histórico:
+ * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 25/12/2026: lint sem erro: tipo do lote no lugar de `any`; comentário na função (v124). Nada muda no funcionamento.
  *
@@ -30,6 +31,8 @@ import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { Vehicle } from "../_shared/types.ts";
 import type { UpstreamGroup, UpstreamOfferDetail, UpstreamProperty, UpstreamPhoto } from "../_shared/hydrate-data.ts";
 import { debugLog } from "../_shared/logger.ts";
+import { sql } from "../_shared/db.ts";
+import { recordLookupFailure } from "../_shared/lookup-failures.ts";
 import { findUpstreamOffer, isPrivateEventOffer, UpstreamOfferHttpError } from "../_shared/upstream-offer.ts";
 
 const OFFER_BASE_URLS = {
@@ -87,6 +90,7 @@ serve(
           },
         });
       } catch (upstreamErr: unknown) {
+        recordLookupFailure(sql, req, { origin: "sbx", event: "offer_lookup", step: "offer_page", error: upstreamErr, userId: auth?.user_id, raw: { offer_id: offerId.slice(0, 40) } });
         const status = upstreamErr instanceof UpstreamOfferHttpError ? upstreamErr.status : "rede";
         throw Object.assign(new Error(`Falha na API da Superbid (${status})`), {
           errorCode: "UPSTREAM_ERROR",

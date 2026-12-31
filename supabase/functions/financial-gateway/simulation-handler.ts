@@ -19,6 +19,7 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 31/12/2026: `applyFandiPending` e `applyFlowcrediPending` vêm de `_shared` (v216). Nada muda no funcionamento.
  * - 31/12/2026: grava cada etapa em simulation_events e, depois de salvar, aplica o aviso do parceiro que chegou antes da
  *   simulação (v215).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -66,8 +67,8 @@ import { applyPendingWebhooks, createEventTrail, type EventTrail, eventReason, r
 import { flowErrorEvents, flowResultEvents } from "./flowcredi-events.ts";
 import { resolveFlowAction } from "./flowcredi-service.ts";
 // O aviso adiantado é aplicado pelo mesmo código que trata o aviso na hora: um tratamento só para os dois caminhos
-import { applyFandiPending } from "../financial-gateway-webhook/fandi-service.ts";
-import { applyFlowcrediPending } from "../financial-gateway-webhook/flowcredi-service.ts";
+import { applyFandiPending } from "../_shared/fandi-notice.ts";
+import { applyFlowcrediPending } from "../_shared/flowcredi-notice.ts";
 
 /** Cliente de serviço (ignora o RLS), criado uma vez: só para a conferência de integridade e a config da rota. */
 const supabase = createClient(
@@ -249,7 +250,7 @@ export async function processSimulation(
       throw err;
     }
     events.ids = {
-      visit_id: payload.visit_id, visit_update_id: payload.visit_update_id,
+      ...events.ids, visit_id: payload.visit_id, visit_update_id: payload.visit_update_id,
       simulation_id: payload.simulation_id, simulation_update_id: String(saved.simulation_update_id),
     };
     const consult = result.consults.find((c) => c.is_selected === true) || result.consults[0];
@@ -383,7 +384,7 @@ export async function processSimulation(
         if (isNewSimulation) payload.simulation_id = crypto.randomUUID();
         // Parcelas de outra condição (DETAIL) é só leitura: não é uma simulação nova e só vira evento se falhar
         const flowAction = resolveFlowAction(payload, step);
-        if (flowAction === "DETAIL") events.ids.simulation_id = payload.simulation_id;
+        if (flowAction === "DETAIL") Object.assign(events.ids, { simulation_id: payload.simulation_id, step: "offers" });
         else registerRequest();
         let flow: Awaited<ReturnType<typeof processFlowcrediMortgage>>;
         try {

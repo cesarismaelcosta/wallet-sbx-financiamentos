@@ -493,6 +493,9 @@ verify_jwt = false
 [functions.profession-query]
 verify_jwt = false
 
+[functions.address-query]
+verify_jwt = false
+
 [functions.wallet-session]
 verify_jwt = false
 

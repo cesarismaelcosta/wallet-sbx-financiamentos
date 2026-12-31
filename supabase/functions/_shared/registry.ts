@@ -170,6 +170,7 @@
  *   proteção real.
  *
  * Histórico:
+ * - 31/12/2026: `address-query` (v216).
  * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: a Edge Function `sbx-profession-query` passa a se chamar `profession-query` (v214).
  * - 30/12/2026: `sbx-profession-query` (sugestões do campo Profissão do Car Equity), com a mesma segurança da `sbx-offer-query` (v209).
@@ -484,6 +485,18 @@ export const FUNCTION_CONFIGS: Record<string, FunctionConfig> = {
     methods: ['GET'],
     requiredHeaders: ['x-original-url', 'x-session-token', 'x-auth-fallback-url'],
     // Sugestões do campo Profissão (Car Equity): mesma segurança da sbx-offer-query (30/12/2026).
+    authMode: {
+      type: 'session',
+      enforcement: 'wrapper',
+    },
+  },
+
+  'address-query': {
+    // 🛡️ [RATE LIMIT] 30 req/min por IP -- ver _shared/rate-limit.ts. CEP, busca do CEP e cidades são chamadas separadas
+    rateLimit: { maxRequests: 30, windowSeconds: 60 },
+    methods: ['POST'],
+    requiredHeaders: ['x-original-url', 'x-session-token', 'x-auth-fallback-url'],
+    // Endereço do imóvel (Home Equity): ViaCEP e IBGE. POST para o CEP e a rua não ficarem no endereço da chamada.
     authMode: {
       type: 'session',
       enforcement: 'wrapper',

@@ -11,6 +11,7 @@
  * Sem rede; pessoas, documentos e chaves inventados.
  *
  * Histórico:
+ * - 31/12/2026: produto e tela em cada evento (v216).
  * - 31/12/2026: criação (v215).
  */
 import { readFileSync } from "node:fs";
@@ -196,18 +197,18 @@ describe("o que é gravado em cada evento", () => {
 
 describe("etapas da simulação", () => {
   /** Roda o motor de simulação e grava os eventos, como o financial-gateway. */
-  async function simulate(partner: number, step = "EXECUTE_SIMULATION") {
+  async function simulate(partner: number, step = "EXECUTE_SIMULATION", details: Data = {}) {
     const { processSimulation } = await load("financial-gateway/simulation-handler.ts");
     const { createEventTrail } = await load("_shared/simulation-events.ts");
     const { sql } = await load("_shared/db.ts");
     const trail = createEventTrail(sql);
-    trail.ids = { visit_id: "visita", visit_update_id: "atualização" };
+    trail.ids = { visit_id: "visita", visit_update_id: "atualização", product_id: partner === 3 ? 1 : 2, step: step === "SUBMIT_LEAD" ? "personal_data" : "simulation" };
     const payload = {
       __integrity_validated: true, visit_id: "visita", visit_update_id: "atualização", partner_id: partner, product_id: partner === 3 ? 1 : 2, simulation_id: SIM,
       entity: { entity_id: "1", name: "Cliente", document: "00000000000", phone: "11900000000", birth_date: "1985-06-15" },
       offer: { offer_id: 55, offer_value: 200000, vehicle_details: { manufacture_year: 2019, model_year: 2020, fipe_code: "509001-1" } },
       event: { event_id: 900 }, seller: { seller_id: 4 },
-      integration_details: { cnpjLoja: "00000000000000" }, simulation_details: { requested_value: 200000, down_payment_amount: 50000, installments: 48 },
+      integration_details: { cnpjLoja: "00000000000000" }, simulation_details: { requested_value: 200000, down_payment_amount: 50000, installments: 48, ...details },
     };
     try {
       return await processSimulation(new Request("https://x.invalid"), payload, step, trail);
@@ -230,6 +231,20 @@ describe("etapas da simulação", () => {
     await simulate(1);
     await eventually(() => expect(steps()).toEqual(["wallet simulation_requested success", "wallet simulation_result success", "wallet simulation_saved success"]));
     expect(events()[2]).toMatchObject({ visit_id: "visita", visit_update_id: "atualização", simulation_id: SIM, simulation_update_id: "registro-1", ip_address: "192.0.2.1" });
+  });
+
+  it("produto e tela vão em todos os eventos, também depois de salvar", async () => {
+    state.flow.mockResolvedValue({ action: "LEAD", persist: true, result: { success: true, consults: [consult({ external_operation_id: PROCESS })], raw: {} } });
+    await simulate(3, "SUBMIT_LEAD");
+    await eventually(() => expect(steps()).toContain("wallet email_queued success"));
+    expect(new Set(events().map((e) => `${e.product_id} ${e.step}`))).toEqual(new Set(["1 personal_data"]));
+  });
+
+  it("FlowCredi, parcelas de outra oferta: a falha é da tela Ofertas", async () => {
+    state.flow.mockRejectedValue(Object.assign(new Error("Informe o prazo."), { flowBusiness: true }));
+    await expect(simulate(3, "EXECUTE_SIMULATION", { selected: { bank_code: "341" } })).rejects.toThrow("Informe o prazo.");
+    await eventually(() => expect(events()).toHaveLength(1));
+    expect(events()[0]).toMatchObject({ step: "offers", product_id: 1, status: "refused" });
   });
 
   it("Fandi negou o crédito: a etapa deu certo, não é falha", async () => {
@@ -316,12 +331,13 @@ describe("avisos da Fandi", () => {
     state.simulations = mine();
     await expect(notify()).resolves.toMatchObject({ success: true, status_applied: 1 });
     await eventually(() => expect(steps()).toEqual(["fandi webhook_received success"]));
-    expect(events()[0]).toMatchObject({ simulation_id: SIM, simulation_update_id: UPDATE });
+    expect(events()[0]).toMatchObject({ simulation_id: SIM, simulation_update_id: UPDATE, step: "after_submit" });
   });
 
   it("chegou antes de a simulação ser salva: guarda, responde sucesso e aplica depois, sem alerta", async () => {
     await expect(notify()).resolves.toMatchObject({ success: true, message: "Aviso recebido" });
     expect(steps()).toEqual(["fandi webhook_received pending simulation_not_found"]);
+    expect(events()[0].step).toBe("after_submit");
     await settle();
     expect(state.statusWrites).toBe(0);
     state.simulations = mine();
@@ -345,7 +361,7 @@ describe("avisos da Fandi", () => {
     await settle();
     state.simulations = mine();
     const { applyPendingWebhooks } = await load("_shared/simulation-events.ts");
-    const { applyFandiPending } = await load("financial-gateway-webhook/fandi-service.ts");
+    const { applyFandiPending } = await load("_shared/fandi-notice.ts");
     const { sql } = await load("_shared/db.ts");
     const apply = (): Promise<number> => applyPendingWebhooks(sql, SIM, null, (pending: unknown) => applyFandiPending(SIM, pending));
     expect((await Promise.all([apply(), apply()])).sort()).toEqual([0, 1]);
@@ -411,7 +427,7 @@ describe("avisos da FlowCredi", () => {
   it("aviso certo: grava e registra com o número do registro", async () => {
     state.simulations = mine();
     expect(await (await notify()).json()).toEqual({ ok: true, updated: true });
-    await eventually(() => expect(events()[0]).toMatchObject({ status: "success", simulation_id: SIM, simulation_update_id: "registro-novo" }));
+    await eventually(() => expect(events()[0]).toMatchObject({ status: "success", simulation_id: SIM, simulation_update_id: "registro-novo", step: "after_submit" }));
   });
 
   it("processo que ainda não existe: guarda, responde 200 e aplica quando a simulação é salva", async () => {

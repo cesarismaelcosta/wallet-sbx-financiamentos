@@ -115,14 +115,14 @@ export const ALERTS = {
   webhook_token_missing: {
     group: "INTEGRATION",
     name: "FlowCredi (webhook): token ausente",
-    source: "financial-gateway-webhook/flowcredi-service.ts",
+    source: "_shared/flowcredi-notice.ts",
     when: "Chega um aviso e o token não está configurado. No máximo um por hora, para todas as instâncias.",
     action: "Cadastrar a secret FLOWCREDI_API_KEY no Supabase do ambiente. Até lá, o status dos bancos não é atualizado.",
   },
   webhook_token_refused: {
     group: "INTEGRATION",
     name: "FlowCredi (webhook): token recusado na API de Bancos",
-    source: "financial-gateway-webhook/flowcredi-service.ts",
+    source: "_shared/flowcredi-notice.ts",
     when: "A consulta do status responde 401 ou 403. No máximo um por hora, para todas as instâncias.",
     action: "Conferir a secret FLOWCREDI_API_KEY: se é a do ambiente certo (Staging ou Produção) e se não venceu. Se preciso, criar um token novo no Portal Parceiro e trocar a secret. Até lá, o status dos bancos não é atualizado.",
   },
@@ -180,7 +180,7 @@ export const ALERTS = {
   financial_institution_unmapped: {
     group: "OPERATION",
     name: "Banco novo a associar",
-    source: "_shared/financial-institutions.ts e financial-gateway-webhook/fandi-service.ts",
+    source: "_shared/financial-institutions.ts e _shared/fandi-notice.ts",
     when: "Um parceiro manda um banco que não está em financial_institution_partners (uma vez por banco novo), ou o retorno da Fandi traz um CodigoBacen que não está em financial_institutions (a cada retorno).",
     action: "Abrir Configuração › Bancos, aba Pendentes, clicar em Associar e escolher o banco ou cadastrar um novo. As simulações que já chegaram com esse código são corrigidas na hora. Se o e-mail falar em CodigoBacen, basta cadastrar o banco com esse número; a simulação que já chegou continua sem banco.",
   },

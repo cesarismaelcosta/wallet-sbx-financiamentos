@@ -6,6 +6,7 @@
  * verdade é conferido no Sandbox, no navegador.
  *
  * Histórico:
+ * - 31/12/2026: sem o ViaCEP e o IBGE, que o navegador não chama mais (v216).
  * - 30/12/2026: criação (v208).
  */
 import { act } from "react";
@@ -99,9 +100,9 @@ afterEach(() => {
 });
 
 describe("resultado de cada linha", () => {
-  it("com a proteção valendo, as onze linhas dão certo", async () => {
+  it("com a proteção valendo, as nove linhas dão certo", async () => {
     const results = await runAll();
-    expect(results.filter((r) => r.expected === "passar")).toHaveLength(5);
+    expect(results.filter((r) => r.expected === "passar")).toHaveLength(3);
     expect(results.filter((r) => r.expected === "falhar")).toHaveLength(6);
     expect(results.filter((r) => !r.ok)).toEqual([]);
   });
@@ -115,15 +116,15 @@ describe("resultado de cada linha", () => {
   it("endereço nosso bloqueado por engano aparece como erro", async () => {
     const real = globalThis.fetch;
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-      if (url.includes("viacep")) warn("connect-src", url);
+      if (url.includes("terms-service")) warn("connect-src", url);
       return real(url, init);
     });
-    expect((await runAll()).filter((r) => !r.ok).map((r) => r.label)).toEqual(["Consultar o ViaCEP"]);
+    expect((await runAll()).filter((r) => !r.ok).map((r) => r.label)).toEqual(["Ler os termos da FlowCredi"]);
   });
 
   it("nada do usuário vai junto: sem cookie, sem cabeçalho e sem corpo", async () => {
     await runAll();
-    expect(sent).toHaveLength(5);
+    expect(sent).toHaveLength(3);
     for (const { init } of sent) {
       expect(init).toEqual({ mode: "no-cors", credentials: "omit", referrerPolicy: "no-referrer" });
     }
@@ -140,7 +141,7 @@ describe("bloco na tela", () => {
     expect(button().disabled).toBe(true);
     for (let i = 0; i < 60 && button().disabled; i++) await act(() => vi.advanceTimersByTimeAsync(500));
     expect(status()).toBe("Tudo certo: a proteção está funcionando.");
-    expect(box.querySelectorAll("tbody tr")).toHaveLength(11);
+    expect(box.querySelectorAll("tbody tr")).toHaveLength(9);
     expect(box.textContent).not.toContain("Errado");
   });
 
@@ -148,6 +149,6 @@ describe("bloco na tela", () => {
     mode = "off";
     show();
     await runAndWait();
-    expect(status()).toBe("6 de 11 com erro.");
+    expect(status()).toBe("6 de 9 com erro.");
   });
 });

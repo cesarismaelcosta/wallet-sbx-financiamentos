@@ -40,7 +40,7 @@
  * 8. {Ambiente do parceiro} [2026-12-21]: o audit payload grava também
  *    `partner_environment` ("staging" | "production", de
  *    `integration_details.partner_environment`). O webhook da FlowCredi
- *    (`financial-gateway-webhook/flowcredi-service.ts`) lê esse campo de
+ *    (`_shared/flowcredi-notice.ts`) lê esse campo de
  *    `simulations.raw_payload` para consultar a FlowCredi no mesmo ambiente do envio.
  * 9. {Resultado do parceiro}: a mensagem do parceiro passa pelo de-para `result_partner_types`
  *    (`_shared/partner-results.ts`). Cadastrada → vale o status da tabela; nova → entra pendente na

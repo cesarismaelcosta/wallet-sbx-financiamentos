@@ -18,6 +18,7 @@
  * Usado por: src/server.ts, src/router.tsx, src/routes/gate.ts.
  *
  * Histórico:
+ * - 31/12/2026: saem o ViaCEP e o IBGE, consultados agora pela Edge Function `address-query` (v216).
  * - 30/12/2026: a lista passa a bloquear, no mesmo cabeçalho do iframe (v208).
  * - 30/12/2026: criação (v207).
  */
@@ -35,8 +36,6 @@ const IMAGE_HOSTS = ["https://ms.sbwebservices.net"];
 
 /** Serviços que o navegador chama direto, além do Supabase do ambiente. */
 const CONNECT_HOSTS = [
-  "https://viacep.com.br", // CEP (services/viacep.ts)
-  "https://servicodados.ibge.gov.br", // municípios (services/ibge.ts)
   "https://*.flowcredi.com.br", // texto dos termos (partner-terms.ts; endereço na rota, `terms_url`)
   "https://api.s4bdigital.net", // login da Superbid no Sandbox
   "https://stgapi.s4bdigital.net",
