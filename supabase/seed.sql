@@ -27,6 +27,8 @@
 -- 28/12/2026: bancos C6 (336), CarBank (393), Porto Bank (468) e Kuna (sem COMPE, 9004), com os códigos da Fandi.
 -- 28/12/2026: WhatsApp da FlowCredi (urlWhatsApp) nas 3 rotas dela.
 -- 28/12/2026: Car Equity com a etapa de ofertas ligada e só o produto CGA_PRICE (visible_bank_conditions).
+-- 29/12/2026: conferido com o banco de homologação: banco Volpi Tech (sem COMPE, 9005) e mais dez códigos de banco: cinco da Fandi
+-- e cinco da FlowCredi.
 --
 -- CADASTRAR À MÃO num ambiente novo (é de cada ambiente, não entra no seed):
 --  - demais usuários do backoffice e do Screening: telas Usuários, pelos primeiros administradores;
@@ -159,7 +161,8 @@ select * from json_populate_recordset(null::public.financial_institutions, '[{"i
  {"id":9001,"name":"Kavak","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/kavak_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":9002,"name":"Oncar","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/oncar_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"}, 
  {"id":9003,"name":"Stellantis","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/stellantis_400_400.png","is_active":true,"created_at":"2026-12-24T00:00:00+00:00","updated_at":"2026-12-24T00:00:00+00:00"},
- {"id":9004,"name":"Kuna","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/kuna_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"}]');
+ {"id":9004,"name":"Kuna","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/kuna_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"},
+ {"id":9005,"name":"Volpi Tech","logo_url":"https://SEU-PROJETO.supabase.co/storage/v1/object/public/logos/volpi_tech_400_400.png","is_active":true,"created_at":"2026-12-28T00:00:00+00:00","updated_at":"2026-12-28T00:00:00+00:00"}]');
 -- De-para dos bancos: description = o que o parceiro manda (código, ou nome quando só vem o nome)
 insert into public.financial_institution_partners (partner_id, financial_institution_id, description, partner_name)
 values
@@ -168,6 +171,11 @@ values
   (2, 468, '337', 'PORTO SEGURO'),
   (2, 393, '340', 'CARBANK'),
   (2, 9004, '385', 'KUNA'),
+  (2, 623, '317', null),
+  (2, 422, '318', null),
+  (2, 341, '329', null),
+  (2, 613, '332', null),
+  (2, 33, '345', null),
   (3, 237, 'Bradesco', null),
   (3, 104, 'Caixa', null),
   (3, 77, 'Inter', null),
@@ -178,7 +186,12 @@ values
   (3, 573, 'OXY', null),
   (3, 413, 'BV', null),
   (3, 9001, 'KAVAK', null),
-  (3, 9002, 'ONCAR', null);
+  (3, 9002, 'ONCAR', null),
+  (3, 33, 'AP11_SANTANDER', null),
+  (3, 1, 'BB', 'Banco do Brasil'),
+  (3, 336, 'C6', 'C6 Bank'),
+  (3, 342, 'CREDITAS', 'Creditas'),
+  (3, 9005, 'VOLPI_TECH', 'Volpi Tech');
 insert into public.category_types overriding system value
 select * from json_populate_recordset(null::public.category_types, '[{"id":10,"name":"Carros & Motos","product_id":2,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
  {"id":11,"name":"Caminhões & Ônibus","product_id":5,"is_active":true,"created_at":"2026-07-07T18:08:42.009162+00:00","updated_at":"2026-07-07T18:08:42.009162+00:00"}, 
