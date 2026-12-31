@@ -76,6 +76,7 @@
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
  * - 30/12/2026: cadastro de Profissões: tela, `sbx-profession-query`, carga inicial (item 1.6 do ambiente novo), sugestões no Car Equity e teste profissoes (v209).
+ * - 30/12/2026: cartão da CBO em Integrações externas (v210).
  * - 30/12/2026: a lista do que a página pode carregar passa a bloquear; o PDF da aba não copia os scripts; teste impressao-sem-scripts. Aba Segurança: mapa das proteções, proteção do banco, endereços autorizados, versões das bibliotecas, iframe, CSP e como testar no Sandbox; testes protecao-no-sandbox e mapa-da-seguranca (v208).
  * - 30/12/2026: iframe e endereços que a página pode carregar (CSP), na aba Segredos; teste cabecalhos-de-seguranca (v207).
  * - 30/12/2026: relatório Notificações: de onde vem o produto do e-mail (v206).
@@ -1217,6 +1218,37 @@ function SandboxHelpPage() {
                     bullets: [
                       <>Espera no máximo 6 s. Fora do ar ou demora: o campo abre para o cliente digitar a cidade.</>,
                       <>A lista fica na memória da página: uma chamada por estado.</>,
+                    ],
+                  },
+                ]}
+              />
+
+              <HelpCard
+                title="CBO (Ministério do Trabalho)"
+                description="Lista de profissões sugeridas no Car Equity. Gratuita, sem chave. Não é API: a atualização é por arquivo."
+                items={[
+                  {
+                    q: "Para que serve e onde é usado?",
+                    a: <>Sugere as profissões e mantém a lista atualizada:</>,
+                    bullets: [
+                      <><b>Campo Profissão do Car Equity:</b> sugere enquanto o cliente digita. A lista vem do nosso banco (<Code>profession_types</Code>), pela <Code>sbx-profession-query</Code>. O site do Ministério não é consultado.</>,
+                      <><b>Tela Profissões do backoffice:</b> botão "Importar CBO".</>,
+                    ],
+                  },
+                  {
+                    q: "Como atualiza?",
+                    a: <>Um administrador baixa <Code>cbo2002-ocupacao.csv</Code> e <Code>cbo2002-sinonimo.csv</Code> na página de downloads da CBO e importa na tela.</>,
+                    bullets: [
+                      <>Nenhum dado de cliente vai para o Ministério.</>,
+                      <>O passo a passo está em "Como funciona a tela Profissões?".</>,
+                    ],
+                  },
+                  {
+                    q: "Secret, limites e falhas",
+                    a: <>Não tem secret nem limite de consultas.</>,
+                    bullets: [
+                      <>Site do Ministério fora do ar: nada muda para o cliente, só não dá para baixar o arquivo.</>,
+                      <>Lista não carregou: o cliente digita a profissão normalmente.</>,
                     ],
                   },
                 ]}
