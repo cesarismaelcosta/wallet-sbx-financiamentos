@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (44 tabelas, 139 funções, 44 políticas de RLS,
+-- O que tem: tudo do schema public (44 tabelas, 140 funções, 44 políticas de RLS,
 -- 43 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
@@ -56,6 +56,8 @@
 -- claim_pending_simulation_events e finish_simulation_event), só para o db_edge_worker. Apagar a simulação ou a visita apaga os
 -- eventos dela (função delete_simulation_events e gatilhos trg_delete_events_simulations e trg_delete_events_visits).
 -- 31/12/2026: simulation_events com o produto (product_id) e a tela (step), e com as consultas que falharam (ViaCEP, IBGE e sbX).
+-- 31/12/2026: função nova get_backoffice_report_failures (relatório Falhas do backoffice); o índice idx_simulation_events_failures
+-- cobre também os eventos ignorados.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -1835,6 +1837,107 @@ ALTER FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p
 
 
 COMMENT ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") IS 'Backoffice: Rate limit — bloqueios por limite de chamadas, paginados e com filtros. Só admin.';
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_failures"(p_month date DEFAULT NULL::date, p_period text DEFAULT 'day'::text, p_status text DEFAULT NULL::text, p_product_id integer DEFAULT NULL::integer, p_step text DEFAULT NULL::text, p_origin text DEFAULT NULL::text, p_limit integer DEFAULT 15, p_offset integer DEFAULT 0)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  c_tz constant text := 'America/Sao_Paulo';
+  v_actor record;
+  v_partners jsonb;
+  v_products jsonb;
+  v_month date := date_trunc('month', coalesce(p_month, (now() at time zone c_tz)::date))::date;
+  v_last_week timestamp := date_trunc('week', least(v_month::timestamp + interval '1 month' - interval '1 day', now() at time zone c_tz));
+  v_result jsonb;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null then
+    raise exception 'forbidden';
+  end if;
+  -- viewer vê só as falhas dos parceiros e produtos liberados; a falha sem parceiro ou sem produto fica fora
+  if v_actor.role not in ('admin', 'manager') then
+    v_partners := coalesce(v_actor.allowed_partners, '[]'::jsonb);
+    v_products := coalesce(v_actor.allowed_products, '[]'::jsonb);
+  end if;
+  if p_period is null or p_period not in ('day', 'week', 'month') then
+    raise exception 'invalid_period';
+  end if;
+  if p_status not in ('failed', 'refused', 'ignored') then
+    raise exception 'invalid_status';
+  end if;
+
+  with bars as (
+    -- dia: o mês; semana: 30 semanas (segunda a domingo) até a última do mês, ou até a atual; mês: 24 meses até o escolhido
+    select g::date as bar_start,
+           case p_period when 'day' then g::date when 'week' then g::date + 6
+                else (g + interval '1 month')::date - 1 end as bar_end
+      from generate_series(
+        case p_period when 'day' then v_month::timestamp when 'week' then v_last_week - interval '29 weeks'
+             else v_month::timestamp - interval '23 months' end,
+        case p_period when 'month' then v_month::timestamp when 'week' then v_last_week
+             else v_month::timestamp + interval '1 month' - interval '1 day' end,
+        case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
+      ) g
+  ),
+  -- Falhas do período. O parceiro é o da simulação e, sem ela, o da visita
+  failures as materialized (
+    select e.id, e.created_at, (e.created_at at time zone c_tz)::date as day, e.product_id,
+           -- no Car Equity (7), a tela da simulação se chama "Seu crédito"
+           case when e.step = 'simulation' and e.product_id = 7 then 'credit' else e.step end as step,
+           e.event, e.origin, e.reason, e.status, e.error_message
+      from public.simulation_events e
+      left join public.simulations s on s.id = e.simulation_id
+      left join public.visit_updates u on u.id = e.visit_update_id
+     where e.status in ('failed', 'refused', 'ignored')
+       and e.created_at >= (select min(bar_start) from bars)::timestamp at time zone c_tz
+       and e.created_at < ((select max(bar_end) from bars) + 1)::timestamp at time zone c_tz
+       and (v_partners is null or v_partners ? '*' or v_partners ? coalesce(s.partner_id, u.partner_id)::text)
+       and (v_products is null or v_products ? '*' or v_products ? e.product_id::text)
+  ),
+  -- Só a tabela segue os filtros; o gráfico recebe tudo dividido, e a tela filtra sem nova busca
+  filtered as (
+    select f.* from failures f
+     where (p_status is null or f.status = p_status)
+       and (p_product_id is null or f.product_id = p_product_id)
+       and (p_step is null or f.step = p_step)
+       and (p_origin is null or f.origin = p_origin)
+  )
+  select jsonb_build_object(
+    'month', v_month,
+    -- meses com falha, da primeira ao atual (lista Mês de referência)
+    'first_month', (select date_trunc('month', coalesce(min(created_at), now()) at time zone c_tz)::date
+                      from public.simulation_events where status in ('failed', 'refused', 'ignored')),
+    'current_month', date_trunc('month', now() at time zone c_tz)::date,
+    'products', (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) order by t.id), '[]'::jsonb)
+                   from public.product_types t where t.id in (select f.product_id from failures f)),
+    -- cada barra: quantidade por situação, produto, etapa e origem
+    'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
+        'simulations', (select coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) from (
+            select f.status, f.product_id, f.step, f.origin, count(*) as count
+              from failures f where f.day between b.bar_start and b.bar_end
+             group by f.status, f.product_id, f.step, f.origin order by f.status, f.product_id, f.step, f.origin) x)
+      ) order by b.bar_start) from bars b),
+    'total', (select count(*) from filtered),
+    -- página da tabela, da mais recente para a mais antiga; no máximo 1.000 linhas por vez (o Excel busca em partes)
+    'rows', (select coalesce(jsonb_agg(to_jsonb(x) - 'id' order by x.created_at desc, x.id), '[]'::jsonb) from (
+        select f.id, f.created_at, f.product_id, f.step, f.event, f.origin, f.reason, f.status, f.error_message
+          from filtered f order by f.created_at desc, f.id
+         limit least(greatest(coalesce(p_limit, 15), 1), 1000) offset greatest(coalesce(p_offset, 0), 0)) x)
+  ) into v_result;
+  return v_result;
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_report_failures"(p_month date, p_period text, p_status text, p_product_id integer, p_step text, p_origin text, p_limit integer, p_offset integer) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_report_failures"(p_month date, p_period text, p_status text, p_product_id integer, p_step text, p_origin text, p_limit integer, p_offset integer) IS 'Backoffice: Relatório Falhas (/backoffice/reports) — eventos das simulações com erro, recusados e ignorados: quantidades por dia, semana ou mês e a lista em páginas. Sem dados do cliente. Viewer vê só os parceiros e produtos liberados.';
+
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_funnel"(p_month date DEFAULT NULL::date, p_period text DEFAULT 'day'::text, p_origin text DEFAULT 'all'::text)
@@ -8653,7 +8756,7 @@ CREATE TABLE IF NOT EXISTS "public"."simulation_events" (
 ALTER TABLE "public"."simulation_events" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."simulation_events" IS 'Registro das simulações passo a passo: pedido, parceiro, gravação, webhooks e falhas, com a origem de cada um. Sem acesso direto: só pelas RPCs save_simulation_events, claim_pending_simulation_events e finish_simulation_event. Os eventos são apagados junto com a simulação ou a visita (gatilhos trg_delete_events_simulations e trg_delete_events_visits).';
+COMMENT ON TABLE "public"."simulation_events" IS 'Registro das simulações passo a passo: pedido, parceiro, gravação, webhooks e falhas, com a origem de cada um. Sem acesso direto: só pelas RPCs save_simulation_events, claim_pending_simulation_events e finish_simulation_event e, no relatório Falhas do backoffice, get_backoffice_report_failures. Os eventos são apagados junto com a simulação ou a visita (gatilhos trg_delete_events_simulations e trg_delete_events_visits).';
 
 
 COMMENT ON COLUMN "public"."simulation_events"."visit_id" IS 'Visita da simulação. Sem chave estrangeira: o evento pode chegar antes de a simulação existir. Ao apagar a visita, o gatilho trg_delete_events_visits apaga os eventos dela.';
@@ -9477,7 +9580,7 @@ CREATE INDEX "idx_simulation_events_created_at_desc" ON "public"."simulation_eve
 
 
 
-CREATE INDEX "idx_simulation_events_failures" ON "public"."simulation_events" USING "btree" ("created_at" DESC) WHERE ("status" = ANY (ARRAY['failed'::"text", 'refused'::"text"]));
+CREATE INDEX "idx_simulation_events_failures" ON "public"."simulation_events" USING "btree" ("created_at" DESC) WHERE ("status" = ANY (ARRAY['failed'::"text", 'refused'::"text", 'ignored'::"text"]));
 
 
 
@@ -10766,6 +10869,11 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_profession_types"() TO "authentic
 
 REVOKE ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_rate_limit_blocks"("p_limit" integer, "p_offset" integer, "p_date_from" timestamp with time zone, "p_date_to" timestamp with time zone, "p_search" "text") TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_report_failures"(p_month date, p_period text, p_status text, p_product_id integer, p_step text, p_origin text, p_limit integer, p_offset integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_report_failures"(p_month date, p_period text, p_status text, p_product_id integer, p_step text, p_origin text, p_limit integer, p_offset integer) TO "authenticated";
 
 
 

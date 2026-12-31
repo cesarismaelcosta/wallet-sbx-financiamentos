@@ -2,18 +2,19 @@
  * @fileoverview Botão PDF dos relatórios e do Dashboard: salva a tela como está, pela impressão do navegador
  * @path src/features/reports/PdfButton.tsx
  *
- * Usado por report-ui.tsx (Funil, Notificações e Publicações) e pelo Dashboard (src/routes/backoffice.index.lazy.tsx).
+ * Usado por report-ui.tsx (Falhas, Funil, Notificações e Publicações) e pelo Dashboard (src/routes/backoffice.index.lazy.tsx).
  * Mesmo funcionamento do botão do Wallet SBX Reports: a tela recebe a classe "printing" no <html> (estilos em
  * src/index.css), fica na largura da folha, os gráficos se ajustam e o navegador abre a impressão; a pessoa escolhe
  * "Salvar como PDF". Nada é enviado a servidor nem a terceiros.
  * - Sai o que está na tela: tema, filtros, botões marcados, gráficos e tabelas. Ficam fora o menu e os botões de voltar,
- *   Excel e PDF (`data-no-print`).
+ *   Excel e PDF, e a tabela do relatório Falhas (`data-no-print`).
  * - A folha é proporcional ao A4 em pé (1400 × 1980 px). Na impressão, o navegador escolhe o desenho de cada tela pelo papel da
  *   impressora, e não por essa folha; por isso as regras de largura do CSS são fixadas no desenho de computador (os filtros
  *   aparecem, e não o botão "Filtros"), também no celular.
  * - Um quadro não é cortado entre páginas; `data-print-page` começa uma página nova.
  *
  * Histórico:
+ * - 31/12/2026: usado também no relatório Falhas (v217). Só o comentário muda.
  * - 30/12/2026: criação (v202).
  *
  * @author César Ismael Pereira da Costa

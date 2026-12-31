@@ -14,10 +14,12 @@
  * - Nunca atrapalha o cliente: grava em segundo plano, e erro aqui só vai para o log.
  * - `raw_payload` sem segredos e com os dados pessoais mascarados. Só o aviso pendente fica inteiro, para poder ser aplicado.
  * - Acesso: a tabela não tem permissão para ninguém (navegador, `service_role` e `db_edge_worker` inclusive). Só as três
- *   funções abaixo, com `execute` só para o `db_edge_worker`.
+ *   funções abaixo, com `execute` só para o `db_edge_worker`, e o relatório Falhas do backoffice, que lê por
+ *   `get_backoffice_report_failures` (src/features/reports/FailuresReport.tsx).
  * - Sem limpeza automática. Apagar uma simulação ou uma visita apaga os eventos dela, pelos gatilhos
  *   `trg_delete_events_simulations` e `trg_delete_events_visits` (função `delete_simulation_events`, abaixo).
- * - Evento, status ou motivo novo: atualizar aqui, o comentário da coluna no banco e a aba Falhas da Ajuda do Sandbox.
+ * - Evento, status ou motivo novo: atualizar aqui, o comentário da coluna no banco e a aba Falhas da Ajuda do Sandbox
+ *   e o nome no relatório (FailuresReport.tsx).
  *
  * -------------------------------------------------------------------------
  * [BANCO] save_simulation_events
@@ -196,10 +198,11 @@
  * - `idx_simulation_events_simulation_id` (simulation_id, created_at desc): uma simulação passo a passo e a visita do aviso;
  * - `idx_simulation_events_visit_id` (visit_id): pedido recusado antes de existir simulação;
  * - `idx_simulation_events_created_at_desc` (created_at desc): eventos de um período;
- * - `idx_simulation_events_failures` (created_at desc, só failed e refused): falhas e avisos recusados do período;
+ * - `idx_simulation_events_failures` (created_at desc, só failed, refused e ignored): relatório Falhas do backoffice;
  * - `idx_simulation_events_pending` (created_at, só pending): aviso guardado, na hora de aplicar.
  *
  * Histórico:
+ * - 31/12/2026: relatório Falhas do backoffice lê a tabela; o índice das falhas cobre os ignorados (v217). Só o comentário muda.
  * - 31/12/2026: origens `viacep`, `ibge` e `sbx`, com as etapas de consulta; colunas `product_id` e `step` (v216).
  * - 31/12/2026: o envio do lead tem pedido e gravação próprios (`proposal_requested` e `proposal_saved`); o aviso que chegou
  *   antes mantém o motivo depois de aplicado; aviso guardado que falha é tentado até 3 vezes (v215).

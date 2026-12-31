@@ -2,9 +2,10 @@
  * @fileoverview Partes comuns dos relatórios do Backoffice (moldura, filtros e gráfico de barras)
  * @path src/features/reports/report-ui.tsx
  *
- * Usado por FunnelReport.tsx, NotificationsReport.tsx e PublicationsReport.tsx: mudou aqui, muda nos três.
+ * Usado por FailuresReport.tsx, FunnelReport.tsx, NotificationsReport.tsx e PublicationsReport.tsx: mudou aqui, muda nos quatro.
  *
  * Histórico:
+ * - 31/12/2026: usado também por FailuresReport.tsx (v217). Só o comentário muda.
  * - 30/12/2026: botão PDF ao lado do Excel (PdfButton.tsx) e uso também por NotificationsReport.tsx (v202).
  * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
  * - 25/12/2026: criação (v97): moldura, filtros e gráfico de barras tirados de PublicationsReport.tsx, para servir

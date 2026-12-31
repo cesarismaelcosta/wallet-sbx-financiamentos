@@ -17,6 +17,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: função nova `get_backoffice_report_failures`, do relatório Falhas (v217; 140 no total).
  * - 31/12/2026: `save_simulation_events` e `finish_simulation_event` gravam também o produto; caminhos dos avisos em `_shared` (v216).
  * - 31/12/2026: quatro funções novas dos eventos das simulações, `save_simulation_events`, `claim_pending_simulation_events`,
  *   `finish_simulation_event` e `delete_simulation_events` (gatilho); `claim_rate_limit_alert` também no alerta do aviso que
@@ -319,6 +320,16 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.rate-limit.lazy.tsx"],
+  },
+  {
+    name: "get_backoffice_report_failures",
+    group: "Backoffice",
+    objective: "Relatório Falhas (/backoffice/reports) — eventos das simulações com erro, recusados e ignorados: quantidades por dia, semana ou mês e a lista em páginas. Sem dados do cliente. Viewer vê só os parceiros e produtos liberados.",
+    args: "p_month date, p_period text, p_status text, p_product_id integer, p_step text, p_origin text, p_limit integer, p_offset integer",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/features/reports/FailuresReport.tsx"],
   },
   {
     name: "get_backoffice_report_funnel",

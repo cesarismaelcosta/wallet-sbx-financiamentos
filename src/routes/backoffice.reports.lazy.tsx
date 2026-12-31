@@ -3,7 +3,8 @@
  * @path src/routes/backoffice.reports.lazy.tsx
  * @route /backoffice/reports
  *
- * Cada cartão abre o relatório na própria tela: Funil (src/features/reports/FunnelReport.tsx),
+ * Cada cartão abre o relatório na própria tela: Falhas (src/features/reports/FailuresReport.tsx),
+ * Funil (src/features/reports/FunnelReport.tsx),
  * Notificações (src/features/reports/NotificationsReport.tsx) e Publicações (src/features/reports/PublicationsReport.tsx).
  * Só entra cartão de relatório que existe.
  *
@@ -20,10 +21,11 @@
  *    (ex: ícone inverte de fundo cinza para fundo preto).
  * =========================================================================
  *
- * [BANCO] Nenhuma RPC é chamada aqui. O SQL de cada relatório está no comentário do arquivo dele: FunnelReport.tsx,
+ * [BANCO] Nenhuma RPC é chamada aqui. O SQL de cada relatório está no comentário do arquivo dele: FailuresReport.tsx, FunnelReport.tsx,
  * NotificationsReport.tsx e PublicationsReport.tsx.
  *
  * Histórico:
+ * - 31/12/2026: cartão Falhas, o primeiro (v217).
  * - 30/12/2026: cartão Notificações, entre Funil e Publicações (v202).
  * - 25/12/2026: caminho do arquivo no cabeçalho (v114). Nada muda no funcionamento.
  * - 25/12/2026: SQL da RPC de Publicações passa para PublicationsReport.tsx, que a chama (v104).
@@ -33,8 +35,9 @@
 
 import { useState } from "react";
 import { createLazyFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Filter, Mail, Tags, type LucideIcon } from "lucide-react";
+import { ArrowRight, Filter, Mail, Tags, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FailuresReport } from "@/features/reports/FailuresReport";
 import { FunnelReport } from "@/features/reports/FunnelReport";
 import { NotificationsReport } from "@/features/reports/NotificationsReport";
 import { PublicationsReport } from "@/features/reports/PublicationsReport";
@@ -44,8 +47,9 @@ export const Route = createLazyFileRoute("/backoffice/reports")({
   component: RelatoriosPage,
 });
 
-type Report = "funnel" | "notifications" | "publications";
+type Report = "failures" | "funnel" | "notifications" | "publications";
 const REPORTS: { key: Report; icon: LucideIcon; title: string; text: string }[] = [
+  { key: "failures", icon: TriangleAlert, title: "Falhas", text: "O que deu errado e por quê, por área do sistema." },
   { key: "funnel", icon: Filter, title: "Funil", text: "Da visita ao resultado, por grupo de produto." },
   { key: "notifications", icon: Mail, title: "Notificações", text: "E-mails enviados e com erro, por tipo." },
   { key: "publications", icon: Tags, title: "Publicações", text: "Ofertas e eventos com financiamento no ar e com simulação." },
@@ -53,6 +57,7 @@ const REPORTS: { key: Report; icon: LucideIcon; title: string; text: string }[] 
 
 function RelatoriosPage() {
   const [open, setOpen] = useState<Report | null>(null);
+  if (open === "failures") return <FailuresReport onBack={() => setOpen(null)} />;
   if (open === "funnel") return <FunnelReport onBack={() => setOpen(null)} />;
   if (open === "notifications") return <NotificationsReport onBack={() => setOpen(null)} />;
   if (open === "publications") return <PublicationsReport onBack={() => setOpen(null)} />;
