@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 29/12/2026: a fonte dos títulos em itálico é pedida com prioridade (`preloadSerif`), para não trocar na frente do cliente (v177).
  * - 28/12/2026: o botão Simulações abre pelo nome do produto (`?flow=`) e grava a visita, como os botões das ofertas.
  * - 27/12/2026: o botão Simulações trava com os outros enquanto um deles carrega.
  * - 27/12/2026: os botões mantêm o tamanho enquanto mostram "Aguarde..." (`BusyContent`).
@@ -98,6 +99,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { WalletLogo } from "@/components/brand/WalletLogo";
+import { preloadSerif } from "@/lib/fonts";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { BusyContent } from "@/features/financial-hub/components/shared/BusyContent";
 import { PanelHeader, HeaderLink } from "@/features/financial-hub/components/layout/PanelHeader";
@@ -236,6 +238,7 @@ function PreviewButton({ className }: { className: string }) {
 
 // ============================================================================
 export function ProdutosHome() {
+  preloadSerif();
   const navigate = useNavigate();
   const { sessionToken, logout, userProfile } = useFinancialAuth(); // EXTRAÍDO O USERPROFILE DO JWT
   const { userData, isVerifying } = useContext(UserDataContext) || {}; // EXTRAÍDO O USERDATA DO CONTEXTO DE REDE

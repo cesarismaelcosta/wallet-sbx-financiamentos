@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* Fontes do site (Inter, JetBrains Mono, Instrument Serif e Mitr) */
+@import "./assets/fonts/fonts.css";
 
 /* Alinha o variant `dark:` do Tailwind v4 à classe `.dark` que o
  * ThemeProvider aplica em <html> (equivalente ao `darkMode: ["class"]`
@@ -85,10 +87,10 @@
     --status-neutral: var(--muted-foreground);
 
     /* ========== TYPOGRAPHY · MANUAL DA MARCA GRUPO SUPERBID ========== */
-    --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-    --font-heading: "Inter", system-ui, -apple-system, sans-serif;
-    --font-serif: "Instrument Serif", Georgia, serif;
-    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", monospace;
+    --font-sans: "Inter", "Inter Fallback", system-ui, -apple-system, sans-serif;
+    --font-heading: "Inter", "Inter Fallback", system-ui, -apple-system, sans-serif;
+    --font-serif: "Instrument Serif", "Instrument Serif Fallback", Georgia, serif;
+    --font-mono: "JetBrains Mono", "JetBrains Mono Fallback", ui-monospace, "SF Mono", monospace;
 
     /* Tracking oficial */
     --tracking-display: -0.035em;

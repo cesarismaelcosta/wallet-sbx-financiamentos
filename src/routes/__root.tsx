@@ -20,7 +20,10 @@
  *    Isso garante que a sessão do cliente não morra (unmount) ao navegar entre 
  *    simulações e a tela de login.
  * 4. {Global SEO & CSS Tokens}: Unifica o carregamento de fontes institucionais
- *    (Plus Jakarta Sans e Inter) e compilação do `index.css` (Tailwind + Shadcn UI)[cite: 1].
+ *    (Inter e JetBrains Mono, do próprio site: `lib/fonts.ts`) e compilação do `index.css` (Tailwind + Shadcn UI)[cite: 1].
+ *
+ * Histórico:
+ * - 29/12/2026: fontes do próprio site, no lugar do Google Fonts; sai a Plus Jakarta Sans, sem uso (v177).
  * 
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -30,6 +33,7 @@ import { Outlet, Link, createRootRoute, HeadContent, Scripts, useRouterState } f
 import { FinancialAuthProvider } from "@/integrations/auth/FinancialAuthContext";
 import { ThemeProvider } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 import { Toaster } from "@/design-system/sbx-design-system-9f1c03/components/ui/sonner";
+import { MAIN_FONT_LINKS } from "@/lib/fonts";
 import appCss from "../index.css?url";
 
 // =========================================================================
@@ -78,13 +82,9 @@ export const Route = createRootRoute({
       { rel: "icon", type: "image/png", href: "/favicon-32.png", sizes: "32x32" },
       { rel: "icon", type: "image/png", href: "/favicon-192.png", sizes: "192x192" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
+      // Fontes do alto da página, pedidas antes de o navegador ler o CSS
+      ...MAIN_FONT_LINKS,
       { rel: "stylesheet", href: appCss },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Instrument+Serif:ital@1&family=JetBrains+Mono:wght@400;500&family=Mitr:wght@200;400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap",
-      },
     ],
   }),
   component: RootComponent,

@@ -29,6 +29,7 @@
  * - Textos para o Google em `sbxpay.tsx`.
  *
  * Histórico:
+ * - 29/12/2026: a fonte dos títulos em itálico é pedida com prioridade (`preloadSerif`), para não trocar na frente do cliente (v177).
  * - 27/12/2026: comentário da tabela de tarifas do cartão: onde fica a tarifa da simulação. Nada muda na tela.
  * - 27/12/2026: queda de rede ou erro do servidor ao abrir a página não apaga mais o login.
  * - 25/12/2026: `as any` trocado por `as never`; comentário de cada classe de estilo em cima dela (v120). Nada muda na tela.
@@ -47,6 +48,7 @@ import { callOrchestrator, callPublicSignin, callPublicVisit, needsLogin, utmFro
 import { getDefaultSbxEnvironment } from "@/services/session";
 import { SIGNIN_ROUTE } from "@/config/routes";
 import type { CaughtError } from "@/features/financial-hub/components/shared/types";
+import { preloadSerif } from "@/lib/fonts";
 import { useTheme } from "@/design-system/sbx-design-system-9f1c03/components/ThemeProvider";
 
 export const Route = createLazyFileRoute("/sbxpay")({
@@ -251,6 +253,7 @@ function TariffsTable() {
 
 /** Página pública "Conta SBX Pay: como funciona". */
 function SbxPayPage() {
+  preloadSerif();
   const navigate = useNavigate();
   const { sessionToken, userProfile, logout, isLoading } = useFinancialAuth();
   const { setTheme, resolvedTheme } = useTheme();

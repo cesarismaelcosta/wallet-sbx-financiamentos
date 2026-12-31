@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 29/12/2026: fontes do próprio site, no lugar do Google Fonts (aba Front-end) e teste fontes-do-site (v177).
  * - 29/12/2026: carrossel de produtos de Minhas simulações: o escolhido cresce também no computador (v176).
  * - 29/12/2026: carrossel de produtos de Minhas simulações: escolhido no meio e maior, com setas; no computador, sobe com a página (v175).
  * - 28/12/2026: e-mail do Screening com "sem novos" no lugar de "0 novos" (v174).
@@ -856,6 +857,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Segurança", "Assinaturas entre funções e dos crons, IP do cliente assinado, domínios aceitos, navegação sempre dentro do site (appPath), barras fixas das telas do cliente paradas quando uma lista abre, uma entrada por função no config.toml, payload do navegador só com chaves permitidas", <><Code>seguranca-assinaturas</Code> <Code>navegacao-e-formatos</Code> <Code>parceiros-dados</Code> <Code>gate-origin</Code></>],
   ["Jornada", "Dono do lote, simulação x visita x cliente, rota mais específica vale (evento > vendedor > produto > subcategoria > categoria), evento privado", <Code>jornada-regras</Code>],
   ["Erros e indisponibilidade", "Tela padrão de erro (texto, código entre parênteses, contagem que para com a aba escondida); limite de uso com a mesma resposta da indisponibilidade; rede, limite e servidor fora voltam para a mesma página e só sessão vencida leva ao login; texto do banco, do parceiro ou do navegador nunca chega ao cliente; passo que não existe na jornada; termo sem o nome do parceiro", <><Code>erro-padrao-e-limite</Code> <Code>erro-nas-jornadas</Code> <Code>erro-no-servidor</Code></>],
+  ["Fontes do site", "Todo arquivo declarado existe, com a licença; nenhuma chamada ao Google Fonts; texto visível enquanto a fonte carrega; prioridade só para as do alto da página", <Code>fontes-do-site</Code>],
   ["Home de produtos", "Botões com o mesmo tamanho enquanto mostram \"Aguarde...\"; o botão Simulações trava junto com os de produto, grava a visita e abre pelo nome do produto; falha ao gravar não impede de abrir", <><Code>botao-aguarde</Code> <Code>abrir-minhas-simulacoes</Code></>],
   ["Login do cliente", "Token de transição e sessão definitiva, destino do login e dono da visita; login certo no \"Voltar\" do navegador e mantido em falha de rede", <><Code>auth-exchange</Code> <Code>public-gateway-stage1</Code> <Code>voltar-do-navegador</Code></>],
   ["E-mail da FlowCredi no envio", "Um e-mail por solicitação enviada nos três produtos, com o protocolo, os valores e as condições gravadas; sem condições ou com falha no banco sai assim mesmo; a simulação não manda e-mail; falha aqui não derruba o envio", <Code>flowcredi-email-envio</Code>],
@@ -1575,6 +1577,17 @@ $$);`} />,
                       <><b>Publicações, no código:</b> <Code>src/features/reports/PublicationsReport.tsx</Code> e RPC <Code>get_backoffice_report_publications</Code> (só leitura). Categoria nova no relatório entra nos dois.</>,
                       <><b>Sandbox e esta ajuda:</b> <Code>/backoffice/sandbox</Code> e <Code>/backoffice/sandbox/help</Code>, só para admin do backoffice. Abrem em nova aba pelo menu Configuração.</>,
                       <>O arquivo <Code>src/routeTree.gen.ts</Code> é gerado pelo <Code>npm run dev</Code>; rota nova ou apagada só aparece depois dele.</>,
+                    ],
+                  },
+                  {
+                    q: "De onde vêm as fontes?",
+                    a: <>Do próprio site, na pasta <Code>src/assets/fonts/</Code>. A página não chama o Google Fonts:</>,
+                    bullets: [
+                      <><b>Quais:</b> Inter (textos), JetBrains Mono (etiquetas), Instrument Serif em itálico (destaque dos títulos) e Mitr (logo do design system). Os nomes vêm do design system; os arquivos e a licença de cada uma, desta pasta. São declaradas em <Code>fonts.css</Code>, importado pelo <Code>src/index.css</Code>.</>,
+                      <><b>Prioridade:</b> <Code>src/lib/fonts.ts</Code> pede antes de tudo a Inter e a JetBrains Mono, em toda página, e a Instrument Serif só na home e na <Code>/sbxpay</Code>. Página nova que use a Instrument Serif no alto chama <Code>preloadSerif()</Code>.</>,
+                      <><b>Enquanto a fonte não chega:</b> o texto aparece na hora, com uma fonte do sistema ajustada para a mesma largura, e troca sem pular.</>,
+                      <><b>Google:</b> o texto e os títulos já vêm prontos no HTML que o servidor entrega; a fonte não muda o que ele lê.</>,
+                      <><b>Trocar uma fonte:</b> ponha o arquivo <Code>.woff2</Code> e a licença na pasta e mude o <Code>fonts.css</Code>. O build muda o código no nome do arquivo, e o navegador do cliente baixa o novo.</>,
                     ],
                   },
                   {
