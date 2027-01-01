@@ -30,8 +30,10 @@
  * [PAINEL DO LOTE]: com `onOpenDetail`, a linha "Lote # · Oferta" (`OfferLotLink`, com setinha) e o título abrem o painel lateral.
  *
  * Histórico:
- * - 01/01/2027: selo "Encerrado" (leilão ou tomada de preço com a data de fim no passado, ou `closed` quando o botão recebe
- *   OFFER_NOT_AVAILABLE/OFFER_NOT_FOUND): foto em cinza e sem botão, como o "Vendido". Antes caía em "Não foi possível simular agora".
+ * - 01/01/2027: vendido com o botão de simular (só o selo "Vendido"), sem foto em cinza nem preço riscado.
+ * - 01/01/2027: selo "Encerrado". Leilão ou tomada de preço com a data de fim no passado e sem venda: só o selo, e o botão
+ *   de simular continua (a Superbid mostra o lote e a simulação segue). `closed` (o botão recebeu OFFER_NOT_FOUND, lote não
+ *   achado): selo, foto em cinza e sem botão, como o "Vendido". Antes caía em "Não foi possível simular agora".
  * - 29/12/2026: a seta do botão de simular anda só com o mouse no botão (`group/cta`), não no card inteiro; o cadeado anda igual (v194).
  * - 29/12/2026: a linha "Lote # · Oferta" também abre o painel lateral, com setinha (v192).
  * - 25/12/2026: caminho do arquivo corrigido no cabeçalho (v114). Nada muda no funcionamento.
@@ -108,13 +110,13 @@ interface CardOfferVProps {
   requiresLogin?: boolean;
   /** Abre o painel lateral com o detalhe da oferta (clique na linha do lote ou no título). Sem ela, o card fica como antes. */
   onOpenDetail?: (item: CardOfferItem, idx: number) => void;
-  /** A Superbid disse que o lote não está mais disponível (OFFER_NOT_AVAILABLE ao simular): selo "Encerrado". */
+  /** A Superbid não achou o lote ao simular (OFFER_NOT_FOUND): selo "Encerrado", foto em cinza e sem botão. */
   closed?: boolean;
 }
 
 /**
- * Lote encerrado sem venda: leilão ou tomada de preço com a data de fim já passada (a lista da Superbid ainda traz alguns),
- * ou `closed` (a Superbid recusou a simulação). Vendido tem o selo dele e não entra aqui.
+ * Selo "Encerrado": leilão ou tomada de preço com a data de fim já passada e sem venda (a lista da Superbid ainda traz e a
+ * simulação segue), ou `closed` (a Superbid não achou o lote ao simular). Vendido tem o selo dele e não entra aqui.
  */
 export function isOfferClosed(offer: CardOfferData, event: CardEventData, closed = false, now = Date.now()): boolean {
   if (offer.offer_status?.sold ?? offer.offer_status_sold) return false;
@@ -307,15 +309,17 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
     `R$ ${(offerData.offer_value || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`;
   const showMetric = !isLeilao && !isTomadaDePreco && !!offerData.system_metric;
 
-  // Oferta vendida (a busca da Superbid lista algumas mesmo com searchType=opened, ex.: Mercado Balcão):
-  // selo "Vendido", foto em cinza, preço riscado e sem botão de simular (espaço mantido para alinhar o grid).
+  // Oferta vendida (a busca da Superbid lista algumas, ex.: Mercado Balcão): só o selo "Vendido"; o botão continua, porque
+  // a Superbid ainda mostra o lote e a simulação segue (01/01/2027; antes, foto em cinza, preço riscado e sem botão).
   const isSold = Boolean(offerData.offer_status?.sold ?? offerData.offer_status_sold);
   // Valor fora da faixa financiável do produto: selo "Fora da faixa" e sem botão (mesmo espaço do vendido)
   const offerValue = Number(offerData.offer_value ?? 0);
-  // Encerrado sem venda: selo "Encerrado", foto em cinza e sem botão (mesmo espaço do vendido)
+  // Encerrado sem venda: selo "Encerrado". Só sem botão (e com a foto em cinza) quando a Superbid não achou o lote (`closed`)
   const isClosed = isOfferClosed(offerData, eventData, closed);
+  const isGone = closed;
+  // Fora da faixa vale também para vendido e encerrado (sem botão); o selo mostrado é um só: Vendido > Encerrado > Fora da faixa
   const isOutOfRange =
-    !isSold && !isClosed && !!valueRange && offerValue > 0 &&
+    !!valueRange && offerValue > 0 &&
     ((!!valueRange.min && offerValue < valueRange.min) || (!!valueRange.max && offerValue > valueRange.max));
 
   return (
@@ -332,7 +336,7 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
             photos={sortedPhotos}
             alt={offerDesc}
             noUpscale
-            imgClassName={`object-cover ${isSold || isClosed ? "grayscale opacity-70" : ""}`}
+            imgClassName={`object-cover ${isGone ? "grayscale opacity-70" : ""}`}
             emptyContent={PHOTO_UNAVAILABLE}
             errorContent={PHOTO_UNAVAILABLE}
             prevIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
@@ -346,13 +350,13 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
             </span>
           )}
 
-          {isClosed && (
+          {isClosed && !isSold && (
             <span className="absolute top-2 right-2 bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
               Encerrado
             </span>
           )}
 
-          {isOutOfRange && (
+          {isOutOfRange && !isSold && !isClosed && (
             <span className="absolute top-2 right-2 bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
               Fora da faixa
             </span>
@@ -418,7 +422,7 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
             <div className="text-[10px] text-neutral-500 dark:text-neutral-400 font-normal uppercase mb-1">{priceLabel}</div>
             <div
               className={`text-lg md:text-xl font-bold tracking-tight ${
-                isSold ? "text-neutral-400 dark:text-neutral-500 line-through" : "text-neutral-900 dark:text-neutral-100"
+                isGone ? "text-neutral-400 dark:text-neutral-500 line-through" : "text-neutral-900 dark:text-neutral-100"
               }`}
             >
               {priceFormatted}
@@ -436,7 +440,7 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
       {/* CALL TO ACTION (CTA)                                             */}
       {/* ================================================================ */}
       <div className="p-4 pt-0">
-        {isSold || isClosed || isOutOfRange ? (
+        {isGone || isOutOfRange ? (
           <div className="h-11" aria-hidden="true" />
         ) : hasSimulationError ? (
           <div className="relative w-full h-11 overflow-hidden rounded-none border border-neutral-200 dark:border-neutral-700 shadow-xs bg-white dark:bg-neutral-900">

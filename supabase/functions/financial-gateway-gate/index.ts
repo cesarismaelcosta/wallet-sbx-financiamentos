@@ -48,6 +48,7 @@
  * Desde 23/12/2026 vai para o grupo do código (`gateAlertKey`): Segurança, Operação ou Integração.
  *
  * Histórico:
+ * - 01/01/2027: comentário dos códigos de oferta (não achado = OFFER_NOT_FOUND; vendido agora simula). Nada muda.
  * - 31/12/2026: `recentAccounts` lê o banco pela conexão direta e não recebe mais o cliente (v223).
  * - 31/12/2026: a falha da sbX é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não muda (v216).
  * - 30/12/2026: a ponte /gate avisa quando o login é por cookie (`session_mode: "cookie"`), e o token não vai no corpo (v211).
@@ -583,7 +584,7 @@ serve(
         errorCode = "SESSION_EXPIRED";
         statusCode = 401;
       } else if ([msg, err.orchestratorCode].some((text) => text?.includes("OFFER_NOT_FOUND") || text?.includes("OFFER_NOT_AVAILABLE"))) {
-        // OFFER_NOT_AVAILABLE: oferta inexistente/suprimida na API da Superbid (hydrate-data.ts)
+        // OFFER_NOT_FOUND: lote não achado na Superbid (hydrate-data.ts); OFFER_NOT_AVAILABLE: código antigo, tratado igual
         errorCode = "OFFER_NOT_FOUND";
         statusCode = 404;
       } else if (msg.includes("UPSTREAM_OFFER_ERROR")) {

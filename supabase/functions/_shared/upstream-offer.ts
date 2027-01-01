@@ -7,9 +7,11 @@
  * - 1ª tentativa: a mesma consulta de sempre, com `searchType=opened` (lotes abertos de eventos
  *   públicos).
  * - 2ª tentativa, só se a 1ª não achar o lote: sem `searchType`. Com `searchType=opened` a API não
- *   devolve lote de evento privado (`auction.permissionTypeId = 2`). Sem ele, devolve também lote
- *   encerrado, então só aceita lote de evento privado que esteja aberto (`statusId = 1`, sem
- *   `offerStatus.closed`/`removed`). Qualquer outro resultado = lote não encontrado (null).
+ *   devolve lote de evento privado (`auction.permissionTypeId = 2`) nem lote com o leilão terminado e ainda sem
+ *   venda (ex.: Oroch 5141528 em 01/01/2027: `statusId` 1, `closed`/`sold` false, `giveYourBid` false, data vencida).
+ *   Aceita o lote de qualquer evento com `statusId = 1`, o mesmo recorte da lista de ofertas (`offer-query.ts`): se o lote
+ *   aparece na lista, a simulação segue, como na página do lote na Superbid, também vendido (o card mostra o selo). Qualquer outro
+ *   resultado = lote não encontrado (null, OFFER_NOT_FOUND).
  * - Se a rota aceita lote de evento privado é decidido depois, com a regra da rota
  *   (`rules.allow_private_events`, ver `isPrivateEventBlocked` em `orchestrator-configs.ts`).
  *
@@ -26,6 +28,9 @@
  * 3 horas antes.
  *
  * Histórico:
+ * - 01/01/2027: 2ª tentativa aceita lote de evento público também (leilão terminado e ainda sem venda, que a Superbid
+ *   mostra com o botão de simular), com o mesmo recorte da lista (`statusId` 1); antes, só de evento privado aberto, e o
+ *   cliente que vinha da Superbid caía na tela de erro.
  * - 27/12/2026: `upstreamDateMs`: a data de fim é lida como hora de São Paulo (antes, o lote contava como encerrado 3 horas
  *   antes do fim). `fetchOffersByIdsRaw` para no limite de tempo de quem chama, também durante a leitura da resposta.
  * - 26/12/2026: `fetchOffersByIdsRaw`, `classifyOfferAvailable` e os campos de negócio em
@@ -102,8 +107,9 @@ async function fetchFirstOffer<T>(baseUrl: string, offerId: string, onlyOpened: 
 }
 
 /**
- * Busca o lote pelo id: aberto de evento público ou, na falta dele, aberto de evento privado.
- * @returns O lote cru da Superbid ou null (inexistente, encerrado ou fora da API).
+ * Busca o lote pelo id: aberto (`searchType=opened`) ou, na falta dele, de qualquer evento com `statusId` 1, o recorte da
+ * lista de ofertas (evento privado, ou leilão terminado e ainda sem venda).
+ * @returns O lote cru da Superbid ou null (inexistente, fechado, removido ou fora da API).
  */
 export async function findUpstreamOffer<T extends UpstreamOfferStatusFields>(
   baseUrl: string,
@@ -114,7 +120,8 @@ export async function findUpstreamOffer<T extends UpstreamOfferStatusFields>(
   if (opened) return opened;
 
   const any = await fetchFirstOffer<T>(baseUrl, offerId, false, init);
-  return any && isPrivateEventOffer(any) && isOpenOffer(any) ? any : null;
+  // Mesmo recorte da lista de ofertas (`statusId:1`, offer-query.ts): se o lote aparece na lista, a simulação segue
+  return any && Number(any.statusId) === 1 ? any : null;
 }
 
 /** Tamanho do grupo na consulta de vários lotes pelo id (mesmo do Screening). */

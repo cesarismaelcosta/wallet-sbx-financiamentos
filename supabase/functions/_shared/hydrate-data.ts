@@ -28,6 +28,8 @@
  *    pula o fetch na Superbid.
  *
  * Histórico:
+ * - 01/01/2027: lote não achado na Superbid sai como OFFER_NOT_FOUND (antes, OFFER_NOT_AVAILABLE, o mesmo do vendido, que
+ *   agora também simula).
  * - 31/12/2026: `UPSTREAM_CONNECTION_ERROR` leva a causa, para o registro da falha (v216).
  * - 25/12/2026: lint sem erro: tipos no lugar de `any` e `const`; comentário nas funções (v124). Nada muda no funcionamento.
  * - 26/12/2026: `offer_available` no lote (`classifyOfferAvailable`, `_shared/upstream-offer.ts`), gravado com a
@@ -224,7 +226,7 @@ function sanitizeDateISO(dateInput: unknown): string | null {
 
 /**
  * @description Constrói o contexto da jornada cruzando JWT, Banco de Dados local e API Externa.
- * @throws PROFILE_UNAVAILABLE | FORBIDDEN_ACCESS | OFFER_NOT_AVAILABLE | UPSTREAM_CONNECTION_ERROR
+ * @throws PROFILE_UNAVAILABLE | FORBIDDEN_ACCESS | OFFER_NOT_FOUND | UPSTREAM_CONNECTION_ERROR
  */
 export async function hydrateVisitContext(args: {
   sql: typeof Database;
@@ -501,7 +503,8 @@ export async function fetchOfferUpstream(
 
     if (!offer) {
       debugLog(`🚨 [Hydrate] Lote ${offerId} inexistente ou suprimido pela API.`);
-      throw new Error("OFFER_NOT_AVAILABLE");
+      // Não achado (removido, inexistente ou sem statusId 1): OFFER_NOT_FOUND. É o único caso do lote que para a simulação
+      throw new Error("OFFER_NOT_FOUND");
     }
 
     // -----------------------------------------------------------------------

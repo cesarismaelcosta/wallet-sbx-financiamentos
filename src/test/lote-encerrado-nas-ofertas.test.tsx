@@ -2,8 +2,9 @@
  * @fileoverview Testes do selo "Encerrado" no card da lista de ofertas e no painel do lote
  * @path src/test/lote-encerrado-nas-ofertas.test.tsx
  *
- * Lote encerrado sem venda (leilão ou tomada de preço com a data de fim no passado, ou a Superbid recusando a simulação com
- * OFFER_NOT_AVAILABLE): selo "Encerrado", foto em cinza e sem botão de simular, como o "Vendido".
+ * Leilão ou tomada de preço com a data de fim no passado e sem venda: selo "Encerrado" e o botão de simular continua. Lote
+ * que a Superbid não acha ao simular (OFFER_NOT_FOUND): selo, foto em cinza e sem botão. Vendido: só o selo "Vendido", com o
+ * botão.
  *
  * Histórico:
  * - 01/01/2027: criado.
@@ -52,6 +53,39 @@ describe("Lote encerrado na lista de ofertas", () => {
     // Mercado Balcão não tem fim: só encerra se a Superbid recusar
     const balcao = lot(PAST, { is_shopping: true });
     expect(isOfferClosed(balcao.offer!, balcao.event!, false, NOW)).toBe(false);
+  });
+
+  it("leilão terminado sem venda: selo Encerrado e o botão de simular continua", async () => {
+    await act(async () => {
+      root.render(
+        <CardOfferV
+          item={lot(PAST)}
+          idx={0}
+          isCartao={false}
+          loading={false}
+          onSimulate={() => {}}
+        />,
+      );
+    });
+    expect(box.textContent).toContain("Encerrado");
+    expect(box.textContent).toContain("Simular financiamento");
+  });
+
+  it("vendido: só o selo Vendido, e o botão de simular continua", async () => {
+    await act(async () => {
+      root.render(
+        <CardOfferV
+          item={lot(FUTURE, { offer_status_sold: true })}
+          idx={0}
+          isCartao={false}
+          loading={false}
+          onSimulate={() => {}}
+        />,
+      );
+    });
+    expect(box.textContent).toContain("Vendido");
+    expect(box.textContent).not.toContain("Encerrado");
+    expect(box.textContent).toContain("Simular financiamento");
   });
 
   it("card com closed: selo Encerrado e sem o botão de simular", async () => {

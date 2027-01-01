@@ -9,6 +9,8 @@
  * e `giveYourBid` = true; lote vencido com `statusId` 1 e `closed` = false). `fetch` e banco simulados.
  *
  * Histórico:
+ * - 01/01/2027: `findUpstreamOffer`: lote de evento público com o leilão terminado e sem venda (Oroch 5141528) é achado;
+ *   sem `statusId` 1, não.
  * - 27/12/2026: data de fim no horário de São Paulo, em qualquer fuso do servidor, e limite de tempo da consulta.
  * - 27/12/2026: log dos lotes pedidos e devolvidos.
  * - 27/12/2026: lote que a Superbid não devolve não é gravado pela tela Simulações.
@@ -29,6 +31,7 @@ interface UpstreamModule {
   upstreamOfferValue: (offer: unknown) => number | null;
   upstreamDateMs: (value: string) => number;
   fetchOffersByIdsRaw: (baseUrl: string, ids: string[], init: RequestInit) => Promise<unknown[]>;
+  findUpstreamOffer: (baseUrl: string, id: string, init: RequestInit) => Promise<unknown>;
 }
 
 /** Funções de offer-status.ts usadas aqui. */
@@ -50,6 +53,32 @@ function lot(id: number, status: Record<string, boolean>, endDate = "2026-12-30T
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+describe("findUpstreamOffer: lote pelo id para simular", () => {
+  /** A 1ª busca (só abertos) não acha; a 2ª devolve o lote dado. */
+  const stubTwoSearches = (second: unknown) => {
+    const fetchMock = vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => ({ offers: String(url).includes("searchType=opened") ? [] : second ? [second] : [] }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+
+  it("evento público, leilão terminado e sem venda (Oroch 5141528): achado, como na lista de ofertas", async () => {
+    const { findUpstreamOffer } = await loadUpstream();
+    const oroch = { ...lot(5141528, { giveYourBid: false }, "2026-12-30 13:32:30"), auction: { permissionTypeId: 1, allOffersOfThisAuctionIsClosed: true } };
+    const fetchMock = stubTwoSearches(oroch);
+    expect(await findUpstreamOffer("https://offer-query.superbid.net", "5141528", {})).toEqual(oroch);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("sem statusId 1 (fora da lista de ofertas): não achado", async () => {
+    const { findUpstreamOffer } = await loadUpstream();
+    stubTwoSearches({ ...lot(1, {}), statusId: 3 });
+    expect(await findUpstreamOffer("https://offer-query.superbid.net", "1", {})).toBeNull();
+  });
 });
 
 describe("classifyOfferAvailable: lote aberto para negócio", () => {

@@ -308,10 +308,14 @@ lista única: proibido criar outra, afrouxar ou tirar os cabeçalhos para uma te
 - O mapa de todas as proteções e seus arquivos fica na Ajuda do Sandbox, aba Segurança. Proteção nova entra lá.
 
 ### Selos do card da lista de ofertas (`CardOfferV.tsx`) [01/01/2027]
-- **Vendido:** a Superbid marcou o lote como vendido. **Encerrado:** leilão ou tomada de preço com a data de fim no passado
-  (a lista da Superbid ainda traz alguns), ou a Superbid recusou a simulação com `OFFER_NOT_AVAILABLE`/`OFFER_NOT_FOUND`
-  (`isOfferClosed`). **Fora da faixa:** valor fora do financiável do produto. Nos três: sem botão de simular (espaço
-  mantido), e no Vendido e no Encerrado a foto fica em cinza. O painel do lote (`OfferPreviewSheet.tsx`) segue a mesma regra.
+- **Regra:** se o lote aparece na lista (veio na consulta da Superbid, `statusId` 1), ele aparece para o cliente na
+  Superbid e a simulação segue, pela Wallet e pela Superbid (`/gate`): aberto, com o leilão terminado ou vendido. Só o lote
+  que a Superbid não devolve mais para (`OFFER_NOT_FOUND`, `hydrate-data.ts`). Arrematado por outra pessoa continua barrado
+  (`FORBIDDEN_OFFER_ACCESS`, `gateKeeper.ts`). A busca do lote pelo id é `findUpstreamOffer` (`_shared/upstream-offer.ts`).
+- **Selos (um só por card: Vendido > Encerrado > Fora da faixa):** **Vendido** (`sold`) e **Encerrado** (leilão ou tomada
+  de preço com a data de fim no passado, `isOfferClosed`) são só o selo: o botão de simular continua. **Encerrado** também
+  quando o botão recebe `OFFER_NOT_FOUND`: aí foto em cinza, preço riscado e sem botão. **Fora da faixa:** valor fora do
+  financiável do produto, sem botão (espaço mantido). O painel do lote (`OfferPreviewSheet.tsx`) segue a mesma regra.
 
 ### Páginas sem login
 - Só a home (`/produtos`), a lista de ofertas (`/produtos/ofertas`) e `/sbxpay` abrem sem login

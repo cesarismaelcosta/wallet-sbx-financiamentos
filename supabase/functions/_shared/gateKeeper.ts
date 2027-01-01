@@ -18,6 +18,7 @@
  * 2. {Skip vazio}: Otimização Fast Path para requisições vazias.
  *
  * Histórico:
+ * - 01/01/2027: lote vendido não é mais barrado (antes, OFFER_NOT_AVAILABLE); o arrematado por outra pessoa continua.
  * - 31/12/2026: a visita e a simulação são lidas pela conexão direta (`db_edge_worker`), e não mais pela Data API com a chave
  *   secreta; `validateSimulationIntegrity` não recebe mais o cliente do Supabase. As regras e as mensagens não mudam (v223).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -60,12 +61,9 @@ export function validateOfferAccess(args: {
     return;
   }
 
-  const isSold = Boolean(trustedOffer.offer_status_sold);
-
-  if (isSold) {
-    debugLog(`🚨 [Gatekeeper] Oferta ${trustedOffer.offer_id} indisponível para negócio (Sold: ${isSold}).`);
-    throw new Error("OFFER_NOT_AVAILABLE");
-  }
+  // Vendido também simula (01/01/2027): se o lote aparece na lista e na Superbid, a simulação segue; o card mostra o
+  // selo "Vendido". Só o lote não achado para (OFFER_NOT_FOUND, hydrate-data.ts). Arrematado por outra pessoa continua
+  // barrado logo abaixo (FORBIDDEN_OFFER_ACCESS).
 
   const ownerId = trustedOffer.winner_id ?? trustedOffer.buyer_id ?? null;
 

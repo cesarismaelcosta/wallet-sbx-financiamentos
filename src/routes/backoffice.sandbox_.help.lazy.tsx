@@ -78,7 +78,8 @@
  * - 01/01/2027: UTM das visitas da Wallet é a rota da página (Funil, origem do acesso).
  * - 01/01/2027: Funil: no gráfico Origem do acesso, a Superbid aberta por utm_medium.
  * - 01/01/2027: Funil: embaixo de Visitas, as visitas do mês por UTM source, medium e campaign.
- * - 01/01/2027: teste lote-encerrado-nas-ofertas (selo "Encerrado" no card da lista de ofertas) na aba Testes automáticos.
+ * - 01/01/2027: teste lote-encerrado-nas-ofertas (selos "Encerrado" e "Vendido" no card, com o botão) na aba Testes automáticos;
+ *   lote que aparece na lista simula, vendido ou com o leilão terminado.
  * - 01/01/2027: Funil: Cartão em Visitas e gráficos de UTM que seguem os botões; sai o gráfico Origem do acesso dos quadros.
  * - 01/01/2027: Funil: nos quadros, produto sem consulta fica com o botão desabilitado, sem sumir.
  * - 01/01/2027: relatório Funil com o gráfico Origem do acesso (UTM source) em cada grupo (aba dos relatórios e linha Backoffice e
@@ -1112,7 +1113,7 @@ const TEST_PRODUCT_ROWS: ReactNode[][] = [
   ["WhatsApp nas jornadas da FlowCredi", "Botão no último passo, no e-mail do envio e em Minhas simulações só com contato na rota e protocolo; mensagem com o produto, o protocolo e o nome e sem o documento; em imóveis, a entrada e o valor financiado devolvidos pela FlowCredi; mensagem do site igual à do e-mail; texto do lote não quebra o HTML; Fandi e parceiros com a mensagem de sempre", <><Code>flowcredi-whatsapp-email</Code> <Code>flowcredi-whatsapp-passos</Code></>],
   ["Home Equity, etapa Seu imóvel", "Linha \"Crédito de até…\" com o espaço reservado antes de o cliente responder se o imóvel está quitado", <Code>home-equity-imovel</Code>],
   ["Seguro Auto", "Clique grava no orquestrador antes de abrir a seguradora; falha não abre; sessão vencida leva ao login dentro do site; WhatsApp em aba nova", <Code>seguro-saida-parceiro</Code>],
-  ["Lote encerrado na lista de ofertas", "Leilão ou tomada de preço com o fim no passado, ou a Superbid recusando a simulação (OFFER_NOT_AVAILABLE/OFFER_NOT_FOUND): selo \"Encerrado\", foto em cinza e sem botão, no card e no painel; vendido fica com o selo dele; Mercado Balcão só encerra pela recusa", <Code>lote-encerrado-nas-ofertas</Code>],
+  ["Lote encerrado ou vendido na lista de ofertas", "Leilão ou tomada de preço com o fim no passado: selo \"Encerrado\" e o botão continua; vendido: selo \"Vendido\" e o botão continua; lote que a Superbid não acha ao simular (OFFER_NOT_FOUND): \"Encerrado\", foto em cinza e sem botão; Mercado Balcão só encerra pela recusa. A busca pelo id acha lote de evento público com o leilão terminado (Oroch 5141528) e o vendido simula", <><Code>lote-encerrado-nas-ofertas</Code> <Code>status-dos-lotes</Code> <Code>jornada-regras</Code></>],
   ["Consulta de ofertas (todos os produtos)", "Endereço montado para a Superbid por produto (carros, caminhões, imóveis, cartão), keyword da rota lida só por função do banco (sem ela, a lista vem sem keyword), evento privado, até 60 por página, lote já simulado, produtos sem catálogo e erro da Superbid", <><Code>consulta-ofertas</Code> <Code>public-gateway-stage1</Code></>],
 ];
 
@@ -2919,7 +2920,7 @@ $$);`} />,
                     bullets: [
                       <>No "Simular" da lista ou num produto da home sem sessão, o <Code>session-guard</Code> assina no destino a ação (<Code>CONSULT</Code>), o lote, o produto e as UTMs do clique. Na ponte <Code>/gate</Code> (token ausente, vencido ou inválido), a <Code>financial-gateway-gate</Code> assina o mesmo.</>,
                       <>Depois do login, o <Code>sbx-auth</Code> refaz o <Code>CONSULT</Code> no orquestrador, que decide a rota: a pessoa vai direto para a simulação ou o formulário, sem passar pela lista, com a mesma visita.</>,
-                      <>Se o <Code>CONSULT</Code> falhar (ex.: lote vendido), o login vale e a pessoa vai para <Code>/financialGatewayGate</Code> com o código do erro, que volta para a página de origem.</>,
+                      <>Se o <Code>CONSULT</Code> falhar (ex.: lote que a Superbid não acha mais), o login vale e a pessoa vai para <Code>/financialGatewayGate</Code> com o código do erro, que volta para a página de origem.</>,
                       <>Link de uma simulação aberto sem login: a página pede o login com o destino assinado e, depois de entrar, volta para a simulação se a visita for de quem entrou; de outra pessoa, vai para a home.</>,
                     ],
                   },

@@ -44,8 +44,8 @@
  *    (`signinUrlWithoutExpiredNotice`).
  *
  * Histórico:
- * - 01/01/2027: simular lote que a Superbid diz indisponível (OFFER_NOT_AVAILABLE/OFFER_NOT_FOUND) mostra o selo "Encerrado"
- *   no card e no painel, sem botão, no lugar de "Não foi possível simular agora".
+ * - 01/01/2027: simular lote que a Superbid não acha (OFFER_NOT_FOUND) ou vendido (OFFER_NOT_AVAILABLE) mostra o selo
+ *   "Encerrado" no card e no painel, sem botão, no lugar de "Não foi possível simular agora".
  * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (antes, offer_list).
  * - 29/12/2026: o alerta de falha na lista leva a visita, a página, o código do erro, os filtros e o número da página (v190).
  *   Nada muda na tela.
@@ -565,7 +565,8 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         return;
       }
       setSimulatingIndex(null);
-      // Lote encerrado na Superbid: selo "Encerrado" e sem botão, no lugar de "Não foi possível simular agora"
+      // Lote que a Superbid não achou (OFFER_NOT_FOUND) ou vendido (OFFER_NOT_AVAILABLE): selo "Encerrado" e sem botão,
+      // no lugar de "Não foi possível simular agora"
       if (error?.code === "OFFER_NOT_AVAILABLE" || error?.code === "OFFER_NOT_FOUND") {
         const offerId = String((offerItem?.offer || offerItem)?.offer_id ?? "");
         if (offerId) setClosedOffers((prev) => new Set(prev).add(offerId));
