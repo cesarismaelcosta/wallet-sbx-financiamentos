@@ -175,12 +175,6 @@
  *              'type', r.value_type, 'min', r.min_value, 'max', r.max_value,
  *              'value', coalesce(s.value, r.default_value), 'default', r.default_value,
  *              'updated_at', s.updated_at, 'updated_by', s.updated_by)
- *            -- Nomes das UTMs: também as UTMs que já apareceram nas visitas, para dar nome às novas
- *            || case when r.key = 'utm.source_names' then jsonb_build_object('options', coalesce((
- *                 select jsonb_agg(x.utm order by x.utm)
- *                   from (select distinct btrim(v.utm_source) as utm from public.visits v
- *                          where nullif(btrim(v.utm_source), '') is not null) x), '[]'::jsonb))
- *               else '{}'::jsonb end
  *            order by r.subject, r.label)
  *       from public.app_setting_rules() r
  *       left join public.app_settings s on s.key = r.key), '[]'::jsonb));
@@ -188,7 +182,7 @@
  * $function$;
  * revoke execute on function public.get_backoffice_app_settings() from public, anon, authenticated, service_role;
  * grant execute on function public.get_backoffice_app_settings() to authenticated;
- * comment on function public.get_backoffice_app_settings() is 'Backoffice: Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou; nos nomes das UTMs, também as UTMs que já apareceram nas visitas. Só admin.';
+ * comment on function public.get_backoffice_app_settings() is 'Backoffice: Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou. Só admin.';
  *
  * Permissões:
  * REVOKE ALL ON FUNCTION public.get_backoffice_rate_limit_blocks(integer, integer, timestamp with time zone, timestamp with time zone, text) FROM PUBLIC, anon;

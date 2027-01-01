@@ -57,6 +57,7 @@
  *    fixa de tela do cliente segue isto (teste `navegacao-e-formatos`).
  * 
  * Histórico:
+ * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (logo do cabeçalho, antes produtos_logo).
  * - 28/12/2026: o item "Minhas simulações" grava a visita antes de abrir, como o logo e o Voltar.
  * - 28/12/2026: logo e Voltar abrem a página pedida quando a gravação da visita falha; só erro de sessão leva ao login.
  * - 27/12/2026: cabeçalho não se desloca mais quando uma lista ou um painel abre (mecânica 11).
@@ -338,7 +339,7 @@ export function PanelHeader({
         ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),        
         interaction_context: {
           origin_url: currentHref,
-          utm_source: "produtos_logo",
+          utm_source: window.location.pathname,
           utm_medium: "navigation",
           utm_campaign: HEADER_CLICKS[source].campaign,
         },

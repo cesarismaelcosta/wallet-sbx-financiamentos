@@ -18,8 +18,6 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
- * - 01/01/2027: `get_backoffice_utm_names` (nomes das UTMs nos gráficos, tela Parâmetros), no assunto Parâmetros do app; tipo
- *   lista na tela Parâmetros (168 no total).
  * - 01/01/2027: objetivo da `get_backoffice_report_funnel` com a origem do acesso (UTM) das consultas.
  * - 01/01/2027: `rate_limit_max` (limite que vale para cada função, da tela Parâmetros ou do código), no assunto Limite de
  *   chamadas (167 no total).
@@ -465,7 +463,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     name: "get_backoffice_app_settings",
     group: "Backoffice",
     subject: "Parâmetros do app",
-    objective: "Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou; nos nomes das UTMs, também as UTMs que já apareceram nas visitas. Só admin.",
+    objective: "Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou. Só admin.",
     args: "",
     returns: "jsonb",
     executors: ["authenticated"],
@@ -476,7 +474,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     name: "save_backoffice_app_setting",
     group: "Backoffice",
     subject: "Parâmetros do app",
-    objective: "Parâmetros — salva um parâmetro do app (app_settings), com quem mudou. Só chave da app_setting_rules, no tipo e nos limites dela (número inteiro ou lista de nomes): chave desconhecida, unknown_setting; valor fora, invalid_value. Vale na hora. Só admin.",
+    objective: "Parâmetros — salva um parâmetro do app (app_settings), com quem mudou. Só chave da app_setting_rules, no tipo e nos limites dela: chave desconhecida, unknown_setting; valor fora, invalid_value. Vale na hora. Só admin.",
     args: "p_key text, p_value jsonb",
     returns: "jsonb",
     executors: ["authenticated"],
@@ -484,21 +482,10 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.settings.lazy.tsx"],
   },
   {
-    name: "get_backoffice_utm_names",
-    group: "Backoffice",
-    subject: "Parâmetros do app",
-    objective: "Origem do acesso — nome de cada UTM (utm_source) nos gráficos do Funil e do Dashboard (tela Parâmetros ou o padrão). Qualquer perfil do backoffice.",
-    args: "",
-    returns: "jsonb",
-    executors: ["authenticated"],
-    securityDefiner: true,
-    usedBy: ["src/lib/utm-names.ts"],
-  },
-  {
     name: "app_setting_rules",
     group: "Sistema",
     subject: "Parâmetros do app",
-    objective: "chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo (integer ou map), mínimo, máximo e valor padrão. O padrão do rate limit é o mesmo do registry.ts das Edge Functions. Só as funções do banco leem.",
+    objective: "chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. O padrão do rate limit é o mesmo do registry.ts das Edge Functions. Só as funções do banco leem.",
     args: "",
     returns: "TABLE(key text, subject text, label text, value_type text, min_value numeric, max_value numeric, default_value jsonb)",
     executors: [],

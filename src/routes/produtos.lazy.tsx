@@ -61,6 +61,7 @@
  *    o cadastro da própria pessoa, e a página abre logada; o item 9 fica para quando ele não achar o cadastro.
  *
  * Histórico:
+ * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (visita ao abrir a página; antes, produtos_direct).
  * - 30/12/2026: as mesmas regras de sessão nos dois modos de login (item 13, v211).
  * - 28/12/2026: logado sem visita na URL, ou com a sessão vencida, volta mesmo para a página depois do login; antes, uma segunda
  *   ida ao login apagava o destino e a pessoa caía na home (item 9).
@@ -243,7 +244,7 @@ export function ProdutosLayOut() {
           origin_url: currentHref,
           visit_id: searchParams.get("visit_id"),
           interaction_context: utmFromUrl({
-            utm_source: "produtos_direct",
+            utm_source: window.location.pathname,
             utm_medium: "organic",
             utm_campaign: "hub_layout_visit_init",
           }),
@@ -346,7 +347,7 @@ export function ProdutosLayOut() {
               interaction_context: {
                 origin_url: currentHref,
                 ...utmFromUrl({
-                  utm_source: "produtos_direct",
+                  utm_source: window.location.pathname,
                   utm_medium: "organic",
                   utm_campaign: "hub_layout_visit_init",
                 }),

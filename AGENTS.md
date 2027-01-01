@@ -183,11 +183,6 @@ Edge Functions principais:
   - `rate_limit.<função>`: chamadas por minuto por IP de cada Edge Function, de 1 a 300. O padrão é o `rateLimit` do
     `registry.ts` e tem que ser igual ao da `app_setting_rules` (teste `parametros-do-app`). A `check_rate_limit` usa o que vale
     pela `rate_limit_max`, sem deploy; o bloqueio e o alerta gravam o limite que valeu.
-  - `utm.source_names` (tipo lista, `map`): nome de cada UTM (`utm_source`) nos gráficos Origem do acesso do Funil e do
-    Dashboard, lido por `get_backoffice_utm_names` (`src/lib/utm-names.ts`). Só muda o nome mostrado, nunca o valor gravado
-    (a regra Superbid/Nossa página e o contrato com a Superbid dependem dele). UTM nova: dar o nome na tela Parâmetros.
-- **Tipos:** `integer` (um número, com mínimo e máximo) e `map` (lista de nomes: objeto valor → nome, com no máximo `max`
-  itens e nome de até 60 caracteres). Tipo novo exige a conferência na `save_backoffice_app_setting` e a linha na tela.
 
 ## 5. Nomes
 
@@ -707,6 +702,11 @@ Hoje: Fandi e FlowCredi. O passo a passo fica na Ajuda do Sandbox, aba "Webhooks
 - **Filtro Origem** (Todas, Superbid, Nossa página): mesma regra do Funil em todo relatório que tiver visitas. Superbid é a
   UTM (mantida no login) ou o endereço de onde a visita veio; Nossa página é todo o resto. "Origem" é só esse filtro: o lugar
   de onde a visita veio (país, UF, município) se chama localização.
+- **UTM das visitas da Wallet** (`utm_source`): clique dentro da Wallet grava a rota da página em que o cliente estava
+  (`/produtos`, `/produtos/ofertas`, `/produtos/simulacoes`, `/sbxpay`; o cabeçalho e os botões de jornada usam
+  `window.location.pathname`, o "Voltar" do navegador a página de onde voltou). O botão clicado fica no `utm_campaign`.
+  Vindo da Superbid, `superbid` (é o que ela manda); botão do e-mail, `email`; testes do backoffice, `sandbox`. Nunca código
+  inventado (`produtos_direct` etc.): página nova grava a rota dela.
 - **Nome da RPC:** `get_backoffice_report_<nome>` (ex.: `get_backoffice_report_funnel`, `get_backoffice_report_geolocation`).
 - **Gráficos:** barras empilhadas com a ponta de cima arredondada (`BarStack radius={[4, 4, 0, 0]}`).
 

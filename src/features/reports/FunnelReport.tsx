@@ -265,7 +265,6 @@
  * - 01/01/2027: botões de produto de cada quadro: os com consulta no mês e os do título do grupo (Carros e Caminhões;
  *   Imobiliário, Home Equity e Car Equity; em Seguros, Auto e Residencial), estes desabilitados quando não houve consulta.
  *   Máquinas só com consulta.
- * - 01/01/2027: gráfico Origem do acesso com o nome de cada UTM da tela Parâmetros (`src/lib/utm-names.ts`).
  * - 01/01/2027: gráfico Origem do acesso no pé dos três quadros, com a mesma altura: a linha que o separa acompanha o quadro
  *   mais alto.
  * - 01/01/2027: em cada quadro de grupo, embaixo do funil, o gráfico "Origem do acesso (UTM source)" das consultas do mês,
@@ -288,7 +287,6 @@ import { Building2, Car, House, Tractor, Truck, type LucideIcon } from "lucide-r
 import { toast } from "sonner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { supabase } from "@/integrations/supabase/client";
-import { useUtmNames, utmLabel } from "@/lib/utm-names";
 import {
   ChartPanel, Choice, MonthSelect, PERIODS, ReportFrame, dayMonth, monthLabel, number, type ChartBar, type ChartSeries, type Period,
 } from "./report-ui";
@@ -519,13 +517,8 @@ const sourceHeight = (bars: number) => Math.max(120, bars * 44);
  * menor, com o número na ponta. Soma os produtos marcados no quadro.
  */
 function SourceChart({ rows, month, bars }: { rows: { source: string; consults: number }[]; month: string; bars: number }) {
-  // Nome de cada UTM: o da tela Parâmetros (`utm.source_names`), ou a UTM como está gravada
-  const names = useUtmNames();
   const totals = new Map<string, number>();
-  for (const r of rows) {
-    const name = utmLabel(names, r.source);
-    totals.set(name, (totals.get(name) ?? 0) + r.consults);
-  }
+  for (const r of rows) totals.set(r.source, (totals.get(r.source) ?? 0) + r.consults);
   const data = [...totals].map(([name, consults]) => ({ name, consults })).sort((a, b) => b.consults - a.consults || a.name.localeCompare(b.name, "pt-BR"));
   return (
     // mt-auto: fica no pé do quadro; com a mesma altura nos três, a linha de cima acompanha o quadro mais alto

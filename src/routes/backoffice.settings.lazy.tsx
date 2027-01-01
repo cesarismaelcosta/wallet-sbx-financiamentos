@@ -14,14 +14,12 @@
  * 2. A lista vem do banco (`app_setting_rules`): cada parâmetro com assunto, nome, tipo, mínimo, máximo e valor padrão. A tela
  *    não tem lista própria: parâmetro novo entra só na função do banco.
  * 3. Um "Salvar" por parâmetro. O banco confere o tipo e os limites de novo (`invalid_value`) e grava quem mudou. Vale na hora.
- * 4. Dois tipos: número inteiro (`integer`, um campo) e lista de nomes (`map`, uma tabela UTM gravada → nome). Na lista, as
- *    UTMs que já apareceram nas visitas (`options`) entram sozinhas; as sem nome ficam marcadas. Nome vazio sai da lista.
  *
  * =========================================================================
  * [BANCO] RPCs da tela (só admin; fora disso, null ou { error: "forbidden" })
  * =========================================================================
  *   get_backoffice_app_settings() -> jsonb { rows: [{ key, subject, label, description, type, min, max, value, default,
- *     updated_at, updated_by, options? }] }
+ *     updated_at, updated_by }] }
  *   save_backoffice_app_setting(p_key text, p_value jsonb) -> jsonb { key, value } ou { error: "unknown_setting" | "invalid_value" }
  *
  * create or replace function public.app_setting_rules()
@@ -32,9 +30,6 @@
  * as $function$
  *   values
  *     ('ip_geo_cache.validity_hours', 'Cache de IPs', 'Validade do cache (horas)', 'integer', 1::numeric, 72::numeric, '24'::jsonb),
- *     -- Lista de nomes: mínimo e máximo são a quantidade de UTMs; cada nome tem até 60 caracteres (save_backoffice_app_setting)
- *     ('utm.source_names', 'Origem do acesso', 'Nome de cada UTM (utm_source) nos gráficos', 'map', 0::numeric, 100::numeric,
- *      '{"produtos_direct": "Home na Wallet", "sbxpay_direct": "SBX Pay na Wallet", "direct": "Direto (sem UTM)", "sbx-auth-login": "Login (sem origem)", "produtos_logo": "Logo do cabeçalho", "superbid": "Superbid", "wallet": "E-mail da Wallet", "simulations": "Minhas simulações", "offer_list": "Lista de ofertas", "sandbox": "Sandbox (teste)", "sandbox_error_simulation": "Sandbox (teste de erro)"}'::jsonb),
  *     ('rate_limit.address-query', 'Rate limit', 'address-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb),
  *     ('rate_limit.financial-gateway', 'Rate limit', 'financial-gateway (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
  *     ('rate_limit.financial-gateway-gate', 'Rate limit', 'financial-gateway-gate (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
@@ -61,7 +56,7 @@
  *     ('rate_limit.wallet-session', 'Rate limit', 'wallet-session (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb)
  * $function$;
  * revoke execute on function public.app_setting_rules() from public, anon, authenticated, service_role;
- * comment on function public.app_setting_rules() is 'Sistema: chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo (integer ou map), mínimo, máximo e valor padrão. O padrão do rate limit é o mesmo do registry.ts das Edge Functions. Só as funções do banco leem.';
+ * comment on function public.app_setting_rules() is 'Sistema: chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. O padrão do rate limit é o mesmo do registry.ts das Edge Functions. Só as funções do banco leem.';
  *
  * create or replace function public.get_backoffice_app_settings()
  *  returns jsonb
@@ -83,12 +78,6 @@
  *              'type', r.value_type, 'min', r.min_value, 'max', r.max_value,
  *              'value', coalesce(s.value, r.default_value), 'default', r.default_value,
  *              'updated_at', s.updated_at, 'updated_by', s.updated_by)
- *            -- Nomes das UTMs: também as UTMs que já apareceram nas visitas, para dar nome às novas
- *            || case when r.key = 'utm.source_names' then jsonb_build_object('options', coalesce((
- *                 select jsonb_agg(x.utm order by x.utm)
- *                   from (select distinct btrim(v.utm_source) as utm from public.visits v
- *                          where nullif(btrim(v.utm_source), '') is not null) x), '[]'::jsonb))
- *               else '{}'::jsonb end
  *            order by r.subject, r.label)
  *       from public.app_setting_rules() r
  *       left join public.app_settings s on s.key = r.key), '[]'::jsonb));
@@ -96,7 +85,7 @@
  * $function$;
  * revoke execute on function public.get_backoffice_app_settings() from public, anon, authenticated, service_role;
  * grant execute on function public.get_backoffice_app_settings() to authenticated;
- * comment on function public.get_backoffice_app_settings() is 'Backoffice: Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou; nos nomes das UTMs, também as UTMs que já apareceram nas visitas. Só admin.';
+ * comment on function public.get_backoffice_app_settings() is 'Backoffice: Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou. Só admin.';
  *
  * create or replace function public.save_backoffice_app_setting(p_key text, p_value jsonb)
  *  returns jsonb
@@ -108,7 +97,6 @@
  *   v_actor record;
  *   v_rule record;
  *   v_number numeric;
- *   v_map jsonb;
  * begin
  *   select * into v_actor from public.current_backoffice_actor();
  *   if v_actor.role is null or v_actor.role != 'admin' then
@@ -129,23 +117,6 @@
  *       return jsonb_build_object('error', 'invalid_value');
  *     end if;
  *     p_value := to_jsonb(v_number::integer);
- *   elsif v_rule.value_type = 'map' then
- *     -- Lista de nomes: objeto com a UTM gravada e o nome, só texto; nome vazio sai da lista
- *     if p_value is null or jsonb_typeof(p_value) != 'object' then
- *       return jsonb_build_object('error', 'invalid_value');
- *     end if;
- *     if exists (select 1 from jsonb_each(p_value) e
- *                 where jsonb_typeof(e.value) != 'string' or length(btrim(e.key)) = 0 or length(e.key) > 100
- *                    or length(btrim(e.value #>> '{}')) > 60) then
- *       return jsonb_build_object('error', 'invalid_value');
- *     end if;
- *     select coalesce(jsonb_object_agg(btrim(e.key), btrim(e.value #>> '{}')), '{}'::jsonb) into v_map
- *       from jsonb_each(p_value) e
- *      where length(btrim(e.value #>> '{}')) > 0;
- *     if (select count(*) from jsonb_object_keys(v_map)) > v_rule.max_value then
- *       return jsonb_build_object('error', 'invalid_value');
- *     end if;
- *     p_value := v_map;
  *   else
  *     return jsonb_build_object('error', 'invalid_value');
  *   end if;
@@ -158,10 +129,9 @@
  * $function$;
  * revoke execute on function public.save_backoffice_app_setting(text, jsonb) from public, anon, authenticated, service_role;
  * grant execute on function public.save_backoffice_app_setting(text, jsonb) to authenticated;
- * comment on function public.save_backoffice_app_setting(text, jsonb) is 'Backoffice: Parâmetros — salva um parâmetro do app (app_settings), com quem mudou. Só chave da app_setting_rules, no tipo e nos limites dela (número inteiro ou lista de nomes): chave desconhecida, unknown_setting; valor fora, invalid_value. Vale na hora. Só admin.';
+ * comment on function public.save_backoffice_app_setting(text, jsonb) is 'Backoffice: Parâmetros — salva um parâmetro do app (app_settings), com quem mudou. Só chave da app_setting_rules, no tipo e nos limites dela: chave desconhecida, unknown_setting; valor fora, invalid_value. Vale na hora. Só admin.';
  *
  * Histórico da tela:
- * - 01/01/2027: quadro Origem do acesso, com o nome de cada UTM nos gráficos do Funil e do Dashboard (tipo lista).
  * - 01/01/2027: quadro Rate limit, com o limite de cada Edge Function (chamadas por minuto por IP), de 1 a 300; o padrão é o do
  *   registry.ts. A tela Rate limit só mostra.
  * - 01/01/2027: criada, com a validade do cache de IPs (saiu da tela Cache de IPs).
@@ -183,30 +153,20 @@ export const Route = createLazyFileRoute("/backoffice/settings")({ component: Se
 // TIPOS
 // ============================================================================
 
-/** Campos comuns de um parâmetro, como a `get_backoffice_app_settings` devolve. */
-type SettingBase = {
+/** Um parâmetro, como a `get_backoffice_app_settings` devolve. */
+export type AppSetting = {
   key: string;
   subject: string;
   label: string;
   description: string | null;
+  type: "integer";
   min: number;
   max: number;
+  value: number;
+  default: number;
   updated_at: string | null;
   updated_by: string | null;
 };
-/** Parâmetro de número inteiro (ex.: validade do cache, rate limit). */
-export type NumberSetting = SettingBase & { type: "integer"; value: number; default: number };
-/** Lista de nomes (ex.: nome de cada UTM): `max` é a quantidade de itens; `options` são os valores já vistos. */
-export type MapSetting = SettingBase & {
-  type: "map";
-  value: Record<string, string>;
-  default: Record<string, string>;
-  options?: string[];
-};
-export type AppSetting = NumberSetting | MapSetting;
-
-/** Tamanho máximo de cada nome da lista (o mesmo da `save_backoffice_app_setting`). */
-const MAX_NAME = 60;
 
 // ============================================================================
 // HELPERS
@@ -243,109 +203,8 @@ function bySubject(rows: AppSetting[]) {
 // COMPONENTES
 // ============================================================================
 
-/** Quem mudou por último, ou que ainda vale o padrão. */
-function ChangedBy({ setting }: { setting: SettingBase }) {
-  return (
-    <span className="text-xs text-muted-foreground">
-      {setting.updated_at
-        ? `Alterado em ${formatInline(setting.updated_at)}${setting.updated_by ? ` por ${setting.updated_by}` : ""}.`
-        : "Nunca alterado: vale o padrão."}
-    </span>
-  );
-}
-
-/**
- * Lista de nomes: uma linha por valor gravado (os da lista e os já vistos nas visitas), com o nome mostrado. Sem nome: marcado
- * "sem nome" e aparece nos gráficos como está gravado. Um "Salvar" para a lista toda.
- */
-function MapSettingRow({ setting, onSaved }: { setting: MapSetting; onSaved: () => void }) {
-  const keys = [...new Set([...Object.keys(setting.value), ...(setting.options ?? [])])].sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const [draft, setDraft] = useState<Record<string, string>>(setting.value);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => setDraft(setting.value), [setting.value]);
-
-  const cleaned = Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
-  const tooLong = Object.values(draft).some((v) => v.trim().length > MAX_NAME);
-  const changed = JSON.stringify(cleaned) !== JSON.stringify(Object.fromEntries(Object.entries(setting.value)));
-  const valid = !tooLong && Object.keys(cleaned).length <= setting.max;
-
-  /** Salva a lista toda. Vale na hora. */
-  async function save() {
-    if (!changed || !valid) return;
-    setSaving(true);
-    try {
-      await callRpc("save_backoffice_app_setting", { p_key: setting.key, p_value: cleaned });
-      toast.success(`${setting.label}: salvo.`);
-      onSaved();
-    } catch (caught: unknown) {
-      toast.error((caught as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <div className="flex flex-col gap-3 px-4 py-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex flex-col gap-1">
-          <span className="text-sm font-medium text-foreground">{setting.label}</span>
-          {setting.description && <span className="text-xs text-muted-foreground">{setting.description}</span>}
-          <span className="text-xs text-muted-foreground">
-            Nome de até {MAX_NAME} caracteres. Sem nome, a UTM aparece como está gravada; sem UTM, aparece "Orgânico".
-          </span>
-        </div>
-        <div className="flex flex-col gap-1 lg:items-end">
-          <Button onClick={save} disabled={!changed || !valid || saving} className="cta-gradient border-0 rounded-none text-white h-10">
-            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-            Salvar
-          </Button>
-          {tooLong && <span className="text-xs text-destructive">Cada nome vai até {MAX_NAME} caracteres.</span>}
-          <ChangedBy setting={setting} />
-        </div>
-      </div>
-      <div className="overflow-x-auto border border-border">
-        <table className="w-full text-xs">
-          <thead>
-            <tr className="border-b border-border bg-accent text-left text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              <th className="px-3 py-2.5">UTM gravada</th>
-              <th className="px-3 py-2.5">Nome nos gráficos</th>
-            </tr>
-          </thead>
-          <tbody>
-            {keys.map((key) => (
-              <tr key={key} className="border-b border-border last:border-b-0">
-                <td className="px-3 py-2 font-mono text-foreground whitespace-nowrap">
-                  {key}
-                  {!(draft[key] ?? "").trim() && <span className="ml-2 font-sans text-[10px] uppercase text-status-pending">sem nome</span>}
-                </td>
-                <td className="px-3 py-1.5">
-                  <Input
-                    aria-label={`Nome de ${key}`}
-                    value={draft[key] ?? ""}
-                    maxLength={MAX_NAME + 20}
-                    onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
-                    disabled={saving}
-                    className="h-8 rounded-none bg-card border border-border text-[13px]"
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-/** Uma linha: número, descrição, valor com "Salvar", limites e quem mudou; a lista de nomes tem a linha dela. */
+/** Uma linha: nome, descrição, valor com "Salvar", limites e quem mudou. */
 function SettingRow({ setting, onSaved }: { setting: AppSetting; onSaved: () => void }) {
-  if (setting.type === "map") return <MapSettingRow setting={setting} onSaved={onSaved} />;
-  return <NumberSettingRow setting={setting} onSaved={onSaved} />;
-}
-
-/** Linha de número inteiro: nome, descrição, valor com "Salvar", limites e quem mudou. */
-function NumberSettingRow({ setting, onSaved }: { setting: NumberSetting; onSaved: () => void }) {
   const [input, setInput] = useState(String(setting.value));
   const [saving, setSaving] = useState(false);
 

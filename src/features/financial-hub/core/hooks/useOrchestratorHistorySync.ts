@@ -22,6 +22,7 @@
  * Usado por: FinancialHubLayout.tsx e produtos.lazy.tsx.
  *
  * Histórico:
+ * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (a página de onde voltou; antes, browser_history).
  * - 25/12/2026: `any` trocado por tipo definido; comentário nas funções e quem usa, no cabeçalho (v120). Nada muda no funcionamento.
  *
  * @author César Ismael Pereira da Costa
@@ -99,7 +100,7 @@ export function useOrchestratorHistorySync() {
           visit_update_id: updateId,
           interaction_context: {
             origin_url: safeOrigin,
-            utm_source: "browser_history",
+            utm_source: new URL(safeOrigin, window.location.origin).pathname,
             utm_medium: "popstate",
             utm_campaign: "history_resync",
           },

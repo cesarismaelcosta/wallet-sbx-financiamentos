@@ -15,6 +15,7 @@
  * partner-notifications.ts (sem uso hoje).
  *
  * Histórico:
+ * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (botão do e-mail grava email, antes wallet).
  * - 28/12/2026: botões todos da mesma largura (`BUTTON_WIDTH`), a do maior; um embaixo do outro em telas de até 560 px (v171).
  * - 28/12/2026: "Ver minhas simulações" e a montagem dos botões num lugar só (`renderEmailButtons`); no celular, os botões
  *   ocupam a largura toda (v161).
@@ -59,7 +60,7 @@ export function simulationsPageUrl(flow: EmailFlow): string | null {
   const url = new URL("/produtos/simulacoes", base);
   url.search = new URLSearchParams({
     flow,
-    utm_source: "wallet",
+    utm_source: "email",
     utm_medium: "email",
     utm_campaign: "wallet_minhas_simulacoes",
   }).toString();

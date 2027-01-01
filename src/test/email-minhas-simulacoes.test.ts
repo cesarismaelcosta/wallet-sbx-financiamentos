@@ -8,6 +8,7 @@
  * WhatsApp. Só monta o HTML: não envia e-mail nem confere como cada programa de e-mail desenha.
  *
  * Histórico:
+ * - 01/01/2027: botão do e-mail grava utm_source email (antes, wallet).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 28/12/2026: os três da FlowCredi com o protocolo do envio (v165).
  * - 28/12/2026: criado com o botão (v161).
@@ -70,7 +71,7 @@ describe("Ver minhas simulações: endereço", () => {
     const url = new URL(hrefOf(await emailOf(email)) ?? "");
     expect(url.origin + url.pathname).toBe("https://wallet.example.invalid/produtos/simulacoes");
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      flow: flowOfProduct(productId), utm_source: "wallet", utm_medium: "email", utm_campaign: "wallet_minhas_simulacoes",
+      flow: flowOfProduct(productId), utm_source: "email", utm_medium: "email", utm_campaign: "wallet_minhas_simulacoes",
     });
   });
 

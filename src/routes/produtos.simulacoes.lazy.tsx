@@ -26,6 +26,7 @@
  * mesma altura; os demais, um por linha.
  *
  * Histórico:
+ * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (antes, simulations).
  * - 29/12/2026: mancha cinza da home atrás dos desenhos dos quadros e de "Você ainda não tem simulações" (v182).
  * - 29/12/2026: carrossel de produtos no computador: o escolhido também fica 10% maior, sem empurrar os outros (v176).
  * - 29/12/2026: carrossel de produtos na faixa do carrossel de opções (`DragStrip`): no celular, o escolhido vai para o meio e fica
@@ -339,7 +340,7 @@ function SimulationsPage() {
             ...(search.visit_update_id ? { visit_update_id: search.visit_update_id } : {}),
             ...(offerId ? { offer_id: offerId } : {}),
             origin_url: currentHref,
-            interaction_context: { origin_url: currentHref, utm_source: "simulations", utm_medium: "referral", utm_campaign: "simulate_again" },
+            interaction_context: { origin_url: currentHref, utm_source: "/produtos/simulacoes", utm_medium: "referral", utm_campaign: "simulate_again" },
           },
           "POST",
           { originPath: window.location.pathname + window.location.search },

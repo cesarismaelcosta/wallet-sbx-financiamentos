@@ -10,6 +10,7 @@
  * Usado por: `products/financial/card/steps/Step1Simulation.tsx` (botões "Início" e "Consultar outras ofertas").
  *
  * Histórico:
+ * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (antes, journey_actions).
  * - 27/12/2026: criação.
  */
 
@@ -47,7 +48,7 @@ export function useVisitNavigation() {
     const params = new URLSearchParams(window.location.search);
     const visitId = params.get("visit_id");
     const visitUpdateId = params.get("visit_update_id");
-    const context = { utm_source: "journey_actions", utm_medium: "navigation", utm_campaign: campaign };
+    const context = { utm_source: window.location.pathname, utm_medium: "navigation", utm_campaign: campaign };
     const flow = new URL(target, window.location.origin).searchParams.get("flow");
     try {
       if (!sessionToken) {

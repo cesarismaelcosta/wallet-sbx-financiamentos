@@ -44,6 +44,7 @@
  *    (`signinUrlWithoutExpiredNotice`).
  *
  * Histórico:
+ * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (antes, offer_list).
  * - 29/12/2026: o alerta de falha na lista leva a visita, a página, o código do erro, os filtros e o número da página (v190).
  *   Nada muda na tela.
  * - 28/12/2026: falha ao carregar usa a tela padrão de erro (`ErrorCountdown`), com o código entre parênteses.
@@ -518,7 +519,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         origin_url: resumeUrl.toString(),
         interaction_context: {
           origin_url: currentHref,
-          utm_source: "offer_list",
+          utm_source: "/produtos/ofertas",
           utm_medium: "referral",
           utm_campaign: `flow_${flowKey?.toLowerCase()}`,
         },

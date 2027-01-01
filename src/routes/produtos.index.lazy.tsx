@@ -70,6 +70,7 @@
  * O clique em um produto chama callOrchestrator (Edge Function orchestrator); nenhuma RPC direta.
  *
  * Histórico:
+ * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (antes, produtos_direct).
  * - 30/12/2026: login por cookie: cabeçalho e botões esperam a resposta do servidor (v211).
  * - 29/12/2026: o cadeado dos botões que pedem login anda como a seta com o mouse no botão (v194).
  * - 29/12/2026: no tema escuro, o desenho do tema claro não aparece mais enquanto a página carrega: misturado com a
@@ -460,7 +461,7 @@ export function ProdutosHome() {
           ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),
           interaction_context: {
             origin_url: currentHref,
-            utm_source: "produtos_direct",
+            utm_source: "/produtos",
             utm_medium: "referral",
             utm_campaign: `flow_${configKey.toLowerCase()}`,
           },
@@ -491,7 +492,7 @@ export function ProdutosHome() {
           origin_url: currentHref,
           visit_id: existingVisitId,
           interaction_context: {
-            utm_source: "produtos_direct",
+            utm_source: "/produtos",
             utm_medium: "referral",
             utm_campaign: `flow_${configKey.toLowerCase()}`,
           },
@@ -512,7 +513,7 @@ export function ProdutosHome() {
         ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),
         interaction_context: {
           origin_url: currentHref,
-          utm_source: "produtos_direct",
+          utm_source: "/produtos",
           utm_medium: "referral",
           utm_campaign: `flow_${configKey.toLowerCase()}`,
         },
@@ -576,7 +577,7 @@ export function ProdutosHome() {
           target_url: "/sbxpay",
           origin_url: currentHref,
           visit_id: existingVisitId,
-          interaction_context: { utm_source: "produtos_direct", utm_medium: "referral", utm_campaign: "flow_sbxpay" },
+          interaction_context: { utm_source: "/produtos", utm_medium: "referral", utm_campaign: "flow_sbxpay" },
         });
         performNavigation(publicVisit.url);
         return;
@@ -591,7 +592,7 @@ export function ProdutosHome() {
           ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),
           interaction_context: {
             origin_url: currentHref,
-            utm_source: "produtos_direct",
+            utm_source: "/produtos",
             utm_medium: "referral",
             utm_campaign: "flow_sbxpay",
           },
@@ -706,7 +707,7 @@ export function ProdutosHome() {
             origin_url: currentHref,
             ...(existingVisitId && { visit_id: existingVisitId }),
             ...(existingVisitUpdateId && { visit_update_id: existingVisitUpdateId }),
-            interaction_context: { origin_url: currentHref, utm_source: "produtos_direct", utm_medium: "referral", utm_campaign: "flow_simulacoes" },
+            interaction_context: { origin_url: currentHref, utm_source: "/produtos", utm_medium: "referral", utm_campaign: "flow_simulacoes" },
           },
           "POST",
         );
