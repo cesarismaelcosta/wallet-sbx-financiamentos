@@ -75,6 +75,8 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 01/01/2027: cache de IPs pela mesma conexão da Edge Function, sempre esperando o banco, e a tarefa resolver-geo-login-history
+ *   procurando uma vez por IP (abas Serviços externos e Crons).
  * - 01/01/2027: conexão própria do cache de IPs e linha de log com o tempo de cada leitura.
  * - 01/01/2027: painel Passos da tela Simulações (aba Falhas) e a RPC dele.
  * - 01/01/2027: espera do cache de IPs de 1 s, com linha no log quando ele não responde a tempo.
@@ -1577,7 +1579,7 @@ function SandboxHelpPage() {
                     a: <><Code>GET</Code>, sempre do <b>servidor</b> (Edge Function). Vai só o IP. Antes de consultar, a <Code>resolveGeoFallback</Code> procura o IP, nesta ordem:</>,
                     bullets: [
                       <><b>1. Memória da própria Edge Function:</b> 1 hora, até 500 IPs.</>,
-                      <><b>2. Cache de IPs no banco</b> (<Code>ip_geo_cache</Code>, pela <Code>get_ip_geo_cache</Code>): vale para o site e o backoffice juntos, pelas horas do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (padrão 24, de 1 a 72). Usa uma conexão só dele com o banco (no máximo 1), fora da fila das 2 conexões da Edge Function; cada leitura escreve "Cache de IPs respondeu em N ms." no log. Espera no máximo 1 s; sem resposta, escreve "[sbX Infrastructure] Cache de IPs sem resposta em 1 s." no log e segue para o serviço.</>,
+                      <><b>2. Cache de IPs no banco</b> (<Code>ip_geo_cache</Code>, pela <Code>get_ip_geo_cache</Code>): vale para o site e o backoffice juntos, pelas horas do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (padrão 24, de 1 a 72). Usa a mesma conexão da Edge Function com o banco, a que grava a visita ou a simulação logo depois, sem abrir outra; cada leitura escreve "Cache de IPs respondeu em N ms." no log. Sempre espera a resposta do banco, sem limite de tempo; só se o banco der erro segue para o serviço.</>,
                       <><b>3. ipgeolocation.io:</b> só se não achou antes. A resposta boa (país de duas letras) vai para o cache, pela <Code>save_ip_geo_cache</Code>, em segundo plano.</>,
                       <>Cada consulta real ao serviço escreve no log da Edge Function a linha "[sbX Infrastructure] Consulta ao ipgeolocation.io.", sem o IP: é por ela que se conta o gasto do dia.</>,
                       <>O serviço refaz a base de localização uma vez por dia: consultar o mesmo IP de novo no mesmo dia dá a mesma resposta.</>,
@@ -1876,7 +1878,7 @@ PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
                       <><b>Chama:</b> <Code>log-access</Code>. Comando no cabeçalho de <Code>log-access/index.ts</Code>.</>,
                       <><b>No banco:</b> só duas funções. <Code>get_pending_login_locations</Code> traz o id e o IP dos acessos sem cidade; <Code>save_login_location</Code> grava país, estado e cidade neles. Acesso já completo não muda.</>,
                       <><b>Depende de:</b> Vault, <Code>CRON_SIGNING_SECRET</Code> e <Code>IP_GEOLOCATION_API_KEY</Code>.</>,
-                      <><b>Cache de IPs:</b> IP que já apareceu no site ou no backoffice dentro da validade vem do cache, sem gastar consulta do ipgeolocation.io (tela Cache de IPs).</>,
+                      <><b>Cache de IPs:</b> IP que já apareceu no site ou no backoffice dentro da validade vem do cache, sem gastar consulta do ipgeolocation.io (tela Cache de IPs). Vários acessos do mesmo IP procuram uma vez só, e a cidade vale para todos.</>,
                       <><b>Resposta normal:</b> 200 com <Code>sem_pendencias</Code>, ou com <Code>resolved</Code> (preenchidas) e <Code>still_pending</Code> (ficaram para depois). Até 30 acessos por execução.</>,
                       <><b>Se falhar:</b> o login funciona normalmente; só a cidade fica "N/A" e é tentada de novo. <Code>still_pending</Code> que não zera: confira a chave e o limite do ipgeolocation.io.</>,
                     ],

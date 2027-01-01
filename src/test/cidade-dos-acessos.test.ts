@@ -7,6 +7,7 @@
  * as outras. Banco e consulta de geo simulados, sem rede. A assinatura do cron é de `seguranca-assinaturas.test.ts`.
  *
  * Histórico:
+ * - 01/01/2027: acessos do mesmo IP procuram a cidade uma vez só e gravam em todos.
  * - 31/12/2026: criação (v222).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,8 @@ const h = vi.hoisted(() => ({
   saved: {} as Record<string, boolean | Error>,
   calls: [] as { name: string; args: unknown[] }[],
   logError: vi.fn(),
+  /** IPs procurados na consulta de geo. */
+  geoCalls: [] as string[],
 }));
 
 vi.mock("../../supabase/functions/_shared/deps/http.ts", () => ({ serve: vi.fn() }));
@@ -31,7 +34,7 @@ vi.mock("../../supabase/functions/_shared/server.ts", () => ({
 }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: h.logError }));
 vi.mock("../../supabase/functions/_shared/infrastructure.ts", () => ({
-  resolveGeoFallback: async (ip: string) => (ip.startsWith("203.") ? { country: "BR", state: "São Paulo", city: "Campinas" } : null),
+  resolveGeoFallback: async (ip: string) => (h.geoCalls.push(ip), ip.startsWith("203.") ? { country: "BR", state: "São Paulo", city: "Campinas" } : null),
 }));
 vi.mock("../../supabase/functions/_shared/db.ts", () => ({
   sql: async (text: TemplateStringsArray, ...args: unknown[]) => {
@@ -49,6 +52,7 @@ const run = () => (h.handler as Handler)(new Request("https://x/functions/v1/log
 describe("log-access: cidade dos acessos ao backoffice", () => {
   beforeEach(async () => {
     h.calls.length = 0;
+    h.geoCalls.length = 0;
     h.saved = {};
     h.logError.mockClear();
     if (!h.handler) await import(/* @vite-ignore */ String("../../supabase/functions/log-access/index.ts"));
@@ -71,6 +75,19 @@ describe("log-access: cidade dos acessos ao backoffice", () => {
     h.saved = { a: new Error("detalhe interno do banco"), b: false };
     expect(await run()).toEqual({ status: 200, data: { resolved: 1, still_pending: 2 } });
     expect(h.logError).toHaveBeenCalledTimes(1);
+  });
+
+  it("5 acessos do mesmo IP: procura a cidade uma vez e grava nos 5", async () => {
+    h.pending = ["a", "b", "c", "d", "e"].map((id) => ({ id, ip_address: "203.0.113.7" }));
+    expect(await run()).toEqual({ status: 200, data: { resolved: 5, still_pending: 0 } });
+    expect(h.geoCalls).toEqual(["203.0.113.7"]);
+    expect(h.calls.slice(1).map((c) => c.args[0])).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("IP sem resposta: todos os acessos dele ficam para a próxima, com uma consulta só", async () => {
+    h.pending = [{ id: "a", ip_address: "0.0.0.0" }, { id: "b", ip_address: "0.0.0.0" }];
+    expect(await run()).toEqual({ status: 200, data: { resolved: 0, still_pending: 2 } });
+    expect(h.geoCalls).toEqual(["0.0.0.0"]);
   });
 
   it("banco fora na busca: erro genérico, sem o texto do banco", async () => {

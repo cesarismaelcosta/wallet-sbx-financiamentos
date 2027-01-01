@@ -116,6 +116,8 @@
  * @author Claude
  *
  * Histórico:
+ * - 01/01/2027: agrupa os acessos sem cidade por IP e procura a cidade uma vez por IP, gravada em todos os acessos dele. Antes,
+ *   5 acessos do mesmo IP procuravam ao mesmo tempo e, com o cache de IPs vazio, iam 5 vezes ao ipgeolocation.io.
  * - 31/12/2026: lê e grava só pelas RPCs, com o db_edge_worker; a chave secreta não toca mais no histórico de acessos (v222).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  */
@@ -196,12 +198,24 @@ import { debugLog, logError } from "../_shared/logger.ts";
 // Teto de linhas processadas por execução (roda a cada 5 min — não precisa
 // tentar drenar uma fila acumulada inteira numa única chamada).
 const BATCH_LIMIT = 30;
-// Teto de consultas simultâneas ao serviço de geo (mesmo espírito do
+// Teto de IPs procurados ao mesmo tempo (mesmo espírito do
 // notification-dispatcher: nem serializa tudo, nem estoura em rajada).
 const CONCURRENCY = 5;
 
 /** Acesso sem cidade: o que a consulta de geo precisa. */
 type PendingAccess = { id: string; ip_address: string | null };
+
+/** Acessos agrupados por IP: a cidade é procurada uma vez por IP e gravada em todos os acessos dele. */
+function groupByIp(rows: PendingAccess[]): { ip: string; ids: string[] }[] {
+  const groups = new Map<string, string[]>();
+  for (const row of rows) {
+    const ip = (row.ip_address ?? "").trim();
+    const ids = groups.get(ip);
+    if (ids) ids.push(row.id);
+    else groups.set(ip, [row.id]);
+  }
+  return [...groups].map(([ip, ids]) => ({ ip, ids }));
+}
 
 /** Executa `worker` sobre `items` respeitando um teto de concorrência. */
 async function runWithConcurrency<T>(items: T[], limit: number, worker: (item: T) => Promise<void>): Promise<void> {
@@ -239,27 +253,30 @@ serve(
       return { status: 200, data: { message: "sem_pendencias" } };
     }
 
-    debugLog(`Encontradas ${pending.length} linhas pendentes. Resolvendo com concorrência ${CONCURRENCY}.`);
+    const groups = groupByIp(pending);
+    debugLog(`Encontradas ${pending.length} linhas pendentes, de ${groups.length} IPs. Resolvendo com concorrência ${CONCURRENCY}.`);
 
     let resolved = 0;
     let stillPending = 0;
 
-    await runWithConcurrency(pending, CONCURRENCY, async (row) => {
-      const geo = await resolveGeoFallback(row.ip_address ?? "");
+    await runWithConcurrency(groups, CONCURRENCY, async (group) => {
+      const geo = await resolveGeoFallback(group.ip);
 
       if (!geo) {
-        // Continua "N/A" — pega de novo na próxima execução do cron.
-        stillPending++;
+        // Continuam "N/A" — pega de novo na próxima execução do cron.
+        stillPending += group.ids.length;
         return;
       }
 
-      try {
-        const [saved] = await sql`select public.save_login_location(${row.id}, ${geo.country}, ${geo.state}, ${geo.city}) as result`;
-        if (saved.result === true) resolved++;
-        else stillPending++;
-      } catch (err) {
-        logError(`log-access: gravação da cidade do acesso ${row.id}`, err);
-        stillPending++;
+      for (const id of group.ids) {
+        try {
+          const [saved] = await sql`select public.save_login_location(${id}, ${geo.country}, ${geo.state}, ${geo.city}) as result`;
+          if (saved.result === true) resolved++;
+          else stillPending++;
+        } catch (err) {
+          logError(`log-access: gravação da cidade do acesso ${id}`, err);
+          stillPending++;
+        }
       }
     });
 
