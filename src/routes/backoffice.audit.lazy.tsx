@@ -87,8 +87,8 @@
  *   '%', '\%'), '_', '\_') || '%'.
  * ============================================================================
  *
- * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
- * supabase/migrations/20261217210000_baseline.sql):
+ * [BANCO] RPCs que a tela chama (assinatura e retorno; SQL completo neste cabeçalho, igual ao
+ * do baseline, supabase/migrations/20261217210000_baseline.sql):
  *   audit_login_stats(p_from timestamptz default null, p_to timestamptz default null, p_status text default 'all',
  *     p_event text default 'all', p_search text default null)
  *     -> table(total, sucessos, falhas, bloqueios, emails_unicos)
@@ -106,7 +106,282 @@
  *   revoke all on table public.<tabela> from public, anon, authenticated, service_role, db_edge_worker;
  *   Gravam: log_access_event (src/lib/login-history.ts), log_pii_view (telas Simulações e Consultas) e save_login_location (log-access).
  *
+ * -------------------------------------------------------------------------
+ * [BANCO] audit_login_stats (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.audit_login_stats(p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_status text DEFAULT 'all'::text, p_event text DEFAULT 'all'::text, p_search text DEFAULT NULL::text)
+ *  RETURNS TABLE(total bigint, sucessos bigint, falhas bigint, bloqueios bigint, emails_unicos bigint)
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * begin
+ *   -- [FIX F3]: antes exigia só is_current_user_backoffice() (qualquer papel,
+ *   -- inclusive viewer), permitindo usar p_search como oráculo de existência de
+ *   -- e-mail/IP no login_history. Alinhado ao mesmo gate de get_backoffice_audit.
+ *   if not public.is_current_user_backoffice_admin() then
+ *     raise exception 'not authorized';
+ *   end if;
+ *
+ *   return query
+ *   select
+ *     count(*)::bigint,
+ *     count(*) filter (where success = true)::bigint,
+ *     count(*) filter (where success = false)::bigint,
+ *     count(*) filter (where event = 'blocked' or failure_reason = 'account_locked')::bigint,
+ *     count(distinct lower(email))::bigint
+ *   from public.login_history
+ *   where (p_from   is null or created_at >= p_from)
+ *     and (p_to     is null or created_at <= p_to)
+ *     and (p_status = 'all' or (p_status = 'success' and success = true)
+ *                           or (p_status = 'fail' and success = false))
+ *     and (p_event  = 'all' or event = p_event)
+ *     and (p_search is null or email ilike '%' || replace(replace(replace(p_search, '\', '\\'), '%', '\%'), '_', '\_') || '%'
+ *                           or ip_address ilike '%' || replace(replace(replace(p_search, '\', '\\'), '%', '\%'), '_', '\_') || '%');
+ * end;
+ * $function$;
+ * revoke execute on function public.audit_login_stats(timestamp with time zone, timestamp with time zone, text, text, text) from public, anon, service_role;
+ * grant execute on function public.audit_login_stats(timestamp with time zone, timestamp with time zone, text, text, text) to authenticated;
+ * comment on function public.audit_login_stats(timestamp with time zone, timestamp with time zone, text, text, text) is 'Backoffice: Auditoria — totais de acesso (sucessos, falhas) do período e filtros da tela. Só admin.';
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_backoffice_access_summary (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_access_summary(p_detail_id uuid)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_actor  record;
+ *   v_det    record;
+ *   v_record jsonb;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role <> 'admin' then
+ *     return jsonb_build_object('error', 'forbidden');
+ *   end if;
+ *
+ *   select * into v_det from login_history_details where id = p_detail_id;
+ *   if not found then
+ *     return null;
+ *   end if;
+ *
+ *   if v_det.record_type = 'simulation' then
+ *     select jsonb_build_object(
+ *       'created_at', s.created_at,
+ *       'name', s.name,
+ *       'document', public.mask_document(s.document),
+ *       'phone', public.mask_phone(s.phone),
+ *       'email', public.mask_email(s.email),
+ *       'product', pt.name, 'partner', p.name, 'status', st.name,
+ *       'financed_amount', s.financed_amount, 'installments', s.installments, 'installment_value', s.installment_value,
+ *       'offer', (select (to_jsonb(so) - 'raw_payload') || jsonb_build_object('category_types', jsonb_build_object('name', ct.name))
+ *                 from simulation_offers so left join category_types ct on ct.id = so.category_id
+ *                 where so.simulation_id = s.id limit 1)
+ *     ) into v_record
+ *     from simulations s
+ *     left join product_types pt on pt.id = s.product_id
+ *     left join partners p on p.id = s.partner_id
+ *     left join status_types st on st.id = s.status_id
+ *     where s.id = v_det.record_id;
+ *   else
+ *     select jsonb_build_object(
+ *       'created_at', vu.created_at,
+ *       'action', vu.action,
+ *       'name', ve.name,
+ *       'document', public.mask_document(ve.document),
+ *       'phone', public.mask_phone(ve.phone),
+ *       'email', public.mask_email(ve.email),
+ *       'product', pt.name, 'partner', p.name,
+ *       'offer', (select (to_jsonb(vo) - 'raw_payload') || jsonb_build_object('category_types', jsonb_build_object('name', ct.name))
+ *                 from visit_offers vo left join category_types ct on ct.id = vo.category_id
+ *                 where vo.visit_id = vu.visit_id
+ *                 order by (vo.visit_update_id = vu.id) desc nulls last, vo.created_at desc limit 1)
+ *     ) into v_record
+ *     from visit_updates vu
+ *     left join visit_entities ve on ve.visit_id = vu.visit_id
+ *     left join product_types pt on pt.id = vu.product_id
+ *     left join partners p on p.id = vu.partner_id
+ *     where vu.id = v_det.record_id
+ *     limit 1;
+ *   end if;
+ *
+ *   return jsonb_build_object(
+ *     'detail_id', v_det.id,
+ *     'record_type', v_det.record_type,
+ *     'record_id', v_det.record_id,
+ *     'actor_email', v_det.actor_email,
+ *     'accessed_at', v_det.created_at,
+ *     'ip_address', v_det.ip_address,
+ *     'user_agent', v_det.user_agent,
+ *     'record', v_record
+ *   );
+ * end;
+ * $function$;
+ * revoke execute on function public.get_backoffice_access_summary(uuid) from public, anon, service_role;
+ * grant execute on function public.get_backoffice_access_summary(uuid) to authenticated;
+ * comment on function public.get_backoffice_access_summary(uuid) is 'Backoffice: Auditoria — detalhe de um acesso (login_history_details) para o painel da tela. Só admin.';
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_backoffice_consult_details (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_consult_details(p_visit_update_id uuid)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * DECLARE
+ *   v_result JSONB;
+ *   v_actor RECORD;
+ *   v_allowed_partners JSONB;
+ *   v_allowed_products JSONB;
+ * BEGIN
+ *    SELECT * INTO v_actor FROM public.current_backoffice_actor();
+ *    IF v_actor.role IS NULL THEN
+ *        RETURN jsonb_build_object('error', 'forbidden');
+ *    END IF;
+ *
+ *    -- [FIX]: mesmo escopo de allowed_partners/allowed_products das listas.
+ *    v_allowed_partners := v_actor.allowed_partners;
+ *    v_allowed_products := v_actor.allowed_products;
+ *    IF v_actor.role IN ('admin', 'manager') THEN
+ *      v_allowed_partners := '["*"]'::jsonb;
+ *      v_allowed_products := '["*"]'::jsonb;
+ *    END IF;
+ *
+ *    SELECT jsonb_build_object(
+ *      'id', vu.id, 'action', vu.action, 'created_at', vu.created_at, 'partner_id', vu.partner_id,
+ *      'product_id', vu.product_id, 'raw_payload', vu.raw_payload,
+ *      'partners', CASE WHEN p.id IS NOT NULL THEN jsonb_build_object('name', p.name, 'logo_url', p.logo_url) ELSE NULL END,
+ *      'product_types', CASE WHEN pt.id IS NOT NULL THEN jsonb_build_object('name', pt.name) ELSE NULL END,
+ *      'visits', jsonb_build_array(jsonb_build_object(
+ *          'id', v.id, 'utm_source', v.utm_source, 'utm_campaign', v.utm_campaign, 'country', v.country,
+ *          'state', v.state, 'city', v.city, 'ip_address', v.ip_address, 'operating_system', v.operating_system,
+ *          'device_type', v.device_type, 'origin_url', v.origin_url, 'target_url', v.target_url, 'raw_payload', v.raw_payload,
+ *          'visit_entities', (
+ *             SELECT jsonb_agg(jsonb_build_object('id', ve.id, 'name', ve.name, 'document', ve.document, 'phone', ve.phone, 'email', ve.email, 'birth_date', ve.birth_date, 'gender', ve.gender, 'entity_type', ve.entity_type, 'entity_details', ve.entity_details))
+ *             FROM visit_entities ve WHERE ve.visit_id = v.id
+ *          ),
+ *          'visit_offers', (
+ *             SELECT jsonb_agg(jsonb_build_object('id', vo.id, 'visit_id', vo.visit_id, 'visit_update_id', vo.visit_update_id, 'manager_name', vo.manager_name, 'seller_id', vo.seller_id, 'legal_name', vo.legal_name, 'trade_name', vo.trade_name, 'event_id', vo.event_id, 'event_description', vo.event_description, 'event_start_date', vo.event_start_date, 'event_end_date', vo.event_end_date, 'offer_id', vo.offer_id, 'offer_description', vo.offer_description, 'offer_value', vo.offer_value, 'category_id', vo.category_id, 'created_at', vo.created_at, 'subcategory', vo.subcategory, 'category_types', CASE WHEN ct.id IS NOT NULL THEN jsonb_build_object('name', ct.name) ELSE NULL END))
+ *             FROM visit_offers vo LEFT JOIN category_types ct ON vo.category_id = ct.id WHERE vo.visit_id = v.id
+ *          ),
+ *          'visit_consents', (
+ *             SELECT jsonb_agg(jsonb_build_object('id', vc.id, 'consent_id', vc.consent_id, 'accepted', vc.accepted, 'accepted_at', vc.accepted_at, 'created_at', vc.created_at, 'ip_address', vc.ip_address, 'country', vc.country, 'state', vc.state, 'city', vc.city, 'operating_system', vc.operating_system, 'device_type', vc.device_type, 'origin_details', vc.origin_details, 'page_snapshot', vc.page_snapshot, 'visit_update_id', vc.visit_update_id))
+ *             FROM visit_consents vc WHERE vc.visit_id = v.id
+ *          )
+ *      ))
+ *    ) INTO v_result
+ *    FROM visit_updates vu
+ *    JOIN visits v ON vu.visit_id = v.id
+ *    LEFT JOIN partners p ON vu.partner_id = p.id
+ *    LEFT JOIN product_types pt ON vu.product_id = pt.id
+ *    WHERE vu.id = p_visit_update_id
+ *      -- [FIX]: registro tem que estar dentro do escopo do usuário logado.
+ *      AND (v_allowed_partners IS NULL OR v_allowed_partners ? '*' OR v_allowed_partners ? vu.partner_id::TEXT)
+ *      AND (v_allowed_products IS NULL OR v_allowed_products ? '*' OR v_allowed_products ? vu.product_id::TEXT);
+ *
+ *    -- [LGPD]: registra quem abriu o detalhe (dados pessoais completos).
+ *    IF v_result IS NOT NULL THEN
+ *      PERFORM public.log_pii_view('consult', p_visit_update_id);
+ *    END IF;
+ *
+ *    RETURN v_result;
+ * END;
+ * $function$;
+ * revoke execute on function public.get_backoffice_consult_details(uuid) from public, anon, service_role;
+ * grant execute on function public.get_backoffice_consult_details(uuid) to authenticated;
+ * comment on function public.get_backoffice_consult_details(uuid) is 'Backoffice: Consultas — detalhe de uma consulta (visita e oferta), no escopo de parceiros e produtos do usuário.';
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_backoffice_simulation_details (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_simulation_details(p_simulation_id uuid)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_result jsonb;
+ *   v_actor record;
+ *   v_allowed_partners jsonb;
+ *   v_allowed_products jsonb;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null then
+ *     return jsonb_build_object('error', 'forbidden');
+ *   end if;
+ *
+ *   -- mesmo escopo de allowed_partners/allowed_products das listas
+ *   v_allowed_partners := v_actor.allowed_partners;
+ *   v_allowed_products := v_actor.allowed_products;
+ *   if v_actor.role in ('admin', 'manager') then
+ *     v_allowed_partners := '["*"]'::jsonb;
+ *     v_allowed_products := '["*"]'::jsonb;
+ *   end if;
+ *
+ *   select jsonb_build_object(
+ *     'id', s.id, 'created_at', s.created_at, 'updated_at', s.updated_at, 'name', s.name, 'document', s.document, 'phone', s.phone, 'email', s.email,
+ *     'amortization_type', s.amortization_type, 'installment_value', s.installment_value, 'last_installment_value', s.last_installment_value,
+ *     'requested_value', s.requested_value, 'down_payment_amount', s.down_payment_amount, 'down_payment_percentage', s.down_payment_percentage,
+ *     'financed_amount', s.financed_amount, 'installments', s.installments, 'cet_rate', s.cet_rate,
+ *     'raw_payload', s.raw_payload, 'entity_details', s.entity_details, 'birth_date', s.birth_date, 'gender', s.gender, 'entity_type', s.entity_type,
+ *     'simulation_details', s.simulation_details, 'product_id', s.product_id, 'partner_id', s.partner_id, 'stage_id', s.stage_id, 'status_id', s.status_id,
+ *     'partners', case when p.id is not null then jsonb_build_object('id', p.id, 'name', p.name, 'logo_url', p.logo_url) else null end,
+ *     'product_types', case when pt.id is not null then jsonb_build_object('id', pt.id, 'name', pt.name) else null end,
+ *     'stage_types', case when st.id is not null then jsonb_build_object('id', st.id, 'name', st.name, 'description', st.description) else null end,
+ *     'status_types', case when stt.id is not null then jsonb_build_object('id', stt.id, 'name', stt.name, 'description', stt.description) else null end,
+ *     'financial_institutions', case when fi.id is not null then jsonb_build_object('id', fi.id, 'name', fi.name, 'logo_url', fi.logo_url) else null end,
+ *     'result_partner_types', case when rpt.id is not null then jsonb_build_object('id', rpt.id, 'description', rpt.description) else null end,
+ *     'visits', case when v.id is not null then jsonb_build_object('id', v.id, 'created_at', v.created_at, 'utm_source', v.utm_source, 'utm_campaign', v.utm_campaign, 'country', v.country, 'state', v.state, 'city', v.city, 'ip_address', v.ip_address, 'operating_system', v.operating_system, 'device_type', v.device_type, 'origin_url', v.origin_url, 'target_url', v.target_url) else null end,
+ *     'simulation_offers', (select jsonb_agg(jsonb_build_object('id', so.id, 'simulation_id', so.simulation_id, 'manager_name', so.manager_name, 'seller_id', so.seller_id, 'legal_name', so.legal_name, 'trade_name', so.trade_name, 'event_id', so.event_id, 'event_description', so.event_description, 'event_end_date', so.event_end_date, 'event_start_date', so.event_start_date, 'offer_id', so.offer_id, 'offer_description', so.offer_description, 'offer_value', so.offer_value, 'category_id', so.category_id, 'subcategory_id', so.subcategory_id, 'subcategory', so.subcategory, 'offer_details', so.offer_details, 'event_details', so.event_details, 'manager_details', so.manager_details, 'category_types', case when ct.id is not null then jsonb_build_object('id', ct.id, 'name', ct.name) else null end)) from simulation_offers so left join category_types ct on so.category_id = ct.id where so.simulation_id = s.id),
+ *     'simulation_consents', (select jsonb_agg(jsonb_build_object('id', sc.id, 'consent_id', sc.consent_id, 'accepted', sc.accepted, 'accepted_at', sc.accepted_at, 'created_at', sc.created_at, 'ip_address', sc.ip_address, 'country', sc.country, 'state', sc.state, 'city', sc.city, 'operating_system', sc.operating_system, 'device_type', sc.device_type, 'origin_details', sc.origin_details, 'page_snapshot', sc.page_snapshot)) from simulation_consents sc where sc.simulation_id = s.id),
+ *     'simulation_updates', (select jsonb_agg(jsonb_build_object('id', su.id, 'operation', su.operation, 'created_at', su.created_at, 'ip_address', su.ip_address, 'country', su.country, 'state', su.state, 'city', su.city, 'user_agent', su.user_agent, 'device_type', su.device_type, 'operating_system', su.operating_system, 'origin_details', su.origin_details, 'status_id', su.status_id, 'stage_id', su.stage_id, 'simulation_details', su.simulation_details) order by su.created_at) from simulation_updates su where su.simulation_id = s.id),
+ *     'simulation_consults', (select jsonb_agg(jsonb_build_object(
+ *         'id', c.id, 'created_at', c.created_at, 'status_id', c.status_id, 'is_selected', c.is_selected,
+ *         'financial_institution_id', c.financial_institution_id,
+ *         'financial_institutions', case when cfi.id is not null then jsonb_build_object('id', cfi.id, 'name', cfi.name, 'logo_url', cfi.logo_url) else null end,
+ *         'amortization_type', c.amortization_type, 'installment_value', c.installment_value, 'last_installment_value', c.last_installment_value,
+ *         'requested_value', c.requested_value, 'down_payment_amount', c.down_payment_amount, 'financed_amount', c.financed_amount,
+ *         'installments', c.installments, 'cet_rate', c.cet_rate, 'external_operation_id', c.external_operation_id,
+ *         'simulation_details', c.simulation_details
+ *       ) order by c.is_selected desc nulls last, c.installment_value nulls last)
+ *       from simulation_consults c
+ *       left join financial_institutions cfi on cfi.id::text = c.financial_institution_id::text
+ *       where c.simulation_id = s.id),
+ *     'collateral_home', (select to_jsonb(h) - 'simulation_id' from simulation_collateral_home h where h.simulation_id = s.id limit 1),
+ *     'collateral_vehicle', (select to_jsonb(cv) - 'simulation_id' from simulation_collateral_vehicle cv where cv.simulation_id = s.id limit 1)
+ *   ) into v_result
+ *   from simulations s
+ *   left join partners p on s.partner_id = p.id
+ *   left join product_types pt on s.product_id = pt.id
+ *   left join stage_types st on s.stage_id = st.id
+ *   left join status_types stt on s.status_id = stt.id
+ *   left join financial_institutions fi on s.financial_institution_id = fi.id
+ *   left join result_partner_types rpt on s.result_partner_id = rpt.id
+ *   left join visits v on s.visit_id = v.id
+ *   where s.id = p_simulation_id
+ *     and (v_allowed_partners is null or v_allowed_partners ? '*' or v_allowed_partners ? s.partner_id::text)
+ *     and (v_allowed_products is null or v_allowed_products ? '*' or v_allowed_products ? s.product_id::text);
+ *
+ *   -- LGPD: registra quem abriu o detalhe (dados pessoais completos)
+ *   if v_result is not null then
+ *     perform public.log_pii_view('simulation', p_simulation_id);
+ *   end if;
+ *
+ *   return v_result;
+ * end;
+ * $function$;
+ * revoke execute on function public.get_backoffice_simulation_details(uuid) from public, anon, service_role;
+ * grant execute on function public.get_backoffice_simulation_details(uuid) to authenticated;
+ * comment on function public.get_backoffice_simulation_details(uuid) is 'Backoffice: Simulações — detalhe de uma simulação (dados, oferta, consultas, histórico em simulation_updates), no escopo do usuário.';
+ *
  * Histórico:
+ * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 31/12/2026: permissões das duas tabelas: só por função do banco (v222). Nada muda na tela.
  * - 25/12/2026: no período personalizado, o último dia entra inteiro (v108).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.

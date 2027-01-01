@@ -28,11 +28,47 @@
  *    Auditoria grava "/backoffice/unknown_route".
  * ============================================================================
  *
- * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
- * supabase/migrations/20261217210000_baseline.sql):
+ * [BANCO] RPCs que a tela chama (assinatura e retorno; SQL completo neste cabeçalho, igual ao
+ * do baseline, supabase/migrations/20261217210000_baseline.sql):
  *   get_screening_session() -> jsonb { email, name, role } ou { error }
  *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_screening_session (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_screening_session()
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_email text := auth.jwt() ->> 'email';
+ *   v_user public.screening_users%rowtype;
+ * begin
+ *   if v_email is null then
+ *     return jsonb_build_object('error', 'token_ausente_ou_invalido');
+ *   end if;
+ *   if not coalesce((auth.jwt() -> 'amr') @> '[{"method":"oauth"}]'::jsonb, false)
+ *      or not coalesce((auth.jwt() -> 'app_metadata' -> 'providers') ? 'google', false) then
+ *     return jsonb_build_object('error', 'login_google_obrigatorio');
+ *   end if;
+ *   select * into v_user from public.screening_users where lower(email) = lower(v_email);
+ *   if not found then
+ *     return jsonb_build_object('error', 'user_does_not_exist');
+ *   elsif not v_user.is_active then
+ *     return jsonb_build_object('error', 'user_inactive');
+ *   elsif not public.has_active_backoffice_user(v_email) then
+ *     return jsonb_build_object('error', 'backoffice_user_required');
+ *   end if;
+ *   return jsonb_build_object('email', lower(v_user.email), 'name', v_user.name, 'role', v_user.role);
+ * end;
+ * $function$;
+ * revoke execute on function public.get_screening_session() from public, anon, service_role;
+ * grant execute on function public.get_screening_session() to authenticated;
+ * comment on function public.get_screening_session() is 'Screening: sessão do módulo /backoffice/screening. Exige login do backoffice, ativo em screening_users e ativo em backoffice_users.';
+ *
  * Histórico:
+ * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 30/12/2026: Alertas passa do grupo Configuração para o Segurança, em primeiro; menos espaço entre os grupos (v211).
  * - 30/12/2026: Profissões no grupo Configuração do menu (v209).
  * - 25/12/2026: `as any` trocado por `as never`; comentário nos grupos Segurança e Configuração do menu (v120). Nada muda na tela.

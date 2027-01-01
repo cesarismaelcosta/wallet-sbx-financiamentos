@@ -16,9 +16,10 @@
  *
  * - Banco [2026-12-31]: tudo o que esta função lê e grava na fila passa por `_shared/notification-hydrate-data.ts` (leitura) e
  *   `_shared/notification-persist-data.ts` (gravação), com o db_edge_worker. A chave secreta fica só para baixar as imagens do
- *   Storage e para os nomes de produto e parceiro do alerta.
+ *   Storage; os nomes de produto e parceiro do alerta vêm de função do banco.
  *
  * Histórico:
+ * - 31/12/2026: comentário da chave secreta corrigido: o alerta não lê mais tabela com ela desde o v227 (v228). Nada muda no funcionamento.
  * - 31/12/2026: fila e histórico pela conexão direta, e não mais com a chave secreta. Arquivar e tirar da fila é uma operação só
  *   (`archive_sent_notification`): se falhar, o e-mail continua na fila, como `sending`, e não é reenviado (v224).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -73,8 +74,8 @@ serve(withSecurity('notification-gateway', async (req: Request) => {
   }
 
   // 2. INICIALIZAÇÃO DO SUPABASE
-  // Usa a chave secreta (_shared/supabase-keys.ts) só para baixar as imagens do Storage e para os nomes de produto e parceiro do
-  // alerta. A fila (Outbox) e o Histórico são pela conexão direta (`_shared/notification-persist-data.ts`).
+  // Usa a chave secreta (_shared/supabase-keys.ts) só para baixar as imagens do Storage. O alerta recebe este cliente e não o usa.
+  // A fila (Outbox) e o Histórico são pela conexão direta (`_shared/notification-persist-data.ts`).
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
     getSupabaseSecretKey()

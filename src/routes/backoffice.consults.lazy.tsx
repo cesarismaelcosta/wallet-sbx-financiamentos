@@ -295,8 +295,8 @@
  * -- EXECUTE: authenticated (postgres dono)
  * ============================================================================
  *
- * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
- * supabase/migrations/20261217210000_baseline.sql):
+ * [BANCO] RPCs que a tela chama (assinatura e retorno; SQL completo neste cabeçalho, igual ao
+ * do baseline, supabase/migrations/20261217210000_baseline.sql):
  *   get_backoffice_consults(p_limit int default 50, p_offset int default 0, p_date_from timestamptz default null,
  *     p_date_to timestamptz default null, p_partner_ids int[] default null, p_product_ids int[] default null,
  *     p_search text default null, p_status text[] default null) -> jsonb
@@ -306,6 +306,7 @@
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
+ * - 31/12/2026: o resumo das funções do banco diz onde está o SQL completo: neste cabeçalho (v228). Nada muda no funcionamento.
  * - 31/12/2026: opções dos filtros pela RPC `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`), que já devolve só o que o
  *   usuário pode ver, e não mais lendo as tabelas direto (v227).
  * - 30/12/2026: a impressão não copia mais os scripts da página (v208).

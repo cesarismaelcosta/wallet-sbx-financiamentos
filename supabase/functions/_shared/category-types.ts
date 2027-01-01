@@ -22,7 +22,29 @@
  * de-paras. O alerta usa o cliente de serviço do módulo, criado uma vez. SQL completo no topo de
  * `src/routes/backoffice.categories.lazy.tsx`.
  *
+ * -------------------------------------------------------------------------
+ * [BANCO] claim_rate_limit_alert (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.claim_rate_limit_alert(p_bucket_key text)
+ *  RETURNS boolean
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * begin
+ *   insert into public.edge_rate_limits (bucket_key, window_start, request_count)
+ *   values ('alert:' || p_bucket_key, now(), 1)
+ *   on conflict (bucket_key) do update set window_start = now(), request_count = 1
+ *     where public.edge_rate_limits.window_start <= now() - interval '1 hour';
+ *   return found;
+ * end;
+ * $function$;
+ * revoke execute on function public.claim_rate_limit_alert(text) from public, anon, authenticated;
+ * grant execute on function public.claim_rate_limit_alert(text) to service_role, db_edge_worker;
+ * comment on function public.claim_rate_limit_alert(text) is 'Jornada: reserva o envio de um alerta repetível (no máximo um por hora por chave), em edge_rate_limits. Devolve true se pode enviar.';
+ *
  * Histórico:
+ * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: o alerta leva o número e a descrição da oferta (v190).
  * - 24/12/2026: criação (categoria sem cadastro grava sem categoria, com alerta).

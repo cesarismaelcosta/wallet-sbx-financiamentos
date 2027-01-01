@@ -33,10 +33,11 @@
  * --------------------------------------------------------------------------------
  *
  * 6. BANCO [2026-12-31]: a fila é lida por `_shared/notification-hydrate-data.ts` e gravada por
- * `_shared/notification-persist-data.ts`, com o db_edge_worker. A chave secreta fica só para os nomes de
- * produto e parceiro do alerta.
+ * `_shared/notification-persist-data.ts`, com o db_edge_worker. A chave secreta fica só no cliente
+ * que o alerta recebe e não usa mais: os nomes de produto e parceiro vêm de função do banco.
  *
  * Histórico:
+ * - 31/12/2026: comentário da chave secreta corrigido: o alerta não lê mais tabela com ela desde o v227 (v228). Nada muda no funcionamento.
  * - 31/12/2026: fila pela conexão direta, e não mais com a chave secreta. Uma falha ao gravar um e-mail não para os outros (v224).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: notificação que a fila descarta avisa a equipe, como já fazia a que falha no envio (v190).

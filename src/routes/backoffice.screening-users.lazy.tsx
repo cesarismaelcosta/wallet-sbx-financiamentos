@@ -18,6 +18,7 @@
  * O cadastro e a edição mostram o aviso do grupo Wallet Produtos (AccessGroupNotice) [23/12/2026].
  *
  * [HISTÓRICO]
+ * - 2026-12-31: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 2026-12-31: a chave secreta (`service_role`) perde o acesso à tabela; o alerta lê pela RPC get_screening_users (v219).
  * - 2026-12-25: created_by na tabela; save_screening_user grava quem cadastrou (v103).
  * - 2026-12-25: sai o e-mail diário (liga/desliga, dias, buscas, alertas e a coluna Alertas), que passa a ser
@@ -173,6 +174,50 @@
  * $function$;
  *
  * Gatilho trg_inactivate_alerts_screening_users (inactivate_user_alerts): SQL em backoffice.users.lazy.tsx.
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_backoffice_users_data (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_users_data()
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * DECLARE
+ *   v_result JSONB;
+ *   v_actor RECORD;
+ * BEGIN
+ *   SELECT * INTO v_actor FROM public.current_backoffice_actor();
+ *   IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+ *       RETURN jsonb_build_object('error', 'forbidden');
+ *   END IF;
+ *
+ *   SELECT jsonb_build_object(
+ *     'users', (
+ *       SELECT COALESCE(jsonb_agg(row_to_json(bu)), '[]'::jsonb)
+ *       FROM (SELECT * FROM backoffice_users ORDER BY created_at DESC) bu
+ *     ),
+ *     'domains', (
+ *       SELECT COALESCE(jsonb_agg(d.domain), '[]'::jsonb)
+ *       FROM allowed_email_domains d WHERE d.is_active = true
+ *     ),
+ *     'partners', (
+ *       SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name)), '[]'::jsonb)
+ *       FROM partners p
+ *     ),
+ *     'products', (
+ *       SELECT COALESCE(jsonb_agg(jsonb_build_object('id', pt.id, 'name', pt.name)), '[]'::jsonb)
+ *       FROM product_types pt
+ *     )
+ *   ) INTO v_result;
+ *
+ *   RETURN v_result;
+ * END;
+ * $function$;
+ * revoke execute on function public.get_backoffice_users_data() from public, anon, service_role;
+ * grant execute on function public.get_backoffice_users_data() to authenticated;
+ * comment on function public.get_backoffice_users_data() is 'Backoffice: Usuários — usuários do backoffice e listas de apoio (parceiros, produtos). Só admin.';
  *
  * @author César Ismael Pereira da Costa
  * @author Claude

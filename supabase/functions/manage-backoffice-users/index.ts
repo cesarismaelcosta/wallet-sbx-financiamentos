@@ -324,7 +324,158 @@
  * revoke execute on function public.save_backoffice_user(p_actor text, p_payload jsonb) from public, anon, authenticated, service_role;
  * grant execute on function public.save_backoffice_user(p_actor text, p_payload jsonb) to db_edge_worker;
  *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_backoffice_users_data (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_users_data()
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * DECLARE
+ *   v_result JSONB;
+ *   v_actor RECORD;
+ * BEGIN
+ *   SELECT * INTO v_actor FROM public.current_backoffice_actor();
+ *   IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+ *       RETURN jsonb_build_object('error', 'forbidden');
+ *   END IF;
+ *
+ *   SELECT jsonb_build_object(
+ *     'users', (
+ *       SELECT COALESCE(jsonb_agg(row_to_json(bu)), '[]'::jsonb)
+ *       FROM (SELECT * FROM backoffice_users ORDER BY created_at DESC) bu
+ *     ),
+ *     'domains', (
+ *       SELECT COALESCE(jsonb_agg(d.domain), '[]'::jsonb)
+ *       FROM allowed_email_domains d WHERE d.is_active = true
+ *     ),
+ *     'partners', (
+ *       SELECT COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name)), '[]'::jsonb)
+ *       FROM partners p
+ *     ),
+ *     'products', (
+ *       SELECT COALESCE(jsonb_agg(jsonb_build_object('id', pt.id, 'name', pt.name)), '[]'::jsonb)
+ *       FROM product_types pt
+ *     )
+ *   ) INTO v_result;
+ *
+ *   RETURN v_result;
+ * END;
+ * $function$;
+ * revoke execute on function public.get_backoffice_users_data() from public, anon, service_role;
+ * grant execute on function public.get_backoffice_users_data() to authenticated;
+ * comment on function public.get_backoffice_users_data() is 'Backoffice: Usuários — usuários do backoffice e listas de apoio (parceiros, produtos). Só admin.';
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_screening_users (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_screening_users()
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * begin
+ *   if not public.is_current_user_backoffice_admin() then
+ *     return jsonb_build_object('ok', false, 'error', 'forbidden');
+ *   end if;
+ *   return jsonb_build_object('ok', true, 'users', coalesce((
+ *     select jsonb_agg(jsonb_build_object(
+ *       'id', u.id, 'email', u.email, 'name', u.name, 'sbx_login', u.sbx_login, 'role', u.role,
+ *       'is_active', u.is_active, 'granted_by', u.granted_by, 'granted_at', u.granted_at,
+ *       'updated_at', u.updated_at, 'updated_by', u.updated_by) order by lower(u.email))
+ *     from public.screening_users u), '[]'::jsonb));
+ * end;
+ * $function$;
+ * revoke execute on function public.get_screening_users() from public, anon, service_role;
+ * grant execute on function public.get_screening_users() to authenticated;
+ * comment on function public.get_screening_users() is 'Screening: Usuários (só admin do backoffice): { ok, users[], searches[] } com os campos de envio do e-mail diário.';
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] save_screening_user (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.save_screening_user(p_payload jsonb)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_admin text := lower(auth.jwt() ->> 'email');
+ *   v_id uuid;
+ *   v_email text;
+ *   v_role text;
+ *   v_login text;
+ * begin
+ *   if not public.is_current_user_backoffice_admin() then
+ *     return jsonb_build_object('ok', false, 'error', 'forbidden');
+ *   end if;
+ *   if p_payload is null or jsonb_typeof(p_payload) <> 'object' then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+ *   end if;
+ *   v_email := lower(btrim(coalesce(p_payload->>'email', '')));
+ *   v_role := coalesce(nullif(p_payload->>'role', ''), 'viewer');
+ *   v_login := nullif(btrim(coalesce(p_payload->>'sbx_login', '')), '');
+ *   if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(v_email) > 200 then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_email');
+ *   end if;
+ *   if v_role not in ('viewer', 'manager', 'admin') then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_role');
+ *   end if;
+ *   if v_login is not null and v_login !~ '^\S{2,100}$' then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_sbx_login');
+ *   end if;
+ *
+ *   begin
+ *     -- Fica ativo no Screening só quem tem cadastro ativo no backoffice (inativar continua permitido)
+ *     if coalesce(
+ *          (p_payload->>'is_active')::boolean,
+ *          (select u.is_active from public.screening_users u where u.id = (p_payload->>'id')::uuid),
+ *          true
+ *        ) and not public.has_active_backoffice_user(v_email) then
+ *       return jsonb_build_object('ok', false, 'error', 'backoffice_user_required');
+ *     end if;
+ *
+ *     if p_payload ? 'id' then
+ *       update public.screening_users set
+ *         email = v_email,
+ *         name = nullif(left(btrim(coalesce(p_payload->>'name', '')), 200), ''),
+ *         -- sem a chave, mantém o login da Superbid (a tela não mostra o campo)
+ *         sbx_login = case when p_payload ? 'sbx_login' then v_login else sbx_login end,
+ *         role = v_role,
+ *         is_active = coalesce((p_payload->>'is_active')::boolean, is_active),
+ *         updated_by = v_admin
+ *       where id = (p_payload->>'id')::uuid
+ *       returning id into v_id;
+ *       if v_id is null then
+ *         return jsonb_build_object('ok', false, 'error', 'not_found');
+ *       end if;
+ *     else
+ *       insert into public.screening_users (email, name, sbx_login, role, is_active, granted_by, created_by, updated_by)
+ *       values (v_email, nullif(left(btrim(coalesce(p_payload->>'name', '')), 200), ''), v_login, v_role,
+ *               coalesce((p_payload->>'is_active')::boolean, true), v_admin, v_admin, v_admin)
+ *       returning id into v_id;
+ *     end if;
+ *   exception
+ *     when unique_violation then
+ *       if sqlerrm like '%sbx_login%' then
+ *         return jsonb_build_object('ok', false, 'error', 'sbx_login_in_use');
+ *       end if;
+ *       return jsonb_build_object('ok', false, 'error', 'email_in_use');
+ *     when invalid_text_representation or check_violation then
+ *       return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+ *   end;
+ *   return jsonb_build_object('ok', true, 'id', v_id);
+ * end;
+ * $function$;
+ * revoke execute on function public.save_screening_user(jsonb) from public, anon, service_role;
+ * grant execute on function public.save_screening_user(jsonb) to authenticated;
+ * comment on function public.save_screening_user(jsonb) is 'Screening: Usuários (só admin do backoffice): cria (sem id) ou edita. Payload: { id?, email, name?, sbx_login?, role, email_enabled?, email_alerts?, search_ids?, send_days?, is_active? }; chave ausente mantém o valor (edição) ou usa o padrão (cadastro). Erros: forbidden, invalid_payload, invalid_email, invalid_role, invalid_sbx_login, invalid_alerts, invalid_days, invalid_searches, email_in_use, sbx_login_in_use, not_found, backoffice_user_required (só fica ativo quem tem cadastro ativo em backoffice_users).';
+ *
  * Histórico:
+ * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 31/12/2026: parceiros e produtos pela RPC `get_partner_product_names` (`_shared/partner-product-names.ts`), e não mais com a chave
  *   secreta (v227).
  * - 31/12/2026: parceiros de cada produto pela RPC `get_active_route_partners`, e não mais em `orchestrator_configs` e `category_types` com a

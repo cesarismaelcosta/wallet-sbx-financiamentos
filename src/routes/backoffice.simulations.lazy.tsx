@@ -201,8 +201,8 @@
  * -- EXECUTE: authenticated (postgres dono)
  * ============================================================================
  *
- * [BANCO] RPCs que a tela chama (assinatura e retorno; corpo no baseline,
- * supabase/migrations/20261217210000_baseline.sql):
+ * [BANCO] RPCs que a tela chama (assinatura e retorno; SQL completo neste cabeçalho, igual ao
+ * do baseline, supabase/migrations/20261217210000_baseline.sql):
  *   get_backoffice_simulations(p_limit int default 50, p_offset int default 0, p_date_from timestamptz default null,
  *     p_date_to timestamptz default null, p_search text default null, p_partner_ids int[] default null,
  *     p_product_ids int[] default null, p_status text[] default null) -> jsonb
@@ -220,7 +220,61 @@
  * [BANCOS NA LISTA]: a coluna Parceiro / Bancos mostra todos os bancos com condição, em carrossel (`BankStack.tsx`). Começa no
  * banco principal; ao trocar, a parcela da linha passa a ser a do banco na frente. O Excel leva o banco principal.
  *
+ * -------------------------------------------------------------------------
+ * [BANCO] simulation_stats (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.simulation_stats(p_from timestamp with time zone DEFAULT NULL::timestamp with time zone, p_to timestamp with time zone DEFAULT NULL::timestamp with time zone, p_partner_ids bigint[] DEFAULT NULL::bigint[], p_product_ids integer[] DEFAULT NULL::integer[], p_search text DEFAULT NULL::text, p_status text[] DEFAULT NULL::text[])
+ *  RETURNS TABLE(total bigint, com_condicoes bigint, leads_enviados bigint, pre_aprovadas bigint, volume numeric)
+ *  LANGUAGE plpgsql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_user  public.backoffice_users;
+ *   v_parts text[];
+ *   v_prods text[];
+ * begin
+ *   select * into v_user
+ *   from public.backoffice_users
+ *   where lower(email) = lower(coalesce(case when public.is_current_user_backoffice() then auth.jwt() ->> 'email' end,''))
+ *     and is_active = true;
+ *
+ *   if v_user.id is null then
+ *     raise exception 'not authorized';
+ *   end if;
+ *
+ *   if v_user.role = 'viewer' then
+ *     v_parts := array(select jsonb_array_elements_text(coalesce(v_user.allowed_partners, '[]'::jsonb)));
+ *     v_prods := array(select jsonb_array_elements_text(coalesce(v_user.allowed_products, '[]'::jsonb)));
+ *   end if;
+ *
+ *   return query
+ *   select
+ *     count(*)::bigint,
+ *     count(*) filter (where s.status_id = 9)::bigint,
+ *     count(*) filter (where s.status_id = 11)::bigint,
+ *     count(*) filter (where s.status_id = 12)::bigint,
+ *     coalesce(sum(s.financed_amount) filter (where s.status_id in (11, 12)), 0)::numeric
+ *   from public.simulations s
+ *   left join public.status_types st on st.id = s.status_id
+ *   where (p_from is null or s.created_at >= p_from)
+ *     and (p_to   is null or s.created_at <= p_to)
+ *     and (v_parts is null or '*' = any(v_parts) or s.partner_id::text = any(v_parts))
+ *     and (v_prods is null or '*' = any(v_prods) or s.product_id::text = any(v_prods))
+ *     and (p_partner_ids is null or s.partner_id = any(p_partner_ids))
+ *     and (p_product_ids is null or s.product_id = any(p_product_ids))
+ *     and (p_status is null or st.name = any(p_status))
+ *     and (p_search is null
+ *          or s.name ilike '%'||p_search||'%'
+ *          or regexp_replace(coalesce(s.document,''), '\D', '', 'g') like '%'||regexp_replace(p_search, '\D', '', 'g')||'%');
+ * end;
+ * $function$;
+ * revoke execute on function public.simulation_stats(timestamp with time zone, timestamp with time zone, bigint[], integer[], text, text[]) from public, anon, service_role;
+ * grant execute on function public.simulation_stats(timestamp with time zone, timestamp with time zone, bigint[], integer[], text, text[]) to authenticated;
+ * comment on function public.simulation_stats(timestamp with time zone, timestamp with time zone, bigint[], integer[], text, text[]) is 'Backoffice: Simulações — totais do período (com condições, sem ofertas etc.) para os cards da tela, no escopo do usuário.';
+ *
  * Histórico:
+ * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 31/12/2026: opções dos filtros pela RPC `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`), que já devolve só o que o
  *   usuário pode ver, e não mais lendo as tabelas direto (v227).
  * - 30/12/2026: carrossel de bancos na lista, com a parcela de cada um; get_backoffice_simulations devolve `banks` (v213).

@@ -30,10 +30,34 @@
  * Banco:
  * - visits / visit_updates / visit_entities: papel `db_edge_worker` (`_shared/db.ts`).
  * - orchestrator_configs / category_types: só pelas funções do banco `get_home_routes` (`_shared/home-products.ts`) e
- *   `get_offer_search_routes` (`_shared/offer-query.ts`), também com o `db_edge_worker`. A chave secreta fica só para o alerta à equipe.
+ *   `get_offer_search_routes` (`_shared/offer-query.ts`), também com o `db_edge_worker`. A chave secreta fica só no cliente
+ *   que o alerta à equipe recebe e não usa mais.
  * Erros: código para a tela; detalhe só no log (`logError`).
  *
+ * -------------------------------------------------------------------------
+ * [BANCO] claim_rate_limit_alert (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.claim_rate_limit_alert(p_bucket_key text)
+ *  RETURNS boolean
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * begin
+ *   insert into public.edge_rate_limits (bucket_key, window_start, request_count)
+ *   values ('alert:' || p_bucket_key, now(), 1)
+ *   on conflict (bucket_key) do update set window_start = now(), request_count = 1
+ *     where public.edge_rate_limits.window_start <= now() - interval '1 hour';
+ *   return found;
+ * end;
+ * $function$;
+ * revoke execute on function public.claim_rate_limit_alert(text) from public, anon, authenticated;
+ * grant execute on function public.claim_rate_limit_alert(text) to service_role, db_edge_worker;
+ * comment on function public.claim_rate_limit_alert(text) is 'Jornada: reserva o envio de um alerta repetível (no máximo um por hora por chave), em edge_rate_limits. Devolve true se pode enviar.';
+ *
  * Histórico:
+ * - 31/12/2026: comentário da chave secreta corrigido: o alerta não lê mais tabela com ela desde o v227 (v228). Nada muda no funcionamento.
+ * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 31/12/2026: home e lista de ofertas leem as rotas por função do banco, e não mais com a chave secreta (v226).
  * - 31/12/2026: a falha da sbX na lista de ofertas é gravada em simulation_events (`_shared/lookup-failures.ts`) (v216).
  * - 30/12/2026: com a secret `ENVIRONMENT`, a home e as ofertas vêm só do ambiente dela (v212).
@@ -125,7 +149,7 @@ function toRelativePath(url: string): string {
   }
 }
 
-/** Cliente Supabase com a chave secreta, só para o alerta à equipe (`alertOfferSearch`). */
+/** Cliente Supabase com a chave secreta, só para passar ao alerta à equipe (`alertOfferSearch`), que não lê mais tabela com ele. */
 function alertClient() {
   return createClient(Deno.env.get("SUPABASE_URL")!, getSupabaseSecretKey(), {
     auth: { persistSession: false },

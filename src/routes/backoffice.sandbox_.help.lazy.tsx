@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 31/12/2026: teste sql-no-cabecalho na lista dos testes; SQL completo de `get_backoffice_rpc_catalog` neste cabeçalho (v228).
  * - 31/12/2026: tabelas de domínio sem acesso direto do funcionário logado nem da chave secreta do Supabase (abas Segurança, Edge Functions,
  *   Banco de dados e RPCs do banco e linhas dos testes) (v227).
  * - 31/12/2026: rotas (`orchestrator_configs`) fechadas para a chave secreta do Supabase e lidas só por função do banco (abas Segurança, Páginas sem
@@ -140,6 +141,50 @@
  * - 28/12/2026: Car Equity: a simulação vai sem o código do produto e o filtro é só nosso (v168).
  * - 28/12/2026: Car Equity com a etapa de ofertas ligada, só com o CGA, e "Solicitar análise"; teste flowcredi-car-equity (v167).
  * - 28/12/2026: botão "Solicitar análise" no passo de ofertas de Imóveis e Home Equity; teste flowcredi-botao-ofertas (v166).
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_backoffice_rpc_catalog (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_backoffice_rpc_catalog()
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_actor record;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role <> 'admin' then
+ *     return jsonb_build_object('ok', false, 'error', 'forbidden');
+ *   end if;
+ *
+ *   return jsonb_build_object('ok', true, 'functions', coalesce((
+ *     select jsonb_agg(jsonb_build_object(
+ *              'name', p.proname,
+ *              'args', pg_get_function_identity_arguments(p.oid),
+ *              'returns', pg_get_function_result(p.oid),
+ *              'security_definer', p.prosecdef,
+ *              'executors', case when p.proacl is null then jsonb_build_array('public') else coalesce((
+ *                select jsonb_agg(distinct coalesce(r.rolname, 'public') order by coalesce(r.rolname, 'public'))
+ *                  from aclexplode(p.proacl) a
+ *                  left join pg_roles r on r.oid = a.grantee
+ *                 where a.privilege_type = 'EXECUTE' and coalesce(r.rolname, 'public') <> 'postgres'
+ *              ), '[]'::jsonb) end,
+ *              'comment', obj_description(p.oid, 'pg_proc'),
+ *              'definition', pg_get_functiondef(p.oid)
+ *            ) order by p.proname)
+ *       from pg_proc p
+ *      where p.pronamespace = 'public'::regnamespace
+ *        and p.prokind = 'f'
+ *   ), '[]'::jsonb));
+ * exception when others then
+ *   return jsonb_build_object('ok', false, 'error', 'database_error');
+ * end;
+ * $function$;
+ * revoke execute on function public.get_backoffice_rpc_catalog() from public, anon, service_role;
+ * grant execute on function public.get_backoffice_rpc_catalog() to authenticated;
+ * comment on function public.get_backoffice_rpc_catalog() is 'Backoffice: Ajuda do Sandbox — lista as funções de public com assinatura, quem executa, comentário e o código atual (pg_get_functiondef), para a aba "RPCs do banco". Só admin.';
  *
  * @author César Ismael Pereira da Costa
  * @author Gemini Pro
@@ -1068,6 +1113,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Eventos das simulações", "Cada etapa e o motivo de cada falha; Negado e sem ofertas não são falha; dado pessoal e segredo fora do registro; erro ao registrar não atrapalha a simulação; aviso que chega antes é guardado e aplicado uma vez só, na Fandi e na FlowCredi, e mantém o motivo; se falhar ao aplicar, tenta até 3 vezes; lead da FlowCredi separado da simulação; aviso falso, vencido e repetido; alerta depois de 1 minuto e no máximo um por hora; apagar a simulação ou a visita apaga os eventos; todo gatilho do banco está na aba Triggers e todo parceiro do webhook, na aba Webhooks", <Code>eventos-das-simulacoes</Code>],
   ["Consulta de endereço", "CEP, endereço e cidades só com sessão e pelo servidor; pedido fora do formato não sai daqui; CEP que não existe é resposta normal; falha registrada com o produto, a tela e a visita só de quem é dono, sem o CEP nem a rua; resposta guardada; na tela, falha libera o preenchimento", <Code>consulta-de-endereco</Code>],
   ["Catálogo das RPCs", "Cada função do banco aparece uma vez, num grupo e num assunto, com objetivo; funções da tela Simulações só pelo db_edge_worker; os arquivos de \"Usada por\" existem e citam a função", <Code>catalogo-rpcs</Code>],
+  ["SQL das funções do banco no código", "Todo arquivo que chama uma função do banco tem o SQL completo dela em comentário, e o SQL de função escrito em comentário é igual ao do arquivo que cria o banco", <Code>sql-no-cabecalho</Code>],
   ["E-mail e chaves", "Trava de envio do gateway de notificações, chaves da Supabase, consulta de geo; cidade dos acessos ao backoffice gravada só por função do banco, e uma falha não para as outras", <><Code>notification-gateway</Code> <Code>supabase-keys</Code> <Code>geo-lookup</Code> <Code>cidade-dos-acessos</Code></>],
   ["Acesso ao banco e mapa da segurança", "No arquivo que cria o banco: toda tabela com RLS e política, nenhuma tabela para a chave pública, para quem entra no backoffice nem para a chave secreta; o usuário das Edge Functions não apaga nem lê tabela do backoffice; a chave secreta não executa função do Screening; nenhuma tela e nenhuma Edge Function lê tabela pela Data API; todo arquivo citado no mapa da aba Segurança existe", <Code>mapa-da-seguranca</Code>],
   ["Profissões", "Leitura dos arquivos da CBO (acento, espaço dobrado, arquivo trocado ou de outro tipo), sugestões por nome e sinônimo, todas as que combinam, sem acento, no feminino e com as marcadas primeiro, campo que aceita texto livre com e sem a lista; a função exige sessão e não recebe parâmetro; na tela: conferir não grava, importar grava, painel com origem, versão e frequência; no SQL: quem executa cada função e só admin", <Code>profissoes</Code>],

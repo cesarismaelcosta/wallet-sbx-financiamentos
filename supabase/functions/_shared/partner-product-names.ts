@@ -10,11 +10,30 @@
  *
  * [NUNCA LANÇA]: com o banco fora, as listas voltam vazias e o erro vai para o log. O alerta sai com o número do parceiro.
  *
- * [BANCO] SQL completo da função no baseline (`supabase/migrations`):
+ * [BANCO] Retorno e permissão da função (SQL completo abaixo):
  *   get_partner_product_names() -> jsonb { partners: [{ id, name }], products: [{ id, name }] }, em ordem de nome, com os inativos.
  *   security definer, search_path fixo; execute só para db_edge_worker.
  *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_partner_product_names (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_partner_product_names()
+ *  RETURNS jsonb
+ *  LANGUAGE sql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ *   select jsonb_build_object(
+ *     'partners', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name) from public.partners p), '[]'::jsonb),
+ *     'products', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) order by t.name) from public.product_types t), '[]'::jsonb)
+ *   );
+ * $function$;
+ * revoke execute on function public.get_partner_product_names() from public, anon, authenticated, service_role;
+ * grant execute on function public.get_partner_product_names() to db_edge_worker;
+ * comment on function public.get_partner_product_names() is 'Sistema: id e nome de todos os parceiros e produtos, inclusive os inativos. Só db_edge_worker, pelos pedidos de acesso ao backoffice e pelos e-mails de alerta.';
+ *
  * Histórico:
+ * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 31/12/2026: criação, no lugar das leituras com a chave secreta (v227).
  *
  * @author César Ismael Pereira da Costa

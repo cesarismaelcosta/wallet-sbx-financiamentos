@@ -35,7 +35,7 @@
  *   category_mismatch, search_without_fipe_table, fipe_required, superbid_unavailable (sem resposta).
  *
  * -------------------------------------------------------------------------
- * [BANCO] migração 20261206120000_screening_financing (SQL completo na migração)
+ * [BANCO] migração 20261206120000_screening_financing (resumo; SQL completo abaixo)
  * -------------------------------------------------------------------------
  * get_screening_financing_target(p_screening_offer_id uuid) -> { ok, offer_id, product_id (20261206150000), fipe_vehicle_type (20261206160000), status, closed_at,
  *   search_key, keyword, title, model_year, financing (20261206170000), fipe{code,value,status} }  (security definer; só o db_edge_worker)
@@ -45,9 +45,145 @@
  *   enabled_error e reject também de enabled_error; histórico em screening_offer_updates
  *   (details: action, product_id, environment).
  * get_screening_user_role(p_email text) — versão 2, no baseline (perfil ativo ou null; exige também
- *   cadastro ativo em backoffice_users; SQL no topo de screening-run/index.ts)
+ *   cadastro ativo em backoffice_users; SQL abaixo)
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_screening_financing_target (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_screening_financing_target(p_screening_offer_id uuid)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_offer public.screening_offers%rowtype;
+ *   v_key text;
+ *   v_type text;
+ * begin
+ *   select * into v_offer from public.screening_offers where id = p_screening_offer_id;
+ *   if not found then
+ *     return jsonb_build_object('ok', false, 'error', 'not_found');
+ *   end if;
+ *   select s.search_key, s.fipe_vehicle_type into v_key, v_type from public.screening_searches s where s.id = v_offer.search_id;
+ *   return jsonb_build_object(
+ *     'ok', true,
+ *     'screening_offer_id', v_offer.id,
+ *     'offer_id', v_offer.offer_id,
+ *     'product_id', case when v_offer.offer_data->'offer'->>'product_id' ~ '^[0-9]{1,15}$'
+ *                        then (v_offer.offer_data->'offer'->>'product_id')::bigint end,
+ *     'status', v_offer.status,
+ *     'closed_at', v_offer.closed_at,
+ *     'search_key', v_key,
+ *     'fipe_vehicle_type', v_type,
+ *     'keyword', (select min(oc.offer_query_keyword) from public.orchestrator_configs oc
+ *                  where oc.home_key = v_key and nullif(btrim(oc.offer_query_keyword), '') is not null),
+ *     'title', coalesce(v_offer.offer_data->'offer'->>'offer_description', ''),
+ *     'model_year', v_offer.model_year,
+ *     'financing', v_offer.offer_data->'financing',
+ *     'fipe', jsonb_build_object('code', v_offer.fipe_code, 'value', v_offer.fipe_value, 'status', v_offer.fipe_status));
+ * end;
+ * $function$;
+ * revoke execute on function public.get_screening_financing_target(uuid) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_screening_financing_target(uuid) to db_edge_worker;
+ * comment on function public.get_screening_financing_target(uuid) is 'Screening: dados do lote para ligar/desligar o financiamento na Superbid, com o número do produto (só Edge Function screening-financing).';
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] get_screening_user_role (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.get_screening_user_role(p_email text)
+ *  RETURNS text
+ *  LANGUAGE sql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ *   select role from public.screening_users
+ *   where p_email is not null
+ *     and length(btrim(p_email)) between 3 and 200
+ *     and lower(email) = lower(btrim(p_email))
+ *     and is_active = true
+ *     and public.has_active_backoffice_user(email)
+ *   limit 1;
+ * $function$;
+ * revoke execute on function public.get_screening_user_role(text) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_screening_user_role(text) to db_edge_worker;
+ * comment on function public.get_screening_user_role(text) is 'Screening: perfil ativo (viewer, manager, admin) do e-mail em screening_users, ou null. Exige também cadastro ativo em backoffice_users. Usado por screening-run, screening-financing e fipe-lookup.';
+ *
+ * -------------------------------------------------------------------------
+ * [BANCO] save_screening_financing (baseline 20261217210000)
+ * -------------------------------------------------------------------------
+ * CREATE OR REPLACE FUNCTION public.save_screening_financing(p_screening_offer_id uuid, p_actor text, p_payload jsonb)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
+ * declare
+ *   v_offer public.screening_offers%rowtype;
+ *   v_actor text := lower(btrim(coalesce(p_actor, '')));
+ *   v_action text := p_payload->>'action';
+ *   v_reason text := nullif(btrim(coalesce(p_payload->>'reason', '')), '');
+ *   v_status text;
+ *   v_operation text;
+ * begin
+ *   if v_actor !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or p_payload is null or jsonb_typeof(p_payload) <> 'object'
+ *      or v_action is null or v_action not in ('enable', 'back_to_approved', 'reject') then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+ *   end if;
+ *   if v_reason is not null and length(v_reason) > 500 then
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_payload');
+ *   end if;
+ *   select * into v_offer from public.screening_offers where id = p_screening_offer_id for update;
+ *   if not found then
+ *     return jsonb_build_object('ok', false, 'error', 'not_found');
+ *   end if;
+ *
+ *   if v_action = 'enable' and v_offer.status in ('approved', 'enabled_error') then
+ *     v_status := 'enabled'; v_operation := 'ENABLE';
+ *   elsif v_action = 'back_to_approved' and v_offer.status = 'enabled' then
+ *     v_status := 'approved'; v_operation := 'DISABLE';
+ *   elsif v_action = 'reject' and v_offer.status in ('enabled', 'enabled_error') then
+ *     if v_reason is null then
+ *       return jsonb_build_object('ok', false, 'error', 'reason_required');
+ *     end if;
+ *     v_status := 'rejected'; v_operation := 'REJECT';
+ *   else
+ *     return jsonb_build_object('ok', false, 'error', 'invalid_transition', 'status', v_offer.status);
+ *   end if;
+ *
+ *   update public.screening_offers set
+ *     status = v_status,
+ *     exclusion_reasons = case when v_status = 'enabled' then v_offer.exclusion_reasons else '{}' end,
+ *     -- Corrigido pelo Webdesk: palavra + Sim + Código Fipe gravados (a próxima busca confirma)
+ *     offer_data = case when v_action = 'enable' and v_offer.offer_data ? 'financing'
+ *                       then jsonb_set(v_offer.offer_data, '{financing,missing}', '[]'::jsonb) else v_offer.offer_data end,
+ *     enabled_at = case when v_status = 'enabled' then now() else enabled_at end,
+ *     reviewed_by = case when v_operation = 'REJECT' then v_actor else reviewed_by end,
+ *     reviewed_at = case when v_operation = 'REJECT' then now() else reviewed_at end,
+ *     review_reason = case when v_operation = 'REJECT' then v_reason else null end
+ *   where id = v_offer.id;
+ *
+ *   insert into public.screening_offer_updates (
+ *     screening_offer_id, operation, previous_status, status, actor, reason, ip_address, country, user_agent, details
+ *   ) values (
+ *     v_offer.id, v_operation, v_offer.status, v_status, v_actor, v_reason,
+ *     left(nullif(p_payload->>'ip', ''), 100), left(nullif(p_payload->>'country', ''), 10),
+ *     left(nullif(p_payload->>'user_agent', ''), 500),
+ *     jsonb_build_object(
+ *       'source', 'financing_button',
+ *       'action', v_action,
+ *       'product_id', p_payload->'product_id',
+ *       'environment', left(coalesce(p_payload->>'environment', ''), 20))
+ *   );
+ *   return jsonb_build_object('ok', true, 'status', v_status);
+ * end;
+ * $function$;
+ * revoke execute on function public.save_screening_financing(uuid, text, jsonb) from public, anon, authenticated, service_role;
+ * grant execute on function public.save_screening_financing(uuid, text, jsonb) to db_edge_worker;
+ * comment on function public.save_screening_financing(uuid, text, jsonb) is 'Screening: depois de gravar o produto no Webdesk — enable (aprovado→habilitado), back_to_approved (habilitado→aprovado) ou reject (habilitado→retirado, com motivo).';
  *
  * Histórico:
+ * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 31/12/2026: a chave secreta (`service_role`) não acessa mais o Screening (v219).
  * - 30/12/2026: com a secret `ENVIRONMENT`, só o Webdesk do ambiente dela é aceito (v212).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
