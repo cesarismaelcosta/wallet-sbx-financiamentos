@@ -119,6 +119,7 @@
  * comment on function public.get_backoffice_consult_events(uuid) is 'Backoffice: Consultas — passos da visita da consulta (simulation_events), do primeiro ao último, inclusive as consultas que falharam. Mesmo escopo do detalhe; o conteúdo do passo (raw_payload, mascarado) só para admin.';
  *
  * Histórico:
+ * - 01/01/2027: sai o texto de ajuda do cabeçalho; fica só o que identifica a simulação ou a consulta.
  * - 01/01/2027: criação, nas telas Simulações e Consultas.
  *
  * @author César Ismael Pereira da Costa
@@ -324,8 +325,7 @@ export function StepsPanel({
         <SheetHeader className="p-4 border-b border-border text-left space-y-1">
           <SheetTitle className="page-header-title">{title}</SheetTitle>
           <SheetDescription className="text-xs text-muted-foreground">
-            {subtitle ? `${subtitle} · ` : ""}do primeiro ao último. Clique na seta para ver o resto
-            do passo.
+            {subtitle ?? ""}
           </SheetDescription>
         </SheetHeader>
         <div className="flex-1 overflow-y-auto p-4 bg-background">
