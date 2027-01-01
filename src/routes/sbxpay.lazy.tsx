@@ -29,6 +29,8 @@
  * - Textos para o Google em `sbxpay.tsx`.
  *
  * Histórico:
+ * - 01/01/2027: visita aberta direto na página grava `utm_source` `sbxpay_direct` (antes, `direct`, o mesmo do padrão sem UTM),
+ *   para o gráfico Origem do acesso mostrar "SBX Pay na Wallet".
  * - 30/12/2026: login por cookie: o cabeçalho espera a resposta do servidor, sem mostrar "Entrar" a quem está logado (v211).
  * - 29/12/2026: mancha cinza atrás do desenho da abertura, a mesma da Conta na home (`ArtBlob`) (v189).
  * - 29/12/2026: a fonte dos títulos em itálico é pedida com prioridade (`preloadSerif`), para não trocar na frente do cliente (v177).
@@ -288,7 +290,7 @@ function SbxPayPage() {
           ...(visitId ? { visit_id: visitId } : {}),
           interaction_context: {
             origin_url: currentHref,
-            ...utmFromUrl({ utm_source: "direct", utm_medium: "organic", utm_campaign: "sbxpay_direct" }),
+            ...utmFromUrl({ utm_source: "sbxpay_direct", utm_medium: "organic", utm_campaign: "sbxpay_direct" }),
           },
         },
         "POST",
@@ -362,7 +364,7 @@ function SbxPayPage() {
       target_url: "/sbxpay",
       origin_url: window.location.href,
       visit_id: searchParams.get("visit_id"),
-      interaction_context: utmFromUrl({ utm_source: "direct", utm_medium: "organic", utm_campaign: "sbxpay_direct" }),
+      interaction_context: utmFromUrl({ utm_source: "sbxpay_direct", utm_medium: "organic", utm_campaign: "sbxpay_direct" }),
     })
       .then((visit) => {
         // Visita gravada: ids no início da URL e UTMs fora (já estão na visita)

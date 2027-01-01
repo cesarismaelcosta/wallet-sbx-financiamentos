@@ -18,6 +18,7 @@
  * Barras: ponta com canto de 4 px, igual às dos relatórios (`report-ui.tsx`). Os cartões continuam retos.
  *
  * Histórico:
+ * - 01/01/2027: Origem do acesso com o nome de cada UTM da tela Parâmetros (`src/lib/utm-names.ts`).
  * - 30/12/2026: ponta das barras levemente arredondada, no padrão dos relatórios (v212).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  */
@@ -29,6 +30,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } f
 // definição local ouvindo "resize" bruto — que disparava um re-render (incluindo os BarChart
 // do Recharts) a cada pixel arrastado ao redimensionar a janela.
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useUtmNames, utmLabel, NO_UTM_LABEL, type UtmNames } from "@/lib/utm-names";
 
 // ============================================================================
 // [CONSTANTES E HELPERS]
@@ -55,6 +57,17 @@ type DailyPoint = { day: string; count: number };
 /** Indicadores usados aqui (o painel do backoffice manda o objeto completo). */
 type TrafficChartKpis = { bySource?: ChartItem[]; byAction?: ChartItem[]; byProduct?: ChartItem[] };
 
+/** Origem do acesso com o nome de cada UTM (tela Parâmetros); UTMs com o mesmo nome somam numa barra só. */
+function sourceData(items: ChartItem[] | undefined, names: UtmNames): ChartItem[] | undefined {
+  if (!items) return items;
+  const totals = new Map<string, number>();
+  for (const item of items) {
+    const name = item.name === NO_UTM_LABEL ? NO_UTM_LABEL : utmLabel(names, item.name);
+    totals.set(name, (totals.get(name) ?? 0) + item.count);
+  }
+  return [...totals].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+}
+
 /**
  * Gráficos de acesso do Dashboard: evolução por dia e, abaixo, por origem (UTM), ação e produto visitado.
  * Só desenha: os números chegam prontos da tela do Dashboard.
@@ -72,6 +85,7 @@ export default function TrafficCharts({
 }) {
   // ✨ Hook de responsividade injetado na raiz do componente
   const isMobile = useIsMobile();
+  const utmNames = useUtmNames();
 
   return (
     <div className="space-y-6">
@@ -114,7 +128,8 @@ export default function TrafficCharts({
       --------------------------------------------------------------------- */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {[
-          { title: "Origem do Acesso (UTM Source)", data: visitKpis?.bySource, colorOffset: 0 },
+          // Nome de cada UTM: o da tela Parâmetros (`utm.source_names`), ou a UTM como está gravada
+          { title: "Origem do Acesso (UTM Source)", data: sourceData(visitKpis?.bySource, utmNames), colorOffset: 0 },
           { title: "Intenção do Usuário (Ação)", data: visitKpis?.byAction, colorOffset: 1 },
           { title: "Produto Visitado", data: visitKpis?.byProduct, colorOffset: 2 },
         ].map((chart) => (

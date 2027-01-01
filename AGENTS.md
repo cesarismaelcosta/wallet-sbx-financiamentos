@@ -183,6 +183,11 @@ Edge Functions principais:
   - `rate_limit.<função>`: chamadas por minuto por IP de cada Edge Function, de 1 a 300. O padrão é o `rateLimit` do
     `registry.ts` e tem que ser igual ao da `app_setting_rules` (teste `parametros-do-app`). A `check_rate_limit` usa o que vale
     pela `rate_limit_max`, sem deploy; o bloqueio e o alerta gravam o limite que valeu.
+  - `utm.source_names` (tipo lista, `map`): nome de cada UTM (`utm_source`) nos gráficos Origem do acesso do Funil e do
+    Dashboard, lido por `get_backoffice_utm_names` (`src/lib/utm-names.ts`). Só muda o nome mostrado, nunca o valor gravado
+    (a regra Superbid/Nossa página e o contrato com a Superbid dependem dele). UTM nova: dar o nome na tela Parâmetros.
+- **Tipos:** `integer` (um número, com mínimo e máximo) e `map` (lista de nomes: objeto valor → nome, com no máximo `max`
+  itens e nome de até 60 caracteres). Tipo novo exige a conferência na `save_backoffice_app_setting` e a linha na tela.
 
 ## 5. Nomes
 

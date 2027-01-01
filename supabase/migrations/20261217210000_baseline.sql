@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (46 tabelas, 167 funções, 46 políticas de RLS,
+-- O que tem: tudo do schema public (46 tabelas, 168 funções, 46 políticas de RLS,
 -- 45 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
@@ -87,6 +87,8 @@
 -- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
 -- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
 -- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
+-- 01/01/2027: nomes das UTMs na tela Parâmetros: utm.source_names (tipo lista) na app_setting_rules, save_backoffice_app_setting
+-- com o tipo lista, get_backoffice_app_settings com as UTMs das visitas (options) e get_backoffice_utm_names (qualquer perfil).
 -- 01/01/2027: get_backoffice_report_funnel devolve também `sources` (consultas do mês por produto e UTM da visita).
 -- 01/01/2027: rate limit na tela Parâmetros: app_setting_rules com rate_limit.<função> (padrão do registry.ts), rate_limit_max
 -- (o limite que vale) e check_rate_limit usando-a e gravando o limite que valeu; ip_geo_cache com created_by e updated_by.
@@ -12526,6 +12528,9 @@ create or replace function public.app_setting_rules()
 as $function$
   values
     ('ip_geo_cache.validity_hours', 'Cache de IPs', 'Validade do cache (horas)', 'integer', 1::numeric, 72::numeric, '24'::jsonb),
+    -- Lista de nomes: mínimo e máximo são a quantidade de UTMs; cada nome tem até 60 caracteres (save_backoffice_app_setting)
+    ('utm.source_names', 'Origem do acesso', 'Nome de cada UTM (utm_source) nos gráficos', 'map', 0::numeric, 100::numeric,
+     '{"produtos_direct": "Home na Wallet", "sbxpay_direct": "SBX Pay na Wallet", "direct": "Direto (sem UTM)", "sbx-auth-login": "Login (sem origem)", "produtos_logo": "Logo do cabeçalho", "superbid": "Superbid", "wallet": "E-mail da Wallet", "simulations": "Minhas simulações", "offer_list": "Lista de ofertas", "sandbox": "Sandbox (teste)", "sandbox_error_simulation": "Sandbox (teste de erro)"}'::jsonb),
     ('rate_limit.address-query', 'Rate limit', 'address-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb),
     ('rate_limit.financial-gateway', 'Rate limit', 'financial-gateway (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
     ('rate_limit.financial-gateway-gate', 'Rate limit', 'financial-gateway-gate (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
@@ -12552,7 +12557,7 @@ as $function$
     ('rate_limit.wallet-session', 'Rate limit', 'wallet-session (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb)
 $function$;
 revoke execute on function public.app_setting_rules() from public, anon, authenticated, service_role;
-comment on function public.app_setting_rules() is 'Sistema: chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. O padrão do rate limit é o mesmo do registry.ts das Edge Functions. Só as funções do banco leem.';
+comment on function public.app_setting_rules() is 'Sistema: chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo (integer ou map), mínimo, máximo e valor padrão. O padrão do rate limit é o mesmo do registry.ts das Edge Functions. Só as funções do banco leem.';
 create or replace function public.rate_limit_max(p_function text, p_default integer)
  returns integer
  language sql
@@ -12593,6 +12598,12 @@ begin
              'type', r.value_type, 'min', r.min_value, 'max', r.max_value,
              'value', coalesce(s.value, r.default_value), 'default', r.default_value,
              'updated_at', s.updated_at, 'updated_by', s.updated_by)
+           -- Nomes das UTMs: também as UTMs que já apareceram nas visitas, para dar nome às novas
+           || case when r.key = 'utm.source_names' then jsonb_build_object('options', coalesce((
+                select jsonb_agg(x.utm order by x.utm)
+                  from (select distinct btrim(v.utm_source) as utm from public.visits v
+                         where nullif(btrim(v.utm_source), '') is not null) x), '[]'::jsonb))
+              else '{}'::jsonb end
            order by r.subject, r.label)
       from public.app_setting_rules() r
       left join public.app_settings s on s.key = r.key), '[]'::jsonb));
@@ -12600,7 +12611,7 @@ end;
 $function$;
 revoke execute on function public.get_backoffice_app_settings() from public, anon, authenticated, service_role;
 grant execute on function public.get_backoffice_app_settings() to authenticated;
-comment on function public.get_backoffice_app_settings() is 'Backoffice: Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou. Só admin.';
+comment on function public.get_backoffice_app_settings() is 'Backoffice: Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou; nos nomes das UTMs, também as UTMs que já apareceram nas visitas. Só admin.';
 
 create or replace function public.save_backoffice_app_setting(p_key text, p_value jsonb)
  returns jsonb
@@ -12612,6 +12623,7 @@ declare
   v_actor record;
   v_rule record;
   v_number numeric;
+  v_map jsonb;
 begin
   select * into v_actor from public.current_backoffice_actor();
   if v_actor.role is null or v_actor.role != 'admin' then
@@ -12632,6 +12644,23 @@ begin
       return jsonb_build_object('error', 'invalid_value');
     end if;
     p_value := to_jsonb(v_number::integer);
+  elsif v_rule.value_type = 'map' then
+    -- Lista de nomes: objeto com a UTM gravada e o nome, só texto; nome vazio sai da lista
+    if p_value is null or jsonb_typeof(p_value) != 'object' then
+      return jsonb_build_object('error', 'invalid_value');
+    end if;
+    if exists (select 1 from jsonb_each(p_value) e
+                where jsonb_typeof(e.value) != 'string' or length(btrim(e.key)) = 0 or length(e.key) > 100
+                   or length(btrim(e.value #>> '{}')) > 60) then
+      return jsonb_build_object('error', 'invalid_value');
+    end if;
+    select coalesce(jsonb_object_agg(btrim(e.key), btrim(e.value #>> '{}')), '{}'::jsonb) into v_map
+      from jsonb_each(p_value) e
+     where length(btrim(e.value #>> '{}')) > 0;
+    if (select count(*) from jsonb_object_keys(v_map)) > v_rule.max_value then
+      return jsonb_build_object('error', 'invalid_value');
+    end if;
+    p_value := v_map;
   else
     return jsonb_build_object('error', 'invalid_value');
   end if;
@@ -12644,7 +12673,31 @@ end;
 $function$;
 revoke execute on function public.save_backoffice_app_setting(text, jsonb) from public, anon, authenticated, service_role;
 grant execute on function public.save_backoffice_app_setting(text, jsonb) to authenticated;
-comment on function public.save_backoffice_app_setting(text, jsonb) is 'Backoffice: Parâmetros — salva um parâmetro do app (app_settings), com quem mudou. Só chave da app_setting_rules, no tipo e nos limites dela: chave desconhecida, unknown_setting; valor fora, invalid_value. Vale na hora. Só admin.';
+comment on function public.save_backoffice_app_setting(text, jsonb) is 'Backoffice: Parâmetros — salva um parâmetro do app (app_settings), com quem mudou. Só chave da app_setting_rules, no tipo e nos limites dela (número inteiro ou lista de nomes): chave desconhecida, unknown_setting; valor fora, invalid_value. Vale na hora. Só admin.';
+
+create or replace function public.get_backoffice_utm_names()
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null then
+    return null;
+  end if;
+  -- O da tela Parâmetros ou, sem ele, o padrão da app_setting_rules
+  return (select coalesce(s.value, r.default_value)
+            from public.app_setting_rules() r
+            left join public.app_settings s on s.key = r.key
+           where r.key = 'utm.source_names');
+end;
+$function$;
+revoke execute on function public.get_backoffice_utm_names() from public, anon, authenticated, service_role;
+grant execute on function public.get_backoffice_utm_names() to authenticated;
+comment on function public.get_backoffice_utm_names() is 'Backoffice: Origem do acesso — nome de cada UTM (utm_source) nos gráficos do Funil e do Dashboard (tela Parâmetros ou o padrão). Qualquer perfil do backoffice.';
 
 
 -- =============================================================================
