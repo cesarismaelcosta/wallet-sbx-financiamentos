@@ -25,6 +25,8 @@
  * Usado por: card.manifest.ts. Chama callSimulation (financial-gateway); nenhuma RPC direta.
  *
  * Histórico:
+ * - 01/01/2027: "Início" e "Consultar outras ofertas" entram no skeleton enquanto a simulação carrega, no mesmo lugar e
+ *   tamanho dos botões; antes ficavam clicáveis antes das parcelas chegarem.
  * - 29/12/2026: mancha cinza da home atrás do desenho (v182).
  * - 28/12/2026: número do lote de `lot_number`, como em imóveis; antes aparecia sempre "Lote 1" (v171).
  * - 27/12/2026: nota do "*" depois dos botões; skeleton com as caixas do tamanho das parcelas, sem encolher.
@@ -301,6 +303,16 @@ export function Step1Simulation() {
 
         {/* Ações no fim do passo único, como no fim da Fandi: "Início" (estilo do "Voltar") e "Consultar outras ofertas"
             (mesma base do botão do WhatsApp da Fandi: h-12, borda 2 px, `flex-1`). Os dois gravam a visita e não dependem do histórico do navegador. */}
+        {isLoadingUI ? (
+          // ESQUELETO dos botões: mesmo lugar e tamanho ("Início" 36 px, "Consultar outras ofertas" 48 px), mesmo tom do
+          // quadro acima. Os botões só aparecem com as parcelas; se a simulação falha, a tela inteira vira a de erro.
+          <div aria-hidden="true" className="flex flex-col-reverse sm:flex-row items-center justify-between gap-4 pt-4 w-full">
+            <div className="h-9 w-full sm:w-24 animate-pulse bg-neutral-200 dark:bg-neutral-700" />
+            <div className="w-full sm:w-auto flex-1 flex justify-end">
+              <div className="flex-1 h-12 animate-pulse bg-neutral-200 dark:bg-neutral-700" />
+            </div>
+          </div>
+        ) : (
         <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-4 pt-4 w-full">
           <Button
             type="button"
@@ -325,6 +337,7 @@ export function Step1Simulation() {
             </Button>
           </div>
         </div>
+        )}
 
         {/* Nota do "*" depois dos botões, como no passo de ofertas da FlowCredi */}
         <p className="text-[12px] text-neutral-400 dark:text-neutral-500 font-medium leading-relaxed">
