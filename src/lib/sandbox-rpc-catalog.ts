@@ -18,6 +18,7 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 01/01/2027: objetivo da `get_backoffice_report_funnel` com a origem do acesso (UTM) das consultas.
  * - 01/01/2027: `rate_limit_max` (limite que vale para cada função, da tela Parâmetros ou do código), no assunto Limite de
  *   chamadas (167 no total).
  * - 01/01/2027: `get_backoffice_report_geolocation` no lugar da `get_backoffice_visit_origins` (relatório Geolocalização, com o filtro
@@ -550,7 +551,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     name: "get_backoffice_report_funnel",
     group: "Backoffice",
     subject: "Relatórios",
-    objective: "Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês. Só contagens.",
+    objective: "Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês, e a origem do acesso (UTM da visita) das consultas do mês, por produto. Só contagens.",
     args: "p_month date, p_period text, p_origin text",
     returns: "jsonb",
     executors: ["authenticated"],

@@ -2527,7 +2527,7 @@ $function$;
 ALTER FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) IS 'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês. Só contagens.';
+COMMENT ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) IS 'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês, e a origem do acesso (UTM da visita) das consultas do mês, por produto. Só contagens.';
 
 
 

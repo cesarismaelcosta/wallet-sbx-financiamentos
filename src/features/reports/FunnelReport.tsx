@@ -256,7 +256,7 @@
  * $$;
  *
  * comment on function public.get_backoffice_report_funnel(date, text, text) is
- *   'Relatório Funil (/backoffice/reports): visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês. Só contagens.';
+ *   'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês, e a origem do acesso (UTM da visita) das consultas do mês, por produto. Só contagens.';
  *
  * revoke all on function public.get_backoffice_report_funnel(date, text, text) from public, anon;
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
