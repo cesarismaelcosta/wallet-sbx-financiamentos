@@ -678,11 +678,15 @@ Hoje: Fandi e FlowCredi. O passo a passo fica na Ajuda do Sandbox, aba "Webhooks
 
 ### Relatórios do backoffice (obrigatório) [01/01/2027]
 
-- **Onde:** Operação › Relatórios, um cartão por relatório, em ordem alfabética (Falhas, Funil, Notificações, Origem,
+- **Onde:** Operação › Relatórios, um cartão por relatório, em ordem alfabética (Falhas, Funil, Geolocalização, Notificações,
   Publicações). Cada um em `src/features/reports/<Nome>Report.tsx`, dentro do `ReportFrame` (`report-ui.tsx`): "‹ Relatórios",
   Excel e PDF no alto e filtros no mesmo lugar. Relatório novo não vira tela própria no menu.
 - **Quem vê:** qualquer perfil do backoffice. Quando o dado tem parceiro ou produto, o viewer vê só os liberados para ele
-  (como o Funil). A Origem não tem parceiro nem produto e só traz totais, então todos veem o mesmo.
+  (como o Funil). A Geolocalização não tem parceiro nem produto e só traz totais, então todos veem o mesmo.
+- **Filtro Origem** (Todas, Superbid, Nossa página): mesma regra do Funil em todo relatório que tiver visitas. Superbid é a
+  UTM (mantida no login) ou o endereço de onde a visita veio; Nossa página é todo o resto. "Origem" é só esse filtro: o lugar
+  de onde a visita veio (país, UF, município) se chama localização.
+- **Nome da RPC:** `get_backoffice_report_<nome>` (ex.: `get_backoffice_report_funnel`, `get_backoffice_report_geolocation`).
 - **Gráficos:** barras empilhadas com a ponta de cima arredondada (`BarStack radius={[4, 4, 0, 0]}`).
 
 ## 11. Screening (pré-seleção de lotes)

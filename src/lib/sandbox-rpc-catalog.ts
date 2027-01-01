@@ -18,6 +18,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 01/01/2027: `get_backoffice_report_geolocation` no lugar da `get_backoffice_visit_origins` (relatório Geolocalização, com o filtro
+ *   de origem), no assunto Relatórios (166 no total).
  * - 01/01/2027: tela Parâmetros, no assunto novo "Parâmetros do app": `get_backoffice_app_settings`, `save_backoffice_app_setting` e
  *   `app_setting_rules` (só as funções do banco leem); sai a `save_backoffice_ip_geo_cache_config` (166 no total).
  * - 01/01/2027: `get_backoffice_simulation_events`, do painel Passos da tela Simulações (164 no total).
@@ -686,15 +688,15 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.screening-users.lazy.tsx", "src/routes/backoffice.users.lazy.tsx", "supabase/functions/manage-backoffice-users/index.ts"],
   },
   {
-    name: "get_backoffice_visit_origins",
+    name: "get_backoffice_report_geolocation",
     group: "Backoffice",
-    subject: "Simulações e consultas",
-    objective: "Relatórios › Origem — visitas ao site por país, UF e município no mês de referência, com gráficos diários e tabelas de 6 meses. Qualquer perfil do backoffice, como os outros relatórios; só totais.",
-    args: "p_reference_month date",
+    subject: "Relatórios",
+    objective: "Relatórios › Geolocalização — visitas ao site por país, UF e município no mês de referência, com gráficos diários e tabelas de 6 meses, filtradas pela origem (todas, Superbid ou nossa página, como no Funil). Qualquer perfil do backoffice, como os outros relatórios; só totais.",
+    args: "p_reference_month date, p_origin text",
     returns: "jsonb",
     executors: ["authenticated"],
     securityDefiner: true,
-    usedBy: ["src/features/reports/OriginReport.tsx"],
+    usedBy: ["src/features/reports/GeolocationReport.tsx"],
   },
   {
     name: "get_dashboard_contact_count",
@@ -1684,7 +1686,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "TABLE(role text, allowed_partners jsonb, allowed_products jsonb)",
     executors: ["authenticated"],
     securityDefiner: true,
-    usedBy: ["src/features/reports/FunnelReport.tsx", "src/features/reports/PublicationsReport.tsx", "src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.audit.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/features/reports/OriginReport.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.professions.lazy.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "src/routes/backoffice.users.lazy.tsx"],
+    usedBy: ["src/features/reports/FunnelReport.tsx", "src/features/reports/PublicationsReport.tsx", "src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.audit.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/features/reports/GeolocationReport.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.professions.lazy.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "src/routes/backoffice.users.lazy.tsx"],
   },
   {
     name: "document_fingerprint",
@@ -1772,7 +1774,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "void",
     executors: ["service_role"],
     securityDefiner: true,
-    usedBy: ["src/routes/backoffice.consults.lazy.tsx", "src/features/reports/OriginReport.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx"],
+    usedBy: ["src/routes/backoffice.consults.lazy.tsx", "src/features/reports/GeolocationReport.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx"],
   },
   {
     name: "mask_document",

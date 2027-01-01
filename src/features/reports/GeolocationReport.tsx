@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * @fileoverview Wallet SBX Financiamentos — Relatório Origem (origem das visitas)
+ * @fileoverview Wallet SBX Financiamentos — Relatório Geolocalização (de onde vêm as visitas)
  * @module Backoffice/Reports
- * @route /backoffice/reports (cartão Origem)
- * @path src/features/reports/OriginReport.tsx
+ * @route /backoffice/reports (cartão Geolocalização)
+ * @path src/features/reports/GeolocationReport.tsx
  *
  * @description
  * Mostra de onde vêm as visitas ao site (tabela `visits`, anônimas e logadas), por País,
@@ -11,18 +11,20 @@
  *
  * Regras:
  * 1. Filtro único: mês de referência, do mês atual até o da primeira visita.
- * 2. Três gráficos diários (ChartsOrigin), um embaixo do outro: uma barra por dia, empilhada por
- *    origem, com o total em cima. Pareto 70/30: têm cor própria as origens que somam 70% das
+ * 2. Três gráficos diários (ChartsGeolocation), um embaixo do outro: uma barra por dia, empilhada por
+ *    localização, com o total em cima. Pareto 70/30: têm cor própria as localizações que somam 70% das
  *    visitas do período; o resto é "Outros". Período: mês de referência inteiro; se o mês ainda
  *    não terminou, os últimos 31 dias, contando hoje.
  * 3. Três tabelas mensais: todas as linhas, sem Pareto, com os 6 meses até o mês de referência, em ordem
  *    decrescente pelas visitas do mês de referência (empate: soma dos 6 meses e nome).
  * 4. Visita sem localização (N/A, vazia ou IP local) aparece como "Não identificado" e conta
- *    como qualquer outra origem. Só não entra nas escolhas de país e UF.
- * 5. Escolha de país (UF) e de UF (Município): o padrão é a origem identificada com mais
+ *    como qualquer outra localização. Só não entra nas escolhas de país e UF.
+ * 5. Escolha de país (UF) e de UF (Município): o padrão é a localização identificada com mais
  *    visitas no gráfico ou na tabela anterior. Trocar o país volta a UF para o padrão.
  *    Os gráficos e as tabelas têm escolhas separadas.
  * 6. País em sigla, como a localização por IP grava (igual à tela Auditoria).
+ * 7. Filtro Origem, como no Funil: Todas, Superbid (a UTM, mantida no login, ou o endereço de onde a visita veio) ou
+ *    Nossa página (todo o resto). Vale para os gráficos e as tabelas.
  *
  * =========================================================================
  * ⚙️ DEPENDÊNCIA DE INFRAESTRUTURA (POSTGRESQL RPCs)
@@ -30,9 +32,9 @@
  * Para que esta tela funcione, a seguinte Stored Procedure DEVE existir:
  *
  * -------------------------------------------------------------------------
- * PROCEDURE 1: Totais de visitas por origem
+ * PROCEDURE 1: Totais de visitas por localização
  * -------------------------------------------------------------------------
- * RPC:       get_backoffice_visit_origins(p_reference_month date)
+ * RPC:       get_backoffice_report_geolocation(p_reference_month date, p_origin text)
  * Versão:    1 (23/12/2026)
  * Migration: 20261217210000_baseline.sql (incorporou a 20261223120000)
  *
@@ -46,12 +48,10 @@
  *      dos gráficos) e `month_counts` (6 meses, do mais antigo para o mês de referência).
  * Devolve só totais, sem IP nem outro dado pessoal: não precisa de log_pii_view.
  *
- * CREATE OR REPLACE FUNCTION public.get_backoffice_visit_origins(p_reference_month date DEFAULT NULL::date)
- *  RETURNS jsonb
- *  LANGUAGE plpgsql
- *  STABLE SECURITY DEFINER
- *  SET search_path TO 'public', 'pg_temp'
- * AS $function$
+ * CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_geolocation"("p_reference_month" "date" DEFAULT NULL::"date", "p_origin" "text" DEFAULT 'all'::"text") RETURNS "jsonb"
+ *     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+ *     SET "search_path" TO 'public', 'pg_temp'
+ *     AS $$
  * DECLARE
  *   v_actor RECORD;
  *   v_today DATE := (now() AT TIME ZONE 'America/Sao_Paulo')::date;
@@ -68,6 +68,10 @@
  *   -- visitas não têm parceiro nem produto: o viewer vê o mesmo que o admin.
  *   IF v_actor.role IS NULL THEN
  *     RETURN NULL;
+ *   END IF;
+ *   -- Origem, como no Funil: all (todas), superbid ou direct (nossa página)
+ *   IF p_origin IS NULL OR p_origin NOT IN ('all', 'superbid', 'direct') THEN
+ *     RAISE EXCEPTION 'invalid_origin';
  *   END IF;
  *
  *   SELECT date_trunc('month', min(v.created_at) AT TIME ZONE 'America/Sao_Paulo')::date INTO v_first_month FROM visits v;
@@ -88,7 +92,7 @@
  *   END IF;
  *
  *   WITH located AS (
- *     -- "N/A", vazio e IP local = sem localização (null; a tela mostra "Não identificado").
+ *     -- "N/A", vazio e IP local = sem localização (null; o relatório mostra "Não identificado").
  *     SELECT
  *       CASE WHEN v.country IN ('', 'N/A', 'LOCAL') THEN NULL ELSE v.country END AS country,
  *       CASE WHEN v.state IN ('', 'N/A', 'Ambiente Local') THEN NULL ELSE v.state END AS state,
@@ -97,6 +101,9 @@
  *     FROM visits v
  *     WHERE v.created_at >= (LEAST(v_table_start, v_chart_start)::timestamp AT TIME ZONE 'America/Sao_Paulo')
  *       AND v.created_at < ((v_month + INTERVAL '1 month')::timestamp AT TIME ZONE 'America/Sao_Paulo')
+ *       -- superbid: a UTM (mantida no login) ou o endereço de onde a visita veio; direct: todo o resto (mesma regra do Funil)
+ *       AND (p_origin = 'all' OR (p_origin = 'superbid') = (
+ *             COALESCE(v.utm_source, '') ~* 'superbid' OR COALESCE(v.origin_url, '') ~* '^https?://([^/?#]+\.)?superbid\.net([/:?#]|$)'))
  *   ), daily AS (
  *     SELECT l.country, l.state, l.city, l.visit_day,
  *       date_trunc('month', l.visit_day)::date AS visit_month, count(*) AS visit_count
@@ -133,19 +140,22 @@
  *     'rows', COALESCE(v_rows, '[]'::jsonb)
  *   );
  * END;
- * $function$;
- *
- * REVOKE ALL ON FUNCTION public.get_backoffice_visit_origins(date) FROM PUBLIC, anon, service_role;
- * GRANT EXECUTE ON FUNCTION public.get_backoffice_visit_origins(date) TO authenticated;
- * COMMENT ON FUNCTION public.get_backoffice_visit_origins(date) IS 'Backoffice: Relatórios › Origem — visitas ao site por país, UF e município no mês de referência, com gráficos diários e tabelas de 6 meses. Qualquer perfil do backoffice, como os outros relatórios; só totais.';
+ * $$;
+ * REVOKE ALL ON FUNCTION "public"."get_backoffice_report_geolocation"("p_reference_month" "date", "p_origin" "text") FROM PUBLIC, anon, service_role;
+ * GRANT EXECUTE ON FUNCTION "public"."get_backoffice_report_geolocation"("p_reference_month" "date", "p_origin" "text") TO authenticated;
+ * COMMENT ON FUNCTION "public"."get_backoffice_report_geolocation"("p_reference_month" "date", "p_origin" "text") IS 'Backoffice: Relatórios › Geolocalização — visitas ao site por país, UF e município no mês de referência, com gráficos diários e tabelas de 6 meses, filtradas pela origem (todas, Superbid ou nossa página, como no Funil). Qualquer perfil do backoffice, como os outros relatórios; só totais.';
  *
  * Versões da RPC:
+ * - 3 (01/01/2027): nome get_backoffice_report_geolocation (antes get_backoffice_visit_origins), no padrão dos relatórios,
+ *   com o filtro de origem do Funil (p_origin: all, superbid ou direct; outro valor: invalid_origin).
  * - 2 (01/01/2027): qualquer perfil do backoffice, como os outros relatórios (antes, só admin).
  * - 1 (23/12/2026): criação.
  *
  * Ao mudar a RPC: SQL no baseline e aqui, e versão atualizada.
  *
  * Histórico da tela:
+ * - 01/01/2027: nome Geolocalização (antes Origem): arquivo, componentes, textos e RPC. Filtro Origem (Todas, Superbid ou Nossa
+ *   página), como no Funil; "origem" das visitas passa a ser "localização" nos textos.
  * - 01/01/2027: sai do menu Segurança (era a tela /backoffice/origin) e vira o relatório Origem, no padrão dos outros
  *   relatórios (ReportFrame): volta para Relatórios, filtro do mês no alto, Excel (abas País, UF e Município, com as
  *   tabelas dos 6 meses como estão na tela) e PDF. Qualquer perfil do backoffice vê.
@@ -164,12 +174,12 @@ import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/component
 import { useIsMobile } from "@/hooks/use-mobile";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { ReportFrame } from "@/features/reports/report-ui";
-import type { OriginSeries } from "@/features/financial-hub/components/shared/renderes/ChartsOrigin";
+import { Choice, ReportFrame } from "@/features/reports/report-ui";
+import type { LocationSeries } from "@/features/financial-hub/components/shared/renderes/ChartsGeolocation";
 
 // Gráficos fora do pacote inicial, como no Dashboard.
-const ChartsOriginModule = lazy(
-  () => import("@/features/financial-hub/components/shared/renderes/ChartsOrigin"),
+const ChartsGeolocationModule = lazy(
+  () => import("@/features/financial-hub/components/shared/renderes/ChartsGeolocation"),
 );
 
 // ============================================================================
@@ -177,7 +187,7 @@ const ChartsOriginModule = lazy(
 // ============================================================================
 
 /** Linha da RPC: uma combinação de país, UF e município (null = sem localização). */
-type OriginRow = {
+type LocationRow = {
   country: string | null;
   state: string | null;
   city: string | null;
@@ -186,17 +196,17 @@ type OriginRow = {
   month_counts: number[];
 };
 
-type OriginData = {
+type GeolocationData = {
   first_month: string;
   current_month: string;
   reference_month: string;
   chart_start: string;
   chart_end: string;
-  rows: OriginRow[];
+  rows: LocationRow[];
 };
 
-type OriginLevel = "country" | "state" | "city";
-type OriginGroup = {
+type LocationLevel = "country" | "state" | "city";
+type LocationGroup = {
   key: string | null;
   name: string;
   dayCounts: Record<string, number>;
@@ -205,6 +215,14 @@ type OriginGroup = {
 };
 
 const UNIDENTIFIED_LABEL = "Não identificado";
+
+/** Origem das visitas: as mesmas opções e a mesma regra do Funil (FunnelReport.tsx). */
+type Origin = "all" | "superbid" | "direct";
+const ORIGINS: { key: Origin; label: string }[] = [
+  { key: "all", label: "Todas" },
+  { key: "superbid", label: "Superbid" },
+  { key: "direct", label: "Nossa página" },
+];
 const TABLE_MONTHS = 6;
 
 // ============================================================================
@@ -230,7 +248,7 @@ function addMonths(month: string, amount: number) {
 }
 
 /** Meses do filtro: do atual até o da primeira visita. */
-function listMonths(data: OriginData) {
+function listMonths(data: GeolocationData) {
   const months: string[] = [];
   for (let month = data.current_month; month >= data.first_month; month = addMonths(month, -1))
     months.push(month);
@@ -238,8 +256,8 @@ function listMonths(data: OriginData) {
 }
 
 /** Soma as linhas pelo nível pedido (país, UF ou município). */
-function groupRows(rows: OriginRow[], level: OriginLevel): OriginGroup[] {
-  const groups = new Map<string | null, OriginGroup>();
+function groupRows(rows: LocationRow[], level: LocationLevel): LocationGroup[] {
+  const groups = new Map<string | null, LocationGroup>();
   for (const row of rows) {
     const key = row[level];
     const group = groups.get(key) ?? {
@@ -261,17 +279,17 @@ function groupRows(rows: OriginRow[], level: OriginLevel): OriginGroup[] {
   return [...groups.values()];
 }
 
-/** Total de visitas da origem nos 6 meses da tabela. Em rankForTable, tira quem não teve visita e desempata a ordem. */
-const sumMonths = (group: OriginGroup) => group.monthCounts.reduce((sum, count) => sum + count, 0);
+/** Total de visitas da localização nos 6 meses da tabela. Em rankForTable, tira quem não teve visita e desempata a ordem. */
+const sumMonths = (group: LocationGroup) => group.monthCounts.reduce((sum, count) => sum + count, 0);
 
-/** Origens do período dos gráficos, em ordem decrescente. */
-const rankForChart = (groups: OriginGroup[]) =>
+/** Localizações do período dos gráficos, em ordem decrescente. */
+const rankForChart = (groups: LocationGroup[]) =>
   groups
     .filter((group) => group.chartCount > 0)
     .sort((a, b) => b.chartCount - a.chartCount || a.name.localeCompare(b.name, "pt-BR"));
 
-/** Origens dos 6 meses, em ordem decrescente pelo mês de referência (última coluna). */
-const rankForTable = (groups: OriginGroup[]) =>
+/** Localizações dos 6 meses, em ordem decrescente pelo mês de referência (última coluna). */
+const rankForTable = (groups: LocationGroup[]) =>
   groups
     .filter((group) => sumMonths(group) > 0)
     .sort(
@@ -283,15 +301,15 @@ const rankForTable = (groups: OriginGroup[]) =>
 
 /**
  * Monta País, UF e Município em cascata. A escolha que não existe no período (ou ainda não
- * foi feita) vira o padrão: a primeira origem identificada da lista anterior.
+ * foi feita) vira o padrão: a primeira localização identificada da lista anterior.
  */
 function buildCascade(
-  rows: OriginRow[],
-  rank: (groups: OriginGroup[]) => OriginGroup[],
+  rows: LocationRow[],
+  rank: (groups: LocationGroup[]) => LocationGroup[],
   chosenCountry: string | null,
   chosenState: string | null,
 ) {
-  const identified = (groups: OriginGroup[]) =>
+  const identified = (groups: LocationGroup[]) =>
     groups.flatMap((group) => (group.key === null ? [] : [group.key]));
   const pick = (options: string[], chosen: string | null) =>
     chosen !== null && options.includes(chosen) ? chosen : (options[0] ?? null);
@@ -328,8 +346,8 @@ function listDays(start: string, end: string) {
   return days;
 }
 
-/** Uma série por origem, com zero nos dias sem visita. */
-const toChartSeries = (groups: OriginGroup[], days: string[]): OriginSeries[] =>
+/** Uma série por localização, com zero nos dias sem visita. */
+const toChartSeries = (groups: LocationGroup[], days: string[]): LocationSeries[] =>
   groups.map((group) => ({
     name: group.name,
     total: group.chartCount,
@@ -341,7 +359,7 @@ const toChartSeries = (groups: OriginGroup[], days: string[]): OriginSeries[] =>
 // ============================================================================
 
 /** Filtro de uma escolha, no mesmo formato dos filtros do Dashboard. */
-function OriginFilter({
+function LocationFilter({
   label,
   value,
   options,
@@ -428,8 +446,8 @@ function SectionHeader({
   );
 }
 
-/** Tabela de uma origem: todas as linhas, um mês por coluna. */
-function OriginTable({
+/** Tabela de um nível (País, UF ou Município): todas as linhas, um mês por coluna. */
+function LocationTable({
   title,
   columnLabel,
   months,
@@ -440,7 +458,7 @@ function OriginTable({
   title: string;
   columnLabel: string;
   months: string[];
-  groups: OriginGroup[];
+  groups: LocationGroup[];
   loading: boolean;
   filter?: ReactNode;
 }) {
@@ -525,17 +543,19 @@ function ChartsSkeleton() {
 // TELA
 // ============================================================================
 /**
- * Relatório Origem: gráficos e tabela das visitas por País, UF e Município.
- * Faz uma busca por mês de referência (RPC get_backoffice_visit_origins). Trocar País ou UF só refaz a conta com os dados
+ * Relatório Geolocalização: gráficos e tabela das visitas por País, UF e Município, pela origem escolhida.
+ * Faz uma busca por mês de referência e origem (RPC get_backoffice_report_geolocation). Trocar País ou UF só refaz a conta com os dados
  * já carregados; gráficos e tabela têm escolhas separadas, e trocar o País limpa a UF.
  */
-export function OriginReport({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<OriginData | null>(null);
+export function GeolocationReport({ onBack }: { onBack: () => void }) {
+  const [data, setData] = useState<GeolocationData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   /** null = mês atual (quem sabe qual é o mês atual é o banco). */
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  /** Origem das visitas, como no Funil. */
+  const [origin, setOrigin] = useState<Origin>("all");
   const [exporting, setExporting] = useState(false);
   const [chartCountry, setChartCountry] = useState<string | null>(null);
   const [chartState, setChartState] = useState<string | null>(null);
@@ -553,15 +573,16 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
         fn: string,
         args: object,
       ) => Promise<{ data: unknown; error: { message?: string } | null }>;
-      const { data: rpcData, error: rpcError } = await rpc("get_backoffice_visit_origins", {
+      const { data: rpcData, error: rpcError } = await rpc("get_backoffice_report_geolocation", {
         p_reference_month: selectedMonth,
+        p_origin: origin,
       });
       if (!active) return;
       if (rpcError || !rpcData) {
         setData(null);
-        setError("Não foi possível carregar a origem das visitas.");
+        setError("Não foi possível carregar a geolocalização das visitas.");
       } else {
-        setData(rpcData as OriginData);
+        setData(rpcData as GeolocationData);
       }
       setLoading(false);
     }
@@ -570,7 +591,7 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
     return () => {
       active = false;
     };
-  }, [selectedMonth]);
+  }, [selectedMonth, origin]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const chart = useMemo(
@@ -600,7 +621,7 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
   };
 
   const renderMonthFilter = (className: string) => (
-    <OriginFilter
+    <LocationFilter
       label="Mês de referência"
       value={selectedMonth ?? data?.reference_month ?? null}
       options={data ? listMonths(data) : []}
@@ -618,8 +639,8 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
       const XLSX = await import("xlsx");
       const book = XLSX.utils.book_new();
       const header = tableMonths.map(formatMonth);
-      /** Acrescenta uma aba: origem, um número por mês e o total. */
-      const add = (name: string, label: string, groups: OriginGroup[]) =>
+      /** Acrescenta uma aba: localização, um número por mês e o total. */
+      const add = (name: string, label: string, groups: LocationGroup[]) =>
         XLSX.utils.book_append_sheet(
           book,
           XLSX.utils.aoa_to_sheet([
@@ -631,7 +652,7 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
       add("País", "País", table.countries);
       add("UF", `UF (${table.country ?? "—"})`, table.states);
       add("Município", `Município (${table.state ?? "—"})`, table.cities);
-      XLSX.writeFile(book, `Origem_${data.reference_month.slice(0, 7)}.xlsx`);
+      XLSX.writeFile(book, `Geolocalizacao_${origin === "all" ? "todas" : origin}_${data.reference_month.slice(0, 7)}.xlsx`);
     } catch {
       toast.error("Não foi possível exportar o relatório.");
     } finally {
@@ -641,14 +662,19 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
 
   return (
     <ReportFrame
-      title="Origem"
+      title="Geolocalização"
       description="De onde vêm as visitas ao site, por país, UF e município."
       onBack={onBack}
       onExport={handleExport}
       exporting={exporting}
       ready={Boolean(data)}
       loading={loading}
-      filters={renderMonthFilter("w-full xl:w-[240px]")}
+      filters={
+        <>
+          {renderMonthFilter("w-full xl:w-[240px]")}
+          <Choice label="Origem" value={origin} list={ORIGINS} onChange={setOrigin} />
+        </>
+      }
     >
       <div className="space-y-10">
         {error && (
@@ -662,10 +688,10 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
           <SectionHeader
             icon={CalendarDays}
             title="1. Visitas por dia"
-            description="Origens que somam 70% das visitas do período; o resto fica em Outros."
+            description="Localizações que somam 70% das visitas do período; o resto fica em Outros."
           />
           <Suspense fallback={<ChartsSkeleton />}>
-            <ChartsOriginModule
+            <ChartsGeolocationModule
               loading={loading}
               periodLabel={periodLabel}
               days={chartDays.map((day) => `${day.slice(8)}/${day.slice(5, 7)}`)}
@@ -675,7 +701,7 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
                   title: "UF",
                   series: toChartSeries(chart.states, chartDays),
                   filter: (
-                    <OriginFilter
+                    <LocationFilter
                       label="País"
                       value={chart.country}
                       options={chart.countryOptions}
@@ -687,7 +713,7 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
                   title: "Município",
                   series: toChartSeries(chart.cities, chartDays),
                   filter: (
-                    <OriginFilter
+                    <LocationFilter
                       label="UF"
                       value={chart.state}
                       options={chart.stateOptions}
@@ -705,23 +731,23 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
           <SectionHeader
             icon={Table}
             title="2. Visitas por mês"
-            description="Todas as origens, nos 6 meses até o mês de referência."
+            description="Todas as localizações, nos 6 meses até o mês de referência."
           />
-          <OriginTable
+          <LocationTable
             title="País"
             columnLabel="País"
             months={tableMonths}
             groups={table.countries}
             loading={loading}
           />
-          <OriginTable
+          <LocationTable
             title="UF"
             columnLabel="UF"
             months={tableMonths}
             groups={table.states}
             loading={loading}
             filter={
-              <OriginFilter
+              <LocationFilter
                 label="País"
                 value={table.country}
                 options={table.countryOptions}
@@ -729,14 +755,14 @@ export function OriginReport({ onBack }: { onBack: () => void }) {
               />
             }
           />
-          <OriginTable
+          <LocationTable
             title="Município"
             columnLabel="Município"
             months={tableMonths}
             groups={table.cities}
             loading={loading}
             filter={
-              <OriginFilter
+              <LocationFilter
                 label="UF"
                 value={table.state}
                 options={table.stateOptions}

@@ -1,20 +1,22 @@
 /**
- * @fileoverview Componente: OriginCharts (gráficos da tela Origem do backoffice)
- * @path src/features/financial-hub/components/shared/renderes/ChartsOrigin.tsx
+ * @fileoverview Componente: GeolocationCharts (gráficos do relatório Geolocalização do backoffice)
+ * @path src/features/financial-hub/components/shared/renderes/ChartsGeolocation.tsx
  *
  * Três gráficos diários das visitas ao site, um embaixo do outro: País, UF e Município.
  *
  * Regras:
- * 1. Uma barra por dia do período, empilhada por origem, com o total do dia em cima.
- * 2. Pareto 70/30: as origens entram da maior para a menor, pelo total do período, até somarem
+ * 1. Uma barra por dia do período, empilhada por localização, com o total do dia em cima.
+ * 2. Pareto 70/30: as localizações entram da maior para a menor, pelo total do período, até somarem
  *    70% das visitas (a que atinge ou passa os 70% ainda entra com cor própria). O resto fica
  *    junto em "Outros", no alto da barra. A divisão é a mesma em todos os dias.
- * 3. "Não identificado" (visita sem localização) conta como qualquer outra origem.
+ * 3. "Não identificado" (visita sem localização) conta como qualquer outra localização.
  *
  * Visual igual ao ChartsTraffic: cartões de canto reto e cores do tema. Carregado só quando
  * a tela abre (lazy), para o Recharts ficar fora do pacote inicial.
  *
  * Histórico:
+ * - 01/01/2027: nome Geolocalização (antes ChartsOrigin, da tela Origem): arquivo, componente e textos; "origem" passa a ser
+ *   "localização", porque Origem agora é o filtro Todas, Superbid ou Nossa página.
  * - 01/01/2027: ponta de cima da pilha arredondada (`BarStack radius={[4, 4, 0, 0]}`), no padrão dos gráficos dos relatórios.
  * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
  * - 23/12/2026: criado junto com a tela /backoffice/origin. Ordem das cores ajustada para o tema
@@ -38,7 +40,7 @@ const PARETO_SHARE = 0.7;
 const OTHERS_LABEL = "Outros";
 
 // Tokens do tema (adaptam claro/escuro), numa ordem em que as cores vizinhas se separam bem nos
-// dois temas (no escuro, chart-1 e chart-2 são quase iguais). Com mais de 5 origens, as cores se
+// dois temas (no escuro, chart-1 e chart-2 são quase iguais). Com mais de 5 localizações, as cores se
 // repetem mais claras.
 const colorOrder = [1, 3, 5, 2, 4];
 const seriesColors = colorOrder.map((index) => `hsl(var(--chart-${index}))`);
@@ -46,22 +48,22 @@ const repeatedColors = colorOrder.map((index) => `hsl(var(--chart-${index}) / 0.
 const othersColor = "hsl(var(--muted-foreground) / 0.4)";
 
 /**
- * Cor da origem pela posição na barra (0 = a maior). As 5 primeiras usam as cores do tema; da 6ª em diante,
+ * Cor da localização pela posição na barra (0 = a maior). As 5 primeiras usam as cores do tema; da 6ª em diante,
  * as mesmas 5 voltam mais claras.
  */
 const colorAt = (index: number) =>
   (index < seriesColors.length ? seriesColors : repeatedColors)[index % seriesColors.length];
 
-/** Origem com o total do período e as visitas de cada dia (na ordem de `days`). */
-export type OriginSeries = { name: string; total: number; dayCounts: number[] };
+/** Localização com o total do período e as visitas de cada dia (na ordem de `days`). */
+export type LocationSeries = { name: string; total: number; dayCounts: number[] };
 
-/** Um gráfico: título, origens da maior para a menor e, em UF e Município, a escolha. */
-export type OriginChart = { title: string; series: OriginSeries[]; filter?: ReactNode };
+/** Um gráfico: título, localizações da maior para a menor e, em UF e Município, a escolha. */
+export type LocationChart = { title: string; series: LocationSeries[]; filter?: ReactNode };
 
-/** Separa as origens que somam 70% (regra 2) e junta o resto em "Outros". */
-function buildPareto(series: OriginSeries[]) {
+/** Separa as localizações que somam 70% (regra 2) e junta o resto em "Outros". */
+function buildPareto(series: LocationSeries[]) {
   const total = series.reduce((sum, item) => sum + item.total, 0);
-  const own: OriginSeries[] = [];
+  const own: LocationSeries[] = [];
   let accumulated = 0;
   for (const item of series) {
     if (accumulated >= total * PARETO_SHARE) break;
@@ -70,7 +72,7 @@ function buildPareto(series: OriginSeries[]) {
   }
   const stacks = own.map((item, index) => ({
     ...item,
-    key: `origin${index}`,
+    key: `location${index}`,
     color: colorAt(index),
   }));
 
@@ -91,17 +93,17 @@ function buildPareto(series: OriginSeries[]) {
 
 /**
  * Desenha um cartão por item de `charts` (País, UF e Município), um embaixo do outro.
- * Recebe os números já somados pela tela Origem; aqui só separa os 70% e "Outros" (buildPareto) e monta as barras.
- * Todos os gráficos usam os mesmos `days`; `dayCounts` de cada origem segue essa ordem.
+ * Recebe os números já somados pelo relatório Geolocalização; aqui só separa os 70% e "Outros" (buildPareto) e monta as barras.
+ * Todos os gráficos usam os mesmos `days`; `dayCounts` de cada localização segue essa ordem.
  */
-export default function OriginCharts({
+export default function GeolocationCharts({
   loading,
   charts,
   days,
   periodLabel,
 }: {
   loading: boolean;
-  charts: OriginChart[];
+  charts: LocationChart[];
   /** Dias do período, já formatados (dd/mm). */
   days: string[];
   periodLabel: string;

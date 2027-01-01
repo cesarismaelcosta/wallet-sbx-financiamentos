@@ -20,8 +20,8 @@
  *    sem foto — mesmo padrão do site e do Screening.
  * 6. Menu do celular (gaveta): título e descrição escondidos (`sr-only`), lidos só por leitores
  *    de tela; sem eles o Radix avisa no console que a gaveta não tem título.
- * 7. Origem das visitas ao site: saiu do menu Segurança e virou o relatório Origem, em Relatórios
- *    (src/features/reports/OriginReport.tsx). [01/01/2027]
+ * 7. Geolocalização das visitas ao site (antes tela Origem): saiu do menu Segurança e virou o relatório Geolocalização, em
+ *    Relatórios (src/features/reports/GeolocationReport.tsx). [01/01/2027]
  * 8. Menu Rate limit (/backoffice/rate-limit), no grupo Segurança (só admin): chamadas barradas
  *    por limite nas Edge Functions. [23/12/2026]
  * 9. Menu Cache de IPs (/backoffice/ip-cache), no grupo Segurança (só admin): IPs guardados no cache
@@ -73,7 +73,7 @@
  *
  * Histórico:
  * - 01/01/2027: Parâmetros no grupo Configuração do menu, na ordem alfabética (entre Domínios e Produtos).
- * - 01/01/2027: Origem sai do grupo Segurança do menu: virou o relatório Origem, em Relatórios.
+ * - 01/01/2027: Origem sai do grupo Segurança do menu: virou o relatório Geolocalização, em Relatórios.
  * - 01/01/2027: Cache de IPs no grupo Segurança do menu, na ordem alfabética (entre Auditoria e Origem).
  * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 30/12/2026: Alertas passa do grupo Configuração para o Segurança, em primeiro; menos espaço entre os grupos (v211).

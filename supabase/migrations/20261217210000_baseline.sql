@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (46 tabelas, 164 funções, 46 políticas de RLS,
+-- O que tem: tudo do schema public (46 tabelas, 166 funções, 46 políticas de RLS,
 -- 45 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
@@ -87,6 +87,8 @@
 -- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
 -- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
 -- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
+-- 01/01/2027: Relatórios › Geolocalização (antes Origem): get_backoffice_report_geolocation no lugar da get_backoffice_visit_origins,
+-- com o filtro de origem do Funil (p_origin: all, superbid ou direct).
 -- 01/01/2027: tela Parâmetros: app_setting_rules (chaves aceitas, só as funções do banco leem), get_backoffice_app_settings e
 -- save_backoffice_app_setting (só admin); sai a save_backoffice_ip_geo_cache_config; log_access_event aceita /backoffice/settings.
 -- 01/01/2027: get_backoffice_visit_origins (Relatórios › Origem) passa a aceitar qualquer perfil do backoffice, como os
@@ -3312,7 +3314,7 @@ ALTER FUNCTION "public"."get_backoffice_users_data"() OWNER TO "postgres";
 COMMENT ON FUNCTION "public"."get_backoffice_users_data"() IS 'Backoffice: Usuários — usuários do backoffice e listas de apoio (parceiros, produtos). Só admin.';
 
 
-CREATE OR REPLACE FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date" DEFAULT NULL::"date") RETURNS "jsonb"
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_geolocation"("p_reference_month" "date" DEFAULT NULL::"date", "p_origin" "text" DEFAULT 'all'::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" STABLE SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_temp'
     AS $$
@@ -3333,6 +3335,10 @@ BEGIN
   IF v_actor.role IS NULL THEN
     RETURN NULL;
   END IF;
+  -- Origem, como no Funil: all (todas), superbid ou direct (nossa página)
+  IF p_origin IS NULL OR p_origin NOT IN ('all', 'superbid', 'direct') THEN
+    RAISE EXCEPTION 'invalid_origin';
+  END IF;
 
   SELECT date_trunc('month', min(v.created_at) AT TIME ZONE 'America/Sao_Paulo')::date INTO v_first_month FROM visits v;
   v_first_month := COALESCE(v_first_month, v_current_month);
@@ -3352,7 +3358,7 @@ BEGIN
   END IF;
 
   WITH located AS (
-    -- "N/A", vazio e IP local = sem localização (null; a tela mostra "Não identificado").
+    -- "N/A", vazio e IP local = sem localização (null; o relatório mostra "Não identificado").
     SELECT
       CASE WHEN v.country IN ('', 'N/A', 'LOCAL') THEN NULL ELSE v.country END AS country,
       CASE WHEN v.state IN ('', 'N/A', 'Ambiente Local') THEN NULL ELSE v.state END AS state,
@@ -3361,6 +3367,9 @@ BEGIN
     FROM visits v
     WHERE v.created_at >= (LEAST(v_table_start, v_chart_start)::timestamp AT TIME ZONE 'America/Sao_Paulo')
       AND v.created_at < ((v_month + INTERVAL '1 month')::timestamp AT TIME ZONE 'America/Sao_Paulo')
+      -- superbid: a UTM (mantida no login) ou o endereço de onde a visita veio; direct: todo o resto (mesma regra do Funil)
+      AND (p_origin = 'all' OR (p_origin = 'superbid') = (
+            COALESCE(v.utm_source, '') ~* 'superbid' OR COALESCE(v.origin_url, '') ~* '^https?://([^/?#]+\.)?superbid\.net([/:?#]|$)'))
   ), daily AS (
     SELECT l.country, l.state, l.city, l.visit_day,
       date_trunc('month', l.visit_day)::date AS visit_month, count(*) AS visit_count
@@ -3400,10 +3409,10 @@ END;
 $$;
 
 
-ALTER FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") OWNER TO "postgres";
+ALTER FUNCTION "public"."get_backoffice_report_geolocation"("p_reference_month" "date", "p_origin" "text") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") IS 'Backoffice: Relatórios › Origem — visitas ao site por país, UF e município no mês de referência, com gráficos diários e tabelas de 6 meses. Qualquer perfil do backoffice, como os outros relatórios; só totais.';
+COMMENT ON FUNCTION "public"."get_backoffice_report_geolocation"("p_reference_month" "date", "p_origin" "text") IS 'Backoffice: Relatórios › Geolocalização — visitas ao site por país, UF e município no mês de referência, com gráficos diários e tabelas de 6 meses, filtradas pela origem (todas, Superbid ou nossa página, como no Funil). Qualquer perfil do backoffice, como os outros relatórios; só totais.';
 
 
 CREATE OR REPLACE FUNCTION public.get_customer_simulations(p_entity_id text, p_products integer[], p_tab text, p_page integer, p_page_size integer)
@@ -11586,8 +11595,8 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_users_data"() TO "authenticated";
 
 
 
-REVOKE ALL ON FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") TO "authenticated";
+REVOKE ALL ON FUNCTION "public"."get_backoffice_report_geolocation"("p_reference_month" "date", "p_origin" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."get_backoffice_report_geolocation"("p_reference_month" "date", "p_origin" "text") TO "authenticated";
 
 
 
