@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 01/01/2027: espera do cache de IPs de 1 s, com linha no log quando ele não responde a tempo.
  * - 01/01/2027: cache de IPs: cartão IP Geolocation, localização das visitas, aba Crons (job ip_geo_cache_cleanup), tabelas sem acesso
  *   direto, tela Cache de IPs, roteiro de ambiente novo e secret IP_GEOLOCATION_API_KEY.
  * - 31/12/2026: teste sql-no-cabecalho na lista dos testes; SQL completo de `get_backoffice_rpc_catalog` neste cabeçalho (v228).
@@ -1574,7 +1575,7 @@ function SandboxHelpPage() {
                     a: <><Code>GET</Code>, sempre do <b>servidor</b> (Edge Function). Vai só o IP. Antes de consultar, a <Code>resolveGeoFallback</Code> procura o IP, nesta ordem:</>,
                     bullets: [
                       <><b>1. Memória da própria Edge Function:</b> 1 hora, até 500 IPs.</>,
-                      <><b>2. Cache de IPs no banco</b> (<Code>ip_geo_cache</Code>, pela <Code>get_ip_geo_cache</Code>): vale para o site e o backoffice juntos, pelas horas do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (padrão 24, de 1 a 72). Espera no máximo 300 ms; sem resposta, segue para o serviço.</>,
+                      <><b>2. Cache de IPs no banco</b> (<Code>ip_geo_cache</Code>, pela <Code>get_ip_geo_cache</Code>): vale para o site e o backoffice juntos, pelas horas do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (padrão 24, de 1 a 72). Espera no máximo 1 s, que cobre a primeira conexão de cada Edge Function com o banco; sem resposta, escreve "[sbX Infrastructure] Cache de IPs sem resposta em 1 s." no log e segue para o serviço.</>,
                       <><b>3. ipgeolocation.io:</b> só se não achou antes. A resposta boa (país de duas letras) vai para o cache, pela <Code>save_ip_geo_cache</Code>, em segundo plano.</>,
                       <>Cada consulta real ao serviço escreve no log da Edge Function a linha "[sbX Infrastructure] Consulta ao ipgeolocation.io.", sem o IP: é por ela que se conta o gasto do dia.</>,
                       <>O serviço refaz a base de localização uma vez por dia: consultar o mesmo IP de novo no mesmo dia dá a mesma resposta.</>,
@@ -3695,7 +3696,7 @@ $$);`} />,
                     q: "De onde vem a localização das visitas e simulações?",
                     a: <>Da própria gravação: a <Code>captureInfrastructure</Code> chama a <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>), que procura o IP na memória da função, depois no cache de IPs do banco (<Code>ip_geo_cache</Code>) e, só se não achar, consulta o ipgeolocation.io (secret <Code>IP_GEOLOCATION_API_KEY</Code>):</>,
                     bullets: [
-                      <>A tela nunca fica presa: espera de no máximo 2 s no serviço e 300 ms no cache; depois de uma falha do serviço (sem resposta, recusa, limite do dia) as consultas pausam por 60 s; respostas ficam 1 h na memória da função e, no cache de IPs, pela validade da tela Cache de IPs.</>,
+                      <>A tela nunca fica presa: espera de no máximo 2 s no serviço e 1 s no cache; depois de uma falha do serviço (sem resposta, recusa, limite do dia) as consultas pausam por 60 s; respostas ficam 1 h na memória da função e, no cache de IPs, pela validade da tela Cache de IPs.</>,
                       <>Sem resposta, sem a chave ou IP local: grava "N/A" e segue. Se o serviço souber só o país, grava o país e "N/A" no estado e na cidade.</>,
                       <>Plano gratuito: 1.000 consultas por dia (zera 00:00 UTC). Passou disso, grava "N/A" até virar o dia.</>,
                       <>O <Code>cf-ipcountry</Code> só chega ao banco. Nas Edge Functions chegam só <Code>cf-connecting-ip</Code>, <Code>cf-ray</Code>, <Code>cf-visitor</Code>, <Code>cf-worker</Code>, <Code>cf-ew-via</Code> e <Code>x-forwarded-*</Code>.</>,

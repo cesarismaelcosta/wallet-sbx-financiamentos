@@ -6,6 +6,7 @@
  * resposta e que falha ou ausência de chave nunca lança erro (quem chamou grava "N/A").
  *
  * Histórico:
+ * - 01/01/2027: espera do cache de 1 s: demora maior escreve a linha no log; resposta em 500 ms usa o cache.
  * - 01/01/2027: cache de IPs no banco (simulado): IP no cache não consulta o serviço; resposta boa vai para o cache; cache
  *   que falha, demora ou não existe segue para o serviço; uma linha de log por consulta real.
  * - 25/12/2026: histórico no cabeçalho (v121). Os testes não mudam.
@@ -154,18 +155,34 @@ describe('cache de IPs no banco', () => {
     expect(await resolveGeoFallback('189.40.12.88')).toEqual({ country: 'BR', state: 'São Paulo', city: 'Campinas' });
   });
 
-  it('cache que demora mais de 300 ms: não espera e consulta o serviço', async () => {
+  it('cache que demora mais de 1 s: não espera, escreve a linha no log sem o IP e consulta o serviço', async () => {
     const { resolveGeoFallback, setGeoCacheStore } = await load();
     setGeoCacheStore({
-      read: () => new Promise((resolve) => setTimeout(() => resolve({ country: 'BR', state: 'X', city: 'Y' }), 2000)),
+      read: () => new Promise((resolve) => setTimeout(() => resolve({ country: 'BR', state: 'X', city: 'Y' }), 3000)),
       save: vi.fn(async () => {}),
     });
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(okBody), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const started = Date.now();
     expect(await resolveGeoFallback('189.40.12.89')).toEqual({ country: 'BR', state: 'São Paulo', city: 'Campinas' });
-    expect(Date.now() - started).toBeLessThan(1500);
+    expect(Date.now() - started).toBeLessThan(2500);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    const lines = warn.mock.calls.map((call) => String(call[0]));
+    expect(lines).toContain('[sbX Infrastructure] Cache de IPs sem resposta em 1 s.');
+    expect(lines.join(' ')).not.toContain('189.40.12.89');
+  });
+
+  it('cache que responde em menos de 1 s (ex.: primeira conexão): usa o cache e não consulta o serviço', async () => {
+    const { resolveGeoFallback, setGeoCacheStore } = await load();
+    setGeoCacheStore({
+      read: () => new Promise((resolve) => setTimeout(() => resolve({ country: 'BR', state: 'RJ', city: 'Rio de Janeiro' }), 500)),
+      save: vi.fn(async () => {}),
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await resolveGeoFallback('189.40.12.91')).toEqual({ country: 'BR', state: 'RJ', city: 'Rio de Janeiro' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('resposta inválida do cache é ignorada', async () => {

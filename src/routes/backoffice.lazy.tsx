@@ -70,7 +70,7 @@
  * comment on function public.get_screening_session() is 'Screening: sessão do módulo /backoffice/screening. Exige login do backoffice, ativo em screening_users e ativo em backoffice_users.';
  *
  * Histórico:
- * - 01/01/2027: Cache de IPs no grupo Segurança do menu, abaixo de Rate limit.
+ * - 01/01/2027: Cache de IPs no grupo Segurança do menu, na ordem alfabética (entre Auditoria e Origem).
  * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 30/12/2026: Alertas passa do grupo Configuração para o Segurança, em primeiro; menos espaço entre os grupos (v211).
  * - 30/12/2026: Profissões no grupo Configuração do menu (v209).
@@ -155,13 +155,13 @@ const OPERACAO_NAV = [
   { to: "/backoffice/reports", label: "Relatórios", icon: FileBarChart2 },
 ];
 
-/** Grupo Segurança do menu: só admin. */
+/** Grupo Segurança do menu: só admin, em ordem alfabética. */
 const SEGURANCA_NAV = [
   { to: "/backoffice/alerts", label: "Alertas", icon: TriangleAlert },
   { to: "/backoffice/audit", label: "Auditoria", icon: ShieldCheck },
+  { to: "/backoffice/ip-cache", label: "Cache de IPs", icon: MapPinned },
   { to: "/backoffice/origin", label: "Origem", icon: MapPin },
   { to: "/backoffice/rate-limit", label: "Rate limit", icon: Gauge },
-  { to: "/backoffice/ip-cache", label: "Cache de IPs", icon: MapPinned },
   { to: "/backoffice/users", label: "Usuários", icon: Users },
 ];
 

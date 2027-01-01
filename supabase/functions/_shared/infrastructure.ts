@@ -19,7 +19,8 @@
  *    a) memória da própria Edge Function (1 h, até 500 IPs);
  *    b) cache de IPs no banco (`ip_geo_cache`, pela `get_ip_geo_cache`), válido pelas horas do parâmetro
  *       `ip_geo_cache.validity_hours` da `app_settings` (tela Cache de IPs, /backoffice/ip-cache). Espera
- *       de no máximo 300 ms; sem resposta, segue para o serviço;
+ *       de no máximo 1 s; sem resposta, escreve "[sbX Infrastructure] Cache de IPs sem resposta em 1 s." no
+ *       log e segue para o serviço;
  *    c) ipgeolocation.io, e a resposta boa vai para o cache (`save_ip_geo_cache`), em segundo plano.
  *    O cache é do site e do backoffice juntos: o IP consultado numa visita vale para o login, e o
  *    contrário. O job `ip_geo_cache_cleanup` (pg_cron, de hora em hora) apaga os vencidos. Proteções
@@ -103,6 +104,8 @@
  * comment on function public.save_ip_geo_cache(text, text, text, text) is 'Sistema: grava no cache de IPs (ip_geo_cache) a localização que o ipgeolocation.io devolveu, ou atualiza a do mesmo IP. Só com país de duas letras; IP inválido é ignorado. Só db_edge_worker.';
  *
  * Histórico:
+ * - 01/01/2027: espera do cache de IPs de 300 ms para 1 s, que cobre a primeira conexão de cada Edge Function com o banco, e
+ *   linha de log quando o cache não responde a tempo.
  * - 01/01/2027: cache de IPs no banco (`ip_geo_cache`), entre a memória e o ipgeolocation.io, e linha de log em cada consulta
  *   real ao serviço (item 3).
  * - 25/12/2026: lint sem erro: expressão dos caracteres de controle com o mesmo resultado (v124). Nada muda no funcionamento.
@@ -133,8 +136,9 @@ const GEO_CACHE_TTL_MS = 60 * 60 * 1000;
 const GEO_CACHE_MAX = 500;
 const geoCache = new Map<string, { value: GeoValue; expiresAt: number }>();
 
-// Espera máxima do cache de IPs no banco (item 3, b): passou disso, segue para o serviço.
-const GEO_DB_TIMEOUT_MS = 300;
+// Espera máxima do cache de IPs no banco (item 3, b): passou disso, segue para o serviço. Cobre a primeira conexão de cada
+// Edge Function com o banco, que passa de 300 ms; depois de aberta, a leitura leva poucos milissegundos.
+const GEO_DB_TIMEOUT_MS = 1_000;
 
 /** Cache de IPs no banco (`ip_geo_cache`): lê e grava pelas funções do item 3. */
 export type GeoCacheStore = {
@@ -340,14 +344,18 @@ function parseStoredGeo(value: unknown): GeoValue | null {
   return { country: geo.country, state: cleanGeoText(geo.state, 120) || "N/A", city: cleanGeoText(geo.city, 120) || "N/A" };
 }
 
-/** Lê o IP no cache do banco, com espera de no máximo `GEO_DB_TIMEOUT_MS`. Falha ou demora: `null`, e segue para o serviço. */
+/** Lê o IP no cache do banco, com espera de no máximo `GEO_DB_TIMEOUT_MS`. Falha ou demora (com linha no log): `null`, e segue para o serviço. */
 async function readGeoCache(ip: string): Promise<GeoValue | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const store = await loadGeoCacheStore();
     if (!store) return null;
     const timeout = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), GEO_DB_TIMEOUT_MS);
+      timer = setTimeout(() => {
+        // Sem o IP: só para contar quantas vezes o cache foi ignorado por demora
+        console.warn("[sbX Infrastructure] Cache de IPs sem resposta em 1 s.");
+        resolve(null);
+      }, GEO_DB_TIMEOUT_MS);
     });
     return parseStoredGeo(await Promise.race([store.read(ip), timeout]));
   } catch {
