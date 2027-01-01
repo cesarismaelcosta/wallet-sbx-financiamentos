@@ -87,7 +87,9 @@
  *       join public.product_types t on t.id = x.id
  *   ),
  *   visit_base as materialized (
- *     select v.id, (v.created_at at time zone c_tz)::date as day, e.entity_id
+ *     -- source: a UTM da visita (utm_source), como no Dashboard; sem UTM, "Orgânico"
+ *     select v.id, (v.created_at at time zone c_tz)::date as day, e.entity_id,
+ *            coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source
  *       from public.visits v
  *       left join public.visit_entities e on e.visit_id = v.id
  *      where v.created_at >= (select min(bar_start) from bars)::timestamp at time zone c_tz
@@ -99,7 +101,7 @@
  *   -- Uma linha por consulta, na data da visita. Ao simular ou ir ao parceiro a consulta muda de ação (visit_updates.action);
  *   -- o vínculo em visit_orchestrator_configs fica e é ele que diz que houve consulta
  *   consults as materialized (
- *     select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, g.product_id, g.grp
+ *     select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, b.source, g.product_id, g.grp
  *       from visit_base b
  *       join public.visit_updates u on u.visit_id = b.id and u.action in ('CONSULT', 'SIMULATE', 'REDIRECT')
  *       -- sem produto na consulta: vale o da categoria da oferta
@@ -233,6 +235,13 @@
  *     'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) || coalesce(t.n, c_none) order by g.product_id)
  *                             from product_groups g left join counts t on t.product_id = g.product_id and t.bar_start is null
  *                            where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
+ *     -- consultas do mês por produto e UTM da visita (origem do acesso), para o gráfico de cada grupo
+ *     'sources', coalesce((select jsonb_agg(jsonb_build_object('product_id', x.product_id, 'source', x.source, 'consults', x.n)
+ *                                           order by x.n desc, x.source)
+ *                            from (select c.product_id, c.source, count(*) as n
+ *                                    from consults c
+ *                                   where c.day >= v_month and c.day < v_month + interval '1 month'
+ *                                   group by c.product_id, c.source) x), '[]'::jsonb),
  *     -- cada barra: consultas por grupo e de cartão (gráficos) e a contagem por produto (tabelas)
  *     'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
  *         'by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
@@ -253,6 +262,8 @@
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
  * Histórico:
+ * - 01/01/2027: em cada quadro de grupo, embaixo do funil, o gráfico "Origem do acesso (UTM source)" das consultas do mês,
+ *   no formato do Dashboard, somando os produtos marcados. A RPC devolve `sources` (consultas por produto e UTM da visita).
  * - 31/12/2026: linha Total nos gráficos Consultas e Consultas Cartão (v218).
  * - 27/12/2026: retorno do parceiro nos quadros, nas tabelas e no Excel (v138): negadas e erros em Carros e Caminhões;
  *   consulta de condições, enviadas e as cinco respostas em Imobiliário e Equity.
@@ -265,6 +276,8 @@
  */
 
 import { useEffect, useState } from "react";
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, XAxis, YAxis } from "recharts";
+import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Building2, Car, House, Tractor, Truck, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -292,6 +305,8 @@ type ReportData = {
   consults: Consults;
   consults_by: Partial<Record<GroupKey, Consults>>;
   products: Product[];
+  /** Consultas do mês por produto e UTM da visita (origem do acesso). */
+  sources: { product_id: number; source: string; consults: number }[];
   bars: { start: string; end: string; by: Partial<Record<GroupKey, number>>; card: number; products: (Counts & { id: number })[] }[];
 };
 
@@ -484,7 +499,41 @@ function ProductToggle({ label, products, selected, onChange }: {
  * sobre o passo anterior. Produto sem consulta no mês fica fora, menos nos grupos com `showAll` (Seguros).
  * O filtro Período não muda este quadro: ele é sempre do mês.
  */
-function GroupPanel({ group, products: list, month }: { group: Group; products: Product[]; month: string }) {
+/** Cores das barras do gráfico de origem, as mesmas do Dashboard (tokens do tema). */
+const SOURCE_COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))"];
+const SOURCE_CONFIG = { consults: { label: "Consultas" } } satisfies ChartConfig;
+
+/**
+ * Origem do acesso (UTM source) das consultas do grupo, no formato do Dashboard: uma barra deitada por UTM, da maior para a
+ * menor, com o número na ponta. Soma os produtos marcados no quadro.
+ */
+function SourceChart({ rows, month }: { rows: { source: string; consults: number }[]; month: string }) {
+  const totals = new Map<string, number>();
+  for (const r of rows) totals.set(r.source, (totals.get(r.source) ?? 0) + r.consults);
+  const data = [...totals].map(([name, consults]) => ({ name, consults })).sort((a, b) => b.consults - a.consults || a.name.localeCompare(b.name, "pt-BR"));
+  return (
+    <div className="mt-5 border-t border-border pt-4">
+      <h3 className="text-[11px] font-bold uppercase tracking-wider text-card-foreground">Origem do acesso (UTM source)</h3>
+      <p className="mt-1 text-xs font-medium text-muted-foreground">Consultas · {month}</p>
+      {data.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Nenhuma consulta no mês.</p> : (
+        <ChartContainer config={SOURCE_CONFIG} className="mt-3 w-full" style={{ height: Math.max(120, data.length * 44) }}>
+          <BarChart data={data} layout="vertical" margin={{ top: 0, right: 40, left: 0, bottom: 0 }}>
+            <CartesianGrid horizontal={false} strokeDasharray="3 3" stroke="hsl(var(--border))" />
+            <XAxis type="number" hide />
+            <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={110} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))", fontWeight: 500 }} />
+            <ChartTooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.8 }} content={<ChartTooltipContent className="rounded-none shadow-md border-border" />} />
+            <Bar dataKey="consults" radius={[0, 4, 4, 0]} maxBarSize={28} isAnimationActive={false}>
+              {data.map((d, i) => <Cell key={d.name} fill={SOURCE_COLORS[i % SOURCE_COLORS.length]} />)}
+              <LabelList dataKey="consults" position="right" fill="hsl(var(--foreground))" fontSize={11} fontWeight={700} />
+            </Bar>
+          </BarChart>
+        </ChartContainer>
+      )}
+    </div>
+  );
+}
+
+function GroupPanel({ group, products: list, month, sources }: { group: Group; products: Product[]; month: string; sources: ReportData["sources"] }) {
   const all = group.showAll ? list : list.filter((p) => p.consults > 0);
   const { products, select } = useProducts(all);
   const consults = sum(products, "consults");
@@ -518,6 +567,7 @@ function GroupPanel({ group, products: list, month }: { group: Group; products: 
           )}
           {group.key === "vehicles" && <p className="mt-2 text-xs text-muted-foreground">A mesma consulta pode ter mais de um retorno.</p>}
           {products.some((p) => p.id === CAR_EQUITY) && <p className="mt-2 text-xs text-muted-foreground">Car Equity pode ir da consulta direto para a proposta, sem simular.</p>}
+          <SourceChart rows={sources.filter((r) => products.some((p) => p.id === r.product_id))} month={month} />
         </>
       )}
     </section>
@@ -713,7 +763,7 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
             />
           </section>
           <div className="grid gap-4 lg:grid-cols-3">
-            {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={productsOf(g.key)} month={refMonth} />)}
+            {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={productsOf(g.key)} month={refMonth} sources={data.sources ?? []} />)}
           </div>
           <ChartPanel
             title={`Consultas${chartLabel} · ${range}${originLabel}`} hint="Cada consulta conta uma vez, mesmo com várias simulações."

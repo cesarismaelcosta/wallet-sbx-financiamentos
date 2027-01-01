@@ -87,6 +87,7 @@
 -- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
 -- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
 -- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
+-- 01/01/2027: get_backoffice_report_funnel devolve também `sources` (consultas do mês por produto e UTM da visita).
 -- 01/01/2027: rate limit na tela Parâmetros: app_setting_rules com rate_limit.<função> (padrão do registry.ts), rate_limit_max
 -- (o limite que vale) e check_rate_limit usando-a e gravando o limite que valeu; ip_geo_cache com created_by e updated_by.
 -- 01/01/2027: Relatórios › Geolocalização (antes Origem): get_backoffice_report_geolocation no lugar da get_backoffice_visit_origins,
@@ -2354,7 +2355,9 @@ begin
       join public.product_types t on t.id = x.id
   ),
   visit_base as materialized (
-    select v.id, (v.created_at at time zone c_tz)::date as day, e.entity_id
+    -- source: a UTM da visita (utm_source), como no Dashboard; sem UTM, "Orgânico"
+    select v.id, (v.created_at at time zone c_tz)::date as day, e.entity_id,
+           coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source
       from public.visits v
       left join public.visit_entities e on e.visit_id = v.id
      where v.created_at >= (select min(bar_start) from bars)::timestamp at time zone c_tz
@@ -2366,7 +2369,7 @@ begin
   -- Uma linha por consulta, na data da visita. Ao simular ou ir ao parceiro a consulta muda de ação (visit_updates.action);
   -- o vínculo em visit_orchestrator_configs fica e é ele que diz que houve consulta
   consults as materialized (
-    select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, g.product_id, g.grp
+    select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, b.source, g.product_id, g.grp
       from visit_base b
       join public.visit_updates u on u.visit_id = b.id and u.action in ('CONSULT', 'SIMULATE', 'REDIRECT')
       -- sem produto na consulta: vale o da categoria da oferta
@@ -2500,6 +2503,13 @@ begin
     'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) || coalesce(t.n, c_none) order by g.product_id)
                             from product_groups g left join counts t on t.product_id = g.product_id and t.bar_start is null
                            where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
+    -- consultas do mês por produto e UTM da visita (origem do acesso), para o gráfico de cada grupo
+    'sources', coalesce((select jsonb_agg(jsonb_build_object('product_id', x.product_id, 'source', x.source, 'consults', x.n)
+                                          order by x.n desc, x.source)
+                           from (select c.product_id, c.source, count(*) as n
+                                   from consults c
+                                  where c.day >= v_month and c.day < v_month + interval '1 month'
+                                  group by c.product_id, c.source) x), '[]'::jsonb),
     -- cada barra: consultas por grupo e de cartão (gráficos) e a contagem por produto (tabelas)
     'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
         'by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (

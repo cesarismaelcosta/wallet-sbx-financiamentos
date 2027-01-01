@@ -7,9 +7,11 @@
  * contagem feita no banco (`get_backoffice_report_funnel`) não é testada aqui.
  *
  * Histórico:
+ * - 01/01/2027: gráfico Origem do acesso (UTM source) em cada grupo com consulta, e `sources` na RPC do baseline.
  * - 31/12/2026: linha Total dos gráficos Consultas e Consultas Cartão (v218).
  * - 27/12/2026: criado com o retorno do parceiro no relatório.
  */
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +51,11 @@ const report = () => ({
     { id: 2, name: "Fin. Carros", group: "vehicles", ...CARROS },
     { id: 1, name: "Fin. Imobiliário", group: "realestate", ...IMOVEIS },
     { id: 9, name: "Seguro Auto", group: "insurance", ...counts({}) },
+  ],
+  sources: [
+    { product_id: 2, source: "produtos_direct", consults: 9 },
+    { product_id: 2, source: "Orgânico", consults: 3 },
+    { product_id: 1, source: "sbx-auth-login", consults: 40 },
   ],
   bars: [{ start: "2026-12-10", end: "2026-12-10", by: { vehicles: 12, realestate: 40 }, card: 0, products: [{ id: 2, ...CARROS }, { id: 1, ...IMOVEIS }] }],
 });
@@ -90,6 +97,18 @@ describe("relatório Funil", () => {
     const panel = section("Carros e Caminhões · ").textContent;
     expect(panel).toMatch(/Consultas12.*Simularam866,7%.*Simulações: 13.*Retorno do parceiro.*Pré-aprovadas325,0%.*Negadas433,3%.*Erros18,3%/);
     expect(panel).toContain("A mesma consulta pode ter mais de um retorno.");
+  });
+
+  it("origem do acesso (UTM source) embaixo do funil de cada grupo com consulta; sem consulta, não aparece", async () => {
+    await open();
+    expect(section("Carros e Caminhões · ").textContent).toContain("Origem do acesso (UTM source)");
+    expect(section("Imobiliário e Equity · ").textContent).toContain("Origem do acesso (UTM source)");
+    expect(section("Seguros · ").textContent).not.toContain("Origem do acesso (UTM source)");
+    const baseline = readFileSync("supabase/migrations/20261217210000_baseline.sql", "utf8");
+    const start = baseline.indexOf('CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_funnel"');
+    const body = baseline.slice(start, baseline.indexOf("$function$;", start));
+    expect(body).toContain("'sources', coalesce(");
+    expect(body).toContain("coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source");
   });
 
   it("Imobiliário e Equity: condições, enviadas, os cinco retornos e o apoio", async () => {
