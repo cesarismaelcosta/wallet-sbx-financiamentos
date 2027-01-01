@@ -1,5 +1,5 @@
 -- =============================================================================
--- CRONS — os 7 jobs do banco (pg_cron), iguais em todos os ambientes
+-- CRONS — os 8 jobs do banco (pg_cron), iguais em todos os ambientes
 -- Não é migration nem seed: os jobs que chamam Edge Functions dependem do Vault do ambiente.
 --
 -- Ordem num ambiente novo (Ajuda do Sandbox, aba Ambiente novo, itens 3 e 4):
@@ -11,6 +11,8 @@
 -- Pode rodar de novo: cron.schedule com um nome que já existe substitui o job.
 -- Horários em UTC (Brasília + 3 horas). Nenhum endereço nem segredo aqui: os jobs leem do Vault.
 -- Mudou um job? Mude aqui, no cabeçalho da função que ele chama e na aba Crons da Ajuda.
+-- Histórico:
+-- - 01/01/2027: job ip_geo_cache_cleanup, de hora em hora, que apaga os IPs vencidos do cache de IPs.
 -- =============================================================================
 begin;
 
@@ -74,6 +76,14 @@ select cron.schedule('edge_rate_limits_cleanup', '0 3 * * *', $cron$
     delete from public.edge_rate_limit_blocks where window_start < now() - interval '90 days';
 $cron$);
 
+-- ip_geo_cache_cleanup: de hora em hora, no minuto 17; apaga do cache de IPs o que passou da validade (app_settings
+-- ip_geo_cache.validity_hours; sem o parâmetro, 24 horas). Tela Cache de IPs e cabeçalho de _shared/infrastructure.ts.
+select cron.schedule('ip_geo_cache_cleanup', '17 * * * *', $cron$
+    delete from public.ip_geo_cache
+     where resolved_at < now() - make_interval(hours => coalesce(
+       (select (s.value #>> '{}')::integer from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'), 24));
+$cron$);
+
 -- limpar-net-http-response: todo dia, 00:00 de Brasília; apaga respostas das chamadas dos crons com mais de 1 dia
 select cron.schedule('limpar-net-http-response', '0 3 * * *', $cron$DELETE FROM net._http_response WHERE created < now() - interval '1 day';$cron$);
 
@@ -85,7 +95,7 @@ select cron.schedule('limpar-logs-cron-diario', '30 3 * * *', $cron$VACUUM cron.
 
 commit;
 
--- Conferir: 7 linhas, todas com active = true
+-- Conferir: 8 linhas, todas com active = true
 select jobname, schedule, active from cron.job order by jobname;
 
 -- Teste, um job por vez (tirar o "--" e trocar o nome):

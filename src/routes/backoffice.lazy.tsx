@@ -24,6 +24,8 @@
  *    por país, UF e município. [23/12/2026]
  * 8. Menu Rate limit (/backoffice/rate-limit), no grupo Segurança (só admin): chamadas barradas
  *    por limite nas Edge Functions. [23/12/2026]
+ * 9. Menu Cache de IPs (/backoffice/ip-cache), no grupo Segurança (só admin): IPs guardados no cache
+ *    da localização, a validade em horas e o botão de limpar. [01/01/2027]
  *    Tela nova no backoffice: incluir a rota na lista da RPC log_access_event; fora dela, a
  *    Auditoria grava "/backoffice/unknown_route".
  * ============================================================================
@@ -68,6 +70,7 @@
  * comment on function public.get_screening_session() is 'Screening: sessão do módulo /backoffice/screening. Exige login do backoffice, ativo em screening_users e ativo em backoffice_users.';
  *
  * Histórico:
+ * - 01/01/2027: Cache de IPs no grupo Segurança do menu, abaixo de Rate limit.
  * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 30/12/2026: Alertas passa do grupo Configuração para o Segurança, em primeiro; menos espaço entre os grupos (v211).
  * - 30/12/2026: Profissões no grupo Configuração do menu (v209).
@@ -102,6 +105,7 @@ import {
   MailCheck,
   MapPin,
   Gauge,
+  MapPinned,
   Landmark,
   ClipboardCheck,
   Tags,
@@ -157,6 +161,7 @@ const SEGURANCA_NAV = [
   { to: "/backoffice/audit", label: "Auditoria", icon: ShieldCheck },
   { to: "/backoffice/origin", label: "Origem", icon: MapPin },
   { to: "/backoffice/rate-limit", label: "Rate limit", icon: Gauge },
+  { to: "/backoffice/ip-cache", label: "Cache de IPs", icon: MapPinned },
   { to: "/backoffice/users", label: "Usuários", icon: Users },
 ];
 

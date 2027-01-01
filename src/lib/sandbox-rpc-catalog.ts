@@ -18,6 +18,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 01/01/2027: cinco funções novas do cache de IPs, no assunto novo "Cache de IPs": `get_ip_geo_cache` e `save_ip_geo_cache`, só do
+ *   db_edge_worker, e as três da tela Cache de IPs (163 no total).
  * - 31/12/2026: três funções novas, `get_backoffice_filter_options`, `get_backoffice_result_statuses` e `get_partner_product_names`, no lugar da
  *   leitura direta das tabelas de domínio (v227; 158 no total).
  * - 31/12/2026: quatro funções novas das rotas, `get_journey_routes`, `get_home_routes`, `get_offer_search_routes` e `get_active_route_partners`
@@ -82,6 +84,7 @@ export const RPC_SUBJECTS = [
   "Dashboard",
   "Simulações e consultas",
   "Proteção de dados pessoais",
+  "Cache de IPs",
   "Screening: busca na Superbid",
   "Screening: lotes e avaliação",
   "Screening: e-mail diário",
@@ -423,6 +426,61 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.professions.lazy.tsx"],
+  },
+  {
+    name: "get_backoffice_ip_geo_cache",
+    group: "Backoffice",
+    subject: "Cache de IPs",
+    objective: "Cache de IPs — IPs guardados e ainda na validade, do mais novo para o mais antigo, com a validade em horas e a última limpeza. Só admin.",
+    args: "",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.ip-cache.lazy.tsx"],
+  },
+  {
+    name: "save_backoffice_ip_geo_cache_config",
+    group: "Backoffice",
+    subject: "Cache de IPs",
+    objective: "Cache de IPs — salva a validade do cache em horas (de 1 a 72) em app_settings, com quem mudou. Vale na hora, sem limpar o cache. Fora do intervalo: invalid_validity. Só admin.",
+    args: "p_validity_hours integer",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.ip-cache.lazy.tsx"],
+  },
+  {
+    name: "delete_backoffice_ip_geo_cache",
+    group: "Backoffice",
+    subject: "Cache de IPs",
+    objective: "Cache de IPs — apaga todo o cache de IPs (ip_geo_cache) e registra quem limpou, quando e quantos. Os IPs voltam a ser consultados no ipgeolocation.io na próxima vez. Só admin.",
+    args: "",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.ip-cache.lazy.tsx"],
+  },
+  {
+    name: "get_ip_geo_cache",
+    group: "Sistema",
+    subject: "Cache de IPs",
+    objective: "país, estado e cidade de um IP no cache de IPs (ip_geo_cache), só se a consulta estiver na validade (app_settings ip_geo_cache.validity_hours). Sem cache ou vencido: null. Só db_edge_worker.",
+    args: "p_ip text",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/infrastructure.ts"],
+  },
+  {
+    name: "save_ip_geo_cache",
+    group: "Sistema",
+    subject: "Cache de IPs",
+    objective: "grava no cache de IPs (ip_geo_cache) a localização que o ipgeolocation.io devolveu, ou atualiza a do mesmo IP. Só com país de duas letras; IP inválido é ignorado. Só db_edge_worker.",
+    args: "p_ip text, p_country text, p_state text, p_city text",
+    returns: "void",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/infrastructure.ts"],
   },
   {
     name: "get_backoffice_rate_limit_blocks",

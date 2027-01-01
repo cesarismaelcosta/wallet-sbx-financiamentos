@@ -3,7 +3,7 @@
 Regras para qualquer IA (ou pessoa) que altere este repositório. Leia inteiro antes de mexer no código.
 Na dúvida entre "fazer" e "perguntar", **pergunte**.
 
-Última atualização: 31/12/2026 (v227): nenhuma tabela aberta para a chave secreta nem para o usuário do backoffice.
+Última atualização: 01/01/2027: cache de IPs (`ip_geo_cache`) e tabela de parâmetros do app (`app_settings`), as duas sem acesso direto.
 
 ---
 
@@ -109,6 +109,11 @@ Edge Functions principais:
 
 ## 4. Configuração: tudo em `orchestrator_configs`
 
+- **Exceção: parâmetros do app que não são de rota ficam em `app_settings`** (uma linha por parâmetro: `key`, `value` em
+  `jsonb`, `description` e as colunas de controle). Sem acesso direto: cada assunto lê pela própria função do banco, e a tela
+  do assunto salva por uma RPC só de admin que valida o valor (tipo, mínimo e máximo) e grava `updated_by`. O valor padrão de
+  cada parâmetro fica no `supabase/seed.sql`, e a função que lê usa o mesmo padrão se a linha faltar. Primeiro parâmetro:
+  `ip_geo_cache.validity_hours` (validade do cache de IPs, de 1 a 72 horas, tela Cache de IPs).
 - **Regras e limites ficam em `rules`** (valores mínimos/máximos, prazos, percentuais, tipos bloqueados,
   UFs aceitas, ano mínimo…). Telas e servidor leem do `rules`; **nada fixo no código** além de padrões
   de segurança (defaults) documentados no próprio arquivo.
@@ -346,6 +351,7 @@ Regras:
   | `login_history`, `login_history_details` | Só por função, na `log-access`: `get_pending_login_locations`, `save_login_location` |
   | `screening_*`, `profession_types`, `simulation_events` | Só pelas funções de cada assunto |
   | `edge_rate_limits`, `edge_rate_limit_blocks` | Só por função, com a chave secreta: `check_rate_limit`, `count_rate_limit_blocks` |
+  | `ip_geo_cache`, `app_settings` | Só por função: `get_ip_geo_cache`, `save_ip_geo_cache` (`_shared/infrastructure.ts`); a tela Cache de IPs, por `get_backoffice_ip_geo_cache`, `save_backoffice_ip_geo_cache_config` e `delete_backoffice_ip_geo_cache` |
 
   Nenhuma tabela fica aberta para a chave secreta nem para o `authenticated`. Os filtros das telas do backoffice vêm de
   `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`).
@@ -458,6 +464,14 @@ Regras:
   `resolver-geo-login-history` (`log-access`) para o `login_history`. Espera máxima de 2 s, pausa de
   60 s depois de falha e memória de 1 h por IP; plano gratuito de 1.000 consultas/dia. Nunca logar a
   URL da consulta (leva a chave) e nunca segurar a tela esperando geo.
+  **Cache de IPs** [01/01/2027]: antes do serviço, a `resolveGeoFallback` procura o IP na memória da função e depois no
+  banco (`ip_geo_cache`, `get_ip_geo_cache`, no máximo 300 ms), válido pelas horas de `ip_geo_cache.validity_hours`
+  (`app_settings`). A resposta boa do serviço vai para o cache (`save_ip_geo_cache`) em segundo plano. O cache é do site e
+  do backoffice juntos; o job `ip_geo_cache_cleanup` (de hora em hora) apaga os vencidos, e a tela Cache de IPs
+  (/backoffice/ip-cache, só admin) mostra, muda a validade e limpa. Cada consulta real ao serviço escreve
+  "[sbX Infrastructure] Consulta ao ipgeolocation.io." no log, sem o IP. A conexão com o banco é carregada só na primeira
+  consulta (`import("./db.ts")`): sem banco, segue direto para o serviço. Consulta nova de geo passa sempre pela
+  `resolveGeoFallback`, nunca direto no serviço.
 - **Funções do banco documentadas no código** (obrigatório): toda função, trigger ou tabela do banco
   usada pelo código tem o SQL no comentário de cabeçalho do arquivo que a usa (ex.:
   `backoffice.users.lazy.tsx`, `backoffice.consults.lazy.tsx`, `AuthContext.tsx`,

@@ -75,6 +75,8 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 01/01/2027: cache de IPs: cartão IP Geolocation, localização das visitas, aba Crons (job ip_geo_cache_cleanup), tabelas sem acesso
+ *   direto, tela Cache de IPs, roteiro de ambiente novo e secret IP_GEOLOCATION_API_KEY.
  * - 31/12/2026: teste sql-no-cabecalho na lista dos testes; SQL completo de `get_backoffice_rpc_catalog` neste cabeçalho (v228).
  * - 31/12/2026: tabelas de domínio sem acesso direto do funcionário logado nem da chave secreta do Supabase (abas Segurança, Edge Functions,
  *   Banco de dados e RPCs do banco e linhas dos testes) (v227).
@@ -971,12 +973,13 @@ const GATE_FIELD_ROWS: [string, string, string][] = [
 // CRONS
 // ============================================================================
 
-/** Os 7 jobs do banco (abas Crons e Ambiente novo). Mesma lista de supabase/crons.sql. */
+/** Os 8 jobs do banco (abas Crons e Ambiente novo). Mesma lista de supabase/crons.sql. */
 const CRON_JOB_ROWS = [
   [<Code>processar-notificacoes-pendentes</Code>, <Code>* * * * *</Code>, "A cada minuto", "Envia os e-mails da fila"],
   [<Code>resolver-geo-login-history</Code>, <Code>*/5 * * * *</Code>, "A cada 5 minutos", "Completa a cidade dos acessos ao backoffice"],
   [<Code>screening-daily</Code>, <Code>0 23 * * *</Code>, "Todo dia, 20:00", "Busca diária do Screening e e-mail de resumo"],
   [<Code>edge_rate_limits_cleanup</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga contadores e bloqueios antigos do rate limit"],
+  [<Code>ip_geo_cache_cleanup</Code>, <Code>17 * * * *</Code>, "De hora em hora, no minuto 17", "Apaga do cache de IPs o que passou da validade"],
   [<Code>limpar-net-http-response</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga respostas antigas das chamadas dos crons"],
   [<Code>purge-cron-job-details</Code>, <Code>0 3 * * *</Code>, "Todo dia, 00:00", "Apaga o histórico de execução com mais de 7 dias"],
   [<Code>limpar-logs-cron-diario</Code>, <Code>30 3 * * *</Code>, "Todo dia, 00:30", "Libera o espaço do histórico apagado"],
@@ -1563,11 +1566,19 @@ function SandboxHelpPage() {
                       <><b>Simulações e aceites:</b> <Code>financial-gateway/simulation-handler.ts</Code>.</>,
                       <><b>Avisos dos parceiros:</b> <Code>financial-gateway-webhook</Code> (<Code>fandi-service.ts</Code> e <Code>flowcredi-service.ts</Code>).</>,
                       <><b>Acessos ao backoffice:</b> cron <Code>resolver-geo-login-history</Code>, pela <Code>log-access</Code> (aba Crons).</>,
+                      <><b>E-mails de alerta:</b> <Code>_shared/alert-details.ts</Code>.</>,
                     ],
                   },
                   {
                     q: "Como consulta?",
-                    a: <><Code>GET</Code>, sempre do <b>servidor</b> (Edge Function). Vai só o IP.</>,
+                    a: <><Code>GET</Code>, sempre do <b>servidor</b> (Edge Function). Vai só o IP. Antes de consultar, a <Code>resolveGeoFallback</Code> procura o IP, nesta ordem:</>,
+                    bullets: [
+                      <><b>1. Memória da própria Edge Function:</b> 1 hora, até 500 IPs.</>,
+                      <><b>2. Cache de IPs no banco</b> (<Code>ip_geo_cache</Code>, pela <Code>get_ip_geo_cache</Code>): vale para o site e o backoffice juntos, pelas horas do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (padrão 24, de 1 a 72). Espera no máximo 300 ms; sem resposta, segue para o serviço.</>,
+                      <><b>3. ipgeolocation.io:</b> só se não achou antes. A resposta boa (país de duas letras) vai para o cache, pela <Code>save_ip_geo_cache</Code>, em segundo plano.</>,
+                      <>Cada consulta real ao serviço escreve no log da Edge Function a linha "[sbX Infrastructure] Consulta ao ipgeolocation.io.", sem o IP: é por ela que se conta o gasto do dia.</>,
+                      <>O serviço refaz a base de localização uma vez por dia: consultar o mesmo IP de novo no mesmo dia dá a mesma resposta.</>,
+                    ],
                     extra: (
                       <CodeBlock title="Exemplo (a chave fica na variável de ambiente do seu terminal)" code={`curl "https://api.ipgeolocation.io/v3/ipgeo?apiKey=$IP_GEOLOCATION_API_KEY&ip=8.8.8.8&fields=location.country_code2,location.state_prov,location.city"
 
@@ -1579,7 +1590,7 @@ function SandboxHelpPage() {
                     a: <>Secret <Code>IP_GEOLOCATION_API_KEY</Code>, em Supabase › Edge Functions › Secrets de cada ambiente.</>,
                     bullets: [
                       <><b>Dono da conta:</b> usuário de César Costa no ipgeolocation.io.</>,
-                      <><b>Plano:</b> gratuito, 1.000 consultas por dia.</>,
+                      <><b>Plano:</b> gratuito, 1.000 consultas por dia, zeradas às 00:00 UTC (21:00 de Brasília). O cache de IPs gasta no máximo uma por IP na validade.</>,
                       <>O serviço só aceita a chave na URL. Por isso a URL nunca vai para log.</>,
                     ],
                   },
@@ -1588,7 +1599,8 @@ function SandboxHelpPage() {
                     a: <>Nada trava para o cliente: a gravação segue com "N/A" no lugar do país, do estado e da cidade.</>,
                     bullets: [
                       <>Espera no máximo 2 s. Depois de uma falha (sem resposta, chave recusada ou limite do dia), as consultas param por 60 s.</>,
-                      <>A resposta de cada IP fica 1 hora na memória da função, para gastar menos consultas.</>,
+                      <>A resposta de cada IP fica 1 hora na memória da função e, no banco, pela validade do cache de IPs, para gastar menos consultas.</>,
+                      <>Cache de IPs fora do ar ou lento: segue direto para o serviço, como antes do cache. A gravação nunca espera o cache.</>,
                       <>Visita gravada com "N/A" fica assim. Acesso ao backoffice com "N/A" é tentado de novo pelo cron a cada 5 minutos.</>,
                       <>Muitos "Não identificado" na tela Origem: confira a chave e o consumo do dia no painel do ipgeolocation.io.</>,
                     ],
@@ -1833,7 +1845,7 @@ PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
                     bullets: [
                       <>Criar: <Code>cron.schedule(nome, horário, comando)</Code>. Com um nome que já existe, substitui o job.</>,
                       <>Mudar só o horário: <Code>{"select cron.alter_job(job_id := <id>, schedule := '0 23 * * *');"}</Code> O horário é em UTC: some 3 horas ao de Brasília.</>,
-                      <>Os comandos dos 7 jobs estão em <Code>supabase/crons.sql</Code>. Nunca escreva o endereço nem o segredo no comando.</>,
+                      <>Os comandos dos 8 jobs estão em <Code>supabase/crons.sql</Code>. Nunca escreva o endereço nem o segredo no comando.</>,
                       <>Mudou um job? Mude também no <Code>supabase/crons.sql</Code>, no cabeçalho da função que ele chama, nesta aba e nos outros ambientes.</>,
                     ],
                   },
@@ -1861,6 +1873,7 @@ PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
                       <><b>Chama:</b> <Code>log-access</Code>. Comando no cabeçalho de <Code>log-access/index.ts</Code>.</>,
                       <><b>No banco:</b> só duas funções. <Code>get_pending_login_locations</Code> traz o id e o IP dos acessos sem cidade; <Code>save_login_location</Code> grava país, estado e cidade neles. Acesso já completo não muda.</>,
                       <><b>Depende de:</b> Vault, <Code>CRON_SIGNING_SECRET</Code> e <Code>IP_GEOLOCATION_API_KEY</Code>.</>,
+                      <><b>Cache de IPs:</b> IP que já apareceu no site ou no backoffice dentro da validade vem do cache, sem gastar consulta do ipgeolocation.io (tela Cache de IPs).</>,
                       <><b>Resposta normal:</b> 200 com <Code>sem_pendencias</Code>, ou com <Code>resolved</Code> (preenchidas) e <Code>still_pending</Code> (ficaram para depois). Até 30 acessos por execução.</>,
                       <><b>Se falhar:</b> o login funciona normalmente; só a cidade fica "N/A" e é tentada de novo. <Code>still_pending</Code> que não zera: confira a chave e o limite do ipgeolocation.io.</>,
                     ],
@@ -1881,9 +1894,22 @@ PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
               />
 
               <HelpCard
-                title="Limpezas diárias"
+                title="Limpezas"
                 description="Rodam só no banco: não usam Vault, secrets nem Edge Functions."
                 items={[
+                  {
+                    q: "ip_geo_cache_cleanup (de hora em hora, no minuto 17)",
+                    a: <>Apaga do cache de IPs (<Code>ip_geo_cache</Code>) o que passou da validade, em horas, do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (tela Cache de IPs; sem o parâmetro, 24 horas).</>,
+                    bullets: [
+                      <><b>Tabela:</b> <Code>ip_geo_cache</Code>. Comando também em <Code>supabase/crons.sql</Code> e no cabeçalho de <Code>_shared/infrastructure.ts</Code>.</>,
+                      <><b>Se falhar:</b> nada para. O cache nunca usa IP vencido, mesmo antes da limpeza: a leitura confere a validade.</>,
+                    ],
+                    extra: <CodeBlock title="Comando de criação" code={`select cron.schedule('ip_geo_cache_cleanup', '17 * * * *', $cron$
+    delete from public.ip_geo_cache
+     where resolved_at < now() - make_interval(hours => coalesce(
+       (select (s.value #>> '{}')::integer from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'), 24));
+$cron$);`} />,
+                  },
                   {
                     q: "edge_rate_limits_cleanup (todo dia, 00:00 de Brasília)",
                     a: <>Apaga os contadores de chamadas com mais de 1 dia e os bloqueios com mais de 90 dias, os que aparecem na tela Rate limit.</>,
@@ -2323,6 +2349,7 @@ $$);`} />,
                           [<>Rotas (<Code>orchestrator_configs</Code>)</>, <Code>Leitura_Staff</Code>, "Sem permissão. O backoffice vê e grava por função do banco. Nem a chave secreta do Supabase lê ou grava", "Nada direto: só por função do banco"],
                           [<>Histórico de acessos ao backoffice (<Code>login_history</Code>, <Code>login_history_details</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê, altera ou apaga", "Nada direto: só por função do banco"],
                           [<>Rate limit (<Code>edge_rate_limits</Code>, <Code>edge_rate_limit_blocks</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só por função do banco"],
+                          [<>Cache de IPs e parâmetros do app (<Code>ip_geo_cache</Code>, <Code>app_settings</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. O backoffice vê e grava pela tela Cache de IPs, por função do banco. Nem a chave secreta do Supabase lê ou grava", "Nada direto: só por get_ip_geo_cache e save_ip_geo_cache"],
                           ["Screening e Profissões", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só por função do banco"],
                           [<>Eventos das simulações (<Code>simulation_events</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só pelas 3 funções do banco dela (aba Falhas)"],
                         ]}
@@ -3152,7 +3179,7 @@ $$);`} />,
                       <><Code>CRON_SIGNING_SECRET</Code> (<Code>_shared/hmac.ts</Code>): chave única dos jobs do cron (envio de e-mails, geo dos acessos, busca diária do Screening e a continuação dela). Assina <Code>{"cron:v1|<função>|<horário>"}</Code>. <b>Espelho no Vault:</b> <Code>cron_signing_secret</Code>.</>,
                       <><Code>WEBHOOK_MASTER_SECRET</Code>: assina a URL de retorno enviada à Fandi (<Code>fandi-service.ts</Code>) e confere a volta (<Code>financial-gateway-webhook</Code>). A assinatura vai no caminho da URL.</>,
                       <><Code>FANDI_API_KEY</Code>: fornecida pela Fandi.</>,
-                      <><Code>IP_GEOLOCATION_API_KEY</Code>: chave do ipgeolocation.io (painel do serviço), usada pela <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>) na gravação de visitas, simulações e consentimentos e no job de geo do login (<Code>log-access</Code>). O serviço só aceita a chave na URL: a URL nunca vai para log. Criar direto no painel da Supabase (criar pelo Lovable regrava a lista antiga de secrets dele).</>,
+                      <><Code>IP_GEOLOCATION_API_KEY</Code>: chave do ipgeolocation.io (painel do serviço), usada pela <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>) na gravação de visitas, simulações e consentimentos e no job de geo do login (<Code>log-access</Code>), só quando o IP não está no cache de IPs. O serviço só aceita a chave na URL: a URL nunca vai para log. Criar direto no painel da Supabase (criar pelo Lovable regrava a lista antiga de secrets dele).</>,
                       <><Code>FLOWCREDI_API_KEY</Code>: token do Portal Parceiro da FlowCredi (Staging em dev/homol, Produção em produção). Tem validade: renovar antes de vencer. Como criar: card "Roteiro de um ambiente novo", item 2.1.</>,
                       <><Code>FLOWCREDI_WEBHOOK_SECRET</Code>: confere a assinatura (<Code>X-Flowcredi-Signature</Code>) dos avisos da FlowCredi. Diferente por ambiente. É o segredo cadastrado no webhook do Portal Parceiro (item 2.1).</>,
                       <><Code>GOOGLE_WORKSPACE_SMTP_USER</Code> e <Code>GOOGLE_WORKSPACE_APP_PASSWORD</Code>: envio de e-mail pela <Code>notification-gateway</Code> (remetente "Wallet SBX Serviços Financeiros"). A senha de app é segredo.</>,
@@ -3666,9 +3693,9 @@ $$);`} />,
                   },
                   {
                     q: "De onde vem a localização das visitas e simulações?",
-                    a: <>Da própria gravação: a <Code>captureInfrastructure</Code> chama a <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>), que consulta o ipgeolocation.io (secret <Code>IP_GEOLOCATION_API_KEY</Code>):</>,
+                    a: <>Da própria gravação: a <Code>captureInfrastructure</Code> chama a <Code>resolveGeoFallback</Code> (<Code>_shared/infrastructure.ts</Code>), que procura o IP na memória da função, depois no cache de IPs do banco (<Code>ip_geo_cache</Code>) e, só se não achar, consulta o ipgeolocation.io (secret <Code>IP_GEOLOCATION_API_KEY</Code>):</>,
                     bullets: [
-                      <>A tela nunca fica presa: espera de no máximo 2 s; depois de uma falha (sem resposta, recusa, limite do dia) as consultas pausam por 60 s; respostas ficam 1 h na memória da função por IP.</>,
+                      <>A tela nunca fica presa: espera de no máximo 2 s no serviço e 300 ms no cache; depois de uma falha do serviço (sem resposta, recusa, limite do dia) as consultas pausam por 60 s; respostas ficam 1 h na memória da função e, no cache de IPs, pela validade da tela Cache de IPs.</>,
                       <>Sem resposta, sem a chave ou IP local: grava "N/A" e segue. Se o serviço souber só o país, grava o país e "N/A" no estado e na cidade.</>,
                       <>Plano gratuito: 1.000 consultas por dia (zera 00:00 UTC). Passou disso, grava "N/A" até virar o dia.</>,
                       <>O <Code>cf-ipcountry</Code> só chega ao banco. Nas Edge Functions chegam só <Code>cf-connecting-ip</Code>, <Code>cf-ray</Code>, <Code>cf-visitor</Code>, <Code>cf-worker</Code>, <Code>cf-ew-via</Code> e <Code>x-forwarded-*</Code>.</>,
@@ -3696,6 +3723,17 @@ $$);`} />,
                       <><b>E-mail:</b> sai no 1º bloqueio e de novo em 10, 50 e 200 bloqueios na última hora, por função e IP. A lista mostra todos.</>,
                       <>Os bloqueios ficam 90 dias (job <Code>edge_rate_limits_cleanup</Code>). O limite de cada função fica em <Code>_shared/registry.ts</Code>.</>,
                       <>RPCs <Code>get_backoffice_rate_limit_blocks</Code> e <Code>get_backoffice_ip_transactions</Code>; o SQL, explicado e com a versão, fica no topo de <Code>backoffice.rate-limit.lazy.tsx</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Como funciona a tela Cache de IPs?",
+                    a: <>Menu Segurança → Cache de IPs (<Code>/backoffice/ip-cache</Code>), só admin. Mostra a localização dos IPs já consultados no ipgeolocation.io, que o site e o backoffice reaproveitam sem consultar de novo enquanto estiver na validade (tabela <Code>ip_geo_cache</Code>).</>,
+                    bullets: [
+                      <><b>Lista:</b> só os IPs na validade, do mais novo para o mais antigo, com país, estado, cidade, quando foi consultado e quando vence. Sem busca e sem edição.</>,
+                      <><b>Validade do cache (horas):</b> de 1 a 72, padrão 24 (parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code>). Salvar vale na hora, para a leitura do cache e para o job <Code>ip_geo_cache_cleanup</Code>, sem limpar o cache. A tela mostra quem mudou e quando.</>,
+                      <><b>Limpar cache:</b> apaga todos os IPs, depois de confirmar. Não perde nada: cada IP volta a ser consultado no serviço na próxima vez. A tela mostra a última limpeza (quando, quem e quantos).</>,
+                      <>Sem limpar, o job <Code>ip_geo_cache_cleanup</Code> apaga os vencidos de hora em hora (aba Crons).</>,
+                      <>RPCs <Code>get_backoffice_ip_geo_cache</Code>, <Code>save_backoffice_ip_geo_cache_config</Code> e <Code>delete_backoffice_ip_geo_cache</Code>; o SQL fica no topo de <Code>backoffice.ip-cache.lazy.tsx</Code>.</>,
                     ],
                   },
                   {
@@ -4089,7 +4127,7 @@ $$);`} />,
                       <><b>2. Banco:</b> criar a estrutura, dar a senha ao <Code>db_edge_worker</Code>, carregar os dados iniciais e enviar as imagens. Item 1.</>,
                       <><b>3. Secrets:</b> <Code>DB_POOLER_URL</Code> e as demais da lista. Em produção, também a <Code>ENVIRONMENT</Code>. Itens 1.1 e 2 a 2.4.</>,
                       <><b>4. Edge Functions:</b> publicar todas. Item 6.</>,
-                      <><b>5. Vault e crons:</b> gravar os dois valores no Vault e criar os 7 crons. Precisa das funções publicadas. Itens 3 e 4.</>,
+                      <><b>5. Vault e crons:</b> gravar os dois valores no Vault e criar os 8 crons. Precisa das funções publicadas. Itens 3 e 4.</>,
                       <><b>6. Login do backoffice:</b> Google Admin, Supabase e endereços de volta. Item 5.</>,
                       <><b>7. Pacotes de terceiros:</b> conferir falhas conhecidas. Item 5.1.</>,
                       <><b>8. Site:</b> preencher o <Code>.env</Code>, cadastrar as rotas e publicar. Item 6.</>,
@@ -4192,9 +4230,9 @@ $$);`} />,
                     a: <>Usada para gravar país, estado e cidade das visitas, simulações e acessos (aba Integrações externas):</>,
                     bullets: [
                       <>A conta no ipgeolocation.io é de César Costa: a chave é pedida a essa pessoa. Ela fica no painel, em <Code>https://app.ipgeolocation.io/dashboard</Code>.</>,
-                      <>Plano gratuito, com 1.000 consultas por dia. Ambientes que usam a mesma chave dividem esse limite.</>,
+                      <>Plano gratuito, com 1.000 consultas por dia. Ambientes que usam a mesma chave dividem esse limite. O cache de IPs de cada ambiente reduz o gasto: a validade vem do <Code>supabase/seed.sql</Code> (24 horas) e muda na tela Cache de IPs.</>,
                       <>Gravar em <Code>IP_GEOLOCATION_API_KEY</Code> pelo painel do Supabase (Edge Functions → Secrets).</>,
-                      <>Conferir: abra a home do ambiente e veja a visita na tela Origem. Deve aparecer a cidade; "Não identificado" indica chave errada ou limite do dia.</>,
+                      <>Conferir: abra a home do ambiente e veja a visita na tela Origem. Deve aparecer a cidade; "Não identificado" indica chave errada ou limite do dia. O IP também deve aparecer na tela Cache de IPs.</>,
                     ],
                   },
                   {

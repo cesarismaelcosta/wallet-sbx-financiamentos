@@ -71,7 +71,7 @@
  *     '/backoffice/users','/backoffice/audit','/backoffice/reports','/backoffice/configs',
  *     '/backoffice/domains','/backoffice/alerts','/backoffice/routes',
  *     '/backoffice/sandbox','/backoffice/sandbox/help',
- *     '/backoffice/origin','/backoffice/rate-limit',
+ *     '/backoffice/origin','/backoffice/rate-limit','/backoffice/ip-cache',
  *     '/backoffice/screening-alerts','/backoffice/screening-users',
  *     '/backoffice/financial-institutions','/backoffice/results',
  *     '/backoffice/categories','/backoffice/products','/backoffice/professions'
@@ -109,6 +109,7 @@
  * -- EXECUTE: authenticated (postgres dono)
  *
  * Histórico:
+ * - 01/01/2027: `log_access_event` aceita a página /backoffice/ip-cache (tela Cache de IPs).
  * - 30/12/2026: `log_access_event` aceita a página /backoffice/professions (v209).
  * - 25/12/2026: cabeçalho do arquivo (v114). Nada muda no funcionamento.
  */

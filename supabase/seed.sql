@@ -5,7 +5,7 @@
 --
 -- Tabelas: product_types, partners, stage_types, status_types, result_partner_types,
 -- financial_institutions, financial_institution_partners, category_types, orchestrator_configs,
--- allowed_email_domains. As cidades do IBGE (screening_municipalities) ficam num arquivo próprio,
+-- allowed_email_domains, app_settings. As cidades do IBGE (screening_municipalities) ficam num arquivo próprio,
 -- supabase/seed_municipalities.sql, e as profissões do Car Equity (profession_types), em supabase/seed_professions.sql: rodar logo
 -- depois deste.
 --
@@ -36,6 +36,7 @@
 --  - demais usuários do backoffice e do Screening: telas Usuários, pelos primeiros administradores;
 -- 29/12/2026: conferido com o banco de homologação: mais dez bancos da FlowCredi (Rodobens, Crediblue, Zilicred, Paulista, Guardian,
 -- CashMe, Galleria, Libra, Pontte e Solve), com os códigos, e a resposta de erro do simulador da FlowCredi (HTTP 400).
+-- 01/01/2027: app_settings com a validade do cache de IPs (ip_geo_cache.validity_hours = 24 horas; tela Cache de IPs).
 --  - demais destinatários dos alertas do sistema: tela Alertas;
 --  - Screening: buscas, gestores, demais destinatários do e-mail e vendedores bloqueados, nas telas dele;
 --  - Vault e crons: itens 3 e 4 do "Roteiro de um ambiente novo" (supabase/crons.sql).
@@ -248,6 +249,14 @@ select * from json_populate_recordset(null::public.orchestrator_configs, E'[{"id
  {"id":10,"partner_id":2,"config_type":"PRODUCT","lookup_id":10,"page_url":null,"is_active":false,"home_key":"seguroResidencial","home_status":"hidden","home_order":8,"is_integrated":false,"integration_method":null,"entity_type":"PF+PJ","integration_details":{},"rules":{"allow_custom_value": true, "installment_options": [12, 24, 36, 48, 60], "default_installments": 48, "max_down_payment_percentage": 80, "min_down_payment_percentage": 20},"consent_configs":[],"page_configs":{"box_bg": "bg-white/80", "box_radius": "rounded-3xl", "primary_color": "#8B5CF6"},"page_faqs":[],"created_at":"2026-10-03T17:05:07.155272+00:00","updated_at":"2026-10-03T17:05:07.155272+00:00","home_offer_filter":null,"offer_query_keyword":null}]');
 insert into public.allowed_email_domains overriding system value
 select * from json_populate_recordset(null::public.allowed_email_domains, '[{"id":"9e54f31f-a1da-4fd1-955e-e9cc91d58309","domain":"example.com","is_active":false,"created_at":"2026-05-19T17:59:34.312561+00:00","updated_at":"2026-09-06T22:24:32.781699+00:00"}]');
+
+
+-- Parâmetros do app: validade do cache de IPs (tela Cache de IPs). Se já existir, nada muda.
+insert into public.app_settings (key, value, description, created_by, updated_by)
+values ('ip_geo_cache.validity_hours', '24'::jsonb,
+        'Cache de IPs: horas em que a localização de um IP é reaproveitada sem consultar o ipgeolocation.io (de 1 a 72).',
+        'seed', 'seed')
+on conflict (key) do nothing;
 
 -- Ajusta as sequências de identidade ao maior id carregado
 do $s$ declare r record; begin

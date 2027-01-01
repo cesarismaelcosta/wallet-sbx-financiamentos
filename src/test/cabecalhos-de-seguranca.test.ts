@@ -7,6 +7,7 @@
  * erro. No fim, lê os arquivos do site e recusa script sem o código do pedido e evento escrito no HTML.
  *
  * Histórico:
+ * - 01/01/2027: pedido do servidor local (npm run dev), que não é o Request do Node, e GET sem corpo.
  * - 31/12/2026: sem o ViaCEP e o IBGE, que o navegador não chama mais (v216).
  * - 30/12/2026: a lista passa a bloquear, no mesmo cabeçalho do iframe (v208).
  * - 30/12/2026: criação (v207).
@@ -119,6 +120,30 @@ describe("código dos scripts", () => {
     expect(sent.headers.get("origin")).toBe("https://www.superbid.net");
     expect(sent.method).toBe("POST");
     expect(await sent.text()).toBe("flow=home");
+  });
+
+  it("aceita o pedido do servidor local (npm run dev), que não é o Request do Node, e mantém endereço, método e corpo", async () => {
+    // Objeto parecido com o do servidor de desenvolvimento (srvx): tem os campos, mas não é um Request nativo
+    const native = new Request(`http://localhost:8080/produtos?x=1`, {
+      method: "POST", body: "a=1", headers: { [CSP_NONCE_HEADER]: "do-navegador", cookie: "c=1" },
+    });
+    const local = {
+      url: native.url, method: native.method, headers: native.headers, body: native.body, signal: native.signal,
+    } as unknown as Request;
+    const sent = requestWithNonce(local, "do-servidor");
+    expect(sent).toBeInstanceOf(Request);
+    expect(sent.url).toBe("http://localhost:8080/produtos?x=1");
+    expect(sent.method).toBe("POST");
+    expect(sent.headers.get(CSP_NONCE_HEADER)).toBe("do-servidor");
+    expect(sent.headers.get("cookie")).toBe("c=1");
+    expect(await sent.text()).toBe("a=1");
+  });
+
+  it("GET não leva corpo", () => {
+    const sent = requestWithNonce(new Request(`https://${PRODUCTION}/produtos`), "do-servidor");
+    expect(sent.method).toBe("GET");
+    expect(sent.body).toBeNull();
+    expect(sent.headers.get(CSP_NONCE_HEADER)).toBe("do-servidor");
   });
 
   it("a ponte põe o código do pedido no script dela", async () => {

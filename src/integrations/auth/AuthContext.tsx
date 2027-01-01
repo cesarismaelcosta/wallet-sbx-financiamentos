@@ -139,7 +139,7 @@
  *     '/backoffice/users','/backoffice/audit','/backoffice/reports','/backoffice/configs',
  *     '/backoffice/domains','/backoffice/alerts','/backoffice/routes',
  *     '/backoffice/sandbox','/backoffice/sandbox/help',
- *     '/backoffice/origin','/backoffice/rate-limit',
+ *     '/backoffice/origin','/backoffice/rate-limit','/backoffice/ip-cache',
  *     '/backoffice/screening-alerts','/backoffice/screening-users',
  *     '/backoffice/financial-institutions','/backoffice/results',
  *     '/backoffice/categories','/backoffice/products','/backoffice/professions'
@@ -179,6 +179,7 @@
  * comment on function public.log_access_event(text, boolean, text, text, text) is 'Segurança: grava um evento de acesso ao backoffice em login_history (IP pela cf-connecting-ip, país do cabeçalho), com a página na lista de rotas conhecidas.';
  *
  * Histórico:
+ * - 01/01/2027: `log_access_event` aceita a página /backoffice/ip-cache (tela Cache de IPs).
  * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 25/12/2026: SQL de get_backoffice_session igual ao do banco (v104).
  * - 25/12/2026: assinatura da RPC log_access_event no cabeçalho.

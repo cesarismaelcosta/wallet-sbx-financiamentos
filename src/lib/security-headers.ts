@@ -18,6 +18,7 @@
  * Usado por: src/server.ts, src/router.tsx, src/routes/gate.ts.
  *
  * Histórico:
+ * - 01/01/2027: `requestWithNonce` copia o pedido campo a campo, para o `npm run dev` abrir o site. Nada muda na proteção.
  * - 31/12/2026: saem o ViaCEP e o IBGE, consultados agora pela Edge Function `address-query` (v216).
  * - 30/12/2026: a lista passa a bloquear, no mesmo cabeçalho do iframe (v208).
  * - 30/12/2026: criação (v207).
@@ -46,11 +47,24 @@ export function createNonce(): string {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
 }
 
-/** O mesmo pedido, com o código no cabeçalho interno (troca qualquer valor que o navegador tenha mandado). */
+/**
+ * O mesmo pedido, com o código no cabeçalho interno (troca qualquer valor que o navegador tenha mandado).
+ * Copiado campo a campo, e não com `new Request(request, ...)`: no `npm run dev` o pedido chega num objeto do servidor local
+ * (srvx), que o `Request` do Node não aceita copiar ("Cannot read private member #state"). Endereço, método, cabeçalhos e
+ * corpo são os mesmos; só não vem o `request.cf` do Cloudflare, que o site não usa.
+ */
 export function requestWithNonce(request: Request, nonce: string): Request {
   const headers = new Headers(request.headers);
   headers.set(CSP_NONCE_HEADER, nonce);
-  return new Request(request, { headers });
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  return new Request(request.url, {
+    method: request.method,
+    headers,
+    body: hasBody ? request.body : undefined,
+    signal: request.signal,
+    // Corpo em fluxo: o Node exige dizer que ele vai só em um sentido
+    ...(hasBody && { duplex: "half" }),
+  } as RequestInit);
 }
 
 /** Quem pode abrir a página em iframe: só o próprio site e, fora de produção, o editor do Lovable. */

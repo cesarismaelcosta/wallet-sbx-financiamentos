@@ -8,6 +8,7 @@
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 01/01/2027: tabela unlogged (`ip_geo_cache`, cache de IPs) também conta como tabela criada.
  * - 31/12/2026: o `bun.lockb` citado no mapa pode faltar em dev, que instala pelo npm, desde que exista o `package-lock.json` (v227).
  * - 31/12/2026: quem entra no backoffice e a chave secreta não têm permissão em nenhuma tabela, e nenhum arquivo do projeto lê tabela
  *   pela Data API (v227).
@@ -38,7 +39,7 @@ const sql = readdirSync(MIGRATIONS)
 /** Nomes das tabelas de `public` achados pelo padrão, sem repetir e em ordem. */
 const tables = (pattern: RegExp) => [...new Set([...sql.matchAll(pattern)].map((m) => m[1]))].sort();
 /** Tabelas criadas. */
-const created = tables(/^\s*CREATE TABLE(?: IF NOT EXISTS)? "?public"?\."?(\w+)"?/gim);
+const created = tables(/^\s*CREATE (?:UNLOGGED )?TABLE(?: IF NOT EXISTS)? "?public"?\."?(\w+)"?/gim);
 
 /** Permissões dadas a um papel: o que pode fazer e em quê (`TABLE`, `FUNCTION`…). */
 const grants = (role: string) =>

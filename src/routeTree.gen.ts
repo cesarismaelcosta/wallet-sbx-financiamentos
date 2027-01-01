@@ -43,6 +43,9 @@ const BackofficeDomainsLazyRouteImport = createFileRoute(
 const BackofficeFinancialInstitutionsLazyRouteImport = createFileRoute(
   '/backoffice/financial-institutions',
 )()
+const BackofficeIpCacheLazyRouteImport = createFileRoute(
+  '/backoffice/ip-cache',
+)()
 const BackofficeLoginLazyRouteImport = createFileRoute('/backoffice/login')()
 const BackofficeOriginLazyRouteImport = createFileRoute('/backoffice/origin')()
 const BackofficeProductsLazyRouteImport = createFileRoute(
@@ -227,6 +230,13 @@ const BackofficeFinancialInstitutionsLazyRoute =
       (d) => d.Route,
     ),
   )
+const BackofficeIpCacheLazyRoute = BackofficeIpCacheLazyRouteImport.update({
+  id: '/ip-cache',
+  path: '/ip-cache',
+  getParentRoute: () => BackofficeRoute,
+} as any).lazy(() =>
+  import('./routes/backoffice.ip-cache.lazy').then((d) => d.Route),
+)
 const BackofficeLoginLazyRoute = BackofficeLoginLazyRouteImport.update({
   id: '/login',
   path: '/login',
@@ -478,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
   '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
+  '/backoffice/ip-cache': typeof BackofficeIpCacheLazyRoute
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/origin': typeof BackofficeOriginLazyRoute
   '/backoffice/products': typeof BackofficeProductsLazyRoute
@@ -526,6 +537,7 @@ export interface FileRoutesByTo {
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
   '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
+  '/backoffice/ip-cache': typeof BackofficeIpCacheLazyRoute
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/origin': typeof BackofficeOriginLazyRoute
   '/backoffice/products': typeof BackofficeProductsLazyRoute
@@ -578,6 +590,7 @@ export interface FileRoutesById {
   '/backoffice/consults': typeof BackofficeConsultsLazyRoute
   '/backoffice/domains': typeof BackofficeDomainsLazyRoute
   '/backoffice/financial-institutions': typeof BackofficeFinancialInstitutionsLazyRoute
+  '/backoffice/ip-cache': typeof BackofficeIpCacheLazyRoute
   '/backoffice/login': typeof BackofficeLoginLazyRoute
   '/backoffice/origin': typeof BackofficeOriginLazyRoute
   '/backoffice/products': typeof BackofficeProductsLazyRoute
@@ -631,6 +644,7 @@ export interface FileRouteTypes {
     | '/backoffice/consults'
     | '/backoffice/domains'
     | '/backoffice/financial-institutions'
+    | '/backoffice/ip-cache'
     | '/backoffice/login'
     | '/backoffice/origin'
     | '/backoffice/products'
@@ -679,6 +693,7 @@ export interface FileRouteTypes {
     | '/backoffice/consults'
     | '/backoffice/domains'
     | '/backoffice/financial-institutions'
+    | '/backoffice/ip-cache'
     | '/backoffice/login'
     | '/backoffice/origin'
     | '/backoffice/products'
@@ -730,6 +745,7 @@ export interface FileRouteTypes {
     | '/backoffice/consults'
     | '/backoffice/domains'
     | '/backoffice/financial-institutions'
+    | '/backoffice/ip-cache'
     | '/backoffice/login'
     | '/backoffice/origin'
     | '/backoffice/products'
@@ -908,6 +924,13 @@ declare module '@tanstack/react-router' {
       path: '/financial-institutions'
       fullPath: '/backoffice/financial-institutions'
       preLoaderRoute: typeof BackofficeFinancialInstitutionsLazyRouteImport
+      parentRoute: typeof BackofficeRoute
+    }
+    '/backoffice/ip-cache': {
+      id: '/backoffice/ip-cache'
+      path: '/ip-cache'
+      fullPath: '/backoffice/ip-cache'
+      preLoaderRoute: typeof BackofficeIpCacheLazyRouteImport
       parentRoute: typeof BackofficeRoute
     }
     '/backoffice/login': {
@@ -1131,6 +1154,7 @@ interface BackofficeRouteChildren {
   BackofficeConsultsLazyRoute: typeof BackofficeConsultsLazyRoute
   BackofficeDomainsLazyRoute: typeof BackofficeDomainsLazyRoute
   BackofficeFinancialInstitutionsLazyRoute: typeof BackofficeFinancialInstitutionsLazyRoute
+  BackofficeIpCacheLazyRoute: typeof BackofficeIpCacheLazyRoute
   BackofficeLoginLazyRoute: typeof BackofficeLoginLazyRoute
   BackofficeOriginLazyRoute: typeof BackofficeOriginLazyRoute
   BackofficeProductsLazyRoute: typeof BackofficeProductsLazyRoute
@@ -1156,6 +1180,7 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeDomainsLazyRoute: BackofficeDomainsLazyRoute,
   BackofficeFinancialInstitutionsLazyRoute:
     BackofficeFinancialInstitutionsLazyRoute,
+  BackofficeIpCacheLazyRoute: BackofficeIpCacheLazyRoute,
   BackofficeLoginLazyRoute: BackofficeLoginLazyRoute,
   BackofficeOriginLazyRoute: BackofficeOriginLazyRoute,
   BackofficeProductsLazyRoute: BackofficeProductsLazyRoute,

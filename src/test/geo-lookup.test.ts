@@ -6,6 +6,8 @@
  * resposta e que falha ou ausência de chave nunca lança erro (quem chamou grava "N/A").
  *
  * Histórico:
+ * - 01/01/2027: cache de IPs no banco (simulado): IP no cache não consulta o serviço; resposta boa vai para o cache; cache
+ *   que falha, demora ou não existe segue para o serviço; uma linha de log por consulta real.
  * - 25/12/2026: histórico no cabeçalho (v121). Os testes não mudam.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +15,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const servicePath = '../../supabase/functions/_shared/infrastructure.ts';
 
 type GeoValue = { country: string; state: string; city: string };
+type GeoCacheStore = { read: (ip: string) => Promise<GeoValue | null>; save: (ip: string, value: GeoValue) => Promise<void> };
+
+/** Cache de IPs do banco simulado: guarda numa lista e conta as leituras e gravações. */
+function fakeStore(initial: Record<string, GeoValue> = {}) {
+  const rows = new Map(Object.entries(initial));
+  const store = {
+    read: vi.fn(async (ip: string) => rows.get(ip) ?? null),
+    save: vi.fn(async (ip: string, value: GeoValue) => {
+      rows.set(ip, value);
+    }),
+  };
+  return { store, rows };
+}
 
 /** Carrega o módulo do Deno do zero, com `Deno.env` simulado (tipo local: o tsc do app não lê arquivos do Deno). */
 async function load(key: string | undefined = 'chave-de-teste') {
@@ -21,6 +36,7 @@ async function load(key: string | undefined = 'chave-de-teste') {
   return import(/* @vite-ignore */ servicePath) as Promise<{
     parseGeoResponse: (status: number, body: unknown) => GeoValue | null | 'falha';
     resolveGeoFallback: (ip: string) => Promise<GeoValue | null>;
+    setGeoCacheStore: (store: GeoCacheStore | null | undefined) => void;
   }>;
 }
 
@@ -75,6 +91,89 @@ describe('resolveGeoFallback', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(await resolveGeoFallback('8.8.8.8')).toBeNull();
     expect(await resolveGeoFallback('1.1.1.1')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sem banco (testes, função sem DB_POOLER_URL), consulta o serviço como antes', async () => {
+    const { resolveGeoFallback, setGeoCacheStore } = await load();
+    setGeoCacheStore(null);
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(okBody), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await resolveGeoFallback('200.10.10.10')).toEqual({ country: 'BR', state: 'São Paulo', city: 'Campinas' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('cache de IPs no banco', () => {
+  it('IP no cache: devolve do banco, sem consultar o serviço, e guarda na memória', async () => {
+    const { resolveGeoFallback, setGeoCacheStore } = await load();
+    const { store } = fakeStore({ '177.1.1.1': { country: 'BR', state: 'Paraná', city: 'Curitiba' } });
+    setGeoCacheStore(store);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await resolveGeoFallback('177.1.1.1')).toEqual({ country: 'BR', state: 'Paraná', city: 'Curitiba' });
+    expect(await resolveGeoFallback('177.1.1.1')).toEqual({ country: 'BR', state: 'Paraná', city: 'Curitiba' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(store.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('IP fora do cache: consulta o serviço uma vez, escreve a linha de log sem o IP e grava no cache', async () => {
+    const { resolveGeoFallback, setGeoCacheStore } = await load();
+    const { store, rows } = fakeStore();
+    setGeoCacheStore(store);
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(okBody), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await resolveGeoFallback('189.40.12.87')).toEqual({ country: 'BR', state: 'São Paulo', city: 'Campinas' });
+    await vi.waitFor(() => expect(store.save).toHaveBeenCalledTimes(1));
+    expect(rows.get('189.40.12.87')).toEqual({ country: 'BR', state: 'São Paulo', city: 'Campinas' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const lines = log.mock.calls.map((call) => String(call[0]));
+    expect(lines).toContain('[sbX Infrastructure] Consulta ao ipgeolocation.io.');
+    expect(lines.join(' ')).not.toContain('189.40.12.87');
+  });
+
+  it('falha do serviço não grava no cache', async () => {
+    const { resolveGeoFallback, setGeoCacheStore } = await load();
+    const { store } = fakeStore();
+    setGeoCacheStore(store);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 429 })));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await resolveGeoFallback('8.8.8.8')).toBeNull();
+    expect(store.save).not.toHaveBeenCalled();
+  });
+
+  it('cache que falha na leitura ou na gravação: consulta o serviço e responde normalmente', async () => {
+    const { resolveGeoFallback, setGeoCacheStore } = await load();
+    setGeoCacheStore({
+      read: vi.fn(async () => { throw new Error('banco fora'); }),
+      save: vi.fn(async () => { throw new Error('banco fora'); }),
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(okBody), { status: 200 })));
+    expect(await resolveGeoFallback('189.40.12.88')).toEqual({ country: 'BR', state: 'São Paulo', city: 'Campinas' });
+  });
+
+  it('cache que demora mais de 300 ms: não espera e consulta o serviço', async () => {
+    const { resolveGeoFallback, setGeoCacheStore } = await load();
+    setGeoCacheStore({
+      read: () => new Promise((resolve) => setTimeout(() => resolve({ country: 'BR', state: 'X', city: 'Y' }), 2000)),
+      save: vi.fn(async () => {}),
+    });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(okBody), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const started = Date.now();
+    expect(await resolveGeoFallback('189.40.12.89')).toEqual({ country: 'BR', state: 'São Paulo', city: 'Campinas' });
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('resposta inválida do cache é ignorada', async () => {
+    const { resolveGeoFallback, setGeoCacheStore } = await load();
+    setGeoCacheStore({ read: vi.fn(async () => ({ country: 'Brasil', state: 'X', city: 'Y' })), save: vi.fn(async () => {}) });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(okBody), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await resolveGeoFallback('189.40.12.90')).toEqual({ country: 'BR', state: 'São Paulo', city: 'Campinas' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

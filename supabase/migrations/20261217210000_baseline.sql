@@ -1,8 +1,8 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (44 tabelas, 158 funções, 44 políticas de RLS,
--- 43 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
+-- O que tem: tudo do schema public (46 tabelas, 163 funções, 46 políticas de RLS,
+-- 45 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
 -- jobs do cron (supabase/crons.sql) e o bucket "logos" do Storage (criado pelo seed).
@@ -83,6 +83,10 @@
 -- 31/12/2026: tabelas de domínio (partners, product_types, category_types, result_partner_types, stage_types e status_types) sem acesso
 -- direto do funcionário logado nem da chave secreta; três funções novas: get_backoffice_filter_options e get_backoffice_result_statuses,
 -- das telas do backoffice, e get_partner_product_names, só para o db_edge_worker, que segue lendo category_types e result_partner_types.
+-- 01/01/2027: cache de IPs: tabela de parâmetros do app (app_settings, começa com ip_geo_cache.validity_hours = 24) e tabela
+-- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
+-- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
+-- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -5205,7 +5209,7 @@ begin
     '/backoffice/users','/backoffice/audit','/backoffice/reports','/backoffice/configs',
     '/backoffice/domains','/backoffice/alerts','/backoffice/routes',
     '/backoffice/sandbox','/backoffice/sandbox/help',
-    '/backoffice/origin','/backoffice/rate-limit',
+    '/backoffice/origin','/backoffice/rate-limit','/backoffice/ip-cache',
     '/backoffice/screening-alerts','/backoffice/screening-users',
     '/backoffice/financial-institutions','/backoffice/results',
     '/backoffice/categories','/backoffice/products','/backoffice/professions'
@@ -12259,3 +12263,234 @@ CREATE POLICY "Logos_Banco_Inserir_Admin" ON "storage"."objects" FOR INSERT TO "
 
 
 CREATE POLICY "Logos_Banco_Alterar_Admin" ON "storage"."objects" FOR UPDATE TO "authenticated" USING ((("bucket_id" = 'logos'::"text") AND "public"."can_write_bank_logo"("name"))) WITH CHECK ((("bucket_id" = 'logos'::"text") AND "public"."can_write_bank_logo"("name")));
+
+
+-- =============================================================================
+-- Cache de IPs (01/01/2027): parâmetros do app (app_settings) e cache da localização dos IPs (ip_geo_cache)
+-- =============================================================================
+
+-- ---------------------------------------------------------------------------------------------------------------------------
+-- Parâmetros do app: uma linha por parâmetro. O valor de cada um é validado na função que salva.
+-- ---------------------------------------------------------------------------------------------------------------------------
+create table if not exists public.app_settings (
+  key text primary key,
+  value jsonb not null,
+  description text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  created_by text,
+  updated_by text
+);
+comment on table public.app_settings is 'Parâmetros do app que não são de rota (os de rota ficam em orchestrator_configs). Uma linha por parâmetro; cada valor é validado na função que salva. Sem acesso direto: só por função.';
+comment on column public.app_settings.key is 'Nome do parâmetro, com o assunto na frente (ex.: ip_geo_cache.validity_hours).';
+comment on column public.app_settings.value is 'Valor do parâmetro.';
+comment on column public.app_settings.description is 'Para que serve o parâmetro.';
+alter table public.app_settings enable row level security;
+do $$
+begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'app_settings' and policyname = 'Sem_Acesso_Direto') then
+    create policy "Sem_Acesso_Direto" on public.app_settings as restrictive to authenticated, anon using (false) with check (false);
+  end if;
+end $$;
+revoke all on table public.app_settings from public, anon, authenticated, service_role;
+create or replace trigger trg_updated_at_app_settings before update on public.app_settings
+  for each row execute function public.handle_updated_at();
+
+-- O valor padrão (ip_geo_cache.validity_hours = 24) está em supabase/seed.sql; sem a linha, as funções usam 24.
+
+-- ---------------------------------------------------------------------------------------------------------------------------
+-- Cache de IPs: a localização de cada IP consultado no ipgeolocation.io, reaproveitada enquanto estiver na validade.
+-- unlogged: se o banco reiniciar por falha, a tabela volta vazia, e cada IP é consultado de novo no serviço.
+-- ---------------------------------------------------------------------------------------------------------------------------
+create unlogged table if not exists public.ip_geo_cache (
+  ip inet primary key,
+  country text not null,
+  state text not null,
+  city text not null,
+  resolved_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+comment on table public.ip_geo_cache is 'Cache de IPs: país, estado e cidade de cada IP consultado no ipgeolocation.io, reaproveitados enquanto estiverem na validade (app_settings ip_geo_cache.validity_hours). Sem acesso direto: só por função. O job ip_geo_cache_cleanup apaga os vencidos.';
+comment on column public.ip_geo_cache.ip is 'IP consultado.';
+comment on column public.ip_geo_cache.resolved_at is 'Quando o ipgeolocation.io respondeu. A validade conta a partir daqui.';
+alter table public.ip_geo_cache enable row level security;
+do $$
+begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ip_geo_cache' and policyname = 'Sem_Acesso_Direto') then
+    create policy "Sem_Acesso_Direto" on public.ip_geo_cache as restrictive to authenticated, anon using (false) with check (false);
+  end if;
+end $$;
+revoke all on table public.ip_geo_cache from public, anon, authenticated, service_role;
+create or replace trigger trg_updated_at_ip_geo_cache before update on public.ip_geo_cache
+  for each row execute function public.handle_updated_at();
+
+-- ---------------------------------------------------------------------------------------------------------------------------
+-- Funções do sistema: só o db_edge_worker (resolveGeoFallback, _shared/infrastructure.ts)
+-- ---------------------------------------------------------------------------------------------------------------------------
+create or replace function public.get_ip_geo_cache(p_ip text)
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_ip inet;
+  v_hours integer;
+  v_geo jsonb;
+begin
+  -- Texto que não é IP: sem cache, quem chamou consulta o serviço
+  begin
+    v_ip := btrim(p_ip)::inet;
+  exception when others then
+    return null;
+  end;
+
+  select coalesce(max((s.value #>> '{}')::integer), 24) into v_hours
+    from public.app_settings s
+   where s.key = 'ip_geo_cache.validity_hours';
+
+  select jsonb_build_object('country', c.country, 'state', c.state, 'city', c.city) into v_geo
+    from public.ip_geo_cache c
+   where c.ip = v_ip
+     and c.resolved_at > now() - make_interval(hours => v_hours);
+  return v_geo;
+end;
+$function$;
+revoke execute on function public.get_ip_geo_cache(text) from public, anon, authenticated, service_role;
+grant execute on function public.get_ip_geo_cache(text) to db_edge_worker;
+comment on function public.get_ip_geo_cache(text) is 'Sistema: país, estado e cidade de um IP no cache de IPs (ip_geo_cache), só se a consulta estiver na validade (app_settings ip_geo_cache.validity_hours). Sem cache ou vencido: null. Só db_edge_worker.';
+
+create or replace function public.save_ip_geo_cache(p_ip text, p_country text, p_state text, p_city text)
+ returns void
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_ip inet;
+begin
+  begin
+    v_ip := btrim(p_ip)::inet;
+  exception when others then
+    return;
+  end;
+  -- Só resposta boa do serviço: país com duas letras
+  if coalesce(p_country, '') !~ '^[A-Z]{2}$' then
+    return;
+  end if;
+
+  insert into public.ip_geo_cache (ip, country, state, city, resolved_at)
+  values (v_ip, p_country, left(coalesce(nullif(btrim(p_state), ''), 'N/A'), 120), left(coalesce(nullif(btrim(p_city), ''), 'N/A'), 120), now())
+  on conflict (ip) do update set
+    country = excluded.country,
+    state = excluded.state,
+    city = excluded.city,
+    resolved_at = excluded.resolved_at;
+end;
+$function$;
+revoke execute on function public.save_ip_geo_cache(text, text, text, text) from public, anon, authenticated, service_role;
+grant execute on function public.save_ip_geo_cache(text, text, text, text) to db_edge_worker;
+comment on function public.save_ip_geo_cache(text, text, text, text) is 'Sistema: grava no cache de IPs (ip_geo_cache) a localização que o ipgeolocation.io devolveu, ou atualiza a do mesmo IP. Só com país de duas letras; IP inválido é ignorado. Só db_edge_worker.';
+
+-- ---------------------------------------------------------------------------------------------------------------------------
+-- Funções da tela Cache de IPs (/backoffice/ip-cache): só admin
+-- ---------------------------------------------------------------------------------------------------------------------------
+create or replace function public.get_backoffice_ip_geo_cache()
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+  v_hours integer;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    return null;
+  end if;
+
+  select coalesce(max((s.value #>> '{}')::integer), 24) into v_hours
+    from public.app_settings s
+   where s.key = 'ip_geo_cache.validity_hours';
+
+  return jsonb_build_object(
+    'validity_hours', v_hours,
+    'validity_updated_at', (select s.updated_at from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'),
+    'validity_updated_by', (select s.updated_by from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'),
+    'last_cleared', (select s.value from public.app_settings s where s.key = 'ip_geo_cache.last_cleared'),
+    'rows', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'ip', host(c.ip), 'country', c.country, 'state', c.state, 'city', c.city,
+               'resolved_at', c.resolved_at, 'expires_at', c.resolved_at + make_interval(hours => v_hours))
+             order by c.resolved_at desc)
+        from public.ip_geo_cache c
+       where c.resolved_at > now() - make_interval(hours => v_hours)), '[]'::jsonb)
+  );
+end;
+$function$;
+revoke execute on function public.get_backoffice_ip_geo_cache() from public, anon, authenticated, service_role;
+grant execute on function public.get_backoffice_ip_geo_cache() to authenticated;
+comment on function public.get_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — IPs guardados e ainda na validade, do mais novo para o mais antigo, com a validade em horas e a última limpeza. Só admin.';
+
+create or replace function public.save_backoffice_ip_geo_cache_config(p_validity_hours integer)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    return jsonb_build_object('error', 'forbidden');
+  end if;
+  if p_validity_hours is null or p_validity_hours < 1 or p_validity_hours > 72 then
+    return jsonb_build_object('error', 'invalid_validity');
+  end if;
+
+  insert into public.app_settings (key, value, description, created_by, updated_by)
+  values ('ip_geo_cache.validity_hours', to_jsonb(p_validity_hours),
+          'Cache de IPs: horas em que a localização de um IP é reaproveitada sem consultar o ipgeolocation.io (de 1 a 72).',
+          lower(auth.email()), lower(auth.email()))
+  on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by;
+  return jsonb_build_object('validity_hours', p_validity_hours);
+end;
+$function$;
+revoke execute on function public.save_backoffice_ip_geo_cache_config(integer) from public, anon, authenticated, service_role;
+grant execute on function public.save_backoffice_ip_geo_cache_config(integer) to authenticated;
+comment on function public.save_backoffice_ip_geo_cache_config(integer) is 'Backoffice: Cache de IPs — salva a validade do cache em horas (de 1 a 72) em app_settings, com quem mudou. Vale na hora, sem limpar o cache. Fora do intervalo: invalid_validity. Só admin.';
+
+create or replace function public.delete_backoffice_ip_geo_cache()
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+  v_deleted integer;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    return jsonb_build_object('error', 'forbidden');
+  end if;
+
+  -- "where true": o Supabase recusa delete sem where nas sessões da Data API
+  delete from public.ip_geo_cache where true;
+  get diagnostics v_deleted = row_count;
+
+  -- Quem limpou e quando, para a tela mostrar
+  insert into public.app_settings (key, value, description, created_by, updated_by)
+  values ('ip_geo_cache.last_cleared', jsonb_build_object('at', now(), 'by', lower(auth.email()), 'deleted', v_deleted),
+          'Cache de IPs: última limpeza feita pela tela (quando, quem e quantos IPs). Só registro: não é lido pelo cache.',
+          lower(auth.email()), lower(auth.email()))
+  on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by;
+  return jsonb_build_object('deleted', v_deleted);
+end;
+$function$;
+revoke execute on function public.delete_backoffice_ip_geo_cache() from public, anon, authenticated, service_role;
+grant execute on function public.delete_backoffice_ip_geo_cache() to authenticated;
+comment on function public.delete_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — apaga todo o cache de IPs (ip_geo_cache) e registra quem limpou, quando e quantos. Os IPs voltam a ser consultados no ipgeolocation.io na próxima vez. Só admin.';

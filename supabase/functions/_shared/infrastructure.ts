@@ -14,9 +14,20 @@
  * 3. Geo [2026-12-17]: `resolveGeoFallback` consulta país, estado e cidade no ipgeolocation.io
  *    (secret `IP_GEOLOCATION_API_KEY`), chamada por `captureInfrastructure` na gravação de visitas,
  *    simulações e consentimentos, e pelo job `resolver-geo-login-history` (`log-access`) para o
- *    login do backoffice. Proteções: espera de no máximo 2 s, pausa de 60 s depois de uma falha e
- *    memória das respostas por IP (1 h, até 500), para a tela nunca ficar presa e gastar menos do
- *    limite (plano gratuito: 1.000 consultas/dia).
+ *    login do backoffice. Plano gratuito: 1.000 consultas por dia, zeradas às 00:00 UTC; o serviço
+ *    refaz a base uma vez por dia. Ordem, para gastar o mínimo do limite [2027-01-01]:
+ *    a) memória da própria Edge Function (1 h, até 500 IPs);
+ *    b) cache de IPs no banco (`ip_geo_cache`, pela `get_ip_geo_cache`), válido pelas horas do parâmetro
+ *       `ip_geo_cache.validity_hours` da `app_settings` (tela Cache de IPs, /backoffice/ip-cache). Espera
+ *       de no máximo 300 ms; sem resposta, segue para o serviço;
+ *    c) ipgeolocation.io, e a resposta boa vai para o cache (`save_ip_geo_cache`), em segundo plano.
+ *    O cache é do site e do backoffice juntos: o IP consultado numa visita vale para o login, e o
+ *    contrário. O job `ip_geo_cache_cleanup` (pg_cron, de hora em hora) apaga os vencidos. Proteções
+ *    do serviço: espera de no máximo 2 s e pausa de 60 s depois de uma falha. Cada consulta real ao
+ *    serviço escreve uma linha no log ("[sbX Infrastructure] Consulta ao ipgeolocation.io"), sem o IP,
+ *    para contar quantas saem por dia.
+ *    A conexão com o banco (`./db.ts`) é carregada só na primeira consulta: quem não tem banco (testes,
+ *    função sem `DB_POOLER_URL`) segue direto para o serviço.
  *    De 2026-11-29 a 2026-12-17 ficou desligada (o serviço anterior não permitia uso comercial).
  * 4. Nas Edge Functions o `cf-ipcountry` NÃO chega (diagnóstico de 2026-12-16 no orchestrator de
  *    homologação: só `cf-connecting-ip`, `cf-ray`, `cf-visitor`, `cf-worker`, `cf-ew-via` e
@@ -24,7 +35,76 @@
  *    No BANCO (PostgREST, ex.: RPC `log_access_event` chamada pelo navegador) o `cf-ipcountry` chega
  *    e o país é gravado na hora; o teste de 2026-09-17 citado abaixo foi feito lá, não nas funções.
  *
+ * [BANCO] get_ip_geo_cache e save_ip_geo_cache (cache de IPs, item 3), só para o db_edge_worker:
+ *
+ * create or replace function public.get_ip_geo_cache(p_ip text)
+ *  returns jsonb
+ *  language plpgsql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ * declare
+ *   v_ip inet;
+ *   v_hours integer;
+ *   v_geo jsonb;
+ * begin
+ *   -- Texto que não é IP: sem cache, quem chamou consulta o serviço
+ *   begin
+ *     v_ip := btrim(p_ip)::inet;
+ *   exception when others then
+ *     return null;
+ *   end;
+ *
+ *   select coalesce(max((s.value #>> '{}')::integer), 24) into v_hours
+ *     from public.app_settings s
+ *    where s.key = 'ip_geo_cache.validity_hours';
+ *
+ *   select jsonb_build_object('country', c.country, 'state', c.state, 'city', c.city) into v_geo
+ *     from public.ip_geo_cache c
+ *    where c.ip = v_ip
+ *      and c.resolved_at > now() - make_interval(hours => v_hours);
+ *   return v_geo;
+ * end;
+ * $function$;
+ * revoke execute on function public.get_ip_geo_cache(text) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_ip_geo_cache(text) to db_edge_worker;
+ * comment on function public.get_ip_geo_cache(text) is 'Sistema: país, estado e cidade de um IP no cache de IPs (ip_geo_cache), só se a consulta estiver na validade (app_settings ip_geo_cache.validity_hours). Sem cache ou vencido: null. Só db_edge_worker.';
+ *
+ * create or replace function public.save_ip_geo_cache(p_ip text, p_country text, p_state text, p_city text)
+ *  returns void
+ *  language plpgsql
+ *  security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ * declare
+ *   v_ip inet;
+ * begin
+ *   begin
+ *     v_ip := btrim(p_ip)::inet;
+ *   exception when others then
+ *     return;
+ *   end;
+ *   -- Só resposta boa do serviço: país com duas letras
+ *   if coalesce(p_country, '') !~ '^[A-Z]{2}$' then
+ *     return;
+ *   end if;
+ *
+ *   insert into public.ip_geo_cache (ip, country, state, city, resolved_at)
+ *   values (v_ip, p_country, left(coalesce(nullif(btrim(p_state), ''), 'N/A'), 120), left(coalesce(nullif(btrim(p_city), ''), 'N/A'), 120), now())
+ *   on conflict (ip) do update set
+ *     country = excluded.country,
+ *     state = excluded.state,
+ *     city = excluded.city,
+ *     resolved_at = excluded.resolved_at;
+ * end;
+ * $function$;
+ * revoke execute on function public.save_ip_geo_cache(text, text, text, text) from public, anon, authenticated, service_role;
+ * grant execute on function public.save_ip_geo_cache(text, text, text, text) to db_edge_worker;
+ * comment on function public.save_ip_geo_cache(text, text, text, text) is 'Sistema: grava no cache de IPs (ip_geo_cache) a localização que o ipgeolocation.io devolveu, ou atualiza a do mesmo IP. Só com país de duas letras; IP inválido é ignorado. Só db_edge_worker.';
+ *
  * Histórico:
+ * - 01/01/2027: cache de IPs no banco (`ip_geo_cache`), entre a memória e o ipgeolocation.io, e linha de log em cada consulta
+ *   real ao serviço (item 3).
  * - 25/12/2026: lint sem erro: expressão dos caracteres de controle com o mesmo resultado (v124). Nada muda no funcionamento.
  * - 25/12/2026: caminho do arquivo no cabeçalho (v111). Nada muda no funcionamento.
  *
@@ -52,6 +132,18 @@ let geoPausedUntil = 0;
 const GEO_CACHE_TTL_MS = 60 * 60 * 1000;
 const GEO_CACHE_MAX = 500;
 const geoCache = new Map<string, { value: GeoValue; expiresAt: number }>();
+
+// Espera máxima do cache de IPs no banco (item 3, b): passou disso, segue para o serviço.
+const GEO_DB_TIMEOUT_MS = 300;
+
+/** Cache de IPs no banco (`ip_geo_cache`): lê e grava pelas funções do item 3. */
+export type GeoCacheStore = {
+  read: (ip: string) => Promise<GeoValue | null>;
+  save: (ip: string, value: GeoValue) => Promise<void>;
+};
+
+// `undefined`: ainda não carregado; `null`: sem banco nesta função (segue direto para o serviço).
+let geoCacheStore: GeoCacheStore | null | undefined;
 
 /** País, estado e cidade resolvidos. */
 type GeoValue = { country: string; state: string; city: string };
@@ -207,10 +299,76 @@ export function parseGeoResponse(status: number, body: unknown): GeoValue | null
   return { country, state: state || "N/A", city: city || "N/A" };
 }
 
+/** Guarda a resposta na memória da função (item 3, a). */
+function rememberGeo(ip: string, value: GeoValue, now: number) {
+  if (geoCache.size >= GEO_CACHE_MAX) geoCache.delete(geoCache.keys().next().value as string);
+  geoCache.set(ip, { value, expiresAt: now + GEO_CACHE_TTL_MS });
+}
+
+/**
+ * Cache de IPs do banco. A conexão (`./db.ts`) só é carregada aqui, na primeira vez: sem ela (sem `DB_POOLER_URL`, testes),
+ * fica `null` e as consultas seguem direto para o serviço.
+ */
+async function loadGeoCacheStore(): Promise<GeoCacheStore | null> {
+  if (geoCacheStore !== undefined) return geoCacheStore;
+  try {
+    const { sql } = await import("./db.ts");
+    geoCacheStore = {
+      read: async (ip) => {
+        const [row] = (await sql`select public.get_ip_geo_cache(${ip}) as geo`) as unknown as { geo: GeoValue | null }[];
+        return row?.geo ?? null;
+      },
+      save: async (ip, value) => {
+        await sql`select public.save_ip_geo_cache(${ip}, ${value.country}, ${value.state}, ${value.city})`;
+      },
+    };
+  } catch {
+    geoCacheStore = null;
+  }
+  return geoCacheStore;
+}
+
+/** Troca o cache de IPs do banco: só para os testes. `undefined` volta a carregar a conexão de verdade. */
+export function setGeoCacheStore(store: GeoCacheStore | null | undefined) {
+  geoCacheStore = store;
+}
+
+/** Resposta da `get_ip_geo_cache`: país de duas letras, estado e cidade; qualquer outra coisa vira `null`. */
+function parseStoredGeo(value: unknown): GeoValue | null {
+  const geo = value as Partial<GeoValue> | null;
+  if (!geo || typeof geo.country !== "string" || !/^[A-Z]{2}$/.test(geo.country)) return null;
+  return { country: geo.country, state: cleanGeoText(geo.state, 120) || "N/A", city: cleanGeoText(geo.city, 120) || "N/A" };
+}
+
+/** Lê o IP no cache do banco, com espera de no máximo `GEO_DB_TIMEOUT_MS`. Falha ou demora: `null`, e segue para o serviço. */
+async function readGeoCache(ip: string): Promise<GeoValue | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const store = await loadGeoCacheStore();
+    if (!store) return null;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), GEO_DB_TIMEOUT_MS);
+    });
+    return parseStoredGeo(await Promise.race([store.read(ip), timeout]));
+  } catch {
+    console.warn("[sbX Infrastructure] Cache de IPs indisponível na leitura.");
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Grava a resposta boa no cache do banco, em segundo plano: nunca atrasa nem muda a gravação de quem chamou. */
+function saveGeoCache(ip: string, value: GeoValue) {
+  loadGeoCacheStore()
+    .then((store) => store?.save(ip, value))
+    .catch(() => console.warn("[sbX Infrastructure] Cache de IPs indisponível na gravação."));
+}
+
 /**
  * @function resolveGeoFallback
- * @description Consulta país, estado e cidade de um IP no ipgeolocation.io. Usada por
- * `captureInfrastructure` e pelo job `log-access`. Nunca lança erro:
+ * @description País, estado e cidade de um IP: da memória da função, do cache de IPs no banco ou, por último,
+ * do ipgeolocation.io (cabeçalho, item 3). Usada por `captureInfrastructure` e pelo job `log-access`. Nunca lança erro:
  * sem chave, sem resposta ou sem país, devolve `null` e quem chamou grava "N/A".
  * O serviço só aceita a chave na URL (`apiKey=`): a URL nunca vai para log.
  */
@@ -222,6 +380,14 @@ export async function resolveGeoFallback(ip: string): Promise<GeoValue | null> {
   const now = Date.now();
   const cached = geoCache.get(queryIp);
   if (cached && cached.expiresAt > now) return cached.value;
+
+  // Cache de IPs no banco (item 3, b): vale para o site e o backoffice juntos
+  const stored = await readGeoCache(queryIp);
+  if (stored) {
+    rememberGeo(queryIp, stored, now);
+    return stored;
+  }
+
   // Pausa depois de uma falha: segue sem cidade/estado, sem esperar
   if (now < geoPausedUntil) return null;
 
@@ -232,6 +398,8 @@ export async function resolveGeoFallback(ip: string): Promise<GeoValue | null> {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEO_TIMEOUT_MS);
+  // Uma linha por consulta real ao serviço, para contar o gasto do dia. Sem o IP e sem a URL (leva a chave).
+  console.log("[sbX Infrastructure] Consulta ao ipgeolocation.io.");
   try {
     const res = await fetch(url, { signal: controller.signal, headers: { Accept: "application/json" } });
     let body: unknown = null;
@@ -245,8 +413,8 @@ export async function resolveGeoFallback(ip: string): Promise<GeoValue | null> {
       return null;
     }
     if (result) {
-      if (geoCache.size >= GEO_CACHE_MAX) geoCache.delete(geoCache.keys().next().value as string);
-      geoCache.set(queryIp, { value: result, expiresAt: now + GEO_CACHE_TTL_MS });
+      rememberGeo(queryIp, result, now);
+      saveGeoCache(queryIp, result);
     }
     return result;
   } catch (e) {
