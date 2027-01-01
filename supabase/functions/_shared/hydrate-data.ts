@@ -28,6 +28,7 @@
  *    pula o fetch na Superbid.
  *
  * Histórico:
+ * - 01/01/2027: saem `winner_id`/`buyer_id` (a consulta pública à Superbid nunca traz `winner`/`buyer`).
  * - 01/01/2027: lote não achado na Superbid sai como OFFER_NOT_FOUND (antes, OFFER_NOT_AVAILABLE, o mesmo do vendido, que
  *   agora também simula).
  * - 31/12/2026: `UPSTREAM_CONNECTION_ERROR` leva a causa, para o registro da falha (v216).
@@ -96,12 +97,10 @@ export type UpstreamOffer = {
   seller?: { id?: string | number; name?: string; company?: { fantasyName?: string }[] };
   auction?: UpstreamAuction;
 };
-/** Lote cru lido pelo id (`findUpstreamOffer`): o de cima, com a situação em objeto, a permissão do evento, o arrematante e o comprador. */
+/** Lote cru lido pelo id (`findUpstreamOffer`): o de cima, com a situação em objeto e a permissão do evento. */
 export type UpstreamOfferDetail = Omit<UpstreamOffer, "offerStatus" | "auction"> & {
   offerStatus?: { available?: boolean; sold?: boolean; closed?: boolean; removed?: boolean };
   auction?: UpstreamAuction & { permissionTypeId?: number | null };
-  winner?: { id?: string | number };
-  buyer?: { id?: string | number };
 };
 
 // =========================================================================
@@ -147,8 +146,6 @@ export interface TrustedOffer {
   };
   // AQUI VOCÊ FAZ A LIGAÇÃO COM O SEU TYPES.TS:
   vehicle_details?: Vehicle;
-  winner_id: string | null;
-  buyer_id: string | null;
   photos: Array<Record<string, unknown>>;
 }
 
@@ -560,8 +557,6 @@ export async function fetchOfferUpstream(
           country: offer.product?.location?.country || "Brasil",
         },
         ...(vehicleData && { vehicle_details: vehicleData }),
-        winner_id: offer.winner?.id ? String(offer.winner.id) : null,
-        buyer_id: offer.buyer?.id ? String(offer.buyer.id) : null,
         photos: (Array.isArray(offer.product?.galleryJson) ? offer.product.galleryJson : []).map((p: UpstreamPhoto) => ({
           highlight: p.highlight || false,
           link: p.link,

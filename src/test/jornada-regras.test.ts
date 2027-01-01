@@ -8,7 +8,7 @@
  * por uma conexão direta falsa, que devolve as linhas do teste e guarda o que foi pedido.
  *
  * Histórico:
- * - 01/01/2027: lote vendido também abre a simulação; evento privado só filtra a lista de ofertas.
+ * - 01/01/2027: lote vendido também abre a simulação; evento privado só filtra a lista de ofertas; sai o teste do arrematante.
  * - 31/12/2026: a rota vem da função do banco `get_journey_routes`, pela conexão direta (v226).
  * - 31/12/2026: a visita e a simulação são lidas pela conexão direta; banco fora e visita sem dono recusam (v223).
  * - 25/12/2026: criado (estratégia de testes, camada de regras de negócio).
@@ -65,13 +65,6 @@ describe("validateOfferAccess: dono do lote", () => {
     const { validateOfferAccess } = await load();
     const offer = { offer_id: 9, offer_status_sold: true };
     expect(() => validateOfferAccess({ trustedEntity: { entity_id: "1" }, trustedOffer: offer, sessionUserId: "1" })).not.toThrow();
-  });
-
-  it("lote arrematado por outra pessoa é recusado; pelo próprio cliente, liberado", async () => {
-    const { validateOfferAccess } = await load();
-    const offer = { offer_id: 9, offer_status_sold: false, winner_id: "7" };
-    expect(() => validateOfferAccess({ trustedEntity: { entity_id: "1" }, trustedOffer: offer, sessionUserId: "1" })).toThrow("FORBIDDEN_OFFER_ACCESS");
-    expect(() => validateOfferAccess({ trustedEntity: { entity_id: "7" }, trustedOffer: offer, sessionUserId: "7" })).not.toThrow();
   });
 });
 

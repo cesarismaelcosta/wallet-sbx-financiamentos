@@ -22,11 +22,12 @@
  * Confirmado por leitura de `_shared/auth.ts`: essa função só lança
  * `UNAUTHORIZED: ...` ou `SESSION_EXPIRED: ...` — nunca `FORBIDDEN` nem
  * `INTERNAL_ERROR`. Esses branches eram código morto (erros reais de
- * permissão, como `FORBIDDEN_ACCESS`/`FORBIDDEN_OFFER_ACCESS`, vêm de
+ * permissão, como `FORBIDDEN_ACCESS`, vêm de
  * `_shared/gatekeeper.ts`/`_shared/hydrate-data.ts`, em pontos totalmente
  * diferentes do código de cada rota) e por isso não foram trazidos pra cá.
  *
  * Histórico:
+ * - 01/01/2027: comentário sem o FORBIDDEN_OFFER_ACCESS, que saiu do gateKeeper. Nada muda.
  * - 25/12/2026: lint sem erro: barra invertida a mais e `catch` sem explicação (v124). Nada muda no funcionamento.
  *
  * @author Cesar Ismael Pereira da Costa

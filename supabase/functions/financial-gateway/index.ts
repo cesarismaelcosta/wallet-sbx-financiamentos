@@ -31,6 +31,7 @@
  *    corpo bruto — evita persistir PII/valores injetados pelo cliente.
  *
  * Histórico:
+ * - 01/01/2027: sai a leitura de FORBIDDEN_OFFER_ACCESS (a regra do arrematante saiu do gateKeeper).
  * - 01/01/2027: lote de evento privado não é mais barrado na simulação; a opção da rota (`rules.allow_private_events`) só filtra a lista de ofertas (`offer-query.ts`).
  * - 31/12/2026: a rota é lida pela função do banco `get_journey_routes` (`_shared/orchestrator-configs.ts`), e não mais com a chave secreta (v226).
  * - 31/12/2026: `validateSimulationIntegrity` lê o banco pela conexão direta e não recebe mais o cliente do Supabase (v223).
@@ -292,7 +293,7 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
       if (err.message.includes("OFFER_NOT_AVAILABLE") || err.message.includes("OFFER_NOT_FOUND")) {
           userMessage = "Esta oferta não está mais disponível ou não foi encontrada para simulação.";
           errorCode = "OFFER_NOT_FOUND";
-      } else if (err.message.includes("INVALID_RELATIONSHIP") || err.message.includes("FORBIDDEN_OFFER_ACCESS")) {
+      } else if (err.message.includes("INVALID_RELATIONSHIP")) {
           userMessage = "Você não tem permissão para simular nesta oferta (Operação Bloqueada).";
           errorCode = "INVALID_RELATIONSHIP";
       } else if (err.message.includes("UPSTREAM_CONNECTION_ERROR")) {

@@ -18,6 +18,8 @@
  * 2. {Skip vazio}: Otimização Fast Path para requisições vazias.
  *
  * Histórico:
+ * - 01/01/2027: sai a regra do arrematante (`winner_id`/`buyer_id`, FORBIDDEN_OFFER_ACCESS): a consulta à Superbid é pública e nunca traz
+ *   esses campos, então a regra nunca rodava.
  * - 01/01/2027: lote vendido não é mais barrado (antes, OFFER_NOT_AVAILABLE); o arrematado por outra pessoa continua.
  * - 31/12/2026: a visita e a simulação são lidas pela conexão direta (`db_edge_worker`), e não mais pela Data API com a chave
  *   secreta; `validateSimulationIntegrity` não recebe mais o cliente do Supabase. As regras e as mensagens não mudam (v223).
@@ -62,15 +64,7 @@ export function validateOfferAccess(args: {
   }
 
   // Vendido também simula (01/01/2027): se o lote aparece na lista e na Superbid, a simulação segue; o card mostra o
-  // selo "Vendido". Só o lote não achado para (OFFER_NOT_FOUND, hydrate-data.ts). Arrematado por outra pessoa continua
-  // barrado logo abaixo (FORBIDDEN_OFFER_ACCESS).
-
-  const ownerId = trustedOffer.winner_id ?? trustedOffer.buyer_id ?? null;
-
-  if (ownerId && String(ownerId) !== String(sessionUserId)) {
-    debugLog(`🚨 [Gatekeeper][Security] TENTATIVA DE SEQUESTRO DE LOTE: Oferta ${trustedOffer.offer_id} arrematada por ${ownerId}. Sessão ativa pertence a ${sessionUserId}.`);
-    throw new Error("FORBIDDEN_OFFER_ACCESS");
-  }
+  // selo "Vendido". Só o lote não achado para (OFFER_NOT_FOUND, hydrate-data.ts).
 
   debugLog(`✅ [Gatekeeper] Acesso concedido. Oferta ${trustedOffer.offer_id} validada e aberta para simulação.`);
 }
