@@ -87,9 +87,10 @@
  *       join public.product_types t on t.id = x.id
  *   ),
  *   visit_base as materialized (
- *     -- source: a UTM da visita (utm_source), como no Dashboard; sem UTM, "Orgânico"
+ *     -- source: a UTM da visita (utm_source), como no Dashboard; sem UTM, "Orgânico". medium: o utm_medium (abertura da Superbid)
  *     select v.id, (v.created_at at time zone c_tz)::date as day, e.entity_id,
- *            coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source
+ *            coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source,
+ *            nullif(btrim(v.utm_medium), '') as medium
  *       from public.visits v
  *       left join public.visit_entities e on e.visit_id = v.id
  *      where v.created_at >= (select min(bar_start) from bars)::timestamp at time zone c_tz
@@ -101,7 +102,7 @@
  *   -- Uma linha por consulta, na data da visita. Ao simular ou ir ao parceiro a consulta muda de ação (visit_updates.action);
  *   -- o vínculo em visit_orchestrator_configs fica e é ele que diz que houve consulta
  *   consults as materialized (
- *     select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, b.source, g.product_id, g.grp
+ *     select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, b.source, b.medium, g.product_id, g.grp
  *       from visit_base b
  *       join public.visit_updates u on u.visit_id = b.id and u.action in ('CONSULT', 'SIMULATE', 'REDIRECT')
  *       -- sem produto na consulta: vale o da categoria da oferta
@@ -235,13 +236,13 @@
  *     'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) || coalesce(t.n, c_none) order by g.product_id)
  *                             from product_groups g left join counts t on t.product_id = g.product_id and t.bar_start is null
  *                            where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
- *     -- consultas do mês por produto e UTM da visita (origem do acesso), para o gráfico de cada grupo
- *     'sources', coalesce((select jsonb_agg(jsonb_build_object('product_id', x.product_id, 'source', x.source, 'consults', x.n)
- *                                           order by x.n desc, x.source)
- *                            from (select c.product_id, c.source, count(*) as n
+ *     -- consultas do mês por produto, UTM da visita (origem do acesso) e utm_medium, para o gráfico de cada grupo
+ *     'sources', coalesce((select jsonb_agg(jsonb_build_object('product_id', x.product_id, 'source', x.source, 'medium', x.medium, 'consults', x.n)
+ *                                           order by x.n desc, x.source, x.medium)
+ *                            from (select c.product_id, c.source, c.medium, count(*) as n
  *                                    from consults c
  *                                   where c.day >= v_month and c.day < v_month + interval '1 month'
- *                                   group by c.product_id, c.source) x), '[]'::jsonb),
+ *                                   group by c.product_id, c.source, c.medium) x), '[]'::jsonb),
  *     -- cada barra: consultas por grupo e de cartão (gráficos) e a contagem por produto (tabelas)
  *     'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
  *         'by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
@@ -256,12 +257,13 @@
  * $$;
  *
  * comment on function public.get_backoffice_report_funnel(date, text, text) is
- *   'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês, e a origem do acesso (UTM da visita) das consultas do mês, por produto. Só contagens.';
+ *   'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês, e a origem do acesso (UTM da visita, com o utm_medium) das consultas do mês, por produto. Só contagens.';
  *
  * revoke all on function public.get_backoffice_report_funnel(date, text, text) from public, anon;
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
  * Histórico:
+ * - 01/01/2027: gráfico Origem do acesso com a Superbid aberta por utm_medium (`sources.medium` da RPC).
  * - 01/01/2027: botões de produto de cada quadro: os com consulta no mês e os do título do grupo (Carros e Caminhões;
  *   Imobiliário, Home Equity e Car Equity; em Seguros, Auto e Residencial), estes desabilitados quando não houve consulta.
  *   Máquinas só com consulta.
@@ -311,7 +313,7 @@ type ReportData = {
   consults_by: Partial<Record<GroupKey, Consults>>;
   products: Product[];
   /** Consultas do mês por produto e UTM da visita (origem do acesso). */
-  sources: { product_id: number; source: string; consults: number }[];
+  sources: SourceRow[];
   bars: { start: string; end: string; by: Partial<Record<GroupKey, number>>; card: number; products: (Counts & { id: number })[] }[];
 };
 
@@ -509,17 +511,45 @@ function ProductToggle({ label, products, selected, onChange, disabled = [] }: {
 /** Cores das barras do gráfico de origem, as mesmas do Dashboard (tokens do tema). */
 const SOURCE_COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))"];
 const SOURCE_CONFIG = { consults: { label: "Consultas" } } satisfies ChartConfig;
-/** Altura do gráfico de origem: a mesma nos três quadros, pela maior quantidade de UTMs entre eles. */
+/** Altura do gráfico de origem: a mesma nos três quadros, pela maior quantidade de barras entre eles. */
 const sourceHeight = (bars: number) => Math.max(120, bars * 44);
+
+/** Consultas do mês por produto, UTM source e utm_medium da visita (`sources` da RPC). */
+type SourceRow = { product_id: number; source: string; medium?: string | null; consults: number };
+/** Barra do gráfico de origem: a UTM source ou, embaixo da Superbid, um utm_medium dela (`sub`). */
+type SourceBar = { name: string; consults: number; sub: boolean };
+
+/**
+ * Barras do gráfico de origem: uma por UTM source, da maior para a menor. A Superbid se abre logo abaixo, uma barra por
+ * utm_medium (sem medium: "sem utm_medium"), recuada com "↳".
+ */
+export function sourceBarsOf(rows: SourceRow[]): SourceBar[] {
+  const totals = new Map<string, number>();
+  const mediums = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    totals.set(r.source, (totals.get(r.source) ?? 0) + r.consults);
+    if (/superbid/i.test(r.source)) {
+      const m = mediums.get(r.source) ?? new Map<string, number>();
+      const medium = r.medium || "sem utm_medium";
+      m.set(medium, (m.get(medium) ?? 0) + r.consults);
+      mediums.set(r.source, m);
+    }
+  }
+  const byCount = <T extends [string, number]>(a: T, b: T) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR");
+  return [...totals].sort(byCount).flatMap(([name, consults]) => [
+    { name, consults, sub: false },
+    ...[...(mediums.get(name) ?? [])].sort(byCount).map(([medium, n]) => ({ name: `↳ ${medium}`, consults: n, sub: true })),
+  ]);
+}
 
 /**
  * Origem do acesso (UTM source) das consultas do grupo, no formato do Dashboard: uma barra deitada por UTM, da maior para a
- * menor, com o número na ponta. Soma os produtos marcados no quadro.
+ * menor, com o número na ponta; a Superbid com as barras de cada utm_medium embaixo, no tom mais claro. Soma os produtos
+ * marcados no quadro.
  */
-function SourceChart({ rows, month, bars }: { rows: { source: string; consults: number }[]; month: string; bars: number }) {
-  const totals = new Map<string, number>();
-  for (const r of rows) totals.set(r.source, (totals.get(r.source) ?? 0) + r.consults);
-  const data = [...totals].map(([name, consults]) => ({ name, consults })).sort((a, b) => b.consults - a.consults || a.name.localeCompare(b.name, "pt-BR"));
+function SourceChart({ rows, month, bars }: { rows: SourceRow[]; month: string; bars: number }) {
+  const data = sourceBarsOf(rows);
+  let top = -1;
   return (
     // mt-auto: fica no pé do quadro; com a mesma altura nos três, a linha de cima acompanha o quadro mais alto
     <div className="mt-auto border-t border-border pt-4">
@@ -533,7 +563,10 @@ function SourceChart({ rows, month, bars }: { rows: { source: string; consults: 
             <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={110} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))", fontWeight: 500 }} />
             <ChartTooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.8 }} content={<ChartTooltipContent className="rounded-none shadow-md border-border" />} />
             <Bar dataKey="consults" radius={[0, 4, 4, 0]} maxBarSize={28} isAnimationActive={false}>
-              {data.map((d, i) => <Cell key={d.name} fill={SOURCE_COLORS[i % SOURCE_COLORS.length]} />)}
+              {data.map((d) => {
+                if (!d.sub) top += 1;
+                return <Cell key={d.name} fill={d.sub ? SOURCE_COLORS[2] : SOURCE_COLORS[top % SOURCE_COLORS.length]} />;
+              })}
               <LabelList dataKey="consults" position="right" fill="hsl(var(--foreground))" fontSize={11} fontWeight={700} />
             </Bar>
           </BarChart>
@@ -715,9 +748,9 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
   const range = report?.period === "month" ? `até 24 meses, terminando em ${refMonth}` : report?.period === "week" ? `até 30 semanas, terminando em ${refMonth}` : refMonth;
   const originLabel = report?.origin === "all" ? "" : ` · ${ORIGINS.find((o) => o.key === report?.origin)?.label ?? ""}`;
 
-  /** Maior quantidade de UTMs entre os grupos no mês: dá a mesma altura ao gráfico de origem dos três quadros. */
-  const sourceBars = Math.max(1, ...GROUPS.map((g) => new Set((data?.sources ?? [])
-    .filter((r) => productsOf(g.key).some((p) => p.id === r.product_id)).map((r) => r.source)).size));
+  /** Maior quantidade de barras (UTMs e aberturas da Superbid) entre os grupos no mês: mesma altura nos três quadros. */
+  const sourceBars = Math.max(1, ...GROUPS.map((g) => sourceBarsOf((data?.sources ?? [])
+    .filter((r) => productsOf(g.key).some((p) => p.id === r.product_id))).length));
 
   /** Monta e baixa o Excel com os dados já carregados: não busca de novo no banco. */
   async function handleExport() {

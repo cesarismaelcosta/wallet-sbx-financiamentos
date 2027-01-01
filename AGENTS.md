@@ -705,7 +705,7 @@ Hoje: Fandi e FlowCredi. O passo a passo fica na Ajuda do Sandbox, aba "Webhooks
 - **UTM das visitas da Wallet** (`utm_source`): clique dentro da Wallet grava a rota da página em que o cliente estava
   (`/produtos`, `/produtos/ofertas`, `/produtos/simulacoes`, `/sbxpay`; o cabeçalho e os botões de jornada usam
   `window.location.pathname`, o "Voltar" do navegador a página de onde voltou). O botão clicado fica no `utm_campaign`.
-  Vindo da Superbid, `superbid` (é o que ela manda); botão do e-mail, `email`; testes do backoffice, `sandbox`. Nunca código
+  Vindo da Superbid, `superbid` (é o que ela manda); login sem origem, `/accounts/signin` (`sbx-auth`); botão do e-mail, `email`; testes do backoffice, `sandbox`. Nunca código
   inventado (`produtos_direct` etc.): página nova grava a rota dela.
 - **Nome da RPC:** `get_backoffice_report_<nome>` (ex.: `get_backoffice_report_funnel`, `get_backoffice_report_geolocation`).
 - **Gráficos:** barras empilhadas com a ponta de cima arredondada (`BarStack radius={[4, 4, 0, 0]}`).

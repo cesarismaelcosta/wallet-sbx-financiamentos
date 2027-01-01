@@ -7,6 +7,7 @@
  * contagem feita no banco (`get_backoffice_report_funnel`) não é testada aqui.
  *
  * Histórico:
+ * - 01/01/2027: origem do acesso com a Superbid aberta por utm_medium (sourceBarsOf) e `medium` na RPC do baseline.
  * - 01/01/2027: produto sem consulta fica desabilitado nos botões do quadro, sem sumir.
  * - 01/01/2027: gráfico Origem do acesso (UTM source) em cada grupo com consulta, e `sources` na RPC do baseline.
  * - 31/12/2026: linha Total dos gráficos Consultas e Consultas Cartão (v218).
@@ -110,6 +111,25 @@ describe("relatório Funil", () => {
     const body = baseline.slice(start, baseline.indexOf("$function$;", start));
     expect(body).toContain("'sources', coalesce(");
     expect(body).toContain("coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source");
+  });
+
+  it("origem do acesso: a Superbid se abre por utm_medium logo abaixo dela; as outras UTMs não", async () => {
+    const { sourceBarsOf } = await import("@/features/reports/FunnelReport");
+    expect(sourceBarsOf([
+      { product_id: 2, source: "/produtos", medium: "organic", consults: 2 },
+      { product_id: 2, source: "superbid", medium: "banner", consults: 3 },
+      { product_id: 3, source: "superbid", medium: "banner", consults: 1 },
+      { product_id: 2, source: "superbid", medium: "referral", consults: 1 },
+      { product_id: 2, source: "superbid", medium: null, consults: 1 },
+    ])).toEqual([
+      { name: "superbid", consults: 6, sub: false },
+      { name: "↳ banner", consults: 4, sub: true },
+      { name: "↳ referral", consults: 1, sub: true },
+      { name: "↳ sem utm_medium", consults: 1, sub: true },
+      { name: "/produtos", consults: 2, sub: false },
+    ]);
+    const baseline = readFileSync("supabase/migrations/20261217210000_baseline.sql", "utf8");
+    expect(baseline).toContain("'source', x.source, 'medium', x.medium, 'consults', x.n");
   });
 
   it("Carros e Caminhões ficam nos botões, o sem consulta desabilitado; Máquinas só com consulta", async () => {

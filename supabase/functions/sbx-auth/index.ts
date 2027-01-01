@@ -3,6 +3,7 @@
  * @path supabase/functions/sbx-auth/index.ts
  *
  * Histórico:
+ * - 01/01/2027: login sem UTM grava utm_source `/accounts/signin`, a rota da página de login (antes, `sbx-auth-login`), no padrão das rotas.
  * - 30/12/2026: com o login por cookie (`session_mode: "cookie"`), o token não vai no corpo da resposta; o cookie só vai por
  *   https em qualquer ambiente (v211).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -36,7 +37,7 @@
  *    seguir (a visita passa a ter dono e a URL volta a ter só os ids).
  * 6. {UTMs do destino (v3.5.0)}: quando o destino assinado traz UTMs (ex.: login pedido pela ponte
  *    /gate com o token da Superbid vencido), a visita aberta no login é gravada com elas em vez de
- *    `sbx-auth-login`, e as UTMs saem do destino (ficam só na visita).
+ *    a rota do login, `/accounts/signin` (antes de 01/01/2027, `sbx-auth-login`), e as UTMs saem do destino (ficam só na visita).
  * 7. {Visita de outro cliente (v3.6.0)}: descartada, e o destino vira a home.
  * 8. {Ação pedida antes do login (v3.7.0)}: se o destino assinado traz `action=CONSULT` (clique em
  *    "Simular" ou num produto sem login, ponte /gate com o token da Superbid vencido), a função
@@ -377,7 +378,7 @@ serve(
           environment: environment,
           s2s_signed_entity: s2sToken,
           interaction_context: {
-            utm_source: handoffUtm.utm_source || "sbx-auth-login",
+            utm_source: handoffUtm.utm_source || "/accounts/signin",
             ...(handoffUtm.utm_medium ? { utm_medium: handoffUtm.utm_medium } : {}),
             ...(handoffUtm.utm_campaign ? { utm_campaign: handoffUtm.utm_campaign } : {}),
             origin_url: safeOriginUrl,
@@ -440,7 +441,7 @@ serve(
           environment: environment,
           s2s_signed_entity: s2sToken,
           interaction_context: {
-            utm_source: handoffUtm.utm_source || "sbx-auth-login",
+            utm_source: handoffUtm.utm_source || "/accounts/signin",
             ...(handoffUtm.utm_medium ? { utm_medium: handoffUtm.utm_medium } : {}),
             ...(handoffUtm.utm_campaign ? { utm_campaign: handoffUtm.utm_campaign } : {}),
             origin_url: safeOriginUrl,
