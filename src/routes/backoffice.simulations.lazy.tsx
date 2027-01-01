@@ -274,6 +274,7 @@
  * comment on function public.simulation_stats(timestamp with time zone, timestamp with time zone, bigint[], integer[], text, text[]) is 'Backoffice: Simulações — totais do período (com condições, sem ofertas etc.) para os cards da tela, no escopo do usuário.';
  *
  * Histórico:
+ * - 01/01/2027: rodapé do painel com PDF (ícone e nome do botão dos relatórios), Passos (painel StepsPanel, por cima) e Fechar.
  * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 31/12/2026: opções dos filtros pela RPC `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`), que já devolve só o que o
  *   usuário pode ver, e não mais lendo as tabelas direto (v227).
@@ -299,12 +300,13 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useEffect, useState, useRef } from "react";
-import { RefreshCw, Search, Filter, FileSpreadsheet, ChevronDown, ChevronLeft, ChevronRight, Printer, Loader2 } from "lucide-react";
+import { RefreshCw, Search, Filter, FileSpreadsheet, ChevronDown, ChevronLeft, ChevronRight, FileDown, ListOrdered, Loader2 } from "lucide-react";
 import { DateRange } from "react-day-picker";
 import { useAuth } from "@/integrations/auth/AuthContext";
 
 import { Button } from "@/components/ui/button";
 import { BankStack, banksOfRow, type SimulationBank } from "@/components/backoffice/BankStack";
+import { StepsPanel, formatStepDate, type StepsSource } from "@/components/backoffice/StepsPanel";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -490,6 +492,8 @@ function SimulationsPage() {
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
   const [activeSimulation, setActiveSimulation] = useState<SimulationRow | null>(null);
+  // Painel "Passos" (StepsPanel), por cima do painel da simulação
+  const [stepsSource, setStepsSource] = useState<StepsSource | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
 
@@ -972,7 +976,8 @@ function SimulationsPage() {
                   </div>
 
                   <div className="p-4 bg-card border-t border-border flex items-center justify-between gap-3 shrink-0 shadow-xs">
-                    <Button variant="outline" onClick={handlePrintSheet} className="flex-1 rounded-none text-xs gap-2 border-border text-foreground h-10 font-bold hover:bg-primary hover:text-primary-foreground hover:border-primary"><Printer className="h-4 w-4" /> Imprimir / PDF</Button>
+                    <Button variant="outline" onClick={handlePrintSheet} className="flex-1 rounded-none text-xs gap-2 border-border text-foreground h-10 font-bold hover:bg-primary hover:text-primary-foreground hover:border-primary"><FileDown className="h-4 w-4" /> PDF</Button>
+                    <Button variant="outline" onClick={() => setStepsSource({ kind: "simulation", simulationId: sim.id })} className="flex-1 rounded-none text-xs gap-2 border-border text-foreground h-10 font-bold hover:bg-primary hover:text-primary-foreground hover:border-primary"><ListOrdered className="h-4 w-4" /> Passos</Button>
                     <Button onClick={() => setActiveSimulation(null)} className="cta-gradient border-0 flex-1 rounded-none text-xs text-white h-10 font-bold">Fechar</Button>
                   </div>
                 </div>
@@ -980,6 +985,12 @@ function SimulationsPage() {
             })()}
         </SheetContent>
       </Sheet>
+
+      <StepsPanel
+        source={stepsSource}
+        subtitle={activeSimulation ? `${activeSimulation.product_types?.name || "Simulação"}${activeSimulation.created_at ? ` de ${formatStepDate(activeSimulation.created_at)}` : ""}` : undefined}
+        onClose={() => setStepsSource(null)}
+      />
 
       <div style={{ display: "none" }}>
         <div ref={printRef} className="w-full text-slate-900 bg-white p-8">

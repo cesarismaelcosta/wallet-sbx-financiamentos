@@ -3,7 +3,7 @@
 Regras para qualquer IA (ou pessoa) que altere este repositório. Leia inteiro antes de mexer no código.
 Na dúvida entre "fazer" e "perguntar", **pergunte**.
 
-Última atualização: 01/01/2027: cache de IPs (`ip_geo_cache`) e tabela de parâmetros do app (`app_settings`), as duas sem acesso direto.
+Última atualização: 01/01/2027: cache de IPs (`ip_geo_cache`), parâmetros do app (`app_settings`), código HTTP em toda falha e painel Passos.
 
 ---
 
@@ -661,6 +661,18 @@ Hoje: Fandi e FlowCredi. O passo a passo fica na Ajuda do Sandbox, aba "Webhooks
   1 minuto. No máximo um por hora por parceiro e motivo. Vencido e repetido não alertam.
 - **Webhook novo ou alterado:** atualizar na mesma entrega a aba "Webhooks" da Ajuda e os testes (certo, falso, repetido e
   adiantado).
+
+### Falhas das chamadas a parceiros e serviços (obrigatório) [01/01/2027]
+
+- **Código HTTP sempre guardado:** toda falha gravada em `simulation_events` leva o código em `raw_payload.http_status`, no mesmo
+  lugar para todos (Fandi, FlowCredi, ViaCEP, IBGE, sbX). O `events.failure` (`_shared/simulation-events.ts`) completa sozinho
+  com o `status` do erro, da causa ou do detalhe da FlowCredi; erro de chamada nova deve carregar `status`.
+- **Nunca ler a resposta como JSON sem tratar o que não é JSON:** página HTML de erro (ex.: 503 do parceiro fora do ar) vira
+  "<Parceiro> respondeu HTTP 503, sem JSON." (Fandi: `readFandiJson`) ou "respondeu HTTP 200 fora do formato." (consultas),
+  com o código, nunca "Unexpected token '<'" nem o corpo da página.
+- **Passos no backoffice:** o painel Passos das telas Simulações e Consultas (`src/components/backoffice/StepsPanel.tsx`) lê os
+  eventos por `get_backoffice_simulation_events` e `get_backoffice_consult_events`, no escopo do detalhe; o `raw_payload` só
+  para admin. Nomes em português em `src/features/reports/event-names.ts`, os mesmos do relatório Falhas.
 
 ## 11. Screening (pré-seleção de lotes)
 

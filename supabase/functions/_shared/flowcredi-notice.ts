@@ -34,6 +34,7 @@
  * comment on function public.claim_rate_limit_alert(text) is 'Jornada: reserva o envio de um alerta repetível (no máximo um por hora por chave), em edge_rate_limits. Devolve true se pode enviar.';
  *
  * Histórico:
+ * - 01/01/2027: erro da Process Bank API leva o código HTTP em `status`.
  * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 31/12/2026: criação, com o código que estava em `financial-gateway-webhook/flowcredi-service.ts` (v216).
  *
@@ -266,7 +267,7 @@ export async function processNotice(
     debugLog("🔕 [FlowCredi Webhook] Process Bank API 404 (processo não encontrado); ignorado.");
     return { response: ok({ ignored: "bank-api-404" }), outcome: { status: "failed", reason: "partner_error", error_message: "Process Bank API respondeu 404: processo não encontrado." } };
   }
-  if (!res.ok) throw new Error(`FLOWCREDI_BANK_API_ERROR: HTTP ${res.status}`); // 500 → a FlowCredi reenvia
+  if (!res.ok) throw Object.assign(new Error(`FLOWCREDI_BANK_API_ERROR: HTTP ${res.status}`), { status: res.status }); // 500 → a FlowCredi reenvia
   const body = await res.json().catch(() => ({}));
   // Resposta inteira de cada banco, como a FlowCredi mandou (é o que se grava; item 52)
   const fullBanks = (Array.isArray(body?.banks) ? body.banks : [])

@@ -76,6 +76,7 @@
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
  * - 01/01/2027: conexão própria do cache de IPs e linha de log com o tempo de cada leitura.
+ * - 01/01/2027: painel Passos das telas Simulações e Consultas (aba Falhas) e as duas RPCs dele.
  * - 01/01/2027: espera do cache de IPs de 1 s, com linha no log quando ele não responde a tempo.
  * - 01/01/2027: cache de IPs: cartão IP Geolocation, localização das visitas, aba Crons (job ip_geo_cache_cleanup), tabelas sem acesso
  *   direto, tela Cache de IPs, roteiro de ambiente novo e secret IP_GEOLOCATION_API_KEY.
@@ -4008,7 +4009,19 @@ $$);`} />,
                       <><Code>claim_pending_simulation_events</Code>: reserva o aviso pendente para um só processo aplicar.</>,
                       <><Code>finish_simulation_event</Code>: fecha o aviso pendente com o resultado.</>,
                       <><Code>get_backoffice_report_failures</Code>: relatório Falhas, só leitura, com a regra de cada perfil.</>,
+                      <><Code>get_backoffice_simulation_events</Code> e <Code>get_backoffice_consult_events</Code>: painel Passos das telas Simulações e Consultas, só leitura, no escopo do detalhe de cada tela.</>,
                       <>As consultas desta aba são rodadas no SQL Editor do Supabase, por quem tem acesso ao projeto.</>,
+                    ],
+                  },
+                  {
+                    q: "Como ver os passos de uma simulação ou consulta no backoffice?",
+                    a: <>Nas telas Simulações e Consultas, abra o painel lateral e clique em <b>Passos</b>, no meio do rodapé (entre PDF e Fechar). Abre um segundo painel, por cima, com os passos do primeiro ao último (<Code>src/components/backoffice/StepsPanel.tsx</Code>):</>,
+                    bullets: [
+                      <><b>Linha:</b> data e hora, etapa, quem fez, tela e situação (Sucesso, Erro, Recusada, Ignorada ou Pendente, com ícone e texto). Os nomes são os do relatório Falhas (<Code>src/features/reports/event-names.ts</Code>).</>,
+                      <><b>Seta no fim da linha:</b> abre o motivo, a mensagem, o código HTTP, quando foi fechado, o local e o aparelho. Só o admin vê também o conteúdo do passo (<Code>raw_payload</Code>, já mascarado).</>,
+                      <><b>Simulação:</b> os passos dela e, da mesma visita e atualização, os que vieram antes de ela existir, como a falha da consulta ao IBGE.</>,
+                      <><b>Consulta:</b> todos os passos da visita, inclusive as consultas que falharam.</>,
+                      <>Quem não vê a simulação ou a consulta (parceiros e produtos liberados) também não vê os passos.</>,
                     ],
                   },
                 ]}

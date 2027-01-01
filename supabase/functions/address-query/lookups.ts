@@ -11,6 +11,7 @@
  * Falha, demora (5 segundos no ViaCEP, 6 no IBGE) ou resposta fora do esperado: lança o erro, e quem chama registra.
  *
  * Histórico:
+ * - 01/01/2027: resposta de sucesso sem JSON vira erro com o código HTTP, e não "Unexpected token".
  * - 31/12/2026: criação, com as consultas que o site fazia direto em `src/services/viacep.ts` e `ibge.ts` (v216).
  *
  * @author César Ismael Pereira da Costa
@@ -101,7 +102,12 @@ async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
 async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(url, { signal, headers: { Accept: "application/json" } });
   if (!response.ok) throw Object.assign(new Error("LOOKUP_HTTP_ERROR"), { status: response.status });
-  return await response.json();
+  // Sucesso sem JSON (ex.: página HTML): erro com o código, para o evento dizer o que veio
+  try {
+    return await response.json();
+  } catch {
+    throw Object.assign(new Error("LOOKUP_INVALID_JSON"), { status: response.status });
+  }
 }
 
 /** Campo de texto da resposta. */

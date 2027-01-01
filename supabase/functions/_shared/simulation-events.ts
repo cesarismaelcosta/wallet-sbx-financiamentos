@@ -202,6 +202,8 @@
  * - `idx_simulation_events_pending` (created_at, só pending): aviso guardado, na hora de aplicar.
  *
  * Histórico:
+ * - 01/01/2027: toda falha guarda o código HTTP em `raw_payload.http_status`, no mesmo lugar para todos os parceiros (`withHttpStatus`):
+ *   o que quem chamou pôs fica; sem ele, vem do erro (`status`, causa ou detalhe da FlowCredi).
  * - 31/12/2026: relatório Falhas do backoffice lê a tabela; o índice das falhas cobre os ignorados (v217). Só o comentário muda.
  * - 31/12/2026: origens `viacep`, `ibge` e `sbx`, com as etapas de consulta; colunas `product_id` e `step` (v216).
  * - 31/12/2026: o envio do lead tem pedido e gravação próprios (`proposal_requested` e `proposal_saved`); o aviso que chegou
@@ -427,6 +429,31 @@ export interface EventTrail {
   flush(): void;
 }
 
+/**
+ * Código HTTP que o erro carrega: `status` do erro ou da causa, ou o do detalhe da FlowCredi (`detail.process.status`,
+ * `detail.terms.status`). Sem código: `null`.
+ */
+export function httpStatusOfError(error: unknown): number | null {
+  const e = error as { status?: unknown; cause?: { status?: unknown }; detail?: { process?: { status?: unknown }; terms?: { status?: unknown } } } | null;
+  for (const value of [e?.status, e?.cause?.status, e?.detail?.process?.status, e?.detail?.terms?.status]) {
+    if (typeof value === "number") return value;
+  }
+  return null;
+}
+
+/**
+ * Toda falha guarda o código HTTP em `raw_payload.http_status`, no mesmo lugar para todos os parceiros: o que quem chamou já
+ * pôs fica; sem ele, vem do erro. Sem código, o conteúdo fica como veio.
+ */
+function withHttpStatus(raw: unknown, error: unknown): unknown {
+  const status = httpStatusOfError(error);
+  if (status === null) return raw;
+  if (raw === undefined || raw === null) return { http_status: status };
+  if (typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const current = (raw as { http_status?: unknown }).http_status;
+  return current === undefined || current === null ? { ...raw, http_status: status } : raw;
+}
+
 /** Cria os eventos de uma simulação. Sem `sql`, guarda e não grava (testes e chamadas avulsas). */
 export function createEventTrail(sql?: typeof Database): EventTrail {
   let queue: SimulationEvent[] = [];
@@ -439,7 +466,7 @@ export function createEventTrail(sql?: typeof Database): EventTrail {
     failure: (origin, event, error, raw, reason = eventReason(error)) => {
       trail.hasFailure = true;
       const original = (error as { detail?: { message?: string } } | null)?.detail?.message; // texto do parceiro, quando a mensagem é a do cliente
-      add({ origin, event, status: statusOf(reason), reason, error_message: eventErrorText(original ?? error, trail.hidden), raw_payload: raw });
+      add({ origin, event, status: statusOf(reason), reason, error_message: eventErrorText(original ?? error, trail.hidden), raw_payload: withHttpStatus(raw, error) });
     },
     flush: () => {
       const events = queue;

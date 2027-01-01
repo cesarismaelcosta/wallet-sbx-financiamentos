@@ -15,7 +15,7 @@
  * 2. Lista: só os IPs ainda na validade, do mais novo para o mais antigo. Sem busca e sem edição.
  * 3. Validade do cache, em horas, de 1 a 72 (parâmetro `ip_geo_cache.validity_hours` da `app_settings`). Vale na hora, para
  *    a leitura do cache e para o job `ip_geo_cache_cleanup` (de hora em hora), sem limpar o cache.
- * 4. "Limpar cache": apaga todos os IPs, depois de confirmar. Não perde nada: cada IP volta a ser consultado no serviço na
+ * 4. "Limpar cache" (botão `destructive` do design system, porque apaga tudo): apaga todos os IPs, depois de confirmar. Não perde nada: cada IP volta a ser consultado no serviço na
  *    próxima vez. A tela mostra a última limpeza (quando, quem e quantos).
  *
  * =========================================================================
@@ -296,10 +296,10 @@ function IpCachePage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
-            variant="outline"
+            variant="destructive"
             onClick={clearCache}
             disabled={loading || clearing}
-            className="rounded-none border-destructive/40 text-destructive hover:bg-destructive hover:text-white"
+            className="rounded-none"
           >
             {clearing ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />

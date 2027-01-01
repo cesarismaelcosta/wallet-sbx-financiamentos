@@ -126,6 +126,7 @@
  * ============================================================================
  *
  * Histórico:
+ * - 01/01/2027: nomes de etapa, ação, origem e motivo passam para `event-names.ts`, usados também no painel Passos. Nada muda na tela.
  * - 31/12/2026: criação (v217).
  *
  * @author César Ismael Pereira da Costa
@@ -139,6 +140,7 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { supabase } from "@/integrations/supabase/client";
+import { ACTIONS, ORIGINS, REASONS, STEPS, nameOf } from "./event-names";
 import { ChartPanel, Choice, MonthSelect, PERIODS, ReportFrame, TRIGGER, monthLabel, number, type Period } from "./report-ui";
 
 /** Situação que entra no relatório: com erro, recusada ou ignorada. */
@@ -169,33 +171,6 @@ const STATUSES: { key: FailureStatus; label: string; single: string; icon: Lucid
   { key: "refused", label: "Recusadas", single: "Recusada", icon: Ban, color: "hsl(var(--chart-4))" },
   { key: "ignored", label: "Ignoradas", single: "Ignorada", icon: EyeOff, color: "hsl(var(--chart-5))" },
 ];
-/** Nome de cada etapa (tela em que o cliente estava). "credit" vem da RPC: é a tela da simulação no Car Equity. */
-const STEPS: Record<string, string> = {
-  property: "Seu imóvel", simulation: "Simulação", credit: "Seu crédito", offers: "Ofertas", personal_data: "Seus dados",
-  after_submit: "Após o envio", page_open: "Abertura da jornada", offer_page: "Página do lote", event_page: "Página do evento",
-  offer_list: "Lista de lotes", my_simulations: "Minhas simulações", sign_in: "Entrada pela sbX",
-};
-/** Nome de cada ação (o que estava sendo feito). */
-const ACTIONS: Record<string, string> = {
-  simulation_requested: "Pedido da simulação", partner_session: "Abertura da sessão", simulation_result: "Resposta da simulação",
-  simulation_saved: "Gravação da simulação", condition_chosen: "Escolha da oferta", proposal_requested: "Pedido da proposta",
-  terms_accepted: "Aceite dos termos", proposal_sent: "Envio da proposta", proposal_saved: "Gravação da proposta",
-  webhook_received: "Retorno do parceiro", email_queued: "E-mail do cliente", address_lookup: "Consulta do CEP",
-  cities_lookup: "Consulta das cidades", offer_lookup: "Consulta da oferta", event_lookup: "Consulta do evento",
-  customer_lookup: "Consulta do cadastro",
-};
-/** Nome de cada origem (quem fez a ação). */
-const ORIGINS: Record<string, string> = {
-  wallet: "Wallet", fandi: "Fandi", flowcredi: "FlowCredi", viacep: "ViaCEP", ibge: "IBGE", sbx: "sbX",
-};
-/** Nome de cada motivo. */
-const REASONS: Record<string, string> = {
-  partner_error: "Erro do parceiro", timeout: "Demorou demais", save_error: "Erro ao gravar", internal_error: "Erro interno",
-  validation_error: "Dado fora da regra", access_denied: "Acesso negado", offer_unavailable: "Lote indisponível",
-  missing_signature: "Sem assinatura", invalid_signature: "Assinatura falsa", expired: "Fora do prazo",
-  invalid_payload: "Conteúdo inválido", simulation_not_found: "Simulação não encontrada", duplicate: "Repetido",
-  no_change: "Sem mudança", unsupported_event: "Tipo não usado",
-};
 /** Títulos da tabela e do Excel. */
 const COLUMNS = ["Data", "Produto", "Etapa", "Ação", "Origem", "Motivo", "Situação", "Erro"];
 /** Botão pequeno da Situação, como no Funil e em Notificações. */
@@ -205,8 +180,6 @@ const SMALL_GROUP = "flex w-full max-w-full items-stretch gap-0 border border-bo
 /** Lista pequena (Produto, Etapa e Origem), da altura dos botões da Situação. */
 const SMALL_SELECT = `h-9 w-full min-w-0 gap-2 bg-card px-2 shadow-none sm:w-auto xl:h-[26px] ${TRIGGER} text-[11px]`;
 
-/** Nome de um código; código sem nome aparece como veio, e vazio vira "—". */
-const nameOf = (names: Record<string, string>, code: string | null) => (code ? (names[code] ?? code) : "—");
 /** Data e hora de São Paulo, no formato do Brasil. */
 const dateTime = (iso: string, year?: "2-digit" | "numeric") => new Date(iso).toLocaleString("pt-BR", {
   timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year, hour: "2-digit", minute: "2-digit",

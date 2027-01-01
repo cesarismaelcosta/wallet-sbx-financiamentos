@@ -18,6 +18,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 01/01/2027: `get_backoffice_simulation_events` e `get_backoffice_consult_events`, do painel Passos das telas Simulações e Consultas
+ *   (165 no total).
  * - 01/01/2027: cinco funções novas do cache de IPs, no assunto novo "Cache de IPs": `get_ip_geo_cache` e `save_ip_geo_cache`, só do
  *   db_edge_worker, e as três da tela Cache de IPs (163 no total).
  * - 31/12/2026: três funções novas, `get_backoffice_filter_options`, `get_backoffice_result_statuses` e `get_partner_product_names`, no lugar da
@@ -481,6 +483,28 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["db_edge_worker"],
     securityDefiner: true,
     usedBy: ["supabase/functions/_shared/infrastructure.ts"],
+  },
+  {
+    name: "get_backoffice_simulation_events",
+    group: "Backoffice",
+    subject: "Simulações e consultas",
+    objective: "Simulações — passos de uma simulação (simulation_events), do primeiro ao último, com os da mesma visita e atualização que vieram antes de ela existir. Mesmo escopo do detalhe; o conteúdo do passo (raw_payload, mascarado) só para admin.",
+    args: "p_simulation_id uuid",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/components/backoffice/StepsPanel.tsx"],
+  },
+  {
+    name: "get_backoffice_consult_events",
+    group: "Backoffice",
+    subject: "Simulações e consultas",
+    objective: "Consultas — passos da visita da consulta (simulation_events), do primeiro ao último, inclusive as consultas que falharam. Mesmo escopo do detalhe; o conteúdo do passo (raw_payload, mascarado) só para admin.",
+    args: "p_visit_update_id uuid",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/components/backoffice/StepsPanel.tsx"],
   },
   {
     name: "get_backoffice_rate_limit_blocks",

@@ -11,6 +11,7 @@
  * Sem rede; pessoas, documentos e chaves inventados.
  *
  * Histórico:
+ * - 01/01/2027: FlowCredi com erro HTTP no simulador e no processo: o evento guarda `http_status`, como a Fandi.
  * - 01/01/2027: Fandi com página HTML (503 na sessão, 502 na simulação) e erro com JSON no contexto: o evento guarda o código HTTP,
  *   sem a página e sem o erro do JSON.
  * - 31/12/2026: a simulação do aviso da Fandi é lida pela conexão direta (v223). Os testes não mudam.
@@ -287,6 +288,22 @@ describe("etapas da simulação", () => {
     await eventually(() => expect(steps()).toContain("fandi simulation_result failed partner_error"));
     const failure = events().find((e) => e.event === "simulation_result");
     expect(failure?.error_message).toBe("Fandi respondeu HTTP 502, sem JSON.");
+  });
+
+  it("FlowCredi fora do ar no simulador: o evento guarda o código HTTP no mesmo lugar da Fandi", async () => {
+    state.flow.mockRejectedValue(Object.assign(new Error("FLOWCREDI_SIMULATOR_ERROR: HTTP 503"), { status: 503 }));
+    await expect(simulate(3)).rejects.toThrow();
+    await eventually(() => expect(events().some((e) => e.origin === "flowcredi" && e.status === "failed")).toBe(true));
+    const failure = events().find((e) => e.origin === "flowcredi");
+    expect(failure?.raw_payload).toMatchObject({ http_status: 503 });
+    expect(failure?.error_message).toContain("HTTP 503");
+  });
+
+  it("FlowCredi recusou a proposta: o código vem do detalhe do processo", async () => {
+    state.flow.mockRejectedValue(Object.assign(new Error("FlowCredi respondeu HTTP 409 ao criar o processo."), { detail: { process: { status: 409, code: "X", details: null } } }));
+    await expect(simulate(3, "SUBMIT_LEAD")).rejects.toThrow();
+    await eventually(() => expect(events().some((e) => e.event === "proposal_sent" && e.status === "failed")).toBe(true));
+    expect(events().find((e) => e.event === "proposal_sent")?.raw_payload).toMatchObject({ http_status: 409, response: { status: 409 } });
   });
 
   it("FlowCredi sem ofertas: a etapa deu certo", async () => {

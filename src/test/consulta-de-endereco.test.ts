@@ -9,6 +9,7 @@
  * Sem rede: as respostas do ViaCEP e do IBGE são simuladas, e o banco é uma lista em memória. Nenhum endereço de cliente.
  *
  * Histórico:
+ * - 01/01/2027: IBGE com página HTML e HTTP 200: a falha guarda o código e diz que veio fora do formato.
  * - 31/12/2026: criação (v216).
  */
 import { readFileSync } from "node:fs";
@@ -64,6 +65,7 @@ const network = (...replies: unknown[]) => {
     const reply = replies.shift();
     if (reply instanceof Error) throw reply;
     if (typeof reply === "number") return new Response("erro", { status: reply });
+    if (reply instanceof Response) return reply;
     return new Response(JSON.stringify(reply), { status: 200 });
   });
   vi.stubGlobal("fetch", mock);
@@ -176,6 +178,12 @@ describe("falha da consulta", () => {
     network(reply);
     expect((await call({ action: "cities", uf: "SP" })).status).toBe(502);
     expect(await saved()).toMatchObject({ origin: "ibge", event: "cities_lookup", step: "property", error_message: "O IBGE não respondeu ou respondeu fora do esperado." });
+  });
+
+  it("IBGE com página HTML e HTTP 200: a falha diz o código, e não o erro do JSON", async () => {
+    network(new Response("<!DOCTYPE html><html></html>", { status: 200, headers: { "content-type": "text/html" } }));
+    expect((await call({ action: "cities", uf: "SP" })).status).toBe(502);
+    expect(await saved()).toMatchObject({ origin: "ibge", error_message: "O IBGE respondeu HTTP 200 fora do formato.", raw_payload: { http_status: 200 } });
   });
 
   it("falha não fica guardada: a próxima consulta tenta de novo", async () => {

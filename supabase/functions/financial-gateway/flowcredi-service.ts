@@ -49,6 +49,7 @@
  * (ausente = production). O token da secret FLOWCREDI_API_KEY precisa ser do mesmo ambiente.
  *
  * --- HISTÓRICO ---
+ * - 01/01/2027: erro do simulador leva o código HTTP em `status`, para o evento guardar `http_status` como nos outros parceiros.
  * - 31/12/2026: comentários nas funções, tipos e constantes que não tinham (v215). Nada muda no funcionamento.
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 28/12/2026: `simulateConditions` não manda mais o `idProduto` no pedido; o filtro é só nosso (v168).
@@ -532,7 +533,7 @@ async function callFlowSimulator(req: FlowSimRequest): Promise<FlowSimItem[]> {
 
   if (res.status === 404) return [];
   const body = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(`FLOWCREDI_SIMULATOR_ERROR: HTTP ${res.status} ${body?.message ?? ""}`.trim());
+  if (!res.ok) throw Object.assign(new Error(`FLOWCREDI_SIMULATOR_ERROR: HTTP ${res.status} ${body?.message ?? ""}`.trim()), { status: res.status });
   return Array.isArray(body) ? (body as FlowSimItem[]) : [];
 }
 

@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (46 tabelas, 163 funções, 46 políticas de RLS,
+-- O que tem: tudo do schema public (46 tabelas, 165 funções, 46 políticas de RLS,
 -- 45 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
@@ -87,6 +87,8 @@
 -- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
 -- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
 -- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
+-- 01/01/2027: painel Passos das telas Simulações e Consultas: get_backoffice_simulation_events e get_backoffice_consult_events, só leitura de
+-- simulation_events, no escopo do detalhe de cada tela; o conteúdo do passo só para admin.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -12494,3 +12496,110 @@ $function$;
 revoke execute on function public.delete_backoffice_ip_geo_cache() from public, anon, authenticated, service_role;
 grant execute on function public.delete_backoffice_ip_geo_cache() to authenticated;
 comment on function public.delete_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — apaga todo o cache de IPs (ip_geo_cache) e registra quem limpou, quando e quantos. Os IPs voltam a ser consultados no ipgeolocation.io na próxima vez. Só admin.';
+
+
+-- =============================================================================
+-- Painel Passos (01/01/2027): passos das simulações e das consultas, para o backoffice
+-- =============================================================================
+create or replace function public.get_backoffice_simulation_events(p_simulation_id uuid)
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+  v_allowed_partners jsonb;
+  v_allowed_products jsonb;
+  v_sim record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null then
+    return jsonb_build_object('error', 'forbidden');
+  end if;
+
+  -- Mesmo escopo do detalhe da simulação (get_backoffice_simulation_details)
+  v_allowed_partners := v_actor.allowed_partners;
+  v_allowed_products := v_actor.allowed_products;
+  if v_actor.role in ('admin', 'manager') then
+    v_allowed_partners := '["*"]'::jsonb;
+    v_allowed_products := '["*"]'::jsonb;
+  end if;
+
+  select s.id, s.visit_id, s.raw_payload->>'visit_update_id' as visit_update_id into v_sim
+    from public.simulations s
+   where s.id = p_simulation_id
+     and (v_allowed_partners is null or v_allowed_partners ? '*' or v_allowed_partners ? s.partner_id::text)
+     and (v_allowed_products is null or v_allowed_products ? '*' or v_allowed_products ? s.product_id::text);
+  if v_sim.id is null then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+
+  -- Os passos da simulação e, da mesma visita e da mesma atualização, os que vieram antes de ela existir (ex.: falha do IBGE)
+  return jsonb_build_object('rows', coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'id', e.id, 'created_at', e.created_at, 'processed_at', e.processed_at,
+             'origin', e.origin, 'event', e.event, 'step', e.step, 'status', e.status, 'reason', e.reason,
+             'error_message', e.error_message, 'http_status', e.raw_payload->'http_status', 'product_id', e.product_id,
+             'country', e.country, 'state', e.state, 'city', e.city, 'device_type', e.device_type, 'operating_system', e.operating_system,
+             'raw_payload', case when v_actor.role = 'admin' then e.raw_payload end)
+           order by e.created_at, e.id)
+      from public.simulation_events e
+     where e.simulation_id = v_sim.id
+        or (e.simulation_id is null and e.visit_id = v_sim.visit_id and e.visit_update_id::text = v_sim.visit_update_id)), '[]'::jsonb));
+end;
+$function$;
+revoke execute on function public.get_backoffice_simulation_events(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.get_backoffice_simulation_events(uuid) to authenticated;
+comment on function public.get_backoffice_simulation_events(uuid) is 'Backoffice: Simulações — passos de uma simulação (simulation_events), do primeiro ao último, com os da mesma visita e atualização que vieram antes de ela existir. Mesmo escopo do detalhe; o conteúdo do passo (raw_payload, mascarado) só para admin.';
+
+create or replace function public.get_backoffice_consult_events(p_visit_update_id uuid)
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+  v_allowed_partners jsonb;
+  v_allowed_products jsonb;
+  v_visit_id uuid;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null then
+    return jsonb_build_object('error', 'forbidden');
+  end if;
+
+  -- Mesmo escopo do detalhe da consulta (get_backoffice_consult_details)
+  v_allowed_partners := v_actor.allowed_partners;
+  v_allowed_products := v_actor.allowed_products;
+  if v_actor.role in ('admin', 'manager') then
+    v_allowed_partners := '["*"]'::jsonb;
+    v_allowed_products := '["*"]'::jsonb;
+  end if;
+
+  select vu.visit_id into v_visit_id
+    from public.visit_updates vu
+   where vu.id = p_visit_update_id
+     and (v_allowed_partners is null or v_allowed_partners ? '*' or v_allowed_partners ? vu.partner_id::text)
+     and (v_allowed_products is null or v_allowed_products ? '*' or v_allowed_products ? vu.product_id::text);
+  if v_visit_id is null then
+    return jsonb_build_object('error', 'not_found');
+  end if;
+
+  -- Todos os passos da visita, do primeiro ao último (inclusive as consultas que falharam)
+  return jsonb_build_object('rows', coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'id', e.id, 'created_at', e.created_at, 'processed_at', e.processed_at,
+             'origin', e.origin, 'event', e.event, 'step', e.step, 'status', e.status, 'reason', e.reason,
+             'error_message', e.error_message, 'http_status', e.raw_payload->'http_status', 'product_id', e.product_id,
+             'country', e.country, 'state', e.state, 'city', e.city, 'device_type', e.device_type, 'operating_system', e.operating_system,
+             'raw_payload', case when v_actor.role = 'admin' then e.raw_payload end)
+           order by e.created_at, e.id)
+      from public.simulation_events e
+     where e.visit_id = v_visit_id), '[]'::jsonb));
+end;
+$function$;
+revoke execute on function public.get_backoffice_consult_events(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.get_backoffice_consult_events(uuid) to authenticated;
+comment on function public.get_backoffice_consult_events(uuid) is 'Backoffice: Consultas — passos da visita da consulta (simulation_events), do primeiro ao último, inclusive as consultas que falharam. Mesmo escopo do detalhe; o conteúdo do passo (raw_payload, mascarado) só para admin.';

@@ -18,6 +18,7 @@
  * [BANCO] save_simulation_events: SQL completo no cabeçalho de `_shared/simulation-events.ts`.
  *
  * Histórico:
+ * - 01/01/2027: sucesso (HTTP 2xx) fora do formato vira "respondeu HTTP 200 fora do formato.", e não "respondeu com erro".
  * - 31/12/2026: criação (v216).
  *
  * @author César Ismael Pereira da Costa
@@ -62,6 +63,7 @@ export function lookupErrorText(origin: LookupOrigin, error: unknown): string {
   const name = SERVICE_NAME[origin];
   if (lookupReason(error) === "timeout") return `${name} demorou demais para responder.`;
   const status = httpStatusOf(error);
+  if (status && status >= 200 && status < 300) return `${name} respondeu HTTP ${status} fora do formato.`;
   return status ? `${name} respondeu com erro (HTTP ${status}).` : `${name} não respondeu ou respondeu fora do esperado.`;
 }
 
