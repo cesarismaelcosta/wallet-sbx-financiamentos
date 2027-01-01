@@ -262,8 +262,8 @@
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
  * Histórico:
- * - 01/01/2027: botões de produto de cada quadro sempre com todos os produtos do grupo; sem consulta no mês, o botão fica
- *   desabilitado, e não some.
+ * - 01/01/2027: botões de produto de cada quadro: os com consulta no mês e os do título do grupo (Carros e Caminhões;
+ *   Imobiliário, Home Equity e Car Equity), estes desabilitados quando não houve consulta. Máquinas só com consulta.
  * - 01/01/2027: gráfico Origem do acesso no pé dos três quadros, com a mesma altura: a linha que o separa acompanha o quadro
  *   mais alto.
  * - 01/01/2027: em cada quadro de grupo, embaixo do funil, o gráfico "Origem do acesso (UTM source)" das consultas do mês,
@@ -323,19 +323,21 @@ type StepItem<K> = { key: K; label: string };
  */
 type Group = {
   key: GroupKey; label: string; color: string; showAll?: boolean;
+  /** Produtos do título do grupo: o botão fica sempre, desabilitado quando não houve consulta no mês. */
+  pinned?: number[];
   steps: StepItem<StepKey>[]; columns: StepItem<keyof Counts>[];
   returns?: { title: string; steps: StepItem<StepKey>[] }; extra?: StepItem<keyof Counts>[];
 };
 /** Grupos, com os passos depois da consulta. Os produtos de cada grupo estão na RPC. */
 const GROUPS: Group[] = [
   {
-    key: "vehicles", label: "Carros e Caminhões", color: "hsl(var(--chart-1))",
+    key: "vehicles", label: "Carros e Caminhões", color: "hsl(var(--chart-1))", pinned: [2, 5],
     steps: [{ key: "simulated", label: "Simularam" }],
     columns: [{ key: "simulated", label: "Simularam" }, { key: "simulations", label: "Simulações" }],
     returns: { title: "Retorno do parceiro", steps: [{ key: "approved", label: "Pré-aprovadas" }, { key: "denied", label: "Negadas" }, { key: "error", label: "Erros" }] },
   },
   {
-    key: "realestate", label: "Imobiliário e Equity", color: "hsl(var(--chart-3))",
+    key: "realestate", label: "Imobiliário e Equity", color: "hsl(var(--chart-3))", pinned: [1, 6, 7],
     steps: [{ key: "conditions", label: "Consulta de condições" }, { key: "sent", label: "Enviaram" }],
     columns: [{ key: "conditions", label: "Consulta de condições" }, { key: "not_sent", label: "Não enviou" }, { key: "sent", label: "Enviaram" }],
     returns: {
@@ -543,9 +545,10 @@ function SourceChart({ rows, month, bars }: { rows: { source: string; consults: 
 function GroupPanel({ group, products: list, month, sources, sourceBars }: {
   group: Group; products: Product[]; month: string; sources: ReportData["sources"]; sourceBars: number;
 }) {
-  // Todos os produtos do grupo ficam nos botões; o que não teve consulta no mês fica desabilitado (menos em Seguros, `showAll`)
+  // Botões: os produtos com consulta no mês e os do título do grupo (`pinned`), estes desabilitados quando não houve consulta
   const all = group.showAll ? list : list.filter((p) => p.consults > 0);
-  const noConsults = group.showAll ? [] : list.filter((p) => p.consults === 0).map((p) => p.id);
+  const buttons = group.showAll ? list : list.filter((p) => p.consults > 0 || group.pinned?.includes(p.id));
+  const noConsults = buttons.filter((p) => !all.includes(p)).map((p) => p.id);
   const { products, select } = useProducts(all);
   const consults = sum(products, "consults");
   const simulated = sum(products, "simulated");
@@ -559,7 +562,7 @@ function GroupPanel({ group, products: list, month, sources, sourceBars }: {
   return (
     <section className="flex min-w-0 flex-col border border-border bg-card p-5">
       <h2 className="text-base font-semibold text-foreground">{group.label} · {month}</h2>
-      <ProductToggle label={group.label} products={list} selected={products} onChange={select} disabled={noConsults} />
+      <ProductToggle label={group.label} products={buttons} selected={products} onChange={select} disabled={noConsults} />
       {consults === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">Nenhuma consulta no mês.</p> : (
         <>
           <Step label="Consultas" value={consults} base={consults} color={group.color} />
@@ -779,7 +782,6 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
             />
           </section>
           <div className="grid gap-4 lg:grid-cols-3">
-            {/* Quadros: todos os produtos do grupo (os sem consulta no mês ficam com o botão desabilitado) */}
             {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={data.products.filter((p) => p.group === g.key)} month={refMonth} sources={data.sources ?? []} sourceBars={sourceBars} />)}
           </div>
           <ChartPanel

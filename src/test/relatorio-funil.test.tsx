@@ -112,15 +112,17 @@ describe("relatório Funil", () => {
     expect(body).toContain("coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source");
   });
 
-  it("produto sem consulta no mês continua nos botões do quadro, desabilitado", async () => {
+  it("Carros e Caminhões ficam nos botões, o sem consulta desabilitado; Máquinas só com consulta", async () => {
     state.rpc.mockImplementation(async () => {
       const data = report();
+      // Caminhões (do título) sem consulta no mês: fica, desabilitado; Máquinas sem consulta: não aparece
       data.products.push({ id: 5, name: "Fin. Caminhões", group: "vehicles", ...counts({}) });
+      data.products.push({ id: 3, name: "Fin. Máquinas Agrícolas", group: "vehicles", ...counts({}) });
       return { data, error: null };
     });
     await open();
     const buttons = [...section("Carros e Caminhões · ").querySelectorAll("button")];
-    expect(buttons).toHaveLength(2);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Carros", "Caminhões"]);
     expect(buttons.filter((b) => b.disabled)).toHaveLength(1);
     expect(section("Carros e Caminhões · ").textContent).toMatch(/Consultas12/);
   });
