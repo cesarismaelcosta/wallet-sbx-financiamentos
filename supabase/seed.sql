@@ -36,7 +36,8 @@
 --  - demais usuários do backoffice e do Screening: telas Usuários, pelos primeiros administradores;
 -- 29/12/2026: conferido com o banco de homologação: mais dez bancos da FlowCredi (Rodobens, Crediblue, Zilicred, Paulista, Guardian,
 -- CashMe, Galleria, Libra, Pontte e Solve), com os códigos, e a resposta de erro do simulador da FlowCredi (HTTP 400).
--- 01/01/2027: app_settings com a validade do cache de IPs (ip_geo_cache.validity_hours = 24 horas; tela Cache de IPs).
+-- 01/01/2027: app_settings com a validade do cache de IPs (ip_geo_cache.validity_hours = 24 horas; tela Parâmetros), sem os
+-- limites no texto (a tela mostra os limites da app_setting_rules).
 --  - demais destinatários dos alertas do sistema: tela Alertas;
 --  - Screening: buscas, gestores, demais destinatários do e-mail e vendedores bloqueados, nas telas dele;
 --  - Vault e crons: itens 3 e 4 do "Roteiro de um ambiente novo" (supabase/crons.sql).
@@ -251,10 +252,11 @@ insert into public.allowed_email_domains overriding system value
 select * from json_populate_recordset(null::public.allowed_email_domains, '[{"id":"9e54f31f-a1da-4fd1-955e-e9cc91d58309","domain":"example.com","is_active":false,"created_at":"2026-05-19T17:59:34.312561+00:00","updated_at":"2026-09-06T22:24:32.781699+00:00"}]');
 
 
--- Parâmetros do app: validade do cache de IPs (tela Cache de IPs). Se já existir, nada muda.
+-- Parâmetros do app: validade do cache de IPs (muda na tela Parâmetros). Se já existir, nada muda. Os do rate limit não têm linha:
+-- sem linha, vale o padrão do registry.ts, que é o mesmo da app_setting_rules.
 insert into public.app_settings (key, value, description, created_by, updated_by)
 values ('ip_geo_cache.validity_hours', '24'::jsonb,
-        'Cache de IPs: horas em que a localização de um IP é reaproveitada sem consultar o ipgeolocation.io (de 1 a 72).',
+        'Cache de IPs: horas em que a localização de um IP é reaproveitada sem consultar o ipgeolocation.io.',
         'seed', 'seed')
 on conflict (key) do nothing;
 

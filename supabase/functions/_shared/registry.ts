@@ -170,6 +170,7 @@
  *   proteção real.
  *
  * Histórico:
+ * - 01/01/2027: o `rateLimit` de cada função passa a ser o padrão; o que vale muda na tela Parâmetros (comentário do campo).
  * - 31/12/2026: `address-query` (v216).
  * - 30/12/2026: a Edge Function `sbx-session` passa a se chamar `wallet-session` (v214).
  * - 30/12/2026: a Edge Function `sbx-profession-query` passa a se chamar `profession-query` (v214).
@@ -249,7 +250,9 @@ export type FunctionConfig = {
 
   /**
    * Limite de requisições por IP, aplicado centralmente pelo wrapper
-   * (`_shared/server.ts`) via Postgres (`_shared/rate-limit.ts`). Opcional --
+   * (`_shared/server.ts`) via Postgres (`_shared/rate-limit.ts`). [01/01/2027]: o número daqui é o PADRÃO; o que vale
+   * é o da tela Parâmetros (`rate_limit.<função>` na `app_settings`), e o padrão da `app_setting_rules` tem que ser
+   * igual a este (teste `parametros-do-app`). Opcional --
    * uma rota sem esse campo não tem rate limiting (comportamento anterior,
    * inalterado). Fail-closed: se a checagem em si falhar, a requisição é recusada com 503.
    */

@@ -6,6 +6,8 @@
  * de validade) e as funções do banco no baseline (chaves aceitas em `app_setting_rules`, só admin). Banco simulado.
  *
  * Histórico:
+ * - 01/01/2027: rate limit: padrão de cada função igual ao do registry.ts, tela Rate limit só mostra, check_rate_limit e job
+ *   ip_geo_cache_cleanup leem pelo padrão da app_setting_rules.
  * - 01/01/2027: criado.
  */
 import { readFileSync } from "node:fs";
@@ -99,6 +101,43 @@ describe("Tela Parâmetros", () => {
     expect(code).not.toContain("save_backoffice_ip_geo_cache_config(");
     expect(code).not.toContain("<Input");
     expect(code).toContain('to="/backoffice/settings"');
+  });
+
+  it("rate limit: o padrão de cada função na app_setting_rules é o do registry.ts, e todas estão lá", async () => {
+    const { FUNCTION_CONFIGS } = await import("../../supabase/functions/_shared/registry.ts");
+    const baseline = readFileSync("supabase/migrations/20261217210000_baseline.sql", "utf8");
+    const rules = baseline.slice(
+      baseline.indexOf("create or replace function public.app_setting_rules()"),
+    );
+    const body = rules.slice(0, rules.indexOf("$function$;"));
+    const inRules = Object.fromEntries(
+      [
+        ...body.matchAll(
+          /\('rate_limit\.([a-z0-9-]+)', 'Rate limit', '[^']+', 'integer', 1::numeric, 300::numeric, '(\d+)'::jsonb\)/g,
+        ),
+      ].map((m) => [m[1], Number(m[2])]),
+    );
+    const inCode = Object.fromEntries(
+      Object.entries(FUNCTION_CONFIGS)
+        .filter(([, config]) => config.rateLimit)
+        .map(([name, config]) => [name, config.rateLimit!.maxRequests]),
+    );
+    expect(inRules).toEqual(inCode);
+  });
+
+  it("check_rate_limit usa o limite que vale, a tela Rate limit só mostra e o job usa o padrão das regras", () => {
+    const baseline = readFileSync("supabase/migrations/20261217210000_baseline.sql", "utf8");
+    const check = baseline.slice(
+      baseline.indexOf('CREATE OR REPLACE FUNCTION "public"."check_rate_limit"('),
+    );
+    expect(check.slice(0, 2500)).toContain(
+      "public.rate_limit_max(split_part(p_bucket_key, ':', 1), p_max_requests)",
+    );
+    const screen = readFileSync("src/routes/backoffice.rate-limit.lazy.tsx", "utf8");
+    expect(screen).toContain('to="/backoffice/settings"');
+    expect(screen).not.toContain("save_backoffice_app_setting");
+    const crons = readFileSync("supabase/crons.sql", "utf8");
+    expect(crons).toContain("from public.app_setting_rules() r");
   });
 
   it("no banco, só chaves conhecidas, com limites, e só admin", () => {

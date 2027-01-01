@@ -109,12 +109,8 @@ Edge Functions principais:
 
 ## 4. Configuração: tudo em `orchestrator_configs`
 
-- **Exceção: parâmetros do app que não são de rota ficam em `app_settings`** (uma linha por parâmetro: `key`, `value` em
-  `jsonb`, `description` e as colunas de controle). Sem acesso direto: cada assunto lê pela própria função do banco. **Mudar é
-  só na tela Parâmetros** (Configuração › Parâmetros, `/backoffice/settings`, só admin), pela `save_backoffice_app_setting`, que
-  aceita só as chaves da `app_setting_rules` (chave, assunto, nome, tipo, mínimo, máximo e padrão) e grava `updated_by`. A tela
-  do assunto só mostra o valor. Parâmetro novo: linha nova na `app_setting_rules` e no `supabase/seed.sql`; a função que lê usa
-  o mesmo padrão se a linha faltar. Primeiro parâmetro: `ip_geo_cache.validity_hours` (validade do cache de IPs, de 1 a 72 horas).
+- **Exceção: parâmetros do app que não são de rota ficam em `app_settings`**: ver "Parâmetros do app (tabela `app_settings`)"
+  logo abaixo.
 - **Regras e limites ficam em `rules`** (valores mínimos/máximos, prazos, percentuais, tipos bloqueados,
   UFs aceitas, ano mínimo…). Telas e servidor leem do `rules`; **nada fixo no código** além de padrões
   de segurança (defaults) documentados no próprio arquivo.
@@ -167,6 +163,26 @@ Edge Functions principais:
   lotes" no backoffice), lida pela contagem da home e pela lista (`sbx-offer-query`) com a mesma
   regra: a primeira preenchida entre as linhas do botão (PF e PJ); todas vazias = todos os lotes
   abertos (teste). Sem linha configurada, vale `financiamentosuperbidpay`.
+
+### Parâmetros do app (tabela `app_settings`) (obrigatório) [01/01/2027]
+
+- **O que é:** parâmetro do app que não é de rota (os de rota ficam em `orchestrator_configs`). Uma linha por parâmetro: `key`
+  (assunto na frente, ex.: `ip_geo_cache.validity_hours`), `value` em `jsonb`, `description` e as 4 colunas de controle no fim.
+  Sem acesso direto: cada assunto lê pela própria função do banco.
+- **Um lugar só para mudar:** a tela Parâmetros (Configuração › Parâmetros, `/backoffice/settings`, só admin), pela
+  `save_backoffice_app_setting`, que aceita só as chaves da `app_setting_rules` e confere o tipo e os limites. A tela do assunto
+  (ex.: Cache de IPs, Rate limit) **só mostra** o valor, com o link para Parâmetros.
+- **`app_setting_rules` é a fonte única:** chave, assunto, nome, tipo, mínimo, máximo e padrão. A tela Parâmetros lê a lista
+  dela (não tem lista própria). Quem lê um parâmetro (função do banco, cron ou Edge Function) usa o padrão dela quando a linha
+  da `app_settings` falta; número fixo no código só como último recurso, igual ao padrão.
+- **Parâmetro novo:** linha na `app_setting_rules` (e, se precisar de valor inicial diferente do padrão, no `supabase/seed.sql`),
+  a leitura no assunto, a Ajuda (aba do assunto e pergunta da tela Parâmetros) e o teste `parametros-do-app`.
+- **Hoje:**
+  - `ip_geo_cache.validity_hours`: validade do cache de IPs, de 1 a 72 horas, padrão 24. Lida pela `get_ip_geo_cache`, pela
+    `get_backoffice_ip_geo_cache` e pelo job `ip_geo_cache_cleanup`.
+  - `rate_limit.<função>`: chamadas por minuto por IP de cada Edge Function, de 1 a 300. O padrão é o `rateLimit` do
+    `registry.ts` e tem que ser igual ao da `app_setting_rules` (teste `parametros-do-app`). A `check_rate_limit` usa o que vale
+    pela `rate_limit_max`, sem deploy; o bloqueio e o alerta gravam o limite que valeu.
 
 ## 5. Nomes
 

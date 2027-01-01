@@ -18,6 +18,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 01/01/2027: `rate_limit_max` (limite que vale para cada função, da tela Parâmetros ou do código), no assunto Limite de
+ *   chamadas (167 no total).
  * - 01/01/2027: `get_backoffice_report_geolocation` no lugar da `get_backoffice_visit_origins` (relatório Geolocalização, com o filtro
  *   de origem), no assunto Relatórios (166 no total).
  * - 01/01/2027: tela Parâmetros, no assunto novo "Parâmetros do app": `get_backoffice_app_settings`, `save_backoffice_app_setting` e
@@ -465,7 +467,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "jsonb",
     executors: ["authenticated"],
     securityDefiner: true,
-    usedBy: ["src/routes/backoffice.settings.lazy.tsx"],
+    usedBy: ["src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.settings.lazy.tsx"],
   },
   {
     name: "save_backoffice_app_setting",
@@ -482,7 +484,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     name: "app_setting_rules",
     group: "Sistema",
     subject: "Parâmetros do app",
-    objective: "chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. Só as funções do banco leem.",
+    objective: "chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. O padrão do rate limit é o mesmo do registry.ts das Edge Functions. Só as funções do banco leem.",
     args: "",
     returns: "TABLE(key text, subject text, label text, value_type text, min_value numeric, max_value numeric, default_value jsonb)",
     executors: [],
@@ -1645,10 +1647,21 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/lib/bank-logo.ts", "src/routes/backoffice.financial-institutions.lazy.tsx"],
   },
   {
+    name: "rate_limit_max",
+    group: "Sistema",
+    subject: "Limite de chamadas",
+    objective: "chamadas por minuto por IP que valem para uma Edge Function: o valor da tela Parâmetros (app_settings rate_limit.<função>) ou, sem ele, o do código. Usada pela check_rate_limit e pelo alerta de limite. Só service_role.",
+    args: "p_function text, p_default integer",
+    returns: "integer",
+    executors: ["service_role"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/rate-limit.ts"],
+  },
+  {
     name: "check_rate_limit",
     group: "Segurança",
     subject: "Limite de chamadas",
-    objective: "conta a chamada na janela do limite (edge_rate_limits) e devolve se ainda está dentro do limite.",
+    objective: "conta a chamada na janela do limite (edge_rate_limits) e devolve se ainda está dentro do limite que vale para a função (rate_limit_max: o da tela Parâmetros ou, sem ele, o que a Edge Function mandou).",
     args: "p_bucket_key text, p_max_requests integer, p_window_seconds integer",
     returns: "boolean",
     executors: ["service_role"],

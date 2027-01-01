@@ -18,11 +18,13 @@
  *    visitas ao site (`visits`) e acessos ao backoffice (`login_history`), com a origem de cada
  *    uma. Sem nenhuma: "Nenhuma transação deste IP".
  * 4. Os bloqueios ficam 90 dias no banco (job `edge_rate_limits_cleanup`).
+ * 5. Limite de cada função (chamadas por minuto por IP): só mostrado aqui, num quadro, com o link para mudar em
+ *    Configuração › Parâmetros. Vem da `get_backoffice_app_settings` (assunto "Rate limit"); o padrão é o do `registry.ts`.
  *
  * =========================================================================
  * ⚙️ DEPENDÊNCIA DE INFRAESTRUTURA (POSTGRESQL RPCs)
  * =========================================================================
- * Para que esta tela funcione, estas 2 Stored Procedures DEVEM existir:
+ * Para que esta tela funcione, estas 3 Stored Procedures DEVEM existir (a 3ª é a da tela Parâmetros, só lida aqui):
  *
  * -------------------------------------------------------------------------
  * PROCEDURE 1: Lista de bloqueios
@@ -148,6 +150,40 @@
  * END;
  * $function$;
  *
+ * -------------------------------------------------------------------------
+ * PROCEDURE 3: Limite de cada função (leitura)
+ * -------------------------------------------------------------------------
+ * RPC:       get_backoffice_app_settings() -> jsonb { rows } (a tela usa as do assunto "Rate limit"). Só admin.
+ *
+ * create or replace function public.get_backoffice_app_settings()
+ *  returns jsonb
+ *  language plpgsql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ * declare
+ *   v_actor record;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null or v_actor.role != 'admin' then
+ *     return null;
+ *   end if;
+ *
+ *   return jsonb_build_object('rows', coalesce((
+ *     select jsonb_agg(jsonb_build_object(
+ *              'key', r.key, 'subject', r.subject, 'label', r.label, 'description', s.description,
+ *              'type', r.value_type, 'min', r.min_value, 'max', r.max_value,
+ *              'value', coalesce(s.value, r.default_value), 'default', r.default_value,
+ *              'updated_at', s.updated_at, 'updated_by', s.updated_by)
+ *            order by r.subject, r.label)
+ *       from public.app_setting_rules() r
+ *       left join public.app_settings s on s.key = r.key), '[]'::jsonb));
+ * end;
+ * $function$;
+ * revoke execute on function public.get_backoffice_app_settings() from public, anon, authenticated, service_role;
+ * grant execute on function public.get_backoffice_app_settings() to authenticated;
+ * comment on function public.get_backoffice_app_settings() is 'Backoffice: Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou. Só admin.';
+ *
  * Permissões:
  * REVOKE ALL ON FUNCTION public.get_backoffice_rate_limit_blocks(integer, integer, timestamp with time zone, timestamp with time zone, text) FROM PUBLIC, anon;
  * GRANT EXECUTE ON FUNCTION public.get_backoffice_rate_limit_blocks(integer, integer, timestamp with time zone, timestamp with time zone, text) TO authenticated;
@@ -160,12 +196,13 @@
  * Ao mudar uma RPC: migration nova, SQL e versão atualizados aqui.
  *
  * Histórico da tela:
+ * - 01/01/2027: quadro com o limite de cada função (só mostrado; muda na tela Parâmetros).
  * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 23/12/2026: criada.
  * ============================================================================
  */
 
-import { createLazyFileRoute } from "@tanstack/react-router";
+import { Link, createLazyFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import type { DateRange } from "react-day-picker";
 import {
@@ -585,6 +622,57 @@ function IpTransactionsPanel({ block, onClose }: { block: BlockRow | null; onClo
 // ============================================================================
 // TELA
 // ============================================================================
+/** Limite de uma função, como a tela Parâmetros devolve (assunto "Rate limit"). */
+type FunctionLimit = { key: string; value: number; default: number };
+
+/** Quadro só de leitura: o limite de cada função, com o link para mudar em Parâmetros. */
+function LimitsPanel() {
+  const [limits, setLimits] = useState<FunctionLimit[] | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    callRpc<{ rows: (FunctionLimit & { subject: string })[] }>("get_backoffice_app_settings", {})
+      .then((data) => active && setLimits(data.rows.filter((row) => row.subject === "Rate limit")))
+      .catch(() => active && setLimits([]));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <div className="rounded-none border border-border bg-card shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 bg-muted/50">
+        <span className="text-xs font-medium text-muted-foreground">
+          Limite de cada função (chamadas por minuto por IP)
+        </span>
+        <Link
+          to="/backoffice/settings"
+          className="text-xs text-primary underline-offset-2 hover:underline"
+        >
+          Mudar em Configuração › Parâmetros
+        </Link>
+      </div>
+      {limits === null ? (
+        <div className="p-4 text-xs text-muted-foreground">Carregando...</div>
+      ) : limits.length === 0 ? (
+        <div className="p-4 text-xs text-muted-foreground">Não foi possível carregar os limites.</div>
+      ) : (
+        <div className="grid gap-x-6 gap-y-1 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+          {limits.map((limit) => (
+            <div key={limit.key} className="flex justify-between gap-2">
+              <span className="text-muted-foreground">{limit.key.replace("rate_limit.", "")}</span>
+              <span className="font-medium text-foreground">
+                {limit.value}
+                {limit.value !== limit.default ? ` (padrão ${limit.default})` : ""}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * Tela Rate limit: lista as chamadas barradas por passar do limite. Período, busca e página são resolvidos no banco
  * (RPC get_backoffice_rate_limit_blocks); trocar o período ou a busca volta para a primeira página.
@@ -678,6 +766,8 @@ function RateLimitPage() {
         <StatCard label="Funções atingidas" value={result?.unique_functions ?? 0} />
         <StatCard label="IPs únicos" value={result?.unique_ips ?? 0} highlight />
       </div>
+
+      <LimitsPanel />
 
       {error && (
         <div className="rounded-none border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">

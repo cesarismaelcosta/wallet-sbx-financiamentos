@@ -75,6 +75,8 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 01/01/2027: job ip_geo_cache_cleanup com a validade da tela Parâmetros ou o padrão da app_setting_rules (aba Crons).
+ * - 01/01/2027: rate limit na tela Parâmetros (aba Segurança: como mudar, a tela Rate limit só mostra; aba Testes automáticos).
  * - 01/01/2027: relatório Origem passa a se chamar Geolocalização, com o filtro Origem (Todas, Superbid ou Nossa página) do
  *   Funil; teste geolocalizacao-nos-relatorios.
  * - 01/01/2027: tela Parâmetros (Configuração), um lugar só para os parâmetros do app; a validade do cache de IPs sai da tela
@@ -718,7 +720,7 @@ const CUSTOMER_SIMULATION_ROWS: ReactNode[][] = [
   ["Seguros", "Uma aba por produto", <>Validade gravada na consulta; vencida <b>não aparece</b></>, "Não tem lote"],
 ];
 
-/** Limite de chamadas por IP de cada Edge Function (`_shared/registry.ts`, campo `rateLimit`). Mudou lá, mude aqui. */
+/** Limite PADRÃO de chamadas por IP de cada Edge Function (`_shared/registry.ts`, campo `rateLimit`; o que vale muda na tela Parâmetros). Mudou lá, mude aqui. */
 const RATE_LIMIT_ROWS: ReactNode[][] = [
   [<Code>sbx-simulation-query</Code>, "60 por minuto", "Minhas simulações: cada página, aba e produto é uma chamada"],
   [<Code>financial-gateway-webhook</Code>, "60 por minuto", "Retornos da Fandi e da FlowCredi"],
@@ -1125,7 +1127,7 @@ const TEST_AREA_ROWS: ReactNode[][] = [
   ["Login do Sandbox", "Um seletor só para Stage e Produção; com o token vencido, volta ao login no mesmo ambiente, sem o token", <Code>sandbox-login</Code>],
   ["Bancos na lista de Simulações", "Um, dois, três ou mais bancos: setas, posição, volta ao primeiro, clique na seta e arrasto sem abrir os detalhes, parcela do banco na frente, banco sem logo e linha sem a lista de bancos", <Code>bancos-na-lista</Code>],
   ["Filtros do backoffice e nomes", "Dashboard, Simulações e Consultas buscam parceiros, produtos e status numa função do banco; com ela fora, a tela abre com os filtros vazios; no detalhe da FlowCredi, o nosso status de cada banco vem de outra função; nos e-mails de alerta, sem o nome do parceiro vai o número", <Code>filtros-e-nomes</Code>],
-  ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção); cadastro, perfil, permissões, inativação e pedido de acesso só por função do banco, com o alerta do que mudou; usuário do Screening criado ou alterado gera o alerta, lido sem acesso direto à tabela; rótulos e meses dos gráficos, nome das logos dos bancos; relatório Funil: passos e retornos de cada grupo, percentual sobre as consultas, colunas da tabela e do Excel, Total dos gráficos, mensagem de erro; relatório Falhas: quantidades, filtros que dependem um do outro, páginas, nome de todos os códigos, Excel em partes e mensagem de erro; relatório Notificações: quadros, segundo nível de botões, situação, motivos dos alertas, período do calendário, perfil viewer e Excel; botão PDF: prepara a tela, espera os gráficos, imprime uma vez e volta ao normal; painel Passos da simulação, com o conteúdo do passo só para admin; relatório Geolocalização: cartão na ordem alfabética, qualquer perfil, filtro de origem e abas do Excel", <><Code>backoffice-acesso-e-relatorios</Code> <Code>relatorio-falhas</Code> <Code>relatorio-funil</Code> <Code>relatorio-notificacoes</Code> <Code>pdf-dos-relatorios</Code> <Code>painel-passos</Code> <Code>geolocalizacao-nos-relatorios</Code></>],
+  ["Backoffice e relatórios", "Gestão de usuários só para admin ativo com o login do ambiente (Google em dev; SAML em homologação e produção); cadastro, perfil, permissões, inativação e pedido de acesso só por função do banco, com o alerta do que mudou; usuário do Screening criado ou alterado gera o alerta, lido sem acesso direto à tabela; rótulos e meses dos gráficos, nome das logos dos bancos; relatório Funil: passos e retornos de cada grupo, percentual sobre as consultas, colunas da tabela e do Excel, Total dos gráficos, mensagem de erro; relatório Falhas: quantidades, filtros que dependem um do outro, páginas, nome de todos os códigos, Excel em partes e mensagem de erro; relatório Notificações: quadros, segundo nível de botões, situação, motivos dos alertas, período do calendário, perfil viewer e Excel; botão PDF: prepara a tela, espera os gráficos, imprime uma vez e volta ao normal; painel Passos da simulação, com o conteúdo do passo só para admin; relatório Geolocalização: cartão na ordem alfabética, qualquer perfil, filtro de origem e abas do Excel; tela Parâmetros: lista do banco, Salvar dentro dos limites, Cache de IPs e Rate limit só mostram, padrão do rate limit igual ao do registry.ts", <><Code>backoffice-acesso-e-relatorios</Code> <Code>relatorio-falhas</Code> <Code>relatorio-funil</Code> <Code>relatorio-notificacoes</Code> <Code>pdf-dos-relatorios</Code> <Code>painel-passos</Code> <Code>geolocalizacao-nos-relatorios</Code> <Code>parametros-do-app</Code></>],
   ["Simulações do cliente", "Tela em páginas (abrir, trocar de seção, aba e página, carregar mais no celular sem repetir, falha com nova tentativa), quantidades por seção, aba e vigentes, parâmetros inválidos sem chegar ao banco, lotes conferidos só ao abrir; validade, vigência das tarifas do cartão, aviso de valor alterado e rótulo do valor simulado por modalidade; contagem da home e do menu numa chamada só e nova a cada abertura; cards de empréstimo e de imóveis (valores, opções, resposta dos bancos, Ver detalhes carregando); carrossel de opções (caixas iguais, setas, centro) e a mesma ordem no painel Ver detalhes; opção marcada pelo cliente e recusa de dado inválido; rótulo de todos os status, detalhe só com o que foi gravado e só para o dono, telas do cliente sem acesso direto ao banco; valor atual do lote no card; painel do lote aberto pela linha do lote e da oferta nos cards; valores e WhatsApp da encerrada ainda na validade; regra lida do histórico da simulação e não da rota de hoje, contato de WhatsApp gravado, selo de parceria no alto (o mesmo na aba) ou em cada card; card de seguro (só consultou, foi ao parceiro, com e sem WhatsApp, Cotar novamente), box sem simulação apagado e tela sem nenhuma simulação; skeleton da foto até ela carregar, com as vizinhas depois; botões lado a lado em imóveis; situação do lote (offer_available), consulta em grupo de 60, falha ou demora da Superbid sem gravar, data de fim no horário de São Paulo e log de lotes não devolvidos", <><Code>minhas-simulacoes-paginas</Code> <Code>simulacoes-cliente</Code> <Code>consulta-simulacoes</Code> <Code>status-dos-lotes</Code> <Code>card-emprestimo</Code> <Code>card-imoveis</Code> <Code>card-seguro</Code> <Code>card-valor-atual</Code> <Code>linha-do-lote</Code> <Code>valor-simulado-modalidade</Code> <Code>contagem-das-simulacoes</Code> <Code>carrossel-de-opcoes</Code> <Code>condicao-marcada</Code> <Code>regra-do-historico</Code> <Code>carrossel-de-fotos</Code></>],
   ["Rotas", "Pergunta ao salvar: só aparece o que mudou e atinge simulação, começa desmarcada, Voltar não salva, o que foi marcado vai na mesma gravação, quantidade com e sem repetição, textos da validade maior e menor, erro ao contar não salva; no SQL, quem executa cada função e só admin", <Code>rota-atualiza-simulacoes</Code>],
   ["Eventos das simulações", "Cada etapa e o motivo de cada falha; Negado e sem ofertas não são falha; dado pessoal e segredo fora do registro; erro ao registrar não atrapalha a simulação; aviso que chega antes é guardado e aplicado uma vez só, na Fandi e na FlowCredi, e mantém o motivo; se falhar ao aplicar, tenta até 3 vezes; lead da FlowCredi separado da simulação; aviso falso, vencido e repetido; alerta depois de 1 minuto e no máximo um por hora; apagar a simulação ou a visita apaga os eventos; todo gatilho do banco está na aba Triggers e todo parceiro do webhook, na aba Webhooks", <Code>eventos-das-simulacoes</Code>],
@@ -1914,15 +1916,18 @@ PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
                 items={[
                   {
                     q: "ip_geo_cache_cleanup (de hora em hora, no minuto 17)",
-                    a: <>Apaga do cache de IPs (<Code>ip_geo_cache</Code>) o que passou da validade, em horas, do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (tela Parâmetros; sem o parâmetro, 24 horas).</>,
+                    a: <>Apaga do cache de IPs (<Code>ip_geo_cache</Code>) o que passou da validade, em horas, do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (tela Parâmetros; sem o parâmetro, o padrão da <Code>app_setting_rules</Code>, 24 horas).</>,
                     bullets: [
-                      <><b>Tabela:</b> <Code>ip_geo_cache</Code>. Comando também em <Code>supabase/crons.sql</Code> e no cabeçalho de <Code>_shared/infrastructure.ts</Code>.</>,
+                      <><b>Tabela:</b> <Code>ip_geo_cache</Code>. Comando também em <Code>supabase/crons.sql</Code>.</>,
                       <><b>Se falhar:</b> nada para. O cache nunca usa IP vencido, mesmo antes da limpeza: a leitura confere a validade.</>,
                     ],
                     extra: <CodeBlock title="Comando de criação" code={`select cron.schedule('ip_geo_cache_cleanup', '17 * * * *', $cron$
     delete from public.ip_geo_cache
-     where resolved_at < now() - make_interval(hours => coalesce(
-       (select (s.value #>> '{}')::integer from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'), 24));
+     where resolved_at < now() - make_interval(hours => (
+       select (coalesce(s.value, r.default_value) #>> '{}')::integer
+         from public.app_setting_rules() r
+         left join public.app_settings s on s.key = r.key
+        where r.key = 'ip_geo_cache.validity_hours'));
 $cron$);`} />,
                   },
                   {
@@ -3008,7 +3013,7 @@ $$);`} />,
                       <>Traz também o que a pessoa fazia, a visita, a simulação, a oferta, o IP, a cidade, o navegador e o total de bloqueios da hora. O que não existir não aparece.</>,
                       <>O limite não pega quem troca de IP nem quem fica dentro do limite: esses casos não geram bloqueio nem alerta.</>,
                       <>O job <Code>edge_rate_limits_cleanup</Code> apaga os contadores com mais de 1 dia e os bloqueios com mais de 90 dias.</>,
-                      <>Os limites ficam em <Code>_shared/registry.ts</Code> (campo <Code>rateLimit</Code> de cada função). Mudou um, atualize a tabela acima.</>,
+                      <><b>Mudar um limite:</b> Configuração › Parâmetros, quadro Rate limit (de 1 a 300 por minuto), sem publicar nada. A <Code>check_rate_limit</Code> lê o valor pela <Code>rate_limit_max</Code>; sem valor salvo, vale o padrão da tabela acima, que é o do <Code>_shared/registry.ts</Code> (campo <Code>rateLimit</Code>) e o da <Code>app_setting_rules</Code> (o teste <Code>parametros-do-app</Code> confere que são iguais). O bloqueio e o alerta mostram o limite que valeu.</>,
                     ],
                   },
                   {
@@ -3728,7 +3733,7 @@ $$);`} />,
                       <><b>Filtros:</b> período (pelo último bloqueio) e busca por função ou IP. Os cartões do alto seguem os filtros.</>,
                       <><b>Clique na linha:</b> painel com todas as visitas ao site e os acessos ao backoffice daquele IP, numa lista só, por data.</>,
                       <><b>E-mail:</b> sai no 1º bloqueio e de novo em 10, 50 e 200 bloqueios na última hora, por função e IP. A lista mostra todos.</>,
-                      <>Os bloqueios ficam 90 dias (job <Code>edge_rate_limits_cleanup</Code>). O limite de cada função fica em <Code>_shared/registry.ts</Code>.</>,
+                      <>Os bloqueios ficam 90 dias (job <Code>edge_rate_limits_cleanup</Code>). A tela mostra também o limite de cada função, só para leitura, com o link para mudar em Configuração › Parâmetros.</>,
                       <>RPCs <Code>get_backoffice_rate_limit_blocks</Code> e <Code>get_backoffice_ip_transactions</Code>; o SQL, explicado e com a versão, fica no topo de <Code>backoffice.rate-limit.lazy.tsx</Code>.</>,
                     ],
                   },
@@ -3747,7 +3752,7 @@ $$);`} />,
                     q: "Como funciona a tela Parâmetros?",
                     a: <>Menu Configuração → Parâmetros (<Code>/backoffice/settings</Code>), só admin. Um lugar só para os parâmetros do app que não são de rota (tabela <Code>app_settings</Code>). As telas de cada assunto, como Cache de IPs, só mostram o valor.</>,
                     bullets: [
-                      <><b>Lista:</b> por assunto, cada parâmetro com nome, descrição, valor, limites, padrão e quem mudou e quando. Hoje: Cache de IPs › Validade do cache (horas), de 1 a 72, padrão 24.</>,
+                      <><b>Lista:</b> por assunto, cada parâmetro com nome, descrição, valor, limites, padrão e quem mudou e quando. Hoje: Cache de IPs › Validade do cache (horas), de 1 a 72, padrão 24; e Rate limit › uma linha por Edge Function (chamadas por minuto por IP, de 1 a 300, padrão do <Code>registry.ts</Code>).</>,
                       <><b>Salvar:</b> um por parâmetro. O banco confere o tipo e os limites de novo e grava quem mudou. Vale na hora.</>,
                       <><b>Parâmetro novo:</b> entra só na função do banco <Code>app_setting_rules</Code> (chave, assunto, nome, tipo, mínimo, máximo e padrão) e no <Code>supabase/seed.sql</Code>. A tela lê a lista do banco e não tem lista própria.</>,
                       <>RPCs <Code>get_backoffice_app_settings</Code> e <Code>save_backoffice_app_setting</Code>; o SQL fica no topo de <Code>backoffice.settings.lazy.tsx</Code>.</>,

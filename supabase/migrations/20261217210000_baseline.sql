@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (46 tabelas, 166 funções, 46 políticas de RLS,
+-- O que tem: tudo do schema public (46 tabelas, 167 funções, 46 políticas de RLS,
 -- 45 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
@@ -87,6 +87,8 @@
 -- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
 -- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
 -- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
+-- 01/01/2027: rate limit na tela Parâmetros: app_setting_rules com rate_limit.<função> (padrão do registry.ts), rate_limit_max
+-- (o limite que vale) e check_rate_limit usando-a e gravando o limite que valeu; ip_geo_cache com created_by e updated_by.
 -- 01/01/2027: Relatórios › Geolocalização (antes Origem): get_backoffice_report_geolocation no lugar da get_backoffice_visit_origins,
 -- com o filtro de origem do Funil (p_origin: all, superbid ou direct).
 -- 01/01/2027: tela Parâmetros: app_setting_rules (chaves aceitas, só as funções do banco leem), get_backoffice_app_settings e
@@ -411,6 +413,8 @@ CREATE OR REPLACE FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p
 declare
   v_count integer;
   v_window_start timestamptz;
+  -- Limite que vale: o da tela Parâmetros para a função (início da chave, antes do ":"), ou o que a Edge Function mandou
+  v_max integer := public.rate_limit_max(split_part(p_bucket_key, ':', 1), p_max_requests);
 begin
   insert into public.edge_rate_limits (bucket_key, window_start, request_count)
   values (p_bucket_key, now(), 1)
@@ -427,12 +431,12 @@ begin
     end
   returning request_count, window_start into v_count, v_window_start;
 
-  if v_count > p_max_requests then
+  if v_count > v_max then
     -- Só chega aqui quando estoura -- "somente o que estourar jogamos lá".
     insert into public.edge_rate_limit_blocks (
       bucket_key, window_start, blocked_count, max_requests, window_seconds, last_blocked_at
     )
-    values (p_bucket_key, v_window_start, 1, p_max_requests, p_window_seconds, now())
+    values (p_bucket_key, v_window_start, 1, v_max, p_window_seconds, now())
     on conflict (bucket_key, window_start) do update set
       blocked_count = public.edge_rate_limit_blocks.blocked_count + 1,
       last_blocked_at = now();
@@ -448,7 +452,7 @@ $$;
 ALTER FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) IS 'Segurança: conta a chamada na janela do limite (edge_rate_limits) e devolve se ainda está dentro do limite.';
+COMMENT ON FUNCTION "public"."check_rate_limit"("p_bucket_key" "text", "p_max_requests" integer, "p_window_seconds" integer) IS 'Segurança: conta a chamada na janela do limite (edge_rate_limits) e devolve se ainda está dentro do limite que vale para a função (rate_limit_max: o da tela Parâmetros ou, sem ele, o que a Edge Function mandou).';
 
 
 CREATE OR REPLACE FUNCTION "public"."check_screening_runner"() RETURNS boolean
@@ -12327,9 +12331,13 @@ create unlogged table if not exists public.ip_geo_cache (
   city text not null,
   resolved_at timestamptz not null default now(),
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  created_by text default 'sistema',
+  updated_by text default 'sistema'
 );
 comment on table public.ip_geo_cache is 'Cache de IPs: país, estado e cidade de cada IP consultado no ipgeolocation.io, reaproveitados enquanto estiverem na validade (app_settings ip_geo_cache.validity_hours). Sem acesso direto: só por função. O job ip_geo_cache_cleanup apaga os vencidos.';
+comment on column public.ip_geo_cache.created_by is 'Quem gravou: sempre o sistema (a Edge Function, pela save_ip_geo_cache).';
+comment on column public.ip_geo_cache.updated_by is 'Quem atualizou: sempre o sistema (a Edge Function, pela save_ip_geo_cache).';
 comment on column public.ip_geo_cache.ip is 'IP consultado.';
 comment on column public.ip_geo_cache.resolved_at is 'Quando o ipgeolocation.io respondeu. A validade conta a partir daqui.';
 alter table public.ip_geo_cache enable row level security;
@@ -12507,10 +12515,53 @@ create or replace function public.app_setting_rules()
  set search_path to 'public', 'pg_temp'
 as $function$
   values
-    ('ip_geo_cache.validity_hours', 'Cache de IPs', 'Validade do cache (horas)', 'integer', 1::numeric, 72::numeric, '24'::jsonb)
+    ('ip_geo_cache.validity_hours', 'Cache de IPs', 'Validade do cache (horas)', 'integer', 1::numeric, 72::numeric, '24'::jsonb),
+    ('rate_limit.address-query', 'Rate limit', 'address-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb),
+    ('rate_limit.financial-gateway', 'Rate limit', 'financial-gateway (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.financial-gateway-gate', 'Rate limit', 'financial-gateway-gate (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.financial-gateway-webhook', 'Rate limit', 'financial-gateway-webhook (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '60'::jsonb),
+    ('rate_limit.fipe-lookup', 'Rate limit', 'fipe-lookup (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb),
+    ('rate_limit.log-access', 'Rate limit', 'log-access (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.manage-backoffice-users', 'Rate limit', 'manage-backoffice-users (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.notification-dispatcher', 'Rate limit', 'notification-dispatcher (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.notification-gateway', 'Rate limit', 'notification-gateway (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '60'::jsonb),
+    ('rate_limit.notification-system-message', 'Rate limit', 'notification-system-message (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.orchestrator', 'Rate limit', 'orchestrator (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.orchestrator-configs', 'Rate limit', 'orchestrator-configs (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.profession-query', 'Rate limit', 'profession-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.public-gateway', 'Rate limit', 'public-gateway (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb),
+    ('rate_limit.sbx-auth', 'Rate limit', 'sbx-auth (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.sbx-auth-exchange', 'Rate limit', 'sbx-auth-exchange (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.sbx-event', 'Rate limit', 'sbx-event (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.sbx-offer', 'Rate limit', 'sbx-offer (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.sbx-offer-query', 'Rate limit', 'sbx-offer-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.sbx-simulation-query', 'Rate limit', 'sbx-simulation-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '60'::jsonb),
+    ('rate_limit.screening-daily', 'Rate limit', 'screening-daily (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+    ('rate_limit.screening-financing', 'Rate limit', 'screening-financing (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '20'::jsonb),
+    ('rate_limit.screening-run', 'Rate limit', 'screening-run (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '5'::jsonb),
+    ('rate_limit.wallet-session', 'Rate limit', 'wallet-session (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb)
 $function$;
 revoke execute on function public.app_setting_rules() from public, anon, authenticated, service_role;
-comment on function public.app_setting_rules() is 'Sistema: chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. Só as funções do banco leem.';
+comment on function public.app_setting_rules() is 'Sistema: chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. O padrão do rate limit é o mesmo do registry.ts das Edge Functions. Só as funções do banco leem.';
+create or replace function public.rate_limit_max(p_function text, p_default integer)
+ returns integer
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  -- O da tela Parâmetros, se for número inteiro dentro dos limites da regra; senão, o do código (p_default)
+  select coalesce((
+    select (s.value #>> '{}')::integer
+      from public.app_settings s
+      join public.app_setting_rules() r on r.key = s.key
+     where s.key = 'rate_limit.' || p_function
+       and jsonb_typeof(s.value) = 'number'
+       and (s.value #>> '{}')::numeric between r.min_value and r.max_value
+       and (s.value #>> '{}')::numeric = trunc((s.value #>> '{}')::numeric)), p_default)
+$function$;
+revoke execute on function public.rate_limit_max(text, integer) from public, anon, authenticated, service_role;
+grant execute on function public.rate_limit_max(text, integer) to service_role;
+comment on function public.rate_limit_max(text, integer) is 'Sistema: chamadas por minuto por IP que valem para uma Edge Function: o valor da tela Parâmetros (app_settings rate_limit.<função>) ou, sem ele, o do código. Usada pela check_rate_limit e pelo alerta de limite. Só service_role.';
 
 create or replace function public.get_backoffice_app_settings()
  returns jsonb

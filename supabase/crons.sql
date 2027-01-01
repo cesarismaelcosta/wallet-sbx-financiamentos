@@ -12,6 +12,7 @@
 -- Horários em UTC (Brasília + 3 horas). Nenhum endereço nem segredo aqui: os jobs leem do Vault.
 -- Mudou um job? Mude aqui, no cabeçalho da função que ele chama e na aba Crons da Ajuda.
 -- Histórico:
+-- - 01/01/2027: ip_geo_cache_cleanup usa a validade da tela Parâmetros e, sem ela, o padrão da app_setting_rules (antes, 24 fixo).
 -- - 01/01/2027: job ip_geo_cache_cleanup, de hora em hora, que apaga os IPs vencidos do cache de IPs.
 -- =============================================================================
 begin;
@@ -77,11 +78,15 @@ select cron.schedule('edge_rate_limits_cleanup', '0 3 * * *', $cron$
 $cron$);
 
 -- ip_geo_cache_cleanup: de hora em hora, no minuto 17; apaga do cache de IPs o que passou da validade (app_settings
--- ip_geo_cache.validity_hours; sem o parâmetro, 24 horas). Tela Cache de IPs e cabeçalho de _shared/infrastructure.ts.
+-- ip_geo_cache.validity_hours, que muda na tela Parâmetros; sem o parâmetro, o padrão da app_setting_rules).
+-- Cabeçalho de _shared/infrastructure.ts.
 select cron.schedule('ip_geo_cache_cleanup', '17 * * * *', $cron$
     delete from public.ip_geo_cache
-     where resolved_at < now() - make_interval(hours => coalesce(
-       (select (s.value #>> '{}')::integer from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'), 24));
+     where resolved_at < now() - make_interval(hours => (
+       select (coalesce(s.value, r.default_value) #>> '{}')::integer
+         from public.app_setting_rules() r
+         left join public.app_settings s on s.key = r.key
+        where r.key = 'ip_geo_cache.validity_hours'));
 $cron$);
 
 -- limpar-net-http-response: todo dia, 00:00 de Brasília; apaga respostas das chamadas dos crons com mais de 1 dia

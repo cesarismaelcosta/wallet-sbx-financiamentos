@@ -29,10 +29,34 @@
  *  set search_path to 'public', 'pg_temp'
  * as $function$
  *   values
- *     ('ip_geo_cache.validity_hours', 'Cache de IPs', 'Validade do cache (horas)', 'integer', 1::numeric, 72::numeric, '24'::jsonb)
+ *     ('ip_geo_cache.validity_hours', 'Cache de IPs', 'Validade do cache (horas)', 'integer', 1::numeric, 72::numeric, '24'::jsonb),
+ *     ('rate_limit.address-query', 'Rate limit', 'address-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb),
+ *     ('rate_limit.financial-gateway', 'Rate limit', 'financial-gateway (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.financial-gateway-gate', 'Rate limit', 'financial-gateway-gate (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.financial-gateway-webhook', 'Rate limit', 'financial-gateway-webhook (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '60'::jsonb),
+ *     ('rate_limit.fipe-lookup', 'Rate limit', 'fipe-lookup (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb),
+ *     ('rate_limit.log-access', 'Rate limit', 'log-access (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.manage-backoffice-users', 'Rate limit', 'manage-backoffice-users (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.notification-dispatcher', 'Rate limit', 'notification-dispatcher (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.notification-gateway', 'Rate limit', 'notification-gateway (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '60'::jsonb),
+ *     ('rate_limit.notification-system-message', 'Rate limit', 'notification-system-message (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.orchestrator', 'Rate limit', 'orchestrator (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.orchestrator-configs', 'Rate limit', 'orchestrator-configs (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.profession-query', 'Rate limit', 'profession-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.public-gateway', 'Rate limit', 'public-gateway (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb),
+ *     ('rate_limit.sbx-auth', 'Rate limit', 'sbx-auth (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.sbx-auth-exchange', 'Rate limit', 'sbx-auth-exchange (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.sbx-event', 'Rate limit', 'sbx-event (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.sbx-offer', 'Rate limit', 'sbx-offer (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.sbx-offer-query', 'Rate limit', 'sbx-offer-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.sbx-simulation-query', 'Rate limit', 'sbx-simulation-query (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '60'::jsonb),
+ *     ('rate_limit.screening-daily', 'Rate limit', 'screening-daily (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '10'::jsonb),
+ *     ('rate_limit.screening-financing', 'Rate limit', 'screening-financing (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '20'::jsonb),
+ *     ('rate_limit.screening-run', 'Rate limit', 'screening-run (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '5'::jsonb),
+ *     ('rate_limit.wallet-session', 'Rate limit', 'wallet-session (chamadas por minuto por IP)', 'integer', 1::numeric, 300::numeric, '30'::jsonb)
  * $function$;
  * revoke execute on function public.app_setting_rules() from public, anon, authenticated, service_role;
- * comment on function public.app_setting_rules() is 'Sistema: chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. Só as funções do banco leem.';
+ * comment on function public.app_setting_rules() is 'Sistema: chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. O padrão do rate limit é o mesmo do registry.ts das Edge Functions. Só as funções do banco leem.';
  *
  * create or replace function public.get_backoffice_app_settings()
  *  returns jsonb
@@ -108,6 +132,8 @@
  * comment on function public.save_backoffice_app_setting(text, jsonb) is 'Backoffice: Parâmetros — salva um parâmetro do app (app_settings), com quem mudou. Só chave da app_setting_rules, no tipo e nos limites dela: chave desconhecida, unknown_setting; valor fora, invalid_value. Vale na hora. Só admin.';
  *
  * Histórico da tela:
+ * - 01/01/2027: quadro Rate limit, com o limite de cada Edge Function (chamadas por minuto por IP), de 1 a 300; o padrão é o do
+ *   registry.ts. A tela Rate limit só mostra.
  * - 01/01/2027: criada, com a validade do cache de IPs (saiu da tela Cache de IPs).
  * ============================================================================
  */

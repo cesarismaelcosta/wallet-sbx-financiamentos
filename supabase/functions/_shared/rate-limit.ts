@@ -57,18 +57,39 @@
  * create policy "Sem_Acesso_Direto" on public.edge_rate_limit_blocks
  *   as restrictive for all to anon, authenticated using (false) with check (false);
  *
- * create or replace function public.check_rate_limit(
- *   p_bucket_key text,
- *   p_max_requests integer,
- *   p_window_seconds integer
- * ) returns boolean
- * language plpgsql
- * security definer                         -- [31/12/2026, v225]: grava com a permissão da função, e não de quem chama
- * set search_path to 'public', 'pg_temp'   -- [20261123120000]: caminho de busca fixo
- * as $$
+ * -- [01/01/2027]: o limite que vale vem da tela Parâmetros (app_settings rate_limit.<função>), pela rate_limit_max; sem
+ * -- valor lá, vale o que a Edge Function manda (o do registry.ts). O bloqueio grava o limite que valeu.
+ * create or replace function public.rate_limit_max(p_function text, p_default integer)
+ *  returns integer
+ *  language sql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ *   -- O da tela Parâmetros, se for número inteiro dentro dos limites da regra; senão, o do código (p_default)
+ *   select coalesce((
+ *     select (s.value #>> '{}')::integer
+ *       from public.app_settings s
+ *       join public.app_setting_rules() r on r.key = s.key
+ *      where s.key = 'rate_limit.' || p_function
+ *        and jsonb_typeof(s.value) = 'number'
+ *        and (s.value #>> '{}')::numeric between r.min_value and r.max_value
+ *        and (s.value #>> '{}')::numeric = trunc((s.value #>> '{}')::numeric)), p_default)
+ * $function$;
+ * revoke execute on function public.rate_limit_max(text, integer) from public, anon, authenticated, service_role;
+ * grant execute on function public.rate_limit_max(text, integer) to service_role;
+ * comment on function public.rate_limit_max(text, integer) is 'Sistema: chamadas por minuto por IP que valem para uma Edge Function: o valor da tela Parâmetros (app_settings rate_limit.<função>) ou, sem ele, o do código. Usada pela check_rate_limit e pelo alerta de limite. Só service_role.';
+ *
+ * create or replace function public.check_rate_limit(p_bucket_key text, p_max_requests integer, p_window_seconds integer)
+ *  returns boolean
+ *  language plpgsql
+ *  security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
  * declare
  *   v_count integer;
  *   v_window_start timestamptz;
+ *   -- Limite que vale: o da tela Parâmetros para a função (início da chave, antes do ":"), ou o que a Edge Function mandou
+ *   v_max integer := public.rate_limit_max(split_part(p_bucket_key, ':', 1), p_max_requests);
  * begin
  *   insert into public.edge_rate_limits (bucket_key, window_start, request_count)
  *   values (p_bucket_key, now(), 1)
@@ -85,14 +106,12 @@
  *     end
  *   returning request_count, window_start into v_count, v_window_start;
  *
- *   if v_count > p_max_requests then
- *     -- Só chega aqui quando estoura -- é o "somente o que estourar jogamos
- *     -- lá". Upsert: se o mesmo balde já bateu 429 nessa mesma janela,
- *     -- só incrementa o contador em vez de criar linha nova.
+ *   if v_count > v_max then
+ *     -- Só chega aqui quando estoura -- "somente o que estourar jogamos lá".
  *     insert into public.edge_rate_limit_blocks (
  *       bucket_key, window_start, blocked_count, max_requests, window_seconds, last_blocked_at
  *     )
- *     values (p_bucket_key, v_window_start, 1, p_max_requests, p_window_seconds, now())
+ *     values (p_bucket_key, v_window_start, 1, v_max, p_window_seconds, now())
  *     on conflict (bucket_key, window_start) do update set
  *       blocked_count = public.edge_rate_limit_blocks.blocked_count + 1,
  *       last_blocked_at = now();
@@ -102,7 +121,7 @@
  *
  *   return true;
  * end;
- * $$;
+ * $function$;
  *
  * -- Bloqueios de uma chave (função e IP) na última hora, para o degrau do alerta (`alertRateLimitExceeded`). Sem bloqueio,
  * -- devolve 0 (v225; antes o código lia a tabela direto):
@@ -196,6 +215,8 @@
  * grant execute on function public.claim_rate_limit_alert(text) to db_edge_worker, service_role;
  *
  * Histórico:
+ * - 01/01/2027: o limite de cada Edge Function muda na tela Parâmetros (`rate_limit.<função>` na `app_settings`): a
+ *   `check_rate_limit` usa a `rate_limit_max`, e o alerta mostra o limite que valeu (não o do código).
  * - 31/12/2026: as duas tabelas ficam sem acesso direto, nem pela chave secreta: `check_rate_limit` passa a security definer e os
  *   bloqueios da hora vêm de `count_rate_limit_blocks` (v225). Limites, mensagens e alertas não mudam.
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -313,6 +334,16 @@ const ALERT_STEPS = [
   { blocks: 1, title: "limite de chamadas ultrapassado" },
 ] as const;
 
+/** Limite que vale para a função: o da tela Parâmetros ou, sem ele (ou sem resposta), o do código. */
+async function effectiveMax(functionName: string, fallback: number): Promise<number> {
+  const { data, error } = await rateLimitClient!
+    .rpc("rate_limit_max", { p_function: functionName, p_default: fallback })
+    .abortSignal(AbortSignal.timeout(RATE_LIMIT_TIMEOUT_MS));
+  if (error) console.error("[rate-limit] Falha ao ler o limite da função:", error.message);
+  const value = Number(data);
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
 /** Bloqueios desta função e IP na última hora. Sem resposta do banco, conta só o de agora. */
 async function blocksInLastHour(bucketKey: string): Promise<number> {
   const { data, error } = await rateLimitClient!
@@ -330,7 +361,7 @@ async function blocksInLastHour(bucketKey: string): Promise<number> {
 export async function alertRateLimitExceeded(
   functionName: string,
   clientIp: string,
-  maxRequests: number,
+  codeMaxRequests: number,
   windowSeconds: number,
   req: Request,
 ): Promise<void> {
@@ -356,6 +387,8 @@ export async function alertRateLimitExceeded(
       return;
     }
     if (claimed !== true) return;
+    // O limite do e-mail é o que valeu no bloqueio (tela Parâmetros), não o do código
+    const maxRequests = await effectiveMax(functionName, codeMaxRequests);
     const { ids, details } = await requestDetails(rateLimitClient, functionName, req, clientIp);
     await sendSystemAlert(rateLimitClient, {
       alert: "rate_limit_exceeded",
