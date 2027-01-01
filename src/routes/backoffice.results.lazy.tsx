@@ -104,8 +104,6 @@
  *   using (public.check_user_role(array['admin'::text, 'manager'::text, 'viewer'::text]));
  *
  * revoke all on table public.result_partner_types from public, anon, authenticated, service_role;
- * grant all on table public.result_partner_types to service_role;
- * grant select on table public.result_partner_types to authenticated;
  * grant select, insert, update on table public.result_partner_types to db_edge_worker;
  *
  * -- Trava de ids das Edge Functions e da RPC de cadastro: pg_advisory_xact_lock(1000, partner_id)
@@ -411,6 +409,8 @@
  * grant execute on function public.toggle_backoffice_result_partner_type(varchar, boolean) to authenticated;
  *
  * Histórico:
+ * - 31/12/2026: result_partner_types sem acesso direto, nem do funcionário logado nem da chave secreta; o db_edge_worker segue lendo,
+ *   incluindo e alterando (v227). Nada muda na tela.
  * - 29/12/2026: grupo que recebe o alerta (alert_group), com a explicação de cada grupo no painel; sai a coluna result_id, com a
  *   tabela result_types, que nunca foi usada (v180).
  * - 25/12/2026: o visitante (anon) perde a leitura de result_partner_types, que a política já não deixava usar (v113).

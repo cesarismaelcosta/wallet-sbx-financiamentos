@@ -18,6 +18,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 31/12/2026: três funções novas, `get_backoffice_filter_options`, `get_backoffice_result_statuses` e `get_partner_product_names`, no lugar da
+ *   leitura direta das tabelas de domínio (v227; 158 no total).
  * - 31/12/2026: quatro funções novas das rotas, `get_journey_routes`, `get_home_routes`, `get_offer_search_routes` e `get_active_route_partners`
  *   (v226; 155 no total).
  * - 31/12/2026: função nova `count_rate_limit_blocks` e `check_rate_limit` com `security definer`, do limite de chamadas (v225; 151 no
@@ -357,6 +359,17 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     usedBy: ["src/routes/backoffice.domains.lazy.tsx"],
   },
   {
+    name: "get_backoffice_filter_options",
+    group: "Backoffice",
+    subject: "Simulações e consultas",
+    objective: "Dashboard, Simulações e Consultas — opções dos filtros: parceiros ativos e produtos (id e nome), no escopo do usuário, e os status.",
+    args: "",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/lib/backoffice-filter-options.ts"],
+  },
+  {
     name: "get_backoffice_financial_institutions",
     group: "Backoffice",
     subject: "Bancos",
@@ -476,6 +489,17 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.results.lazy.tsx"],
+  },
+  {
+    name: "get_backoffice_result_statuses",
+    group: "Backoffice",
+    subject: "Respostas dos parceiros",
+    objective: "Simulações, detalhe da FlowCredi — respostas de um parceiro e o nosso status de cada uma, só as que têm status. Parceiro fora do escopo do usuário: lista vazia.",
+    args: "p_partner_id bigint",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/features/financial-hub/components/shared/renderes/PanelFlowcredi.tsx"],
   },
   {
     name: "get_backoffice_rpc_catalog",
@@ -1774,6 +1798,17 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["db_edge_worker"],
     securityDefiner: true,
     usedBy: ["supabase/functions/_shared/orchestrator-configs.ts"],
+  },
+  {
+    name: "get_partner_product_names",
+    group: "Sistema",
+    subject: "Produtos, categorias e profissões",
+    objective: "id e nome de todos os parceiros e produtos, inclusive os inativos. Só db_edge_worker, pelos pedidos de acesso ao backoffice e pelos e-mails de alerta.",
+    args: "",
+    returns: "jsonb",
+    executors: ["db_edge_worker"],
+    securityDefiner: true,
+    usedBy: ["supabase/functions/_shared/partner-product-names.ts"],
   },
   {
     name: "get_offer_search_routes",

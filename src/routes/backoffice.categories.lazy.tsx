@@ -58,8 +58,9 @@
  * create policy "Leitura_Staff" on public.category_types
  *   for select to authenticated using (check_user_role(array['admin'::text, 'manager'::text, 'viewer'::text]));
  *
- * -- Permissões: anon sem acesso; authenticated só leitura (a política acima filtra); service_role, tudo; db_edge_worker só
- * -- leitura (usada por _shared/category-types.ts). Gravação da tela só pelas RPCs.
+ * -- Permissões: só o db_edge_worker lê direto (usada por _shared/category-types.ts), nem a chave secreta do Supabase. A tela lê e
+ * -- grava só pelas RPCs.
+ * revoke all on table public.category_types from public, anon, authenticated, service_role;
  * grant select on table public.category_types to db_edge_worker;
  *
  * -- 2.1 Leitura da tela (só admin; os demais recebem listas vazias)
@@ -198,6 +199,8 @@
  * ============================================================================
  *
  * Histórico:
+ * - 31/12/2026: category_types sem acesso direto, nem do funcionário logado nem da chave secreta; o db_edge_worker segue lendo (v227).
+ *   Nada muda na tela.
  * - 25/12/2026: o visitante (anon) perde a leitura de category_types, que a política já não deixava usar (v113).
  *   Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.

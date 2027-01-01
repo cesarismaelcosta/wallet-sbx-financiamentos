@@ -11,7 +11,7 @@
  * 1. Auditoria de Identidade: Validação criptográfica do JWT do solicitante.
  * 2. Verificação de Privilégios: admin ativo, conferido pela RPC `is_backoffice_admin`. As RPCs de gravação conferem de novo.
  *    `backoffice_users`, `backoffice_user_details`, `backoffice_access_requests` e `allowed_email_domains` não têm acesso
- *    direto, nem pela chave secreta: aqui só por RPC. A chave secreta fica para a conta de login (auth.admin), as tabelas de apoio e os e-mails.
+ *    direto, nem pela chave secreta: aqui só por RPC. A chave secreta fica só para a conta de login (auth.admin).
  * 3. Gestão de Ciclo de Vida: Registro, alteração de papéis, permissões granulares e desativação 
  *    com encerramento forçado de sessão (Kill Switch).
  * 4. Login Superbid (`sbx_login`): login do usuário interno na Superbid; mostra o link "Backoffice"
@@ -69,7 +69,7 @@
  * Na mesma migração: os admins de backoffice_users viram manager, menos cesar.costa e
  * joao.freitas (auditoria ROLE_CHANGE pela trigger); e o CHECK de context_type de
  * notification_outbox e notifications passa a aceitar 'BACKOFFICE_ACCESS'.
- * Lê também (service_role): partners, product_types.
+ * Parceiros e produtos (id e nome): `_shared/partner-product-names.ts`, pela RPC get_partner_product_names.
  *
  * Tabela `orchestrator_configs`: ninguém acessa direto, nem a chave secreta do Supabase; só por função do banco:
  *   revoke all on table public.orchestrator_configs from public, anon, authenticated, service_role, db_edge_worker;
@@ -325,6 +325,8 @@
  * grant execute on function public.save_backoffice_user(p_actor text, p_payload jsonb) to db_edge_worker;
  *
  * Histórico:
+ * - 31/12/2026: parceiros e produtos pela RPC `get_partner_product_names` (`_shared/partner-product-names.ts`), e não mais com a chave
+ *   secreta (v227).
  * - 31/12/2026: parceiros de cada produto pela RPC `get_active_route_partners`, e não mais em `orchestrator_configs` e `category_types` com a
  *   chave secreta (v226).
  * - 31/12/2026: e-mails do pedido de acesso e destinatários dos alertas pela conexão direta (`_shared/notification-persist-data.ts` e
@@ -348,6 +350,7 @@ import { sendSystemAlert } from "../_shared/alert.ts";
 import { ACCESS_GROUP_NOTICE, type AlertKey } from "../_shared/alert-catalog.ts";
 import { queueAccessEmail } from "../_shared/backoffice-access-email.ts";
 import { loadActiveAlertRecipients } from "../_shared/notification-hydrate-data.ts";
+import { getPartnerProductNames } from "../_shared/partner-product-names.ts";
 import { getSupabasePublishableKey, getSupabaseSecretKey } from "../_shared/supabase-keys.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -425,17 +428,6 @@ const REQUESTER_ACTIONS = new Set(["my_access_request", "request_access"]);
 function pickIds(value: unknown, valid: Set<string>): string[] {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.map((v) => String(v)).filter((v) => valid.has(v)))];
-}
-
-/** Parceiros e produtos (id + nome) para a tela do pedido e para os e-mails. */
-async function loadCatalog() {
-  const [{ data: partners }, { data: products }] = await Promise.all([
-    adminClient.from("partners").select("id, name").order("name"),
-    adminClient.from("product_types").select("id, name").order("name"),
-  ]);
-  const toOptions = (rows: { id: number | string; name: string }[] | null) =>
-    (rows || []).map((r) => ({ id: String(r.id), name: r.name }));
-  return { partners: toOptions(partners), products: toOptions(products) };
 }
 
 /** Nomes dos ids (para o e-mail); id sem nome fica como está. */
@@ -674,7 +666,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
     const requester = await ensureRequester(req.headers.get("Authorization"));
     if (!requester.ok) return { status: requester.status, data: { error: requester.error } };
 
-    const catalog = await loadCatalog();
+    const catalog = await getPartnerProductNames();
     const last = requester.request;
 
     if (payload.action === "my_access_request") {
@@ -862,7 +854,7 @@ serve(withSecurity('manage-backoffice-users', async (req: Request) => {
       if (!saved.ok) return rpcError(saved.error);
       const { user } = saved;
 
-      const catalog = await loadCatalog();
+      const catalog = await getPartnerProductNames();
       await queueAccessEmail({
         kind: "liberado",
         to: [user.email],

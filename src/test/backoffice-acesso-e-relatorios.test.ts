@@ -13,6 +13,7 @@
  * outro. Assim o mesmo arquivo serve aos dois repositórios e acusa a função de um ambiente copiada para o outro.
  *
  * Histórico:
+ * - 31/12/2026: parceiros e produtos pela RPC `get_partner_product_names`; a Edge Function não lê nenhuma tabela direto (v227).
  * - 31/12/2026: parceiros de cada produto na lista de pedidos pela RPC `get_active_route_partners` (v226).
  * - 31/12/2026: aviso de alerta mantido ao inativar, pela RPC `get_active_alert_recipients` (v224).
  * - 31/12/2026: domínio do e-mail de quem pede acesso conferido pela RPC, e não mais direto na tabela (v221).
@@ -61,6 +62,8 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => ({
       if (state.replies[name] instanceof Error) throw state.replies[name];
       return [{ ok: state.profile?.role === "admin" }];
     }
+    // Nomes para a tela e para os e-mails: em várias ações, por isso fora da lista de RPCs conferida
+    if (name === "get_partner_product_names") return [{ result: { partners: [{ id: 7, name: "Parceiro 7" }], products: [{ id: 7, name: "Produto 7" }] } }];
     state.worker.push({ name, args });
     if (state.replies[name] instanceof Error) throw state.replies[name];
     return [{ [name === "get_backoffice_access_state" ? "state" : "result"]: state.replies[name] }];
@@ -210,8 +213,6 @@ describe("manage-backoffice-users: alerta de usuário do Screening", () => {
 });
 
 describe("manage-backoffice-users: usuários e pedidos de acesso só por RPC", () => {
-  /** Tabelas que a Edge Function não pode tocar direto. */
-  const CLOSED = ["backoffice_users", "backoffice_user_details", "backoffice_access_requests"];
   const PERSON = { id: "u1", email: "pessoa@superbid.net", name: "Pessoa", role: "viewer", is_active: true, allowed_partners: ["1"], allowed_products: ["7"] };
 
   beforeEach(async () => {
@@ -227,14 +228,14 @@ describe("manage-backoffice-users: usuários e pedidos de acesso só por RPC", (
     if (!state.handler) await import(/* @vite-ignore */ String("../../supabase/functions/manage-backoffice-users/index.ts"));
   });
 
-  /** Chama a Edge Function com o corpo dado e confere que nenhuma tabela fechada foi tocada. */
+  /** Chama a Edge Function com o corpo dado e confere que nenhuma tabela foi lida direto. */
   const send = async (body: Record<string, unknown>) => {
     const reply = await state.handler!(new Request("https://x/functions/v1/manage-backoffice-users", {
       method: "POST",
       headers: { Authorization: `Bearer ${token(ACCEPTED)}` },
       body: JSON.stringify(body),
     }));
-    expect(state.tables.filter((table) => CLOSED.includes(table))).toEqual([]);
+    expect(state.tables).toEqual([]);
     return reply;
   };
   /** Texto do último alerta. */

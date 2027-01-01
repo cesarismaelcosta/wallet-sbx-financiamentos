@@ -154,6 +154,8 @@
  * [LGPD] Nas duas RPCs de lista, 'document' é document_fingerprint (md5 dos dígitos), só para contar CPFs únicos.
  *
  * Histórico:
+ * - 31/12/2026: opções dos filtros pela RPC `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`), que já devolve só o que o
+ *   usuário pode ver, e não mais lendo as tabelas direto (v227).
  * - 30/12/2026: botão PDF no título (src/features/reports/PdfButton.tsx); o bloco 2 começa numa página nova do arquivo (v202).
  * - 25/12/2026: comentários nas funções que não tinham e volta dos comentários antigos que tinham saído (v107). Nada muda na tela.
  * - 25/12/2026: SQL das três RPCs igual ao do banco (v104).
@@ -192,6 +194,7 @@ import { useAuth } from "@/integrations/auth/AuthContext";
 
 // Conexão com Banco de Dados
 import { supabase } from "@/integrations/supabase/client";
+import { fetchFilterOptions } from "@/lib/backoffice-filter-options";
 import type { RpcArgs } from "@/integrations/supabase/client";
 
 // ============================================================================
@@ -357,45 +360,12 @@ function DashboardPage() {
   const [productsList, setProductsList] = useState<DropdownItem[]>([]);
 
   useEffect(() => {
+    /** Opções dos filtros. O banco já devolve só os parceiros e produtos liberados para o usuário. */
     async function loadDropdowns() {
       if (!backofficeUser) return;
-
-      // ✨ [PERFORMANCE]: Dispara as duas consultas ao mesmo tempo (Paralelismo)
-      const [partnersResult, productsResult] = await Promise.all([
-        supabase.from("partners").select("id, name").eq("is_active", true).order("name"),
-        supabase.from("product_types").select("id, name").order("name")
-      ]);
-
-      const pData = partnersResult.data;
-      const prData = productsResult.data;
-
-      if (pData) {
-        if (backofficeUser.role === "viewer") {
-          const allowedPartners = backofficeUser.allowed_partners || [];
-          if (allowedPartners.includes("*")) {
-            setPartnersList(pData as DropdownItem[]);
-          } else {
-            const filteredPartners = pData.filter((p) => allowedPartners.includes(String(p.id)));
-            setPartnersList(filteredPartners as DropdownItem[]);
-          }
-        } else {
-          setPartnersList(pData as DropdownItem[]);
-        }
-      }
-
-      if (prData) {
-        if (backofficeUser.role === "viewer") {
-          const allowedProducts = backofficeUser.allowed_products || [];
-          if (allowedProducts.includes("*")) {
-            setProductsList(prData as DropdownItem[]);
-          } else {
-            const filteredProducts = prData.filter((pr) => allowedProducts.includes(String(pr.id)));
-            setProductsList(filteredProducts as DropdownItem[]);
-          }
-        } else {
-          setProductsList(prData as DropdownItem[]);
-        }
-      }
+      const options = await fetchFilterOptions();
+      setPartnersList(options.partners);
+      setProductsList(options.products);
     }
     loadDropdowns();
   }, [backofficeUser]);
@@ -428,8 +398,7 @@ function DashboardPage() {
 
     let currentProducts = productsList;
     if (currentProducts.length === 0) {
-      const { data } = await supabase.from("product_types").select("id, name");
-      if (data) currentProducts = data as DropdownItem[];
+      currentProducts = (await fetchFilterOptions()).products;
     }
 
     let start = new Date();

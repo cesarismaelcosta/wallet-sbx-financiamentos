@@ -36,10 +36,11 @@
  * técnico: nenhum `null` no e-mail. E-mail, CPF, CNPJ e telefone em textos livres saem mascarados, e segredos, ocultos.
  *
  * [BANCO - 31/12/2026]: os destinatários vêm de `_shared/notification-hydrate-data.ts` e o e-mail entra na fila por
- * `_shared/notification-persist-data.ts`, com o db_edge_worker. O client recebido só busca os nomes de produto e parceiro. Com a
+ * `_shared/notification-persist-data.ts`, com o db_edge_worker, como os nomes de produto e parceiro. O client recebido não é mais usado. Com a
  * conexão direta fora do ar, o alerta não sai: fica só o registro no log da função.
  *
  * Histórico:
+ * - 31/12/2026: nomes de produto e parceiro também pela conexão direta; o client recebido fica só para não mudar quem chama (v227).
  * - 31/12/2026: destinatários e fila pela conexão direta, e não mais com a chave secreta (v224).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: linhas "quem, onde e oferta" no e-mail, sem `null`; textos mascarados (v190).
@@ -53,7 +54,6 @@ import { type AlertDetails, buildAlertRows, maskDeep, maskText, prune } from "./
 import { stripSecrets } from "./strip-secrets.ts";
 import { type AlertRecipient, loadActiveAlertRecipients } from "./notification-hydrate-data.ts";
 import { queueNotification } from "./notification-persist-data.ts";
-import type { SupabaseClient } from "./deps/supabase.ts";
 
 // -----------------------------------------------------------------------
 // [CONTRATO]: Formato aceito por `dispatchSystemAlert` (chamada HTTP ou interna)
@@ -281,18 +281,17 @@ function generateSystemErrorEmailHtml(data: SystemAlertPayload): EmailTemplateRe
  * handler HTTP traduz pra 500; a chamada interna (fire-and-forget) captura
  * e só loga.
  *
- * @param supabase - Client Supabase (Service Role) já instanciado pelo chamador. Só para os nomes de produto e parceiro (`buildAlertRows`).
+ * @param _client - Client Supabase (Service Role) do chamador. Sem uso: o alerta inteiro usa a conexão direta. Fica para não mudar quem chama.
  * @param alertKey - Chave do alerta no catálogo. Quem define é sempre o servidor, nunca o corpo da chamada.
  * @param rawPayload - Corpo cru (ainda não escapado) do alerta.
  * @param options.group - Grupo no lugar do grupo do catálogo. Nunca vem do corpo da chamada.
  */
 export async function dispatchSystemAlert(
-  client: unknown, // supabase-js de `deps/supabase.ts` (já foi de jsr: ou esm.sh, cópias diferentes do mesmo tipo)
+  _client: unknown, // supabase-js de `deps/supabase.ts` (já foi de jsr: ou esm.sh, cópias diferentes do mesmo tipo)
   alertKey: AlertKey,
   rawPayload: Record<string, unknown>,
   options: { untrusted?: boolean; group?: AlertGroup | null; details?: AlertDetails } = {},
 ): Promise<{ status: "queued" | "ignored"; reason?: string }> {
-  const supabase = client as SupabaseClient;
   const group: AlertGroup = options.group ?? ALERTS[alertKey].group;
   if (!rawPayload?.context || !rawPayload?.message) {
     throw new Error("Parâmetros contratuais obrigatórios ('context' e 'message') ausentes.");
@@ -304,7 +303,6 @@ export async function dispatchSystemAlert(
   // Antes do escape: e-mail, CPF, CNPJ e telefone mascarados, segredos ocultos e campos vazios fora.
   // Só ids com o formato certo e, quando vêm de fora, conferidos (`buildAlertRows`).
   const { rows, ids } = await buildAlertRows(
-    supabase,
     {
       visitId: rawPayload.visit_id as string, visitUpdateId: rawPayload.visit_update_id as string,
       simulationId: rawPayload.simulation_id as string, simulationUpdateId: rawPayload.simulation_update_id as string,

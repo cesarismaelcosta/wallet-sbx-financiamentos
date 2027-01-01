@@ -19,6 +19,38 @@
  * - Lead: envio à FlowCredi (consulta com status Enviado).
  * Dados vindos de get_backoffice_simulation_details.
  *
+ * -------------------------------------------------------------------------
+ * [RPC] get_backoffice_result_statuses (também em supabase/migrations/20261217210000_baseline.sql)
+ * -------------------------------------------------------------------------
+ * create or replace function public.get_backoffice_result_statuses(p_partner_id bigint)
+ *  returns jsonb
+ *  language plpgsql
+ *  stable security definer
+ *  set search_path to 'public', 'pg_temp'
+ * as $function$
+ * declare
+ *   v_actor record;
+ * begin
+ *   select * into v_actor from public.current_backoffice_actor();
+ *   if v_actor.role is null
+ *      or (v_actor.role = 'viewer' and not coalesce(v_actor.allowed_partners ? '*' or v_actor.allowed_partners ? p_partner_id::text, false)) then
+ *     return '[]'::jsonb;
+ *   end if;
+ *
+ *   return coalesce((
+ *     select jsonb_agg(jsonb_build_object('description', r.description, 'status', s.name) order by r.id)
+ *       from public.result_partner_types r
+ *       join public.status_types s on s.id = r.status_id
+ *      where r.partner_id = p_partner_id), '[]'::jsonb);
+ * end;
+ * $function$;
+ * revoke execute on function public.get_backoffice_result_statuses(bigint) from public, anon, authenticated, service_role;
+ * grant execute on function public.get_backoffice_result_statuses(bigint) to authenticated;
+ *
+ * Histórico:
+ * - 31/12/2026: nosso status de cada resposta pela RPC `get_backoffice_result_statuses`, e não mais lendo `result_partner_types` e
+ *   `status_types` direto (v227).
+ *
  * @author César Ismael Pereira da Costa
  */
 
@@ -94,6 +126,7 @@ interface FlowBankReturn {
  * De-para dos status do parceiro para os nossos: código do banco (result_partner_types.description
  * do parceiro) → nome em status_types. Mesmas tabelas que o webhook usa para o status da simulação e, como
  * nele, código sem status não entra (tabela e RPCs no topo de src/routes/backoffice.results.lazy.tsx).
+ * A leitura é pela RPC get_backoffice_result_statuses, que confere o usuário e o parceiro liberado para ele.
  */
 function useStatusDepara(partnerId: number | null): Map<string, string> {
   const [map, setMap] = useState<Map<string, string>>(new Map());
@@ -101,16 +134,11 @@ function useStatusDepara(partnerId: number | null): Map<string, string> {
     if (!partnerId) return;
     let alive = true;
     (async () => {
-      const [rpt, st] = await Promise.all([
-        supabase.from("result_partner_types").select("description, status_id").eq("partner_id", partnerId).not("status_id", "is", null),
-        supabase.from("status_types").select("id, name"),
-      ]);
-      if (!alive || rpt.error || st.error) return; // sem leitura: Status fica "—"
-      const names = new Map((st.data ?? []).map((s) => [Number(s.id), String(s.name)]));
+      const { data, error } = await supabase.rpc("get_backoffice_result_statuses" as never, { p_partner_id: partnerId } as never);
+      if (!alive || error) return; // sem leitura: Status fica "—"
       const next = new Map<string, string>();
-      for (const r of rpt.data ?? []) {
-        const name = names.get(Number(r.status_id));
-        if (r.description && name) next.set(String(r.description).trim(), name);
+      for (const r of (data ?? []) as { description: string | null; status: string | null }[]) {
+        if (r.description && r.status) next.set(String(r.description).trim(), r.status);
       }
       setMap(next);
     })();

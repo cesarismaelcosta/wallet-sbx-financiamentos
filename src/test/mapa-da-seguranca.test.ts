@@ -4,10 +4,13 @@
  * @path src/test/mapa-da-seguranca.test.ts
  *
  * O acesso direto ao banco é conferido no baseline (`supabase/migrations`), o arquivo que cria um ambiente novo: RLS em
- * toda tabela, nada para `anon`, só leitura para `authenticated` e o `db_edge_worker` só na jornada. Só lê os arquivos do projeto: não prova o que está no
+ * toda tabela, nenhuma tabela para `anon`, `authenticated` e `service_role`, e o `db_edge_worker` só na jornada. Só lê os arquivos do projeto: não prova o que está no
  * banco de um ambiente. Sem rede.
  *
  * Histórico:
+ * - 31/12/2026: o `bun.lockb` citado no mapa pode faltar em dev, que instala pelo npm, desde que exista o `package-lock.json` (v227).
+ * - 31/12/2026: quem entra no backoffice e a chave secreta não têm permissão em nenhuma tabela, e nenhum arquivo do projeto lê tabela
+ *   pela Data API (v227).
  * - 31/12/2026: ninguém tem permissão na tabela de rotas; as funções que a leem, só o db_edge_worker (v226).
  * - 31/12/2026: tabelas do rate limit sem acesso direto para ninguém; bancos sem leitura pelo funcionário logado (v225).
  * - 31/12/2026: fila de e-mails, e-mails enviados e destinatários dos alertas (v224).
@@ -56,10 +59,25 @@ describe("acesso direto ao banco (baseline)", () => {
     expect(grants("PUBLIC")).toEqual([]);
   });
 
-  it("quem entra no backoffice só lê tabela direto, nunca grava", () => {
-    const direct = grants("authenticated").filter((g) => g.kind.includes("TABLE"));
-    expect(direct.length).toBeGreaterThan(0);
-    for (const { rights } of direct) expect(rights).toBe("SELECT");
+  it("quem entra no backoffice e a chave secreta não têm permissão em nenhuma tabela nem sequência: só por função do banco", () => {
+    for (const role of ["authenticated", "service_role"]) {
+      expect(grants(role).filter((g) => /TABLE|SEQUENCE/.test(g.kind))).toEqual([]);
+      expect(grants(role).some((g) => g.kind === "FUNCTION")).toBe(true);
+    }
+  });
+
+  it("tabelas de domínio: o usuário das Edge Functions só lê categorias e só lê, inclui e altera resultados; os nomes, por função do banco", () => {
+    const rights = (table: string) => grants("db_edge_worker").filter((g) => g.kind.includes("TABLE") && g.on.includes(`"${table}"`)).map((g) => g.rights);
+    const domain = { partners: [], product_types: [], stage_types: [], status_types: [], category_types: ["SELECT"], result_partner_types: ["SELECT,INSERT,UPDATE"] };
+    for (const [table, expected] of Object.entries(domain)) {
+      expect(created).toContain(table);
+      expect(rights(table)).toEqual(expected);
+    }
+    const roles = ["anon", "authenticated", "service_role", "db_edge_worker"];
+    const allowed = (name: string) => roles.filter((role) => grants(role).some((g) => g.kind === "FUNCTION" && g.on.includes(`"${name}"`)));
+    expect(allowed("get_backoffice_filter_options")).toEqual(["authenticated"]);
+    expect(allowed("get_backoffice_result_statuses")).toEqual(["authenticated"]);
+    expect(allowed("get_partner_product_names")).toEqual(["db_edge_worker"]);
   });
 
   it("eventos das simulações: ninguém tem permissão na tabela, nem a chave secreta", () => {
@@ -168,10 +186,17 @@ describe("acesso direto ao banco (baseline)", () => {
     }
   });
 
-  it("nenhuma Edge Function lê ou grava tabela de visita, de simulação, de rotas, de bancos, de notificações ou do rate limit pela Data API", () => {
-    const files = readdirSync("supabase/functions", { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts"));
-    expect(files.length).toBeGreaterThan(50);
-    const direct = files.filter((file) => /\.from\(\s*["'`]((visit|simulation|financial_institution|notification|edge_rate_limit)(s|_\w+)|orchestrator_configs)["'`]/.test(readFileSync(`supabase/functions/${file}`, "utf8")));
+  it("nenhuma tela e nenhuma Edge Function lê ou grava tabela pela Data API", () => {
+    const files = ["src", "supabase/functions"].flatMap((folder) =>
+      readdirSync(folder, { recursive: true, encoding: "utf8" }).map((file) => `${folder}/${file.replaceAll("\\", "/")}`))
+      .filter((file) => /\.tsx?$/.test(file) && !file.startsWith("src/test/"));
+    expect(files.length).toBeGreaterThan(200);
+    // Linhas de comentário fora. As imagens (`storage.from`) não são tabela
+    const read = new RegExp(`(?<!storage\\s*)\\.from\\(\\s*["'\`](?:${created.join("|")})["'\`]`);
+    const direct = files.filter((file) => {
+      const text = readFileSync(file, "utf8");
+      return text.includes(".from(") && read.test(text.replace(/^\s*(\*|\/\/).*$/gm, ""));
+    });
     expect(direct).toEqual([]);
   });
 
@@ -191,7 +216,9 @@ describe("mapa da aba Segurança", () => {
     const map = help.slice(help.indexOf("const SECURITY_ROWS"), help.indexOf("];", help.indexOf("const SECURITY_ROWS")));
     const cited = [...map.matchAll(/<Code>([^<]+)<\/Code>/g)].map((m) => m[1]);
     expect(cited.length).toBeGreaterThan(15);
-    const missing = cited.filter((path) =>
+    // Cada ambiente instala por um arquivo: homologação, `bun.lockb`; dev, `package-lock.json` (npm)
+    const otherLock = (path: string) => path === "bun.lockb" && existsSync("package-lock.json");
+    const missing = cited.filter((path) => !otherLock(path) &&
       [path, `supabase/functions/${path}`, `src/routes/${path}`, `src/lib/${path}`].every((candidate) => !existsSync(candidate)),
     );
     expect(missing).toEqual([]);

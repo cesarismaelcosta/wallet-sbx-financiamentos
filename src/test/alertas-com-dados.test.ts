@@ -8,6 +8,7 @@
  * `_shared/registry.ts`. Banco em memória, sem rede; pessoas, documentos e IPs inventados.
  *
  * Histórico:
+ * - 31/12/2026: nomes de parceiro e produto pela função do banco `get_partner_product_names`; nenhuma tabela pela Data API; nomes fora do ar (v227).
  * - 31/12/2026: os bloqueios da hora vêm da função do banco `count_rate_limit_blocks`, e não da tabela; contagem fora do ar (v225).
  * - 31/12/2026: destinatários e fila pela conexão direta; com ela toda fora do ar o alerta não sai, e quem chamou segue (v224).
  * - 31/12/2026: a visita e a simulação são lidas pela conexão direta, nunca pela Data API; banco fora, visita sem dono e contas do IP (v223).
@@ -27,6 +28,7 @@ const state = vi.hoisted(() => ({
   blocks: {} as Record<string, number>, // bloqueios da última hora por chave (count_rate_limit_blocks)
   countDown: false, // a contagem dos bloqueios falha
   journeyDown: false, // só a leitura da visita e da simulação falha
+  namesDown: false, // só a leitura dos nomes de parceiro e produto falha
 }));
 
 /** Consulta em memória com o que o código usa do supabase-js: filtros, ordem, limite e linha única. */
@@ -55,6 +57,10 @@ async function direct(parts: string[], ...values: unknown[]): Promise<Row[]> {
     const [context_type, visit_id, visit_update_id, simulation_id, simulation_update_id, template_slug, recipient, subject, rendered_content, attachments, raw_payload] = values;
     (state.tables.notification_outbox ??= []).push({ context_type, visit_id, visit_update_id, simulation_id, simulation_update_id, template_slug, recipient, subject, rendered_content, attachments, raw_payload });
     return [];
+  }
+  if (text.includes("get_partner_product_names")) {
+    if (state.namesDown) throw new Error("nomes fora");
+    return [{ result: { partners: state.tables.partners, products: state.tables.product_types } }];
   }
   if (state.journeyDown) throw new Error("leitura da visita fora");
   /** Linhas da tabela, da mais nova para a mais antiga. */
@@ -119,6 +125,7 @@ beforeEach(() => {
   state.session = null;
   state.directDown = false;
   state.journeyDown = false;
+  state.namesDown = false;
   state.blocks = {};
   state.countDown = false;
   client.from.mockImplementation(query);
@@ -149,9 +156,9 @@ beforeEach(() => {
   };
 });
 
-// Vale para todos os testes do arquivo: a chave secreta não tem mais acesso às tabelas de visita, de simulação nem de notificação
+// Vale para todos os testes do arquivo: o alerta não lê nenhuma tabela pela Data API
 afterEach(() => {
-  expect(client.from.mock.calls.flat().filter((table) => /^(visit|simulation|notification)(s$|_)/.test(String(table)))).toEqual([]);
+  expect(client.from).not.toHaveBeenCalled();
 });
 
 describe("máscaras", () => {
@@ -195,6 +202,15 @@ describe("e-mail de alerta", () => {
       expect(text).toContain(part);
     }
     expect(mails()[0].visit_id).toBe(VISIT);
+    expectClean(mails()[0]);
+  });
+
+  it("nomes de parceiro e produto fora do ar: o e-mail sai com o resto, sem as duas linhas", async () => {
+    state.namesDown = true;
+    await sendSystemAlert(client, { alert: "webhook_token_refused", context: "teste", message: "Falhou.", simulationId: SIM });
+    const text = textOf(mails()[0]);
+    expect(text).toContain("987654 - Caminhão de teste");
+    expect(text).not.toMatch(/Produto Teste|Parceiro Teste/);
     expectClean(mails()[0]);
   });
 

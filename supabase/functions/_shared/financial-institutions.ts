@@ -24,6 +24,7 @@
  *   O alerta usa o cliente de serviço do módulo, criado uma vez (mesmo padrão de `_shared/rate-limit.ts`).
  *
  * Histórico:
+ * - 31/12/2026: nome do parceiro pela conexão direta (`_shared/partner-product-names.ts`), e não mais com a chave secreta (v227).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: o alerta leva o parceiro, a visita e a oferta, inclusive nas simulações da FlowCredi (v190).
  * - 24/12/2026: criação (de-para dos bancos, banco novo "a associar" com alerta).
@@ -40,6 +41,7 @@ import { createClient } from "./deps/supabase.ts";
 import { sql } from "./db.ts";
 import { logError } from "./logger.ts";
 import { sendSystemAlert } from "./alert.ts";
+import { getPartnerName } from "./partner-product-names.ts";
 import { getSupabaseSecretKey } from "./supabase-keys.ts";
 
 /** Cliente de serviço do alerta, criado uma vez (mesmo padrão de `_shared/rate-limit.ts`). */
@@ -113,12 +115,12 @@ export async function resolveInstitutions(
   if (created.length > 0 && alertClient) {
     const list = created.map((c) => (c.partnerName ? `${c.description} (${c.partnerName})` : c.description)).join(", ");
     try {
-      const { data: partner } = await alertClient.from("partners").select("name").eq("id", partnerId).maybeSingle();
+      const partner = await getPartnerName(partnerId);
       await sendSystemAlert(alertClient, {
         alert: "financial_institution_unmapped",
         context: "financial-institutions: BANCO_A_ASSOCIAR",
         subject: "Alerta: banco novo a associar ⚠️",
-        message: `O parceiro ${partner?.name ?? partnerId} mandou um banco que ainda não está associado a um banco nosso: ${list}. A simulação foi gravada sem o banco.
+        message: `O parceiro ${partner} mandou um banco que ainda não está associado a um banco nosso: ${list}. A simulação foi gravada sem o banco.
 
 O que fazer: no backoffice, abra Configuração › Bancos, aba "Pendentes", e clique em Associar. Escolha o banco ou, se ele não existir, use "Cadastrar banco novo". As simulações que já chegaram são corrigidas na hora.`,
         visitId: context.visitId ?? null,

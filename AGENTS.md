@@ -3,7 +3,7 @@
 Regras para qualquer IA (ou pessoa) que altere este repositório. Leia inteiro antes de mexer no código.
 Na dúvida entre "fazer" e "perguntar", **pergunte**.
 
-Última atualização: 31/12/2026 (v226): acesso ao banco das Edge Functions, tabelas fechadas e funções novas.
+Última atualização: 31/12/2026 (v227): nenhuma tabela aberta para a chave secreta nem para o usuário do backoffice.
 
 ---
 
@@ -321,8 +321,8 @@ Três tipos de acesso, sempre com RLS ligado em **todas** as tabelas de `public`
 | Quem | Como acessa | O que pode |
 |---|---|---|
 | Cliente do hub (Superbid) | Nunca usa Supabase Auth. O navegador só chama Edge Functions (chave `anon`) com o token de sessão sbX. | `anon`: nenhuma permissão de tabela. Nada de dados de clientes. |
-| Edge Functions | Validam sessão/assinatura (`withSecurity`, rate limit em `edge_rate_limits`) e acessam o banco no servidor pela conexão direta (`_shared/db.ts`), com o papel **`db_edge_worker`** (privilégio mínimo). A chave secreta (`service_role`) ficou só com as contas de login (`auth.admin` e `auth.getUser`), as imagens do Storage, as funções do rate limit e os nomes de `partners` e `product_types`. | `db_edge_worker`: só as tabelas das jornadas (visitas, simulações, fila de e-mail e as de domínio que a jornada usa). Nunca apaga. **Não** lê tabelas do backoffice, rotas, e-mails enviados nem destinatários dos alertas: quando precisar de algo de lá, uma função `security definer` que devolve só o necessário, com `execute` só para `db_edge_worker` (ex.: `has_backoffice_access`). É o **único** caminho de escrita dos dados do hub. |
-| Usuário do backoffice | Supabase Auth (`authenticated`) + cadastro ativo em `backoffice_users`. | Acesso direto só de leitura às 6 tabelas de domínio abertas (lista abaixo). Todo o resto por RPCs `get_backoffice_*` / `save_*` / `create_*` / `toggle_*` (`security definer`, `search_path` fixo) que checam o usuário (`is_current_user_backoffice`, `is_current_user_backoffice_admin`, `check_user_role`) e o escopo (`allowed_partners` / `allowed_products`). Gestão de usuários pela Edge Function `manage-backoffice-users` (só admin). Quem entra com Google, tem e-mail de domínio ativo em `allowed_email_domains` e não está em `backoffice_users` pode **pedir acesso** (só produtos + motivo) pela mesma função; o admin libera (parceiros marcados pelos produtos) ou recusa com motivo. |
+| Edge Functions | Validam sessão/assinatura (`withSecurity`, rate limit em `edge_rate_limits`) e acessam o banco no servidor pela conexão direta (`_shared/db.ts`), com o papel **`db_edge_worker`** (privilégio mínimo). A chave secreta (`service_role`) ficou só com as contas de login (`auth.admin` e `auth.getUser`), as imagens do Storage e as funções do rate limit. | `db_edge_worker`: só as tabelas das jornadas (visitas, simulações, fila de e-mail e as de domínio que a jornada usa). Nunca apaga. **Não** lê tabelas do backoffice, rotas, e-mails enviados nem destinatários dos alertas: quando precisar de algo de lá, uma função `security definer` que devolve só o necessário, com `execute` só para `db_edge_worker` (ex.: `has_backoffice_access`). É o **único** caminho de escrita dos dados do hub. |
+| Usuário do backoffice | Supabase Auth (`authenticated`) + cadastro ativo em `backoffice_users`. | Nenhum acesso direto a tabela, nem de leitura. Tudo por RPCs `get_backoffice_*` / `save_*` / `create_*` / `toggle_*` (`security definer`, `search_path` fixo) que checam o usuário (`is_current_user_backoffice`, `is_current_user_backoffice_admin`, `check_user_role`) e o escopo (`allowed_partners` / `allowed_products`). Gestão de usuários pela Edge Function `manage-backoffice-users` (só admin). Quem entra com Google, tem e-mail de domínio ativo em `allowed_email_domains` e não está em `backoffice_users` pode **pedir acesso** (só produtos + motivo) pela mesma função; o admin libera (parceiros marcados pelos produtos) ou recusa com motivo. |
 
 Regras:
 - Políticas: `Leitura_Staff` (leitura para admin/manager/viewer via `check_user_role`) e
@@ -338,6 +338,8 @@ Regras:
   |---|---|
   | `visits` e `visit_*`; `simulations` e `simulation_*` (menos `simulation_events`); `notification_outbox` | `sql` (`_shared/db.ts`): lê, inclui e altera |
   | `financial_institutions`, `financial_institution_partners` | `sql`: lê; no de-para, também inclui |
+  | `category_types`, `result_partner_types` | `sql`: lê; em `result_partner_types`, também inclui e altera |
+  | `partners`, `product_types`, `stage_types`, `status_types` | Só por função: `get_partner_product_names` (`_shared/partner-product-names.ts`) |
   | `orchestrator_configs` | Só por função: `get_journey_routes`, `get_home_routes`, `get_offer_search_routes`, `get_active_route_partners` |
   | `notifications`, `notification_alert_recipients` | Só por função: `archive_sent_notification`, `get_active_alert_recipients` |
   | `backoffice_users`, `backoffice_user_details`, `backoffice_access_requests`, `allowed_email_domains` | Só por função, na `manage-backoffice-users` (ex.: `save_backoffice_user`, `get_backoffice_access_state`) |
@@ -345,9 +347,8 @@ Regras:
   | `screening_*`, `profession_types`, `simulation_events` | Só pelas funções de cada assunto |
   | `edge_rate_limits`, `edge_rate_limit_blocks` | Só por função, com a chave secreta: `check_rate_limit`, `count_rate_limit_blocks` |
 
-  Continuam abertas para a chave secreta e para leitura do `authenticated` só as 6 de domínio: `partners`, `product_types`,
-  `category_types`, `result_partner_types`, `stage_types` e `status_types` (nomes e códigos, sem dado de cliente). O
-  `db_edge_worker` lê `category_types` e lê, inclui e altera `result_partner_types`.
+  Nenhuma tabela fica aberta para a chave secreta nem para o `authenticated`. Os filtros das telas do backoffice vêm de
+  `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`).
 - **Arquivos por assunto** em `_shared`: `own-entity.ts` (cadastro da própria pessoa), `notification-hydrate-data.ts` (lê a fila e os
   destinatários), `notification-persist-data.ts` (grava a fila e arquiva), `orchestrator-configs.ts` (rota da jornada),
   `home-products.ts` (botões da home) e `offer-query.ts` (lista de ofertas). Usar o que existe antes de escrever consulta nova.
@@ -422,8 +423,8 @@ Regras:
   assinando com o `SIGNING_SECRET` (prefixo `notify:`, hora + corpo, 60 s,
   `_shared/internal-signature.ts`) e o corpo leva só o `id`: nenhum dado do cliente na chamada.
   Status novo na fila: incluir no CHECK `notification_outbox_status_check`.
-- **Permissões de tabela** (migração de 25/11/2026, registro do banco real): `anon` sem acesso
-  a nenhuma tabela; `authenticated` sem acesso às tabelas de dados e só leitura nas 6 de domínio (Modelo de segurança do banco).
+- **Permissões de tabela** (migração de 25/11/2026, registro do banco real): `anon`, `authenticated` e `service_role` sem acesso
+  a nenhuma tabela (Modelo de segurança do banco).
   Tabela nova de dados: `revoke all … from public, anon, authenticated, service_role` na própria migration.
 - RPC que pode dar erro de banco previsível (ex.: registro repetido) devolve um código
   (`email_in_use`, `domain_in_use`), nunca a mensagem do Postgres; a tela traduz o código.

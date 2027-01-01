@@ -7,6 +7,7 @@
  * Banco, RPCs e e-mail simulados, sem rede; nenhum dado real.
  *
  * Histórico:
+ * - 31/12/2026: nome do parceiro pela função do banco `get_partner_product_names` (v227).
  * - 31/12/2026: destinatários e fila pela conexão direta (v224).
  * - 29/12/2026: as bibliotecas simuladas são as de `_shared/deps/` (v195).
  * - 29/12/2026: criado com o campo "Quem recebe" (v180).
@@ -34,6 +35,7 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => ({
   // Conexão direta: destinatários ativos e fila de e-mails
   sql: async (text: TemplateStringsArray, ...values: unknown[]) => {
     const query = text.join("?");
+    if (query.includes("get_partner_product_names")) return [{ result: { partners: [{ id: 2, name: "Parceiro X" }], products: [] } }];
     if (query.includes("get_active_alert_recipients")) return [{ result: state.people }];
     if (query.includes("INSERT INTO notification_outbox")) state.sent.push({ recipient: values[6], rendered_content: values[8], raw_payload: values[10] });
     return [];
@@ -41,10 +43,10 @@ vi.mock("../../supabase/functions/_shared/db.ts", () => ({
 }));
 vi.mock("../../supabase/functions/_shared/logger.ts", () => ({ debugLog: vi.fn(), logError: vi.fn() }));
 vi.mock("../../supabase/functions/_shared/supabase-keys.ts", () => ({ getSupabaseSecretKey: () => "chave-de-teste" }));
-// Cliente do banco: só o nome do parceiro
+// Cliente do Supabase: nenhuma tabela é lida por ele
 vi.mock("../../supabase/functions/_shared/deps/supabase.ts", () => ({
   createClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name: "Parceiro X" } }) }) }) }),
+    from: () => { throw new Error("nenhuma tabela é lida pela chave secreta"); },
   }),
 }));
 

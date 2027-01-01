@@ -306,6 +306,8 @@
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
+ * - 31/12/2026: opções dos filtros pela RPC `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`), que já devolve só o que o
+ *   usuário pode ver, e não mais lendo as tabelas direto (v227).
  * - 30/12/2026: a impressão não copia mais os scripts da página (v208).
  * - 25/12/2026: o filtro Situação passa a ser feito no banco (p_status em get_backoffice_consults): vale para a lista
  *   inteira, e não só para a página aberta. Os cartões contam as mesmas linhas da lista e seguem todos os filtros,
@@ -354,6 +356,7 @@ import { PanelFooter } from "@/features/financial-hub/components/shared/renderes
 import { PanelVisit } from "@/features/financial-hub/components/shared/renderes/PanelVisit";
 
 import { supabase } from "@/integrations/supabase/client";
+import { fetchFilterOptions } from "@/lib/backoffice-filter-options";
 import type { FaqItem, PageConfigs } from "@/features/financial-hub/components/shared/types";
 import type { RpcArgs } from "@/integrations/supabase/client";
 import { printHead } from "@/lib/print-head";
@@ -573,35 +576,12 @@ function ConsultsPage() {
   const [stats, setStats] = useState({ total: 0, consultas: 0, sites_parceiros: 0, simulacoes: 0 });
 
   useEffect(() => {
+    /** Opções dos filtros. O banco já devolve só os parceiros e produtos liberados para o usuário. */
     async function loadDropdowns() {
       if (!backofficeUser) return;
-
-      // ✨ [PERFORMANCE]: Dispara as duas consultas ao mesmo tempo
-      const [partnersResult, productsResult] = await Promise.all([
-        supabase.from("partners").select("id, name").eq("is_active", true).order("name"),
-        supabase.from("product_types").select("id, name").order("name")
-      ]);
-
-      const pData = partnersResult.data;
-      const prData = productsResult.data;
-
-      if (pData) {
-        if (backofficeUser.role === "viewer" && !backofficeUser.allowed_partners?.includes("*")) {
-          const allowed = backofficeUser.allowed_partners || [];
-          setPartnersList(pData.filter((p) => allowed.includes(String(p.id))));
-        } else {
-          setPartnersList(pData);
-        }
-      }
-
-      if (prData) {
-        if (backofficeUser.role === "viewer" && !backofficeUser.allowed_products?.includes("*")) {
-          const allowed = backofficeUser.allowed_products || [];
-          setProductsList(prData.filter((pr) => allowed.includes(String(pr.id))));
-        } else {
-          setProductsList(prData);
-        }
-      }
+      const options = await fetchFilterOptions();
+      setPartnersList(options.partners);
+      setProductsList(options.products);
     }
     loadDropdowns();
   }, [backofficeUser]);

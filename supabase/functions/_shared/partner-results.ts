@@ -43,6 +43,7 @@
  *   O alerta usa o cliente de serviço do módulo, criado uma vez.
  *
  * Histórico:
+ * - 31/12/2026: nome do parceiro pela conexão direta (`_shared/partner-product-names.ts`), e não mais com a chave secreta (v227).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
  * - 29/12/2026: os dois alertas levam cliente (mascarado), visita, simulação, oferta e condições (v190).
  * - 24/12/2026: criação (resposta nova vira linha pendente, com alerta).
@@ -62,6 +63,7 @@ import { createClient } from "./deps/supabase.ts";
 import { sql } from "./db.ts";
 import { logError } from "./logger.ts";
 import { sendSystemAlert } from "./alert.ts";
+import { getPartnerName } from "./partner-product-names.ts";
 import { PARTNER_RESULT_ALERT_GROUPS } from "./alert-catalog.ts";
 import type { AlertDetails } from "./alert-details.ts";
 import { getSupabaseSecretKey } from "./supabase-keys.ts";
@@ -154,12 +156,6 @@ const alertClient = (() => {
   }
 })();
 
-/** Nome do parceiro para o e-mail; sem ele, o número. */
-async function partnerName(client: NonNullable<typeof alertClient>, partnerId: number): Promise<string> {
-  const { data } = await client.from("partners").select("name").eq("id", partnerId).maybeSingle();
-  return data?.name ?? String(partnerId);
-}
-
 /** E-mail de resposta nova (uma vez por resposta: só quem cria a linha avisa). Falha aqui não muda nada. */
 export async function alertNewPartnerResults(
   partnerId: number,
@@ -168,7 +164,7 @@ export async function alertNewPartnerResults(
 ): Promise<void> {
   if (descriptions.length === 0 || !alertClient) return;
   try {
-    const partner = await partnerName(alertClient, partnerId);
+    const partner = await getPartnerName(partnerId);
     await sendSystemAlert(alertClient, {
       alert: "bank_status_unmapped",
       context: "partner-results: RESULTADO_A_ASSOCIAR",
@@ -210,7 +206,7 @@ export async function alertPartnerResult(
     const text = partnerResultText(description);
     const oneLine = text.replace(/\s+/g, " ");
     const short = oneLine.length > SUBJECT_TEXT_MAX ? `${oneLine.slice(0, SUBJECT_TEXT_MAX).trim()}…` : oneLine;
-    const partner = await partnerName(alertClient, partnerId);
+    const partner = await getPartnerName(partnerId);
     await sendSystemAlert(alertClient, {
       alert: "partner_result_alert",
       group: PARTNER_RESULT_ALERT_GROUPS.find((g) => g === result.alert_group),

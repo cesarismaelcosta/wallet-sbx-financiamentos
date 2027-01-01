@@ -221,6 +221,8 @@
  * banco principal; ao trocar, a parcela da linha passa a ser a do banco na frente. O Excel leva o banco principal.
  *
  * Histórico:
+ * - 31/12/2026: opções dos filtros pela RPC `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`), que já devolve só o que o
+ *   usuário pode ver, e não mais lendo as tabelas direto (v227).
  * - 30/12/2026: carrossel de bancos na lista, com a parcela de cada um; get_backoffice_simulations devolve `banks` (v213).
  * - 30/12/2026: a impressão não copia mais os scripts da página (v208).
  * - 25/12/2026: o filtro Situação passa a ser feito no banco (p_status em get_backoffice_simulations): vale para a lista
@@ -271,6 +273,7 @@ import { PanelVisit } from "@/features/financial-hub/components/shared/renderes/
 import { PanelFAQ } from "@/features/financial-hub/components/shared/renderes/PanelFAQ";
 
 import { supabase } from "@/integrations/supabase/client";
+import { fetchFilterOptions } from "@/lib/backoffice-filter-options";
 import type { FaqItem, PageConfigs } from "@/features/financial-hub/components/shared/types";
 import type { RpcArgs } from "@/integrations/supabase/client";
 import { printHead } from "@/lib/print-head";
@@ -439,37 +442,13 @@ function SimulationsPage() {
   const [stats, setStats] = useState({ total: 0, com_condicoes: 0, leads_enviados: 0, pre_aprovadas: 0, volume: 0 });
 
   useEffect(() => {
+    /** Opções dos filtros. O banco já devolve só os parceiros e produtos liberados para o usuário. */
     async function loadDropdowns() {
       if (!backofficeUser) return;
-
-      // ✨ [PERFORMANCE]: Dispara as duas consultas ao mesmo tempo
-      const [partnersResult, productsResult] = await Promise.all([
-        supabase.from("partners").select("id, name").eq("is_active", true).order("name"),
-        supabase.from("product_types").select("id, name").order("name"),
-      ]);
-
-      const pData = partnersResult.data;
-      const prData = productsResult.data;
-
-      if (pData) {
-        if (backofficeUser.role === "viewer") {
-          const allowedPartners = backofficeUser.allowed_partners || [];
-          if (allowedPartners.includes("*")) setPartnersList(pData as DropdownItem[]);
-          else setPartnersList((pData as DropdownItem[]).filter((p) => allowedPartners.includes(String(p.id))));
-        } else {
-          setPartnersList(pData as DropdownItem[]);
-        }
-      }
-
-      if (prData) {
-        if (backofficeUser.role === "viewer") {
-          const allowedProducts = backofficeUser.allowed_products || [];
-          if (allowedProducts.includes("*")) setProductsList(prData as DropdownItem[]);
-          else setProductsList((prData as DropdownItem[]).filter((pr) => allowedProducts.includes(String(pr.id))));
-        } else {
-          setProductsList(prData as DropdownItem[]);
-        }
-      }
+      const options = await fetchFilterOptions();
+      setPartnersList(options.partners);
+      setProductsList(options.products);
+      setStatusOptions(options.statuses.map((s) => s.name));
     }
     loadDropdowns();
   }, [backofficeUser]);
@@ -506,7 +485,6 @@ function SimulationsPage() {
    * Busca uma página da lista (50 linhas). Pede 51: se a 51ª vier, existe próxima página.
    * Todos os filtros da tela são aplicados no banco (RPC get_backoffice_simulations), que também confere a permissão.
    * Usuário viewer sem nenhum parceiro ou produto liberado vê a lista vazia, sem ir ao banco.
-   * Traz junto os nomes de status_types, para as opções do filtro de status.
    */
   async function load(targetPage: number) {
     setLoading(true);
@@ -520,10 +498,7 @@ function SimulationsPage() {
         if (!allowedProducts.includes("*") && allowedProducts.length === 0) { setRows([]); setTotalPages(0); setLoading(false); return; }
       }
 
-      const [{ data: simData, error: simError }, { data: statusData }] = await Promise.all([
-        fetchSimulations(PAGE_SIZE + 1, offset),
-        supabase.from("status_types").select("name")
-      ]);
+      const { data: simData, error: simError } = await fetchSimulations(PAGE_SIZE + 1, offset);
 
       if (simError) throw simError;
 
@@ -536,8 +511,6 @@ function SimulationsPage() {
 
       setRows(slicedData as SimulationRow[]);
       setTotalPages(hasMore ? targetPage + 2 : targetPage + 1);
-
-      if (statusData) setStatusOptions(statusData.map((s) => s.name));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       toast.error(`Erro ao carregar simulações: ${msg}`);

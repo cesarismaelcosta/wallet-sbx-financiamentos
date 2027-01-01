@@ -14,9 +14,10 @@
  *    mesma pessoa; senão, um id inventado colocaria outra pessoa no e-mail.
  *
  * [BANCO] Só leitura. Pela conexão direta (`_shared/db.ts`): visits, visit_entities, visit_updates, visit_offers, simulations e
- *   simulation_offers. Com o cliente de serviço de quem chama: partners e product_types. Nenhuma função nova no banco.
+ *   simulation_offers. Os nomes de parceiro e produto vêm da função do banco get_partner_product_names (`_shared/partner-product-names.ts`).
  *
  * Histórico:
+ * - 31/12/2026: nomes de parceiro e produto pela conexão direta; a chave secreta sai deste arquivo (v227). O e-mail não muda.
  * - 31/12/2026: visita e simulação lidas pela conexão direta (`db_edge_worker`), e não mais pela Data API com a chave secreta (v223).
  *   O e-mail não muda.
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -26,9 +27,9 @@
  * @author Claude
  */
 
-import type { SupabaseClient } from "./deps/supabase.ts";
 import { sql } from "./db.ts";
 import { captureInfrastructure } from "./infrastructure.ts";
+import { getPartnerProductNames } from "./partner-product-names.ts";
 
 /** Pessoa do alerta. Os valores chegam inteiros e só saem mascarados (`personText`). */
 export interface AlertPerson {
@@ -249,15 +250,6 @@ export function originText(origin: AlertOrigin | null | undefined): string {
 
 type Row = Record<string, unknown>;
 
-/** Resultado de uma consulta; erro ou nada encontrado vira `null` (regra 4). */
-async function read<T = Row>(query: PromiseLike<{ data: unknown }>): Promise<T | null> {
-  try {
-    return ((await query).data as T | null) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Espera uma consulta feita pela conexão direta (`sql`) e devolve as linhas dela.
  *
@@ -367,11 +359,11 @@ export function conditionsText(sim: Row | null | undefined): string {
  * 3. a conferência da regra 5: id que veio de fora só vale se existir e for da mesma pessoa;
  * 4. ao mesmo tempo, os 20 últimos passos da visita (`visit_updates`, de onde saem produto e parceiro) e a oferta, da
  *    simulação (`simulation_offers`) ou, sem ela, a última da visita (`visit_offers`);
- * 5. os nomes do produto e do parceiro (`product_types` e `partners`).
+ * 5. os nomes do produto e do parceiro (`getPartnerProductNames`), só quando há um dos dois.
  *
- * Os passos 1 a 4 usam a conexão direta; o 5, o cliente de quem chama. Leitura que falha conta como não encontrada.
+ * Todos usam a conexão direta. Leitura que falha conta como não encontrada.
  */
-async function loadJourney(client: SupabaseClient, given: AlertIds, details: AlertDetails): Promise<JourneyFacts> {
+async function loadJourney(given: AlertIds, details: AlertDetails): Promise<JourneyFacts> {
   let simulationId = validId(given.simulationId);
   let visitId = validId(given.visitId);
   let visitUpdateId = validId(given.visitUpdateId);
@@ -433,18 +425,15 @@ async function loadJourney(client: SupabaseClient, given: AlertIds, details: Ale
 
   const productId = filled(details.productId) || filled(sim?.product_id) || filled(update?.find((u) => filled(u.product_id))?.product_id);
   const partnerId = filled(details.partnerId) || filled(sim?.partner_id) || filled(update?.find((u) => filled(u.partner_id))?.partner_id);
-  const [product, partner] = await Promise.all([
-    /^\d+$/.test(productId) ? read(client.from("product_types").select("name").eq("id", Number(productId)).maybeSingle()) : null,
-    /^\d+$/.test(partnerId) ? read(client.from("partners").select("name").eq("id", Number(partnerId)).maybeSingle()) : null,
-  ]);
+  const names = productId || partnerId ? await getPartnerProductNames() : null;
 
   const owner = entity ?? sim;
   return {
     ids: { visitId, visitUpdateId, simulationId, simulationUpdateId },
     person: owner ? { email: owner.email as string, login: owner.login as string, userId: owner.entity_id as string } : null,
     offer: offerOf(simOffer?.[0]) ?? offerOf(visitOffer?.[0]),
-    product: filled(product?.name),
-    partner: filled(partner?.name),
+    product: filled(names?.products.find((p) => p.id === productId)?.name),
+    partner: filled(names?.partners.find((p) => p.id === partnerId)?.name),
     conditions: conditionsText(sim),
   };
 }
@@ -460,13 +449,13 @@ const nowInBrasilia = (): string =>
  * Linhas do e-mail, na ordem em que aparecem e sem as vazias, e os ids que valem. Pessoa com sessão conferida aparece
  * como "Quem tentou"; a que vem da visita, como "Cliente".
  */
-export async function buildAlertRows(client: SupabaseClient, given: AlertIds, details: AlertDetails = {}): Promise<{ rows: [string, string][]; ids: AlertIds }> {
+export async function buildAlertRows(given: AlertIds, details: AlertDetails = {}): Promise<{ rows: [string, string][]; ids: AlertIds }> {
   const ids: AlertIds = {
     visitId: validId(given.visitId), visitUpdateId: validId(given.visitUpdateId),
     simulationId: validId(given.simulationId), simulationUpdateId: validId(given.simulationUpdateId),
   };
   const nothing: JourneyFacts = { ids: details.untrustedIds ? {} : ids, person: null, offer: null, product: "", partner: "", conditions: "" };
-  const journey = await withTimeout(loadJourney(client, given, details), nothing);
+  const journey = await withTimeout(loadJourney(given, details), nothing);
 
   // A sessão diz login e código; o e-mail vem do cadastro gravado na visita da mesma pessoa
   const sameUser = filled(details.who?.userId) !== "" && filled(details.who?.userId) === filled(journey.person?.userId);

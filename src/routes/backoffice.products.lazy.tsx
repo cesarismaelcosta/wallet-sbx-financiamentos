@@ -42,8 +42,8 @@
  * create policy "Leitura_Staff" on public.product_types
  *   for select to authenticated using (check_user_role(array['admin'::text, 'manager'::text, 'viewer'::text]));
  *
- * -- Permissões: anon sem acesso; authenticated e service_role só leitura (a política acima filtra o primeiro); o
- * -- db_edge_worker não lê. Gravação só pelas RPCs.
+ * -- Permissões: ninguém acessa direto, nem a chave secreta do Supabase. Leitura e gravação só por função do banco.
+ * revoke all on table public.product_types from public, anon, authenticated, service_role;
  *
  * -- 2.1 Leitura da tela (só admin; os demais recebem lista vazia)
  * create or replace function public.get_backoffice_product_types()
@@ -139,6 +139,7 @@
  * ============================================================================
  *
  * Histórico:
+ * - 31/12/2026: product_types sem acesso direto, nem do funcionário logado nem da chave secreta (v227). Nada muda na tela.
  * - 25/12/2026: o visitante (anon) perde a leitura de product_types e da sequência dela, que a política já não deixava
  *   usar (v113). Nada muda na tela.
  * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.

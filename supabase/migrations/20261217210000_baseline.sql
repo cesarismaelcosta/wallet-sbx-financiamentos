@@ -1,7 +1,7 @@
 -- =============================================================================
 -- BASELINE — estrutura completa do banco Wallet sbX, numa versão única
 --
--- O que tem: tudo do schema public (44 tabelas, 155 funções, 44 políticas de RLS,
+-- O que tem: tudo do schema public (44 tabelas, 158 funções, 44 políticas de RLS,
 -- 43 gatilhos, índices, permissões), as extensões e as 3 políticas do Storage para as logos
 -- dos bancos. Login do backoffice e do Screening na versão SAML (a mesma de produção).
 -- O que NÃO tem: dados (supabase/seed.sql, seed_municipalities.sql e seed_professions.sql), senhas, Secrets, Vault,
@@ -80,6 +80,9 @@
 -- financial_institution_partners sem a leitura do funcionário logado, que nenhuma tela usava.
 -- 31/12/2026: rotas: orchestrator_configs sem acesso direto, nem pela chave secreta; quatro funções novas, só para o db_edge_worker
 -- (get_journey_routes, get_home_routes, get_offer_search_routes e get_active_route_partners).
+-- 31/12/2026: tabelas de domínio (partners, product_types, category_types, result_partner_types, stage_types e status_types) sem acesso
+-- direto do funcionário logado nem da chave secreta; três funções novas: get_backoffice_filter_options e get_backoffice_result_statuses,
+-- das telas do backoffice, e get_partner_product_names, só para o db_edge_worker, que segue lendo category_types e result_partner_types.
 -- =============================================================================
 
 -- Usuário das Edge Functions (_shared/db.ts). Nasce SEM senha: a senha nunca fica
@@ -1877,6 +1880,44 @@ ALTER FUNCTION "public"."get_backoffice_domains"() OWNER TO "postgres";
 COMMENT ON FUNCTION "public"."get_backoffice_domains"() IS 'Backoffice: Domínios — lista os domínios de e-mail aceitos. Só admin.';
 
 
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_filter_options"()
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null then
+    return jsonb_build_object('partners', '[]'::jsonb, 'products', '[]'::jsonb, 'statuses', '[]'::jsonb);
+  end if;
+
+  -- Viewer só recebe os parceiros e produtos liberados para ele; sem nada liberado, lista vazia
+  return jsonb_build_object(
+    'partners', coalesce((
+      select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name)
+        from public.partners p
+       where p.is_active
+         and (v_actor.role <> 'viewer' or coalesce(v_actor.allowed_partners ? '*' or v_actor.allowed_partners ? p.id::text, false))), '[]'::jsonb),
+    'products', coalesce((
+      select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) order by t.name)
+        from public.product_types t
+       where v_actor.role <> 'viewer' or coalesce(v_actor.allowed_products ? '*' or v_actor.allowed_products ? t.id::text, false)), '[]'::jsonb),
+    -- Sem ordem definida: a tela mostra os status na ordem da tabela, como sempre mostrou
+    'statuses', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name)) from public.status_types s), '[]'::jsonb)
+  );
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_filter_options"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_filter_options"() IS 'Backoffice: Dashboard, Simulações e Consultas — opções dos filtros: parceiros ativos e produtos (id e nome), no escopo do usuário, e os status.';
+
+
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_financial_institutions"()
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -2838,6 +2879,36 @@ ALTER FUNCTION "public"."get_backoffice_result_partner_types"() OWNER TO "postgr
 
 
 COMMENT ON FUNCTION "public"."get_backoffice_result_partner_types"() IS 'Backoffice: Resultados — de-paras de resposta de parceiro, status e respostas pendentes (com quantas simulações esperam). Só admin.';
+
+
+CREATE OR REPLACE FUNCTION "public"."get_backoffice_result_statuses"("p_partner_id" bigint)
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null
+     or (v_actor.role = 'viewer' and not coalesce(v_actor.allowed_partners ? '*' or v_actor.allowed_partners ? p_partner_id::text, false)) then
+    return '[]'::jsonb;
+  end if;
+
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('description', r.description, 'status', s.name) order by r.id)
+      from public.result_partner_types r
+      join public.status_types s on s.id = r.status_id
+     where r.partner_id = p_partner_id), '[]'::jsonb);
+end;
+$function$;
+
+
+ALTER FUNCTION "public"."get_backoffice_result_statuses"("p_partner_id" bigint) OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_backoffice_result_statuses"("p_partner_id" bigint) IS 'Backoffice: Simulações, detalhe da FlowCredi — respostas de um parceiro e o nosso status de cada uma, só as que têm status. Parceiro fora do escopo do usuário: lista vazia.';
 
 
 CREATE OR REPLACE FUNCTION "public"."get_backoffice_route_config"("p_event_id" "text" DEFAULT NULL::"text", "p_seller_id" "text" DEFAULT NULL::"text", "p_product_id" "text" DEFAULT NULL::"text", "p_category_id" "text" DEFAULT NULL::"text", "p_entity_type" "text" DEFAULT NULL::"text") RETURNS "jsonb"
@@ -5653,6 +5724,25 @@ ALTER FUNCTION "public"."get_offer_search_routes"("p_product_id" bigint) OWNER T
 
 COMMENT ON FUNCTION "public"."get_offer_search_routes"("p_product_id" bigint) IS 'Sistema: palavra da busca de lotes e regras das rotas (orchestrator_configs) das categorias de um produto. Só db_edge_worker, pela lista de ofertas com e sem login.';
 
+
+
+CREATE OR REPLACE FUNCTION "public"."get_partner_product_names"()
+ returns jsonb
+ language sql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  select jsonb_build_object(
+    'partners', coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name) order by p.name) from public.partners p), '[]'::jsonb),
+    'products', coalesce((select jsonb_agg(jsonb_build_object('id', t.id, 'name', t.name) order by t.name) from public.product_types t), '[]'::jsonb)
+  );
+$function$;
+
+
+ALTER FUNCTION "public"."get_partner_product_names"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."get_partner_product_names"() IS 'Sistema: id e nome de todos os parceiros e produtos, inclusive os inativos. Só db_edge_worker, pelos pedidos de acesso ao backoffice e pelos e-mails de alerta.';
 
 
 create or replace function public.get_pending_login_locations(p_limit integer)
@@ -11378,6 +11468,11 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_domains"() TO "authenticated";
 
 
 
+REVOKE ALL ON FUNCTION "public"."get_backoffice_filter_options"() FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_backoffice_filter_options"() TO "authenticated";
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_backoffice_financial_institutions"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_financial_institutions"() TO "authenticated";
 
@@ -11430,6 +11525,11 @@ GRANT ALL ON FUNCTION "public"."get_backoffice_report_publications"(p_month date
 
 REVOKE ALL ON FUNCTION "public"."get_backoffice_result_partner_types"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."get_backoffice_result_partner_types"() TO "authenticated";
+
+
+
+REVOKE ALL ON FUNCTION "public"."get_backoffice_result_statuses"("p_partner_id" bigint) FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_backoffice_result_statuses"("p_partner_id" bigint) TO "authenticated";
 
 
 
@@ -11706,6 +11806,11 @@ GRANT ALL ON FUNCTION "public"."get_offer_search_routes"("p_product_id" bigint) 
 
 
 
+REVOKE ALL ON FUNCTION "public"."get_partner_product_names"() FROM PUBLIC, "anon", "authenticated", "service_role";
+GRANT ALL ON FUNCTION "public"."get_partner_product_names"() TO "db_edge_worker";
+
+
+
 REVOKE ALL ON FUNCTION "public"."get_pending_login_locations"("p_limit" integer) FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT ALL ON FUNCTION "public"."get_pending_login_locations"("p_limit" integer) TO "db_edge_worker";
 
@@ -11966,8 +12071,7 @@ REVOKE ALL ON TABLE "public"."backoffice_users" FROM PUBLIC, "anon", "authentica
 
 
 
-GRANT ALL ON TABLE "public"."category_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."category_types" TO "authenticated";
+REVOKE ALL ON TABLE "public"."category_types" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT ON TABLE "public"."category_types" TO "db_edge_worker";
 
 
@@ -12015,8 +12119,7 @@ REVOKE ALL ON TABLE "public"."orchestrator_configs" FROM PUBLIC, "anon", "authen
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."partners" TO "service_role";
-GRANT SELECT ON TABLE "public"."partners" TO "authenticated";
+REVOKE ALL ON TABLE "public"."partners" FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
@@ -12024,20 +12127,17 @@ GRANT USAGE ON SEQUENCE "public"."partners_id_seq" TO "db_edge_worker";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."product_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."product_types" TO "authenticated";
+REVOKE ALL ON TABLE "public"."product_types" FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-GRANT SELECT,USAGE ON SEQUENCE "public"."product_types_id_seq" TO "authenticated";
-GRANT SELECT,USAGE ON SEQUENCE "public"."product_types_id_seq" TO "service_role";
+REVOKE ALL ON SEQUENCE "public"."product_types_id_seq" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT USAGE ON SEQUENCE "public"."product_types_id_seq" TO "db_edge_worker";
 
 
 
-GRANT ALL ON TABLE "public"."result_partner_types" TO "service_role";
+REVOKE ALL ON TABLE "public"."result_partner_types" FROM PUBLIC, "anon", "authenticated", "service_role";
 GRANT SELECT,INSERT,UPDATE ON TABLE "public"."result_partner_types" TO "db_edge_worker";
-GRANT SELECT ON TABLE "public"."result_partner_types" TO "authenticated";
 
 
 
@@ -12112,13 +12212,11 @@ GRANT SELECT,INSERT,UPDATE ON TABLE "public"."simulations" TO "db_edge_worker";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."stage_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."stage_types" TO "authenticated";
+REVOKE ALL ON TABLE "public"."stage_types" FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
-GRANT SELECT,REFERENCES,TRIGGER,TRUNCATE ON TABLE "public"."status_types" TO "service_role";
-GRANT SELECT ON TABLE "public"."status_types" TO "authenticated";
+REVOKE ALL ON TABLE "public"."status_types" FROM PUBLIC, "anon", "authenticated", "service_role";
 
 
 
