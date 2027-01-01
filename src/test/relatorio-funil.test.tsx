@@ -7,6 +7,7 @@
  * contagem feita no banco (`get_backoffice_report_funnel`) não é testada aqui.
  *
  * Histórico:
+ * - 01/01/2027: produto sem consulta fica desabilitado nos botões do quadro, sem sumir.
  * - 01/01/2027: gráfico Origem do acesso (UTM source) em cada grupo com consulta, e `sources` na RPC do baseline.
  * - 31/12/2026: linha Total dos gráficos Consultas e Consultas Cartão (v218).
  * - 27/12/2026: criado com o retorno do parceiro no relatório.
@@ -109,6 +110,19 @@ describe("relatório Funil", () => {
     const body = baseline.slice(start, baseline.indexOf("$function$;", start));
     expect(body).toContain("'sources', coalesce(");
     expect(body).toContain("coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source");
+  });
+
+  it("produto sem consulta no mês continua nos botões do quadro, desabilitado", async () => {
+    state.rpc.mockImplementation(async () => {
+      const data = report();
+      data.products.push({ id: 5, name: "Fin. Caminhões", group: "vehicles", ...counts({}) });
+      return { data, error: null };
+    });
+    await open();
+    const buttons = [...section("Carros e Caminhões · ").querySelectorAll("button")];
+    expect(buttons).toHaveLength(2);
+    expect(buttons.filter((b) => b.disabled)).toHaveLength(1);
+    expect(section("Carros e Caminhões · ").textContent).toMatch(/Consultas12/);
   });
 
   it("Imobiliário e Equity: condições, enviadas, os cinco retornos e o apoio", async () => {

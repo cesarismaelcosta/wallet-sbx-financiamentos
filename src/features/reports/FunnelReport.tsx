@@ -262,6 +262,8 @@
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
  * Histórico:
+ * - 01/01/2027: botões de produto de cada quadro sempre com todos os produtos do grupo; sem consulta no mês, o botão fica
+ *   desabilitado, e não some.
  * - 01/01/2027: gráfico Origem do acesso no pé dos três quadros, com a mesma altura: a linha que o separa acompanha o quadro
  *   mais alto.
  * - 01/01/2027: em cada quadro de grupo, embaixo do funil, o gráfico "Origem do acesso (UTM source)" das consultas do mês,
@@ -440,7 +442,7 @@ function useProducts(all: Product[]) {
 }
 
 /** Opção dos botões pequenos: valor, texto e ícone. */
-type SmallOption<T> = { key: T; label: string; icon?: LucideIcon };
+type SmallOption<T> = { key: T; label: string; icon?: LucideIcon; disabled?: boolean };
 /** Moldura dos botões pequenos. */
 const SMALL_GROUP = "flex w-fit max-w-full gap-0 border border-border bg-card";
 /**
@@ -448,7 +450,7 @@ const SMALL_GROUP = "flex w-fit max-w-full gap-0 border border-border bg-card";
  * cortado se não couber; o nome inteiro aparece ao passar o mouse.
  */
 const smallItems = <T extends string | number>(list: SmallOption<T>[]) => list.map((o) => (
-  <ToggleGroupItem key={o.key} value={String(o.key)} title={o.label} className={SMALL_TOGGLE}>
+  <ToggleGroupItem key={o.key} value={String(o.key)} title={o.label} disabled={o.disabled} className={`${SMALL_TOGGLE} disabled:opacity-40`}>
     {o.icon && <o.icon className="h-3 w-3 shrink-0 @max-[290px]:hidden" strokeWidth={1.5} />}
     <span className="truncate">{o.label}</span>
   </ToggleGroupItem>
@@ -488,17 +490,17 @@ function SmallToggle<T extends string | number>({ label, list, value, onChange }
  * Botões para marcar os produtos de um grupo, com nome curto e ícone. `selected` são os marcados; `onChange` recebe os
  * ids que ficaram marcados. Com um produto só, os botões não aparecem (regra do SmallToggle).
  */
-function ProductToggle({ label, products, selected, onChange }: {
-  label: string; products: Product[]; selected: Product[]; onChange: (ids: number[]) => void;
+function ProductToggle({ label, products, selected, onChange, disabled = [] }: {
+  label: string; products: Product[]; selected: Product[]; onChange: (ids: number[]) => void; disabled?: number[];
 }) {
-  const list = products.map((p) => ({ key: p.id, label: shortName(p.name), icon: PRODUCT_ICONS[p.id] }));
+  const list = products.map((p) => ({ key: p.id, label: shortName(p.name), icon: PRODUCT_ICONS[p.id], disabled: disabled.includes(p.id) }));
   return <SmallToggle label={`Produtos de ${label}`} list={list} value={selected.map((p) => p.id)} onChange={onChange} />;
 }
 
 /**
  * Quadro com o funil de um grupo no mês de referência: Consultas, os passos do grupo e, recuados, os retornos do parceiro.
  * Soma só os produtos marcados no próprio quadro. A barra e o percentual de todo passo são sobre as consultas, e não
- * sobre o passo anterior. Produto sem consulta no mês fica fora, menos nos grupos com `showAll` (Seguros).
+ * sobre o passo anterior. Produto sem consulta no mês fica com o botão desabilitado, menos nos grupos com `showAll` (Seguros), e não entra na soma.
  * O filtro Período não muda este quadro: ele é sempre do mês.
  */
 /** Cores das barras do gráfico de origem, as mesmas do Dashboard (tokens do tema). */
@@ -541,7 +543,9 @@ function SourceChart({ rows, month, bars }: { rows: { source: string; consults: 
 function GroupPanel({ group, products: list, month, sources, sourceBars }: {
   group: Group; products: Product[]; month: string; sources: ReportData["sources"]; sourceBars: number;
 }) {
+  // Todos os produtos do grupo ficam nos botões; o que não teve consulta no mês fica desabilitado (menos em Seguros, `showAll`)
   const all = group.showAll ? list : list.filter((p) => p.consults > 0);
+  const noConsults = group.showAll ? [] : list.filter((p) => p.consults === 0).map((p) => p.id);
   const { products, select } = useProducts(all);
   const consults = sum(products, "consults");
   const simulated = sum(products, "simulated");
@@ -555,7 +559,7 @@ function GroupPanel({ group, products: list, month, sources, sourceBars }: {
   return (
     <section className="flex min-w-0 flex-col border border-border bg-card p-5">
       <h2 className="text-base font-semibold text-foreground">{group.label} · {month}</h2>
-      <ProductToggle label={group.label} products={all} selected={products} onChange={select} />
+      <ProductToggle label={group.label} products={list} selected={products} onChange={select} disabled={noConsults} />
       {consults === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">Nenhuma consulta no mês.</p> : (
         <>
           <Step label="Consultas" value={consults} base={consults} color={group.color} />
@@ -775,7 +779,8 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
             />
           </section>
           <div className="grid gap-4 lg:grid-cols-3">
-            {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={productsOf(g.key)} month={refMonth} sources={data.sources ?? []} sourceBars={sourceBars} />)}
+            {/* Quadros: todos os produtos do grupo (os sem consulta no mês ficam com o botão desabilitado) */}
+            {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={data.products.filter((p) => p.group === g.key)} month={refMonth} sources={data.sources ?? []} sourceBars={sourceBars} />)}
           </div>
           <ChartPanel
             title={`Consultas${chartLabel} · ${range}${originLabel}`} hint="Cada consulta conta uma vez, mesmo com várias simulações."
