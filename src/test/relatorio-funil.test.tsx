@@ -7,6 +7,8 @@
  * contagem feita no banco (`get_backoffice_report_funnel`) não é testada aqui.
  *
  * Histórico:
+ * - 01/01/2027: Cartão em Visitas e gráficos de UTM que seguem os botões; sai o gráfico de origem dos quadros.
+ * - 01/01/2027: visitas por UTM embaixo de Visitas (utmBarsOf, "Outras" depois da 10ª campanha) e `visit_utms` no baseline.
  * - 01/01/2027: origem do acesso com a Superbid aberta por utm_medium (sourceBarsOf) e `medium` na RPC do baseline.
  * - 01/01/2027: produto sem consulta fica desabilitado nos botões do quadro, sem sumir.
  * - 01/01/2027: gráfico Origem do acesso (UTM source) em cada grupo com consulta, e `sources` na RPC do baseline.
@@ -54,11 +56,14 @@ const report = () => ({
     { id: 1, name: "Fin. Imobiliário", group: "realestate", ...IMOVEIS },
     { id: 9, name: "Seguro Auto", group: "insurance", ...counts({}) },
   ],
-  sources: [
-    { product_id: 2, source: "produtos_direct", consults: 9 },
-    { product_id: 2, source: "Orgânico", consults: 3 },
-    { product_id: 1, source: "sbx-auth-login", consults: 40 },
-  ],
+  visit_utms: {
+    sources: [{ source: "superbid", medium: "banner", visits: 30 }, { source: "/produtos", medium: "organic", visits: 20 }],
+    mediums: [{ medium: "banner", visits: 30 }, { medium: "organic", visits: 20 }],
+    campaigns: [{ campaign: "wallet_home", visits: 30 }, { campaign: null, visits: 20 }],
+  },
+  visit_utms_by: {
+    card: { sources: [{ source: "/produtos", medium: "organic", visits: 2 }], mediums: [{ medium: "organic", visits: 2 }], campaigns: [{ campaign: "flow_cartao", visits: 2 }] },
+  },
   bars: [{ start: "2026-12-10", end: "2026-12-10", by: { vehicles: 12, realestate: 40 }, card: 0, products: [{ id: 2, ...CARROS }, { id: 1, ...IMOVEIS }] }],
 });
 
@@ -101,26 +106,32 @@ describe("relatório Funil", () => {
     expect(panel).toContain("A mesma consulta pode ter mais de um retorno.");
   });
 
-  it("origem do acesso (UTM source) embaixo do funil de cada grupo com consulta; sem consulta, não aparece", async () => {
+  it("embaixo de Visitas, os três gráficos de UTM; com um grupo, só as visitas que consultaram; os quadros sem o gráfico de origem", async () => {
     await open();
-    expect(section("Carros e Caminhões · ").textContent).toContain("Origem do acesso (UTM source)");
-    expect(section("Imobiliário e Equity · ").textContent).toContain("Origem do acesso (UTM source)");
-    expect(section("Seguros · ").textContent).not.toContain("Origem do acesso (UTM source)");
+    const visits = section("Visitas · ").textContent ?? "";
+    expect(visits).toContain("Origem (UTM source)");
+    expect(visits).toContain("Meio (UTM medium)");
+    expect(visits).toContain("Campanha (UTM campaign)");
+    expect(visits).not.toContain("Cartão de Crédito não entra em Consultaram");
+    const card = [...section("Visitas · ").querySelectorAll("button")].find((b) => b.textContent === "Cartão");
+    expect(card).toBeTruthy();
+    expect(section("Carros e Caminhões · ").textContent).not.toContain("Origem do acesso");
     const baseline = readFileSync("supabase/migrations/20261217210000_baseline.sql", "utf8");
     const start = baseline.indexOf('CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_funnel"');
     const body = baseline.slice(start, baseline.indexOf("$function$;", start));
-    expect(body).toContain("'sources', coalesce(");
-    expect(body).toContain("coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source");
+    expect(body).toContain("(9, 'insurance'), (10, 'insurance'), (8, 'card')");
+    expect(body).toContain("'visit_utms_by', (select coalesce(jsonb_object_agg(g.grp,");
+    expect(body).not.toContain("'sources', coalesce((select jsonb_agg(jsonb_build_object('product_id'");
   });
 
   it("origem do acesso: a Superbid se abre por utm_medium logo abaixo dela; as outras UTMs não", async () => {
     const { sourceBarsOf } = await import("@/features/reports/FunnelReport");
     expect(sourceBarsOf([
-      { product_id: 2, source: "/produtos", medium: "organic", consults: 2 },
-      { product_id: 2, source: "superbid", medium: "banner", consults: 3 },
-      { product_id: 3, source: "superbid", medium: "banner", consults: 1 },
-      { product_id: 2, source: "superbid", medium: "referral", consults: 1 },
-      { product_id: 2, source: "superbid", medium: null, consults: 1 },
+      { source: "/produtos", medium: "organic", consults: 2 },
+      { source: "superbid", medium: "banner", consults: 3 },
+      { source: "superbid", medium: "banner", consults: 1 },
+      { source: "superbid", medium: "referral", consults: 1 },
+      { source: "superbid", medium: null, consults: 1 },
     ])).toEqual([
       { name: "superbid", consults: 6, sub: false },
       { name: "↳ banner", consults: 4, sub: true },
@@ -128,8 +139,20 @@ describe("relatório Funil", () => {
       { name: "↳ sem utm_medium", consults: 1, sub: true },
       { name: "/produtos", consults: 2, sub: false },
     ]);
+  });
+
+  it("visitas por UTM: medium e campaign sem valor ganham nome; campanhas passam de 10 viram Outras", async () => {
+    const { utmBarsOf } = await import("@/features/reports/FunnelReport");
+    expect(utmBarsOf([{ value: "banner", visits: 2 }, { value: null, visits: 5 }], "sem utm_medium")).toEqual([
+      { name: "sem utm_medium", consults: 5, sub: false },
+      { name: "banner", consults: 2, sub: false },
+    ]);
+    const many = Array.from({ length: 12 }, (_, i) => ({ value: `c${String(i).padStart(2, "0")}`, visits: 20 - i }));
+    const bars = utmBarsOf(many, "sem utm_campaign", 10);
+    expect(bars).toHaveLength(10);
+    expect(bars[9]).toEqual({ name: "Outras", consults: 11 + 10 + 9, sub: false });
     const baseline = readFileSync("supabase/migrations/20261217210000_baseline.sql", "utf8");
-    expect(baseline).toContain("'source', x.source, 'medium', x.medium, 'consults', x.n");
+    expect(baseline).toContain("'visit_utms', jsonb_build_object(");
   });
 
   it("Carros e Caminhões ficam nos botões, o sem consulta desabilitado; Máquinas só com consulta", async () => {

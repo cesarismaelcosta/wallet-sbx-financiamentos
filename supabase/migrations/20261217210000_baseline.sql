@@ -87,6 +87,8 @@
 -- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
 -- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
 -- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
+-- 01/01/2027: get_backoffice_report_funnel com Cartão em Consultaram, `visit_utms_by` por grupo e sem `sources`.
+-- 01/01/2027: get_backoffice_report_funnel com `visit_utms` (visitas do mês por utm_source, utm_medium e utm_campaign).
 -- 01/01/2027: get_backoffice_report_funnel com o utm_medium em `sources` (abertura da Superbid no gráfico Origem do acesso).
 -- 01/01/2027: get_backoffice_report_funnel devolve também `sources` (consultas do mês por produto e UTM da visita).
 -- 01/01/2027: rate limit na tela Parâmetros: app_setting_rules com rate_limit.<função> (padrão do registry.ts), rate_limit_max
@@ -2347,19 +2349,20 @@ begin
         case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
       ) g
   ),
-  -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) fica fora dos grupos: só no gráfico dele (card_days)
+  -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) é o grupo card: entra em Consultaram e nos gráficos de UTM
+  -- de Visitas; na tela, não tem quadro nem entra no gráfico Consultas (tem o gráfico dele, card_days)
   product_groups as (
     select t.id as product_id, t.name, x.grp
       from (values (2, 'vehicles'), (3, 'vehicles'), (4, 'vehicles'), (5, 'vehicles'),
                    (1, 'realestate'), (6, 'realestate'), (7, 'realestate'),
-                   (9, 'insurance'), (10, 'insurance')) x(id, grp)
+                   (9, 'insurance'), (10, 'insurance'), (8, 'card')) x(id, grp)
       join public.product_types t on t.id = x.id
   ),
   visit_base as materialized (
     -- source: a UTM da visita (utm_source), como no Dashboard; sem UTM, "Orgânico". medium: o utm_medium (abertura da Superbid)
     select v.id, (v.created_at at time zone c_tz)::date as day, e.entity_id,
            coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source,
-           nullif(btrim(v.utm_medium), '') as medium
+           nullif(btrim(v.utm_medium), '') as medium, nullif(btrim(v.utm_campaign), '') as campaign
       from public.visits v
       left join public.visit_entities e on e.visit_id = v.id
      where v.created_at >= (select min(bar_start) from bars)::timestamp at time zone c_tz
@@ -2371,7 +2374,7 @@ begin
   -- Uma linha por consulta, na data da visita. Ao simular ou ir ao parceiro a consulta muda de ação (visit_updates.action);
   -- o vínculo em visit_orchestrator_configs fica e é ele que diz que houve consulta
   consults as materialized (
-    select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, b.source, b.medium, g.product_id, g.grp
+    select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, g.product_id, g.grp
       from visit_base b
       join public.visit_updates u on u.visit_id = b.id and u.action in ('CONSULT', 'SIMULATE', 'REDIRECT')
       -- sem produto na consulta: vale o da categoria da oferta
@@ -2492,6 +2495,23 @@ begin
                                            'pages', (select coalesce(sum(m.pages), 0) from month_pages m
                                                       where exists (select 1 from consults c where c.visit_id = m.visit_id))) from consults
                   where day >= v_month and day < v_month + interval '1 month'),
+    -- visitas do mês por UTM, para os três gráficos embaixo de Visitas: source (com o medium, para abrir a Superbid), medium e campaign
+    'visit_utms', jsonb_build_object(
+        'sources', coalesce((select jsonb_agg(jsonb_build_object('source', x.source, 'medium', x.medium, 'visits', x.n) order by x.n desc, x.source, x.medium)
+                            from (select b.source, b.medium, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' group by b.source, b.medium) x), '[]'::jsonb),
+        'mediums', coalesce((select jsonb_agg(jsonb_build_object('medium', x.medium, 'visits', x.n) order by x.n desc, x.medium)
+                            from (select b.medium, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' group by b.medium) x), '[]'::jsonb),
+        'campaigns', coalesce((select jsonb_agg(jsonb_build_object('campaign', x.campaign, 'visits', x.n) order by x.n desc, x.campaign)
+                            from (select b.campaign, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' group by b.campaign) x), '[]'::jsonb)),
+    -- o mesmo, só das visitas que consultaram cada grupo (o número de Consultaram do grupo)
+    'visit_utms_by', (select coalesce(jsonb_object_agg(g.grp, jsonb_build_object(
+          'sources', coalesce((select jsonb_agg(jsonb_build_object('source', x.source, 'medium', x.medium, 'visits', x.n) order by x.n desc, x.source, x.medium)
+                              from (select b.source, b.medium, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' and exists (select 1 from consults c where c.visit_id = b.id and c.grp = g.grp) group by b.source, b.medium) x), '[]'::jsonb),
+          'mediums', coalesce((select jsonb_agg(jsonb_build_object('medium', x.medium, 'visits', x.n) order by x.n desc, x.medium)
+                              from (select b.medium, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' and exists (select 1 from consults c where c.visit_id = b.id and c.grp = g.grp) group by b.medium) x), '[]'::jsonb),
+          'campaigns', coalesce((select jsonb_agg(jsonb_build_object('campaign', x.campaign, 'visits', x.n) order by x.n desc, x.campaign)
+                              from (select b.campaign, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' and exists (select 1 from consults c where c.visit_id = b.id and c.grp = g.grp) group by b.campaign) x), '[]'::jsonb))), '{}'::jsonb)
+                        from (select distinct c.grp from consults c where c.day >= v_month and c.day < v_month + interval '1 month') g),
     -- o mesmo, por grupo: a mesma visita pode consultar mais de um grupo, então não dá para somar
     'consults_by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
         select c.grp, jsonb_build_object('total', count(*), 'visits', count(distinct c.visit_id),
@@ -2505,13 +2525,6 @@ begin
     'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) || coalesce(t.n, c_none) order by g.product_id)
                             from product_groups g left join counts t on t.product_id = g.product_id and t.bar_start is null
                            where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
-    -- consultas do mês por produto, UTM da visita (origem do acesso) e utm_medium, para o gráfico de cada grupo
-    'sources', coalesce((select jsonb_agg(jsonb_build_object('product_id', x.product_id, 'source', x.source, 'medium', x.medium, 'consults', x.n)
-                                          order by x.n desc, x.source, x.medium)
-                           from (select c.product_id, c.source, c.medium, count(*) as n
-                                   from consults c
-                                  where c.day >= v_month and c.day < v_month + interval '1 month'
-                                  group by c.product_id, c.source, c.medium) x), '[]'::jsonb),
     -- cada barra: consultas por grupo e de cartão (gráficos) e a contagem por produto (tabelas)
     'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
         'by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
@@ -2529,7 +2542,7 @@ $function$;
 ALTER FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) IS 'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês, e a origem do acesso (UTM da visita, com o utm_medium) das consultas do mês, por produto. Só contagens.';
+COMMENT ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) IS 'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas (Cartão de Crédito incluído em Consultaram), os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês, e as visitas do mês por UTM (source, medium e campaign), no total e das que consultaram cada grupo. Só contagens.';
 
 
 

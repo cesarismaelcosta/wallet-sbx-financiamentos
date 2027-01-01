@@ -33,12 +33,12 @@
  * ============================================================================
  * [BANCO] RPC da tela (estrutura em supabase/migrations/20261217210000_baseline.sql)
  * ============================================================================
- * create or replace function public.get_backoffice_report_funnel(
- *   p_month date default null, p_period text default 'day', p_origin text default 'all'
- * ) returns jsonb
- * language plpgsql stable security definer
- * set search_path to 'public', 'pg_temp'
- * as $$
+ * CREATE OR REPLACE FUNCTION "public"."get_backoffice_report_funnel"(p_month date DEFAULT NULL::date, p_period text DEFAULT 'day'::text, p_origin text DEFAULT 'all'::text)
+ *  RETURNS jsonb
+ *  LANGUAGE plpgsql
+ *  STABLE SECURITY DEFINER
+ *  SET search_path TO 'public', 'pg_temp'
+ * AS $function$
  * declare
  *   c_tz constant text := 'America/Sao_Paulo';
  *   c_none constant jsonb := '{"consults":0,"simulated":0,"simulations":0,"conditions":0,"not_sent":0,"sent":0,"approved":0,"pending_response":0,"with_issues":0,"denied":0,"error":0,"cancelled":0,"redirected":0}';
@@ -78,19 +78,20 @@
  *         case p_period when 'day' then interval '1 day' when 'week' then interval '7 days' else interval '1 month' end
  *       ) g
  *   ),
- *   -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) fica fora dos grupos: só no gráfico dele (card_days)
+ *   -- Produtos (product_types) de cada grupo. Cartão de Crédito (8) é o grupo card: entra em Consultaram e nos gráficos de UTM
+ *   -- de Visitas; na tela, não tem quadro nem entra no gráfico Consultas (tem o gráfico dele, card_days)
  *   product_groups as (
  *     select t.id as product_id, t.name, x.grp
  *       from (values (2, 'vehicles'), (3, 'vehicles'), (4, 'vehicles'), (5, 'vehicles'),
  *                    (1, 'realestate'), (6, 'realestate'), (7, 'realestate'),
- *                    (9, 'insurance'), (10, 'insurance')) x(id, grp)
+ *                    (9, 'insurance'), (10, 'insurance'), (8, 'card')) x(id, grp)
  *       join public.product_types t on t.id = x.id
  *   ),
  *   visit_base as materialized (
  *     -- source: a UTM da visita (utm_source), como no Dashboard; sem UTM, "Orgânico". medium: o utm_medium (abertura da Superbid)
  *     select v.id, (v.created_at at time zone c_tz)::date as day, e.entity_id,
  *            coalesce(nullif(btrim(v.utm_source), ''), 'Orgânico') as source,
- *            nullif(btrim(v.utm_medium), '') as medium
+ *            nullif(btrim(v.utm_medium), '') as medium, nullif(btrim(v.utm_campaign), '') as campaign
  *       from public.visits v
  *       left join public.visit_entities e on e.visit_id = v.id
  *      where v.created_at >= (select min(bar_start) from bars)::timestamp at time zone c_tz
@@ -102,7 +103,7 @@
  *   -- Uma linha por consulta, na data da visita. Ao simular ou ir ao parceiro a consulta muda de ação (visit_updates.action);
  *   -- o vínculo em visit_orchestrator_configs fica e é ele que diz que houve consulta
  *   consults as materialized (
- *     select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, b.source, b.medium, g.product_id, g.grp
+ *     select u.id, u.visit_id, u.created_at, u.action, b.day, b.entity_id, g.product_id, g.grp
  *       from visit_base b
  *       join public.visit_updates u on u.visit_id = b.id and u.action in ('CONSULT', 'SIMULATE', 'REDIRECT')
  *       -- sem produto na consulta: vale o da categoria da oferta
@@ -223,6 +224,23 @@
  *                                            'pages', (select coalesce(sum(m.pages), 0) from month_pages m
  *                                                       where exists (select 1 from consults c where c.visit_id = m.visit_id))) from consults
  *                   where day >= v_month and day < v_month + interval '1 month'),
+ *     -- visitas do mês por UTM, para os três gráficos embaixo de Visitas: source (com o medium, para abrir a Superbid), medium e campaign
+ *     'visit_utms', jsonb_build_object(
+ *         'sources', coalesce((select jsonb_agg(jsonb_build_object('source', x.source, 'medium', x.medium, 'visits', x.n) order by x.n desc, x.source, x.medium)
+ *                             from (select b.source, b.medium, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' group by b.source, b.medium) x), '[]'::jsonb),
+ *         'mediums', coalesce((select jsonb_agg(jsonb_build_object('medium', x.medium, 'visits', x.n) order by x.n desc, x.medium)
+ *                             from (select b.medium, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' group by b.medium) x), '[]'::jsonb),
+ *         'campaigns', coalesce((select jsonb_agg(jsonb_build_object('campaign', x.campaign, 'visits', x.n) order by x.n desc, x.campaign)
+ *                             from (select b.campaign, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' group by b.campaign) x), '[]'::jsonb)),
+ *     -- o mesmo, só das visitas que consultaram cada grupo (o número de Consultaram do grupo)
+ *     'visit_utms_by', (select coalesce(jsonb_object_agg(g.grp, jsonb_build_object(
+ *           'sources', coalesce((select jsonb_agg(jsonb_build_object('source', x.source, 'medium', x.medium, 'visits', x.n) order by x.n desc, x.source, x.medium)
+ *                               from (select b.source, b.medium, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' and exists (select 1 from consults c where c.visit_id = b.id and c.grp = g.grp) group by b.source, b.medium) x), '[]'::jsonb),
+ *           'mediums', coalesce((select jsonb_agg(jsonb_build_object('medium', x.medium, 'visits', x.n) order by x.n desc, x.medium)
+ *                               from (select b.medium, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' and exists (select 1 from consults c where c.visit_id = b.id and c.grp = g.grp) group by b.medium) x), '[]'::jsonb),
+ *           'campaigns', coalesce((select jsonb_agg(jsonb_build_object('campaign', x.campaign, 'visits', x.n) order by x.n desc, x.campaign)
+ *                               from (select b.campaign, count(*) as n from visit_base b where b.day >= v_month and b.day < v_month + interval '1 month' and exists (select 1 from consults c where c.visit_id = b.id and c.grp = g.grp) group by b.campaign) x), '[]'::jsonb))), '{}'::jsonb)
+ *                         from (select distinct c.grp from consults c where c.day >= v_month and c.day < v_month + interval '1 month') g),
  *     -- o mesmo, por grupo: a mesma visita pode consultar mais de um grupo, então não dá para somar
  *     'consults_by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
  *         select c.grp, jsonb_build_object('total', count(*), 'visits', count(distinct c.visit_id),
@@ -236,13 +254,6 @@
  *     'products', coalesce((select jsonb_agg(jsonb_build_object('id', g.product_id, 'name', g.name, 'group', g.grp) || coalesce(t.n, c_none) order by g.product_id)
  *                             from product_groups g left join counts t on t.product_id = g.product_id and t.bar_start is null
  *                            where v_products is null or v_products ? '*' or v_products ? g.product_id::text), '[]'::jsonb),
- *     -- consultas do mês por produto, UTM da visita (origem do acesso) e utm_medium, para o gráfico de cada grupo
- *     'sources', coalesce((select jsonb_agg(jsonb_build_object('product_id', x.product_id, 'source', x.source, 'medium', x.medium, 'consults', x.n)
- *                                           order by x.n desc, x.source, x.medium)
- *                            from (select c.product_id, c.source, c.medium, count(*) as n
- *                                    from consults c
- *                                   where c.day >= v_month and c.day < v_month + interval '1 month'
- *                                   group by c.product_id, c.source, c.medium) x), '[]'::jsonb),
  *     -- cada barra: consultas por grupo e de cartão (gráficos) e a contagem por produto (tabelas)
  *     'bars', (select jsonb_agg(jsonb_build_object('start', b.bar_start, 'end', b.bar_end,
  *         'by', (select coalesce(jsonb_object_agg(x.grp, x.n), '{}'::jsonb) from (
@@ -254,15 +265,15 @@
  *   ) into v_result;
  *   return v_result;
  * end;
- * $$;
- *
- * comment on function public.get_backoffice_report_funnel(date, text, text) is
- *   'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas, os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês, e a origem do acesso (UTM da visita, com o utm_medium) das consultas do mês, por produto. Só contagens.';
- *
+ * $function$;
+ * COMMENT ON FUNCTION "public"."get_backoffice_report_funnel"(p_month date, p_period text, p_origin text) IS 'Backoffice: Relatório Funil (/backoffice/reports) — visitas, consultas (Cartão de Crédito incluído em Consultaram), os passos de cada grupo de produto e o retorno do parceiro no mês, e por dia, semana ou mês, e as visitas do mês por UTM (source, medium e campaign), no total e das que consultaram cada grupo. Só contagens.';
  * revoke all on function public.get_backoffice_report_funnel(date, text, text) from public, anon;
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
  * Histórico:
+ * - 01/01/2027: Cartão entra em Visitas (botão e Consultaram); os gráficos de UTM de Visitas seguem os botões (`visit_utms_by`, visitas que
+ *   consultaram o grupo); sai o gráfico Origem do acesso dos quadros (e `sources` da RPC).
+ * - 01/01/2027: embaixo de Visitas, as visitas do mês por UTM source (Superbid aberta por medium), medium e campaign (`visit_utms`).
  * - 01/01/2027: gráfico Origem do acesso com a Superbid aberta por utm_medium (`sources.medium` da RPC).
  * - 01/01/2027: botões de produto de cada quadro: os com consulta no mês e os do título do grupo (Carros e Caminhões;
  *   Imobiliário, Home Equity e Car Equity; em Seguros, Auto e Residencial), estes desabilitados quando não houve consulta.
@@ -295,6 +306,16 @@ import {
 
 /** Grupo de produtos do relatório. */
 type GroupKey = "vehicles" | "realestate" | "insurance";
+/** Botões de Visitas: os grupos e o Cartão de Crédito (`card`), que não tem quadro. */
+type VisitKey = GroupKey | "card";
+/** Visitas do mês por UTM, como a RPC devolve em `visit_utms`. */
+type VisitUtms = {
+  sources: { source: string; medium: string | null; visits: number }[];
+  mediums: { medium: string | null; visits: number }[];
+  campaigns: { campaign: string | null; visits: number }[];
+};
+/** Sem visita no mês (ou grupo sem consulta): os três gráficos vazios. */
+const NO_UTMS: VisitUtms = { sources: [], mediums: [], campaigns: [] };
 /** Passo do funil depois da consulta ou retorno do parceiro. Os nomes são os da RPC. */
 type StepKey = "simulated" | "conditions" | "not_sent" | "sent" | "approved" | "pending_response" | "with_issues" | "denied" | "error" | "redirected";
 /** Contagens de um produto: as consultas, os passos e os números de apoio. */
@@ -310,10 +331,12 @@ type ReportData = {
   month: string; first_month: string; current_month: string;
   visits: { total: number; users: number; no_login: number; pages: number };
   consults: Consults;
-  consults_by: Partial<Record<GroupKey, Consults>>;
+  consults_by: Partial<Record<VisitKey, Consults>>;
   products: Product[];
-  /** Consultas do mês por produto e UTM da visita (origem do acesso). */
-  sources: SourceRow[];
+  /** Visitas do mês por UTM: source (com o medium), medium e campaign. */
+  visit_utms?: VisitUtms;
+  /** O mesmo, só das visitas que consultaram cada grupo (sem consulta no mês, o grupo não vem). */
+  visit_utms_by?: Partial<Record<VisitKey, VisitUtms>>;
   bars: { start: string; end: string; by: Partial<Record<GroupKey, number>>; card: number; products: (Counts & { id: number })[] }[];
 };
 
@@ -366,6 +389,8 @@ const SMALL_TOGGLE = "h-9 min-w-0 gap-1 rounded-none border-l border-border px-2
 const PRODUCT_COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-3))", "hsl(var(--chart-4))", "hsl(var(--chart-2))", "hsl(var(--chart-5))"];
 /** Escolha única em Visitas e no gráfico. */
 const GROUP_OPTIONS: { key: GroupKey | "all"; label: string }[] = [{ key: "all", label: "Todos" }, ...GROUPS.map(({ key, label }) => ({ key, label }))];
+/** Botões de Visitas: os do gráfico e o Cartão. */
+const VISIT_OPTIONS: { key: VisitKey | "all"; label: string }[] = [...GROUP_OPTIONS, { key: "card", label: "Cartão" }];
 /** Cor única do gráfico Consultas Cartão. */
 const CARD_SERIES = [{ key: "card", label: "Cartão de Crédito", color: "hsl(var(--chart-1))" }];
 /** Números de "Consultaram" quando não houve consulta. */
@@ -502,20 +527,13 @@ function ProductToggle({ label, products, selected, onChange, disabled = [] }: {
   return <SmallToggle label={`Produtos de ${label}`} list={list} value={selected.map((p) => p.id)} onChange={onChange} />;
 }
 
-/**
- * Quadro com o funil de um grupo no mês de referência: Consultas, os passos do grupo e, recuados, os retornos do parceiro.
- * Soma só os produtos marcados no próprio quadro. A barra e o percentual de todo passo são sobre as consultas, e não
- * sobre o passo anterior. Produto sem consulta no mês fica com o botão desabilitado, menos nos grupos com `showAll` (Seguros), e não entra na soma.
- * O filtro Período não muda este quadro: ele é sempre do mês.
- */
 /** Cores das barras do gráfico de origem, as mesmas do Dashboard (tokens do tema). */
 const SOURCE_COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))"];
-const SOURCE_CONFIG = { consults: { label: "Consultas" } } satisfies ChartConfig;
 /** Altura do gráfico de origem: a mesma nos três quadros, pela maior quantidade de barras entre eles. */
 const sourceHeight = (bars: number) => Math.max(120, bars * 44);
 
-/** Consultas do mês por produto, UTM source e utm_medium da visita (`sources` da RPC). */
-type SourceRow = { product_id: number; source: string; medium?: string | null; consults: number };
+/** Visitas por UTM source e utm_medium (`visit_utms.sources` da RPC). */
+type SourceRow = { source: string; medium?: string | null; consults: number };
 /** Barra do gráfico de origem: a UTM source ou, embaixo da Superbid, um utm_medium dela (`sub`). */
 type SourceBar = { name: string; consults: number; sub: boolean };
 
@@ -542,25 +560,39 @@ export function sourceBarsOf(rows: SourceRow[]): SourceBar[] {
   ]);
 }
 
+/** Campanhas no gráfico de visitas: as 10 maiores; o resto soma em "Outras". */
+const MAX_CAMPAIGNS = 10;
+
+/** Barras de visitas por utm_medium ou utm_campaign, da maior para a menor; vazio vira "sem utm_…". */
+export function utmBarsOf(rows: { value: string | null; visits: number }[], empty: string, max = Infinity): SourceBar[] {
+  const bars = rows
+    .map((r) => ({ name: r.value || empty, consults: r.visits, sub: false }))
+    .sort((a, b) => b.consults - a.consults || a.name.localeCompare(b.name, "pt-BR"));
+  if (bars.length <= max) return bars;
+  const rest = bars.slice(max - 1).reduce((sum, b) => sum + b.consults, 0);
+  return [...bars.slice(0, max - 1), { name: "Outras", consults: rest, sub: false }];
+}
+
 /**
- * Origem do acesso (UTM source) das consultas do grupo, no formato do Dashboard: uma barra deitada por UTM, da maior para a
- * menor, com o número na ponta; a Superbid com as barras de cada utm_medium embaixo, no tom mais claro. Soma os produtos
- * marcados no quadro.
+ * Gráfico de barras deitadas do Funil, no formato do Dashboard: da maior para a menor, com o número na ponta. As barras
+ * `sub` (aberturas da Superbid) ficam no tom mais claro.
  */
-function SourceChart({ rows, month, bars }: { rows: SourceRow[]; month: string; bars: number }) {
-  const data = sourceBarsOf(rows);
+function UtmBars({ title, caption, unit, data, bars, className }: {
+  title: string; caption: string; unit: "Consultas" | "Visitas"; data: SourceBar[]; bars: number; className?: string;
+}) {
   let top = -1;
+  // nome do número no balão ao passar o mouse
+  const config = { consults: { label: unit } } satisfies ChartConfig;
   return (
-    // mt-auto: fica no pé do quadro; com a mesma altura nos três, a linha de cima acompanha o quadro mais alto
-    <div className="mt-auto border-t border-border pt-4">
-      <h3 className="text-[11px] font-bold uppercase tracking-wider text-card-foreground">Origem do acesso (UTM source)</h3>
-      <p className="mt-1 text-xs font-medium text-muted-foreground">Consultas · {month}</p>
-      {data.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground" style={{ height: sourceHeight(bars) }}>Nenhuma consulta no mês.</p> : (
-        <ChartContainer config={SOURCE_CONFIG} className="mt-3 w-full" style={{ height: sourceHeight(bars) }}>
+    <div className={className}>
+      <h3 className="text-[11px] font-bold uppercase tracking-wider text-card-foreground">{title}</h3>
+      <p className="mt-1 text-xs font-medium text-muted-foreground">{caption}</p>
+      {data.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground" style={{ height: sourceHeight(bars) }}>{unit === "Consultas" ? "Nenhuma consulta no mês." : "Nenhuma visita no mês."}</p> : (
+        <ChartContainer config={config} className="mt-3 w-full" style={{ height: sourceHeight(bars) }}>
           <BarChart data={data} layout="vertical" margin={{ top: 0, right: 40, left: 0, bottom: 0 }}>
             <CartesianGrid horizontal={false} strokeDasharray="3 3" stroke="hsl(var(--border))" />
             <XAxis type="number" hide />
-            <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={110} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))", fontWeight: 500 }} />
+            <YAxis type="category" dataKey="name" tickLine={false} axisLine={false} width={120} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))", fontWeight: 500 }} />
             <ChartTooltip cursor={{ fill: "hsl(var(--muted))", opacity: 0.8 }} content={<ChartTooltipContent className="rounded-none shadow-md border-border" />} />
             <Bar dataKey="consults" radius={[0, 4, 4, 0]} maxBarSize={28} isAnimationActive={false}>
               {data.map((d) => {
@@ -576,8 +608,33 @@ function SourceChart({ rows, month, bars }: { rows: SourceRow[]; month: string; 
   );
 }
 
-function GroupPanel({ group, products: list, month, sources, sourceBars }: {
-  group: Group; products: Product[]; month: string; sources: ReportData["sources"]; sourceBars: number;
+/**
+ * Embaixo de Visitas: as visitas do mês por UTM source (com a Superbid aberta por utm_medium), utm_medium e utm_campaign
+ * (10 maiores e "Outras"). Contam visitas, como Visitaram: não seguem os botões de grupo.
+ */
+function VisitUtmCharts({ utms, month }: { utms: VisitUtms; month: string }) {
+  const sources = sourceBarsOf(utms.sources.map((r) => ({ source: r.source, medium: r.medium, consults: r.visits })));
+  const mediums = utmBarsOf(utms.mediums.map((r) => ({ value: r.medium, visits: r.visits })), "sem utm_medium");
+  const campaigns = utmBarsOf(utms.campaigns.map((r) => ({ value: r.campaign, visits: r.visits })), "sem utm_campaign", MAX_CAMPAIGNS);
+  const bars = Math.max(1, sources.length, mediums.length, campaigns.length);
+  const caption = `Visitas · ${month}`;
+  return (
+    <div className="mt-5 grid gap-6 border-t border-border pt-4 lg:grid-cols-3">
+      <UtmBars title="Origem (UTM source)" caption={caption} unit="Visitas" data={sources} bars={bars} />
+      <UtmBars title="Meio (UTM medium)" caption={caption} unit="Visitas" data={mediums} bars={bars} />
+      <UtmBars title="Campanha (UTM campaign)" caption={caption} unit="Visitas" data={campaigns} bars={bars} />
+    </div>
+  );
+}
+
+/**
+ * Quadro com o funil de um grupo no mês de referência: Consultas, os passos do grupo e, recuados, os retornos do parceiro.
+ * Soma só os produtos marcados no próprio quadro. A barra e o percentual de todo passo são sobre as consultas, e não
+ * sobre o passo anterior. Produto sem consulta no mês fica com o botão desabilitado, menos nos grupos com `showAll` (Seguros), e não entra na soma.
+ * O filtro Período não muda este quadro: ele é sempre do mês.
+ */
+function GroupPanel({ group, products: list, month }: {
+  group: Group; products: Product[]; month: string;
 }) {
   // Botões: os produtos com consulta no mês e os do título do grupo (`pinned`; em Seguros, `showAll`, todos), estes
   // desabilitados quando não houve consulta
@@ -617,7 +674,6 @@ function GroupPanel({ group, products: list, month, sources, sourceBars }: {
           {group.key === "vehicles" && <p className="mt-2 text-xs text-muted-foreground">A mesma consulta pode ter mais de um retorno.</p>}
           {products.some((p) => p.id === CAR_EQUITY) && <p className="mt-2 text-xs text-muted-foreground">Car Equity pode ir da consulta direto para a proposta, sem simular.</p>}
           <div className="mb-5" />
-          <SourceChart rows={sources.filter((r) => products.some((p) => p.id === r.product_id))} month={month} bars={sourceBars} />
         </>
       )}
     </section>
@@ -707,7 +763,7 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
   const [month, setMonth] = useState<string | null>(null); // null = mês atual, até a primeira resposta
   const [period, setPeriod] = useState<Period>("day");
   const [origin, setOrigin] = useState<Origin>("all");
-  const [visitGroup, setVisitGroup] = useState<GroupKey | "all">("all");
+  const [visitGroup, setVisitGroup] = useState<VisitKey | "all">("all");
   const [chartGroup, setChartGroup] = useState<GroupKey | "all">("all");
   /** Resposta com os filtros que a geraram: os títulos acompanham os números. */
   const [report, setReport] = useState<{ data: ReportData; period: Period; origin: Origin } | null>(null);
@@ -748,9 +804,6 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
   const range = report?.period === "month" ? `até 24 meses, terminando em ${refMonth}` : report?.period === "week" ? `até 30 semanas, terminando em ${refMonth}` : refMonth;
   const originLabel = report?.origin === "all" ? "" : ` · ${ORIGINS.find((o) => o.key === report?.origin)?.label ?? ""}`;
 
-  /** Maior quantidade de barras (UTMs e aberturas da Superbid) entre os grupos no mês: mesma altura nos três quadros. */
-  const sourceBars = Math.max(1, ...GROUPS.map((g) => sourceBarsOf((data?.sources ?? [])
-    .filter((r) => productsOf(g.key).some((p) => p.id === r.product_id))).length));
 
   /** Monta e baixa o Excel com os dados já carregados: não busca de novo no banco. */
   async function handleExport() {
@@ -805,8 +858,8 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
         <div className={`space-y-4 ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
           <section className="min-w-0 border border-border bg-card p-5">
             <h2 className="text-base font-semibold text-foreground">Visitas · {refMonth}{originLabel}</h2>
-            <p className="mt-1 text-xs text-muted-foreground">Visitaram é sempre o total do site: na visita ainda não há produto. Cartão de Crédito não entra em Consultaram.</p>
-            <SmallChoice label="Produtos de Visitas" list={GROUP_OPTIONS} value={visitGroup} onChange={setVisitGroup} />
+            <p className="mt-1 text-xs text-muted-foreground">Visitaram é sempre o total do site: na visita ainda não há produto. Com um grupo, Consultaram e os gráficos de UTM são das visitas que consultaram o grupo.</p>
+            <SmallChoice label="Produtos de Visitas" list={VISIT_OPTIONS} value={visitGroup} onChange={setVisitGroup} />
             <Step
               aligned label="Visitaram" value={data.visits.total} base={data.visits.total} color={VISIT_COLOR} note="visitas"
               info={[["Usuários", number(data.visits.users)], ["Visitas sem login", number(data.visits.no_login)], ["Páginas por visita", ratio(data.visits.pages, data.visits.total)], ["Consultas por visita", ratio(consults.total, data.visits.total, 2)]]}
@@ -815,9 +868,10 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
               aligned label="Consultaram" value={consults.visits} base={data.visits.total} color={VISIT_COLOR} note={data.visits.total > 0 ? `visitas · ${percent(consults.visits, data.visits.total)} do total` : "visitas"}
               info={[["Usuários", number(consults.users)], ["Consultas", number(consults.total)], ["Páginas por visita", ratio(consults.pages, consults.visits)], ["Consultas por visita", ratio(consults.total, consults.visits)]]}
             />
+            <VisitUtmCharts utms={(visitGroup === "all" ? data.visit_utms : data.visit_utms_by?.[visitGroup]) ?? NO_UTMS} month={refMonth} />
           </section>
           <div className="grid gap-4 lg:grid-cols-3">
-            {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={data.products.filter((p) => p.group === g.key)} month={refMonth} sources={data.sources ?? []} sourceBars={sourceBars} />)}
+            {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={data.products.filter((p) => p.group === g.key)} month={refMonth} />)}
           </div>
           <ChartPanel
             title={`Consultas${chartLabel} · ${range}${originLabel}`} hint="Cada consulta conta uma vez, mesmo com várias simulações."
