@@ -147,6 +147,17 @@ describe("relatório Funil", () => {
     expect(texts(section("Carros e Caminhões por dia"), "thead tr:last-child th")).toEqual(["Dia", "Consultas", "Simularam", "Simulações", "Pré-aprovadas", "Negadas", "Erros"]);
   });
 
+  it("Seguros sem consulta no mês: Auto e Residencial ficam, desabilitados", async () => {
+    state.rpc.mockImplementation(async () => {
+      const data = report();
+      data.products.push({ id: 10, name: "Seguro Residencial", group: "insurance", ...counts({}) });
+      return { data, error: null };
+    });
+    await open();
+    const buttons = [...section("Seguros · ").querySelectorAll("button")];
+    expect(buttons.map((b) => [b.textContent, b.disabled])).toEqual([["Auto", true], ["Residencial", true]]);
+  });
+
   it("Seguros continua só com Foram ao parceiro", async () => {
     await open();
     expect(texts(section("Seguros por dia"), "thead th")).toEqual([]);

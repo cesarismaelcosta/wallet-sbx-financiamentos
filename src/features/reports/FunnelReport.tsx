@@ -263,7 +263,8 @@
  *
  * Histórico:
  * - 01/01/2027: botões de produto de cada quadro: os com consulta no mês e os do título do grupo (Carros e Caminhões;
- *   Imobiliário, Home Equity e Car Equity), estes desabilitados quando não houve consulta. Máquinas só com consulta.
+ *   Imobiliário, Home Equity e Car Equity; em Seguros, Auto e Residencial), estes desabilitados quando não houve consulta.
+ *   Máquinas só com consulta.
  * - 01/01/2027: gráfico Origem do acesso no pé dos três quadros, com a mesma altura: a linha que o separa acompanha o quadro
  *   mais alto.
  * - 01/01/2027: em cada quadro de grupo, embaixo do funil, o gráfico "Origem do acesso (UTM source)" das consultas do mês,
@@ -545,8 +546,9 @@ function SourceChart({ rows, month, bars }: { rows: { source: string; consults: 
 function GroupPanel({ group, products: list, month, sources, sourceBars }: {
   group: Group; products: Product[]; month: string; sources: ReportData["sources"]; sourceBars: number;
 }) {
-  // Botões: os produtos com consulta no mês e os do título do grupo (`pinned`), estes desabilitados quando não houve consulta
-  const all = group.showAll ? list : list.filter((p) => p.consults > 0);
+  // Botões: os produtos com consulta no mês e os do título do grupo (`pinned`; em Seguros, `showAll`, todos), estes
+  // desabilitados quando não houve consulta
+  const all = list.filter((p) => p.consults > 0);
   const buttons = group.showAll ? list : list.filter((p) => p.consults > 0 || group.pinned?.includes(p.id));
   const noConsults = buttons.filter((p) => !all.includes(p)).map((p) => p.id);
   const { products, select } = useProducts(all);
