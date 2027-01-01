@@ -306,7 +306,7 @@ import { useAuth } from "@/integrations/auth/AuthContext";
 
 import { Button } from "@/components/ui/button";
 import { BankStack, banksOfRow, type SimulationBank } from "@/components/backoffice/BankStack";
-import { StepsPanel, formatStepDate, type StepsSource } from "@/components/backoffice/StepsPanel";
+import { StepsPanel, formatStepDate } from "@/components/backoffice/StepsPanel";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -493,7 +493,7 @@ function SimulationsPage() {
 
   const [activeSimulation, setActiveSimulation] = useState<SimulationRow | null>(null);
   // Painel "Passos" (StepsPanel), por cima do painel da simulação
-  const [stepsSource, setStepsSource] = useState<StepsSource | null>(null);
+  const [stepsSimulationId, setStepsSimulationId] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const printRef = useRef<HTMLDivElement>(null);
 
@@ -977,7 +977,7 @@ function SimulationsPage() {
 
                   <div className="p-4 bg-card border-t border-border flex items-center justify-between gap-3 shrink-0 shadow-xs">
                     <Button variant="outline" onClick={handlePrintSheet} className="flex-1 rounded-none text-xs gap-2 border-border text-foreground h-10 font-bold hover:bg-primary hover:text-primary-foreground hover:border-primary"><FileDown className="h-4 w-4" /> PDF</Button>
-                    <Button variant="outline" onClick={() => setStepsSource({ kind: "simulation", simulationId: sim.id })} className="flex-1 rounded-none text-xs gap-2 border-border text-foreground h-10 font-bold hover:bg-primary hover:text-primary-foreground hover:border-primary"><ListOrdered className="h-4 w-4" /> Passos</Button>
+                    <Button variant="outline" onClick={() => setStepsSimulationId(sim.id)} className="flex-1 rounded-none text-xs gap-2 border-border text-foreground h-10 font-bold hover:bg-primary hover:text-primary-foreground hover:border-primary"><ListOrdered className="h-4 w-4" /> Passos</Button>
                     <Button onClick={() => setActiveSimulation(null)} className="cta-gradient border-0 flex-1 rounded-none text-xs text-white h-10 font-bold">Fechar</Button>
                   </div>
                 </div>
@@ -987,9 +987,9 @@ function SimulationsPage() {
       </Sheet>
 
       <StepsPanel
-        source={stepsSource}
+        simulationId={stepsSimulationId}
         subtitle={activeSimulation ? `${activeSimulation.product_types?.name || "Simulação"}${activeSimulation.created_at ? ` de ${formatStepDate(activeSimulation.created_at)}` : ""}` : undefined}
-        onClose={() => setStepsSource(null)}
+        onClose={() => setStepsSimulationId(null)}
       />
 
       <div style={{ display: "none" }}>

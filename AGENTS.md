@@ -670,9 +670,9 @@ Hoje: Fandi e FlowCredi. O passo a passo fica na Ajuda do Sandbox, aba "Webhooks
 - **Nunca ler a resposta como JSON sem tratar o que não é JSON:** página HTML de erro (ex.: 503 do parceiro fora do ar) vira
   "<Parceiro> respondeu HTTP 503, sem JSON." (Fandi: `readFandiJson`) ou "respondeu HTTP 200 fora do formato." (consultas),
   com o código, nunca "Unexpected token '<'" nem o corpo da página.
-- **Passos no backoffice:** o painel Passos das telas Simulações e Consultas (`src/components/backoffice/StepsPanel.tsx`) lê os
-  eventos por `get_backoffice_simulation_events` e `get_backoffice_consult_events`, no escopo do detalhe; o `raw_payload` só
-  para admin. Nomes em português em `src/features/reports/event-names.ts`, os mesmos do relatório Falhas.
+- **Passos no backoffice:** só na tela Simulações. O painel Passos (`src/components/backoffice/StepsPanel.tsx`) lê os eventos
+  por `get_backoffice_simulation_events`, no escopo do detalhe da simulação; o `raw_payload` só para admin. Consulta que não
+  virou simulação não tem passos. Nomes em português em `src/features/reports/event-names.ts`, os mesmos do relatório Falhas.
 
 ## 11. Screening (pré-seleção de lotes)
 

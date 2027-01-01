@@ -306,7 +306,7 @@
  *   get_backoffice_consult_details(p_visit_update_id uuid) -> jsonb
  *
  * Histórico:
- * - 01/01/2027: rodapé do painel com PDF (ícone e nome do botão dos relatórios), Passos (painel StepsPanel, por cima) e Fechar.
+ * - 01/01/2027: rodapé do painel com PDF (ícone e nome do botão dos relatórios) e Fechar. Sem Passos: consulta não é simulação.
  * - 31/12/2026: o resumo das funções do banco diz onde está o SQL completo: neste cabeçalho (v228). Nada muda no funcionamento.
  * - 31/12/2026: opções dos filtros pela RPC `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`), que já devolve só o que o
  *   usuário pode ver, e não mais lendo as tabelas direto (v227).
@@ -333,7 +333,7 @@
 
 import { createLazyFileRoute } from "@tanstack/react-router";
 import { useEffect, useState, useRef } from "react";
-import { RefreshCw, Search, Filter, FileSpreadsheet, ChevronDown, ChevronLeft, ChevronRight, FileDown, ListOrdered, Loader2, Calendar as CalendarIcon, Camera } from "lucide-react";
+import { RefreshCw, Search, Filter, FileSpreadsheet, ChevronDown, ChevronLeft, ChevronRight, FileDown, Loader2, Calendar as CalendarIcon, Camera } from "lucide-react";
 import { DateRange } from "react-day-picker";
 import { useAuth } from "@/integrations/auth/AuthContext";
 
@@ -344,7 +344,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Command, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
 import { Calendar } from "@/components/ui/calendar";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { StepsPanel, formatStepDate, type StepsSource } from "@/components/backoffice/StepsPanel";
 import { toast } from "sonner";
 
 // Fábrica de Painéis Compartilhados
@@ -571,9 +570,6 @@ function ConsultsPage() {
   const [productsList, setProductsList] = useState<{ id: number; name: string }[]>([]);
 
   const [activeConsult, setActiveConsult] = useState<ConsultRow | null>(null);
-  // Atualização da visita aberta (a consulta) e painel "Passos" (StepsPanel), por cima do painel da consulta
-  const [activeUpdateId, setActiveUpdateId] = useState<string | null>(null);
-  const [stepsSource, setStepsSource] = useState<StepsSource | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
 
@@ -736,7 +732,6 @@ function ConsultsPage() {
   async function handleSelectConsult(row: ConsultRow) {
     setDetailLoading(true);
     setActiveConsult(row);
-    setActiveUpdateId(row.row_id ?? null);
 
     try {
       const { data: detailData, error } = await supabase.rpc("get_backoffice_consult_details", {
@@ -1390,14 +1385,6 @@ function ConsultsPage() {
                       <FileDown className="h-4 w-4" /> PDF
                     </Button>
                     <Button
-                      variant="outline"
-                      onClick={() => activeUpdateId && setStepsSource({ kind: "consult", visitUpdateId: activeUpdateId })}
-                      disabled={!activeUpdateId}
-                      className="flex-1 rounded-none text-xs gap-2 border-border text-foreground h-10 font-bold hover:bg-primary hover:text-primary-foreground hover:border-primary"
-                    >
-                      <ListOrdered className="h-4 w-4" /> Passos
-                    </Button>
-                    <Button
                       onClick={() => setActiveConsult(null)}
                       className="cta-gradient border-0 flex-1 rounded-none text-xs text-white h-10 font-bold"
                     >
@@ -1409,12 +1396,6 @@ function ConsultsPage() {
             })()}
         </SheetContent>
       </Sheet>
-
-      <StepsPanel
-        source={stepsSource}
-        subtitle={activeConsult ? `${activeConsult.product_types?.name || "Consulta"}${activeConsult.created_at ? ` de ${formatStepDate(activeConsult.created_at)}` : ""}` : undefined}
-        onClose={() => setStepsSource(null)}
-      />
 
       <div style={{ display: "none" }}>
         <div ref={printRef} className="w-full text-neutral-900 bg-white p-8">

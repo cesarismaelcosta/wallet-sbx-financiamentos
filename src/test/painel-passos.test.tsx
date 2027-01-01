@@ -2,11 +2,12 @@
  * @fileoverview Testes do painel "Passos" das telas Simulações e Consultas
  * @path src/test/painel-passos.test.tsx
  *
- * Cobre `src/components/backoffice/StepsPanel.tsx`: qual RPC é chamada para a simulação e para a consulta, a linha compacta
+ * Cobre `src/components/backoffice/StepsPanel.tsx` (só na tela Simulações): a RPC chamada, a linha compacta
  * (etapa, quem fez, tela e situação com texto), a seta que abre o resto do passo, o conteúdo do passo só quando o banco manda
  * (admin) e a mensagem de erro. Banco simulado, sem rede; nenhum dado real.
  *
  * Histórico:
+ * - 01/01/2027: sem a consulta: o painel é só da simulação.
  * - 01/01/2027: criação.
  */
 import { act } from "react";
@@ -57,9 +58,11 @@ afterEach(async () => {
 });
 
 /** Abre o painel e espera a resposta do banco. */
-async function open(source: Parameters<typeof StepsPanel>[0]["source"]) {
+async function open(simulationId: string) {
   await act(async () => {
-    root.render(<StepsPanel source={source} subtitle="Carros de 01/01/27" onClose={() => {}} />);
+    root.render(
+      <StepsPanel simulationId={simulationId} subtitle="Carros de 01/01/27" onClose={() => {}} />,
+    );
   });
   await act(async () => {});
   return document.body;
@@ -84,7 +87,7 @@ describe("painel Passos", () => {
       },
       error: null,
     });
-    const page = await open({ kind: "simulation", simulationId: "sim-1" });
+    const page = await open("sim-1");
     expect(state.rpc).toHaveBeenCalledWith("get_backoffice_simulation_events", {
       p_simulation_id: "sim-1",
     });
@@ -114,7 +117,7 @@ describe("painel Passos", () => {
       },
       error: null,
     });
-    const page = await open({ kind: "simulation", simulationId: "sim-1" });
+    const page = await open("sim-1");
     const toggle = page.querySelector("button[aria-expanded]") as HTMLButtonElement;
     await act(async () => toggle.click());
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -130,7 +133,7 @@ describe("painel Passos", () => {
       data: { rows: [step({ raw_payload: { call: "guid", http_status: 503 } })] },
       error: null,
     });
-    const page = await open({ kind: "simulation", simulationId: "sim-1" });
+    const page = await open("sim-1");
     await act(async () =>
       (page.querySelector("button[aria-expanded]") as HTMLButtonElement).click(),
     );
@@ -138,19 +141,9 @@ describe("painel Passos", () => {
     expect(page.querySelector("pre")?.textContent).toContain('"call": "guid"');
   });
 
-  it("consulta: chama a RPC da consulta pela atualização da visita", async () => {
-    state.rpc.mockResolvedValue({ data: { rows: [] }, error: null });
-    const page = await open({ kind: "consult", visitUpdateId: "upd-1" });
-    expect(state.rpc).toHaveBeenCalledWith("get_backoffice_consult_events", {
-      p_visit_update_id: "upd-1",
-    });
-    expect(page.textContent).toContain("Passos da consulta");
-    expect(page.textContent).toContain("Nenhum passo gravado.");
-  });
-
   it("fora do escopo ou erro do banco: mensagem, sem lista", async () => {
     state.rpc.mockResolvedValue({ data: { error: "not_found" }, error: null });
-    const page = await open({ kind: "simulation", simulationId: "outra" });
+    const page = await open("outra");
     expect(page.textContent).toContain("Não foi possível carregar os passos.");
   });
 });
