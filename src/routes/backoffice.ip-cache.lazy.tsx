@@ -21,7 +21,7 @@
  * =========================================================================
  * [BANCO] RPCs da tela (só admin; fora disso, null ou { error: "forbidden" })
  * =========================================================================
- *   get_backoffice_ip_geo_cache() -> jsonb { validity_hours, validity_updated_at, validity_updated_by, last_cleared, rows }
+ *   get_backoffice_ip_geo_cache() -> jsonb { validity_hours, validity_updated_at, validity_updated_by, last_cleared, last_cleanup_job, rows }
  *   save_backoffice_ip_geo_cache_config(p_validity_hours integer) -> jsonb { validity_hours } ou { error: "invalid_validity" }
  *   delete_backoffice_ip_geo_cache() -> jsonb { deleted }
  *
@@ -49,6 +49,18 @@
  *     'validity_updated_at', (select s.updated_at from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'),
  *     'validity_updated_by', (select s.updated_by from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'),
  *     'last_cleared', (select s.value from public.app_settings s where s.key = 'ip_geo_cache.last_cleared'),
+ *     -- Última execução da tarefa ip_geo_cache_cleanup (pg_cron): quando, se deu certo e quantos IPs vencidos apagou
+ *     'last_cleanup_job', (
+ *       select jsonb_build_object(
+ *                'at', d.start_time,
+ *                'status', d.status,
+ *                'deleted', case when d.return_message ~ '^DELETE [0-9]+$'
+ *                                then substring(d.return_message from '[0-9]+')::integer end)
+ *         from cron.job_run_details d
+ *         join cron.job j on j.jobid = d.jobid
+ *        where j.jobname = 'ip_geo_cache_cleanup'
+ *        order by d.start_time desc
+ *        limit 1),
  *     'rows', coalesce((
  *       select jsonb_agg(jsonb_build_object(
  *                'ip', host(c.ip), 'country', c.country, 'state', c.state, 'city', c.city,
@@ -61,7 +73,7 @@
  * $function$;
  * revoke execute on function public.get_backoffice_ip_geo_cache() from public, anon, authenticated, service_role;
  * grant execute on function public.get_backoffice_ip_geo_cache() to authenticated;
- * comment on function public.get_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — IPs guardados e ainda na validade, do mais novo para o mais antigo, com a validade em horas e a última limpeza. Só admin.';
+ * comment on function public.get_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — IPs guardados e ainda na validade, do mais novo para o mais antigo, com a validade em horas, a última limpeza pela tela e a última execução da tarefa de limpeza. Só admin.';
  *
  * create or replace function public.save_backoffice_ip_geo_cache_config(p_validity_hours integer)
  *  returns jsonb
@@ -125,6 +137,8 @@
  * comment on function public.delete_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — apaga todo o cache de IPs (ip_geo_cache) e registra quem limpou, quando e quantos. Os IPs voltam a ser consultados no ipgeolocation.io na próxima vez. Só admin.';
  *
  * Histórico da tela:
+ * - 01/01/2027: linha com a última execução da tarefa de limpeza (ip_geo_cache_cleanup): quando, se deu certo e quantos
+ *   IPs vencidos apagou.
  * - 01/01/2027: criada.
  * ============================================================================
  */
@@ -158,6 +172,8 @@ type CacheResult = {
   validity_updated_at: string | null;
   validity_updated_by: string | null;
   last_cleared: { at: string; by: string | null; deleted: number } | null;
+  /** Última execução da tarefa de limpeza dos vencidos (pg_cron); `deleted` nulo se o retorno não trouxer o número. */
+  last_cleanup_job: { at: string; status: string; deleted: number | null } | null;
   rows: CacheRow[];
 };
 
@@ -372,6 +388,13 @@ function IpCachePage() {
             {result?.last_cleared
               ? `Última limpeza: ${formatInline(result.last_cleared.at)}${result.last_cleared.by ? ` por ${result.last_cleared.by}` : ""} (${result.last_cleared.deleted.toLocaleString("pt-BR")} IPs).`
               : "Nenhuma limpeza pela tela."}
+          </div>
+          <div>
+            {result?.last_cleanup_job
+              ? result.last_cleanup_job.status === "succeeded"
+                ? `Última tarefa de limpeza: ${formatInline(result.last_cleanup_job.at)}${result.last_cleanup_job.deleted !== null ? ` (${result.last_cleanup_job.deleted.toLocaleString("pt-BR")} IPs vencidos)` : ""}.`
+                : `Última tarefa de limpeza: ${formatInline(result.last_cleanup_job.at)}, sem sucesso.`
+              : "A tarefa de limpeza ainda não rodou."}
           </div>
         </div>
       </div>

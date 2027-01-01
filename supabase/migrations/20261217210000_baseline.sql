@@ -87,6 +87,7 @@
 -- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
 -- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
 -- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
+-- 01/01/2027: get_backoffice_ip_geo_cache devolve também a última execução da tarefa ip_geo_cache_cleanup (last_cleanup_job).
 -- 01/01/2027: painel Passos da tela Simulações: get_backoffice_simulation_events, só leitura de simulation_events, no escopo do detalhe
 -- da simulação; o conteúdo do passo só para admin.
 -- =============================================================================
@@ -12422,6 +12423,18 @@ begin
     'validity_updated_at', (select s.updated_at from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'),
     'validity_updated_by', (select s.updated_by from public.app_settings s where s.key = 'ip_geo_cache.validity_hours'),
     'last_cleared', (select s.value from public.app_settings s where s.key = 'ip_geo_cache.last_cleared'),
+    -- Última execução da tarefa ip_geo_cache_cleanup (pg_cron): quando, se deu certo e quantos IPs vencidos apagou
+    'last_cleanup_job', (
+      select jsonb_build_object(
+               'at', d.start_time,
+               'status', d.status,
+               'deleted', case when d.return_message ~ '^DELETE [0-9]+$'
+                               then substring(d.return_message from '[0-9]+')::integer end)
+        from cron.job_run_details d
+        join cron.job j on j.jobid = d.jobid
+       where j.jobname = 'ip_geo_cache_cleanup'
+       order by d.start_time desc
+       limit 1),
     'rows', coalesce((
       select jsonb_agg(jsonb_build_object(
                'ip', host(c.ip), 'country', c.country, 'state', c.state, 'city', c.city,
@@ -12434,7 +12447,7 @@ end;
 $function$;
 revoke execute on function public.get_backoffice_ip_geo_cache() from public, anon, authenticated, service_role;
 grant execute on function public.get_backoffice_ip_geo_cache() to authenticated;
-comment on function public.get_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — IPs guardados e ainda na validade, do mais novo para o mais antigo, com a validade em horas e a última limpeza. Só admin.';
+comment on function public.get_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — IPs guardados e ainda na validade, do mais novo para o mais antigo, com a validade em horas, a última limpeza pela tela e a última execução da tarefa de limpeza. Só admin.';
 
 create or replace function public.save_backoffice_ip_geo_cache_config(p_validity_hours integer)
  returns jsonb

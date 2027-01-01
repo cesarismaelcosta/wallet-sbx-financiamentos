@@ -469,7 +469,7 @@ Regras:
   para o serviço), válido pelas horas de `ip_geo_cache.validity_hours`
   (`app_settings`). A resposta boa do serviço vai para o cache (`save_ip_geo_cache`) em segundo plano. O cache é do site e
   do backoffice juntos; o job `ip_geo_cache_cleanup` (de hora em hora) apaga os vencidos, e a tela Cache de IPs
-  (/backoffice/ip-cache, só admin) mostra, muda a validade e limpa. Cada consulta real ao serviço escreve
+  (/backoffice/ip-cache, só admin) mostra, muda a validade, limpa e mostra a última execução do job. Cada consulta real ao serviço escreve
   "[sbX Infrastructure] Consulta ao ipgeolocation.io." no log, sem o IP. O cache usa a mesma conexão da Edge Function
   (`sql` do `_shared/db.ts`, carregado só na primeira consulta), a que grava logo depois: nunca abrir uma conexão só para
   o cache (cada conexão nova leva até cerca de 1,8 s para abrir). O job `log-access` agrupa os acessos por IP e procura

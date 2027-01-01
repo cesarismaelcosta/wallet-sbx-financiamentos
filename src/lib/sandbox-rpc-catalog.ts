@@ -432,7 +432,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     name: "get_backoffice_ip_geo_cache",
     group: "Backoffice",
     subject: "Cache de IPs",
-    objective: "Cache de IPs — IPs guardados e ainda na validade, do mais novo para o mais antigo, com a validade em horas e a última limpeza. Só admin.",
+    objective: "Cache de IPs — IPs guardados e ainda na validade, do mais novo para o mais antigo, com a validade em horas, a última limpeza pela tela e a última execução da tarefa de limpeza. Só admin.",
     args: "",
     returns: "jsonb",
     executors: ["authenticated"],
