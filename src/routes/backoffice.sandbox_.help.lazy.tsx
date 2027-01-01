@@ -75,6 +75,8 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 01/01/2027: tela Parâmetros (Configuração), um lugar só para os parâmetros do app; a validade do cache de IPs sai da tela
+ *   Cache de IPs, que só mostra (abas Segurança, Crons e Serviços externos).
  * - 01/01/2027: Origem vira relatório (aba de Relatórios, com Excel e PDF, para qualquer perfil) e sai da pergunta da tela
  *   Origem da aba Segurança; linha Backoffice e relatórios da aba Testes automáticos com o teste origem-nos-relatorios.
  * - 01/01/2027: tela Cache de IPs com a última execução da tarefa de limpeza (aba Segurança); cache que espera sempre o
@@ -1910,7 +1912,7 @@ PUT https://cortex-bff.stage.superbid.net/webdesk/product/<productId>
                 items={[
                   {
                     q: "ip_geo_cache_cleanup (de hora em hora, no minuto 17)",
-                    a: <>Apaga do cache de IPs (<Code>ip_geo_cache</Code>) o que passou da validade, em horas, do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (tela Cache de IPs; sem o parâmetro, 24 horas).</>,
+                    a: <>Apaga do cache de IPs (<Code>ip_geo_cache</Code>) o que passou da validade, em horas, do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (tela Parâmetros; sem o parâmetro, 24 horas).</>,
                     bullets: [
                       <><b>Tabela:</b> <Code>ip_geo_cache</Code>. Comando também em <Code>supabase/crons.sql</Code> e no cabeçalho de <Code>_shared/infrastructure.ts</Code>.</>,
                       <><b>Se falhar:</b> nada para. O cache nunca usa IP vencido, mesmo antes da limpeza: a leitura confere a validade.</>,
@@ -2364,7 +2366,7 @@ $$);`} />,
                           [<>Rotas (<Code>orchestrator_configs</Code>)</>, <Code>Leitura_Staff</Code>, "Sem permissão. O backoffice vê e grava por função do banco. Nem a chave secreta do Supabase lê ou grava", "Nada direto: só por função do banco"],
                           [<>Histórico de acessos ao backoffice (<Code>login_history</Code>, <Code>login_history_details</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê, altera ou apaga", "Nada direto: só por função do banco"],
                           [<>Rate limit (<Code>edge_rate_limits</Code>, <Code>edge_rate_limit_blocks</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só por função do banco"],
-                          [<>Cache de IPs e parâmetros do app (<Code>ip_geo_cache</Code>, <Code>app_settings</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. O backoffice vê e grava pela tela Cache de IPs, por função do banco. Nem a chave secreta do Supabase lê ou grava", "Nada direto: só por get_ip_geo_cache e save_ip_geo_cache"],
+                          [<>Cache de IPs e parâmetros do app (<Code>ip_geo_cache</Code>, <Code>app_settings</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. O backoffice vê e grava pelas telas Cache de IPs e Parâmetros, por função do banco. Nem a chave secreta do Supabase lê ou grava", "Nada direto: só por get_ip_geo_cache e save_ip_geo_cache"],
                           ["Screening e Profissões", <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só por função do banco"],
                           [<>Eventos das simulações (<Code>simulation_events</Code>)</>, <><Code>Sem_Acesso_Direto</Code>, nega sempre</>, "Sem permissão. Nem a chave secreta do Supabase lê ou grava direto", "Nada direto: só pelas 3 funções do banco dela (aba Falhas)"],
                         ]}
@@ -3733,10 +3735,20 @@ $$);`} />,
                     a: <>Menu Segurança → Cache de IPs (<Code>/backoffice/ip-cache</Code>), só admin. Mostra a localização dos IPs já consultados no ipgeolocation.io, que o site e o backoffice reaproveitam sem consultar de novo enquanto estiver na validade (tabela <Code>ip_geo_cache</Code>).</>,
                     bullets: [
                       <><b>Lista:</b> só os IPs na validade, do mais novo para o mais antigo, com país, estado, cidade, quando foi consultado e quando vence. Sem busca e sem edição.</>,
-                      <><b>Validade do cache (horas):</b> de 1 a 72, padrão 24 (parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code>). Salvar vale na hora, para a leitura do cache e para o job <Code>ip_geo_cache_cleanup</Code>, sem limpar o cache. A tela mostra quem mudou e quando.</>,
+                      <><b>Validade do cache:</b> só mostrada aqui (parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code>, de 1 a 72 horas, padrão 24), com o link para mudar em Configuração › Parâmetros. Vale na hora, para a leitura do cache e para o job <Code>ip_geo_cache_cleanup</Code>, sem limpar o cache.</>,
                       <><b>Limpar cache:</b> apaga todos os IPs, depois de confirmar. Não perde nada: cada IP volta a ser consultado no serviço na próxima vez. A tela mostra a última limpeza pela tela (quando, quem e quantos).</>,
                       <>Sem limpar, o job <Code>ip_geo_cache_cleanup</Code> apaga os vencidos de hora em hora (aba Crons). A tela mostra a última execução dele (quando, se deu certo e quantos IPs vencidos apagou), lida do histórico do pg_cron (<Code>cron.job_run_details</Code>); ela não grava na <Code>app_settings</Code>.</>,
-                      <>RPCs <Code>get_backoffice_ip_geo_cache</Code>, <Code>save_backoffice_ip_geo_cache_config</Code> e <Code>delete_backoffice_ip_geo_cache</Code>; o SQL fica no topo de <Code>backoffice.ip-cache.lazy.tsx</Code>.</>,
+                      <>RPCs <Code>get_backoffice_ip_geo_cache</Code> e <Code>delete_backoffice_ip_geo_cache</Code>; o SQL fica no topo de <Code>backoffice.ip-cache.lazy.tsx</Code>.</>,
+                    ],
+                  },
+                  {
+                    q: "Como funciona a tela Parâmetros?",
+                    a: <>Menu Configuração → Parâmetros (<Code>/backoffice/settings</Code>), só admin. Um lugar só para os parâmetros do app que não são de rota (tabela <Code>app_settings</Code>). As telas de cada assunto, como Cache de IPs, só mostram o valor.</>,
+                    bullets: [
+                      <><b>Lista:</b> por assunto, cada parâmetro com nome, descrição, valor, limites, padrão e quem mudou e quando. Hoje: Cache de IPs › Validade do cache (horas), de 1 a 72, padrão 24.</>,
+                      <><b>Salvar:</b> um por parâmetro. O banco confere o tipo e os limites de novo e grava quem mudou. Vale na hora.</>,
+                      <><b>Parâmetro novo:</b> entra só na função do banco <Code>app_setting_rules</Code> (chave, assunto, nome, tipo, mínimo, máximo e padrão) e no <Code>supabase/seed.sql</Code>. A tela lê a lista do banco e não tem lista própria.</>,
+                      <>RPCs <Code>get_backoffice_app_settings</Code> e <Code>save_backoffice_app_setting</Code>; o SQL fica no topo de <Code>backoffice.settings.lazy.tsx</Code>.</>,
                     ],
                   },
                   {
@@ -4245,7 +4257,7 @@ $$);`} />,
                     a: <>Usada para gravar país, estado e cidade das visitas, simulações e acessos (aba Integrações externas):</>,
                     bullets: [
                       <>A conta no ipgeolocation.io é de César Costa: a chave é pedida a essa pessoa. Ela fica no painel, em <Code>https://app.ipgeolocation.io/dashboard</Code>.</>,
-                      <>Plano gratuito, com 1.000 consultas por dia. Ambientes que usam a mesma chave dividem esse limite. O cache de IPs de cada ambiente reduz o gasto: a validade vem do <Code>supabase/seed.sql</Code> (24 horas) e muda na tela Cache de IPs.</>,
+                      <>Plano gratuito, com 1.000 consultas por dia. Ambientes que usam a mesma chave dividem esse limite. O cache de IPs de cada ambiente reduz o gasto: a validade vem do <Code>supabase/seed.sql</Code> (24 horas) e muda na tela Parâmetros (Configuração).</>,
                       <>Gravar em <Code>IP_GEOLOCATION_API_KEY</Code> pelo painel do Supabase (Edge Functions → Secrets).</>,
                       <>Conferir: abra a home do ambiente e veja a visita no relatório Origem. Deve aparecer a cidade; "Não identificado" indica chave errada ou limite do dia. O IP também deve aparecer na tela Cache de IPs.</>,
                     ],

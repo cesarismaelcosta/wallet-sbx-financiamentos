@@ -25,7 +25,9 @@
  * 8. Menu Rate limit (/backoffice/rate-limit), no grupo Segurança (só admin): chamadas barradas
  *    por limite nas Edge Functions. [23/12/2026]
  * 9. Menu Cache de IPs (/backoffice/ip-cache), no grupo Segurança (só admin): IPs guardados no cache
- *    da localização, a validade em horas e o botão de limpar. [01/01/2027]
+ *    da localização, a validade em horas (só mostrada) e o botão de limpar. [01/01/2027]
+ * 10. Menu Parâmetros (/backoffice/settings), no grupo Configuração (só admin): os parâmetros do app que não são de rota
+ *    (`app_settings`), um lugar só para mudar. [01/01/2027]
  *    Tela nova no backoffice: incluir a rota na lista da RPC log_access_event; fora dela, a
  *    Auditoria grava "/backoffice/unknown_route".
  * ============================================================================
@@ -70,6 +72,7 @@
  * comment on function public.get_screening_session() is 'Screening: sessão do módulo /backoffice/screening. Exige login do backoffice, ativo em screening_users e ativo em backoffice_users.';
  *
  * Histórico:
+ * - 01/01/2027: Parâmetros no grupo Configuração do menu, na ordem alfabética (entre Domínios e Produtos).
  * - 01/01/2027: Origem sai do grupo Segurança do menu: virou o relatório Origem, em Relatórios.
  * - 01/01/2027: Cache de IPs no grupo Segurança do menu, na ordem alfabética (entre Auditoria e Origem).
  * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
@@ -106,6 +109,7 @@ import {
   MailCheck,
   Gauge,
   MapPinned,
+  SlidersHorizontal,
   Landmark,
   ClipboardCheck,
   Tags,
@@ -176,6 +180,7 @@ const CONFIG_NAV = [
   { to: "/backoffice/financial-institutions", label: "Bancos", icon: Landmark },
   { to: "/backoffice/categories", label: "Categorias", icon: Tags },
   { to: "/backoffice/domains", label: "Domínios", icon: Globe },
+  { to: "/backoffice/settings", label: "Parâmetros", icon: SlidersHorizontal },
   { to: "/backoffice/products", label: "Produtos", icon: Package },
   { to: "/backoffice/professions", label: "Profissões", icon: BriefcaseBusiness },
   { to: "/backoffice/results", label: "Resultados", icon: ClipboardCheck },

@@ -18,6 +18,8 @@
  *   arquivos que chamam a função (sem testes e sem a Ajuda).
  *
  * Histórico:
+ * - 01/01/2027: tela Parâmetros, no assunto novo "Parâmetros do app": `get_backoffice_app_settings`, `save_backoffice_app_setting` e
+ *   `app_setting_rules` (só as funções do banco leem); sai a `save_backoffice_ip_geo_cache_config` (166 no total).
  * - 01/01/2027: `get_backoffice_simulation_events`, do painel Passos da tela Simulações (164 no total).
  * - 01/01/2027: cinco funções novas do cache de IPs, no assunto novo "Cache de IPs": `get_ip_geo_cache` e `save_ip_geo_cache`, só do
  *   db_edge_worker, e as três da tela Cache de IPs (163 no total).
@@ -86,6 +88,7 @@ export const RPC_SUBJECTS = [
   "Simulações e consultas",
   "Proteção de dados pessoais",
   "Cache de IPs",
+  "Parâmetros do app",
   "Screening: busca na Superbid",
   "Screening: lotes e avaliação",
   "Screening: e-mail diário",
@@ -439,17 +442,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.ip-cache.lazy.tsx"],
   },
-  {
-    name: "save_backoffice_ip_geo_cache_config",
-    group: "Backoffice",
-    subject: "Cache de IPs",
-    objective: "Cache de IPs — salva a validade do cache em horas (de 1 a 72) em app_settings, com quem mudou. Vale na hora, sem limpar o cache. Fora do intervalo: invalid_validity. Só admin.",
-    args: "p_validity_hours integer",
-    returns: "jsonb",
-    executors: ["authenticated"],
-    securityDefiner: true,
-    usedBy: ["src/routes/backoffice.ip-cache.lazy.tsx"],
-  },
+
   {
     name: "delete_backoffice_ip_geo_cache",
     group: "Backoffice",
@@ -460,6 +453,39 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     executors: ["authenticated"],
     securityDefiner: true,
     usedBy: ["src/routes/backoffice.ip-cache.lazy.tsx"],
+  },
+  {
+    name: "get_backoffice_app_settings",
+    group: "Backoffice",
+    subject: "Parâmetros do app",
+    objective: "Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou. Só admin.",
+    args: "",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.settings.lazy.tsx"],
+  },
+  {
+    name: "save_backoffice_app_setting",
+    group: "Backoffice",
+    subject: "Parâmetros do app",
+    objective: "Parâmetros — salva um parâmetro do app (app_settings), com quem mudou. Só chave da app_setting_rules, no tipo e nos limites dela: chave desconhecida, unknown_setting; valor fora, invalid_value. Vale na hora. Só admin.",
+    args: "p_key text, p_value jsonb",
+    returns: "jsonb",
+    executors: ["authenticated"],
+    securityDefiner: true,
+    usedBy: ["src/routes/backoffice.settings.lazy.tsx"],
+  },
+  {
+    name: "app_setting_rules",
+    group: "Sistema",
+    subject: "Parâmetros do app",
+    objective: "chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. Só as funções do banco leem.",
+    args: "",
+    returns: "TABLE(key text, subject text, label text, value_type text, min_value numeric, max_value numeric, default_value jsonb)",
+    executors: [],
+    securityDefiner: true,
+    usedBy: [],
   },
   {
     name: "get_ip_geo_cache",

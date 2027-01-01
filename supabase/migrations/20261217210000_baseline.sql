@@ -87,6 +87,8 @@
 -- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
 -- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
 -- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
+-- 01/01/2027: tela Parâmetros: app_setting_rules (chaves aceitas, só as funções do banco leem), get_backoffice_app_settings e
+-- save_backoffice_app_setting (só admin); sai a save_backoffice_ip_geo_cache_config; log_access_event aceita /backoffice/settings.
 -- 01/01/2027: get_backoffice_visit_origins (Relatórios › Origem) passa a aceitar qualquer perfil do backoffice, como os
 -- outros relatórios; antes só admin.
 -- 01/01/2027: get_backoffice_ip_geo_cache devolve também a última execução da tarefa ip_geo_cache_cleanup (last_cleanup_job).
@@ -5216,7 +5218,7 @@ begin
     '/backoffice/users','/backoffice/audit','/backoffice/reports','/backoffice/configs',
     '/backoffice/domains','/backoffice/alerts','/backoffice/routes',
     '/backoffice/sandbox','/backoffice/sandbox/help',
-    '/backoffice/origin','/backoffice/rate-limit','/backoffice/ip-cache',
+    '/backoffice/origin','/backoffice/rate-limit','/backoffice/ip-cache','/backoffice/settings',
     '/backoffice/screening-alerts','/backoffice/screening-users',
     '/backoffice/financial-institutions','/backoffice/results',
     '/backoffice/categories','/backoffice/products','/backoffice/professions'
@@ -12453,35 +12455,6 @@ revoke execute on function public.get_backoffice_ip_geo_cache() from public, ano
 grant execute on function public.get_backoffice_ip_geo_cache() to authenticated;
 comment on function public.get_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — IPs guardados e ainda na validade, do mais novo para o mais antigo, com a validade em horas, a última limpeza pela tela e a última execução da tarefa de limpeza. Só admin.';
 
-create or replace function public.save_backoffice_ip_geo_cache_config(p_validity_hours integer)
- returns jsonb
- language plpgsql
- security definer
- set search_path to 'public', 'pg_temp'
-as $function$
-declare
-  v_actor record;
-begin
-  select * into v_actor from public.current_backoffice_actor();
-  if v_actor.role is null or v_actor.role != 'admin' then
-    return jsonb_build_object('error', 'forbidden');
-  end if;
-  if p_validity_hours is null or p_validity_hours < 1 or p_validity_hours > 72 then
-    return jsonb_build_object('error', 'invalid_validity');
-  end if;
-
-  insert into public.app_settings (key, value, description, created_by, updated_by)
-  values ('ip_geo_cache.validity_hours', to_jsonb(p_validity_hours),
-          'Cache de IPs: horas em que a localização de um IP é reaproveitada sem consultar o ipgeolocation.io (de 1 a 72).',
-          lower(auth.email()), lower(auth.email()))
-  on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by;
-  return jsonb_build_object('validity_hours', p_validity_hours);
-end;
-$function$;
-revoke execute on function public.save_backoffice_ip_geo_cache_config(integer) from public, anon, authenticated, service_role;
-grant execute on function public.save_backoffice_ip_geo_cache_config(integer) to authenticated;
-comment on function public.save_backoffice_ip_geo_cache_config(integer) is 'Backoffice: Cache de IPs — salva a validade do cache em horas (de 1 a 72) em app_settings, com quem mudou. Vale na hora, sem limpar o cache. Fora do intervalo: invalid_validity. Só admin.';
-
 create or replace function public.delete_backoffice_ip_geo_cache()
  returns jsonb
  language plpgsql
@@ -12513,6 +12486,95 @@ $function$;
 revoke execute on function public.delete_backoffice_ip_geo_cache() from public, anon, authenticated, service_role;
 grant execute on function public.delete_backoffice_ip_geo_cache() to authenticated;
 comment on function public.delete_backoffice_ip_geo_cache() is 'Backoffice: Cache de IPs — apaga todo o cache de IPs (ip_geo_cache) e registra quem limpou, quando e quantos. Os IPs voltam a ser consultados no ipgeolocation.io na próxima vez. Só admin.';
+
+
+-- =============================================================================
+-- Tela Parâmetros (01/01/2027): os parâmetros do app (app_settings) num lugar só, com as chaves aceitas em app_setting_rules
+-- =============================================================================
+create or replace function public.app_setting_rules()
+ returns table(key text, subject text, label text, value_type text, min_value numeric, max_value numeric, default_value jsonb)
+ language sql
+ immutable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+  values
+    ('ip_geo_cache.validity_hours', 'Cache de IPs', 'Validade do cache (horas)', 'integer', 1::numeric, 72::numeric, '24'::jsonb)
+$function$;
+revoke execute on function public.app_setting_rules() from public, anon, authenticated, service_role;
+comment on function public.app_setting_rules() is 'Sistema: chaves aceitas na tela Parâmetros (app_settings), com assunto, nome, tipo, mínimo, máximo e valor padrão. Só as funções do banco leem.';
+
+create or replace function public.get_backoffice_app_settings()
+ returns jsonb
+ language plpgsql
+ stable security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    return null;
+  end if;
+
+  return jsonb_build_object('rows', coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'key', r.key, 'subject', r.subject, 'label', r.label, 'description', s.description,
+             'type', r.value_type, 'min', r.min_value, 'max', r.max_value,
+             'value', coalesce(s.value, r.default_value), 'default', r.default_value,
+             'updated_at', s.updated_at, 'updated_by', s.updated_by)
+           order by r.subject, r.label)
+      from public.app_setting_rules() r
+      left join public.app_settings s on s.key = r.key), '[]'::jsonb));
+end;
+$function$;
+revoke execute on function public.get_backoffice_app_settings() from public, anon, authenticated, service_role;
+grant execute on function public.get_backoffice_app_settings() to authenticated;
+comment on function public.get_backoffice_app_settings() is 'Backoffice: Parâmetros — parâmetros do app (app_settings) aceitos na tela, por assunto, com valor, limites, padrão e quem mudou. Só admin.';
+
+create or replace function public.save_backoffice_app_setting(p_key text, p_value jsonb)
+ returns jsonb
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_actor record;
+  v_rule record;
+  v_number numeric;
+begin
+  select * into v_actor from public.current_backoffice_actor();
+  if v_actor.role is null or v_actor.role != 'admin' then
+    return jsonb_build_object('error', 'forbidden');
+  end if;
+
+  -- Só chave conhecida, com o tipo e os limites dela
+  select * into v_rule from public.app_setting_rules() r where r.key = p_key;
+  if not found then
+    return jsonb_build_object('error', 'unknown_setting');
+  end if;
+  if v_rule.value_type = 'integer' then
+    if p_value is null or jsonb_typeof(p_value) != 'number' then
+      return jsonb_build_object('error', 'invalid_value');
+    end if;
+    v_number := (p_value #>> '{}')::numeric;
+    if v_number != trunc(v_number) or v_number < v_rule.min_value or v_number > v_rule.max_value then
+      return jsonb_build_object('error', 'invalid_value');
+    end if;
+    p_value := to_jsonb(v_number::integer);
+  else
+    return jsonb_build_object('error', 'invalid_value');
+  end if;
+
+  insert into public.app_settings (key, value, description, created_by, updated_by)
+  values (p_key, p_value, v_rule.subject || ': ' || v_rule.label || '.', lower(auth.email()), lower(auth.email()))
+  on conflict (key) do update set value = excluded.value, updated_by = excluded.updated_by;
+  return jsonb_build_object('key', p_key, 'value', p_value);
+end;
+$function$;
+revoke execute on function public.save_backoffice_app_setting(text, jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.save_backoffice_app_setting(text, jsonb) to authenticated;
+comment on function public.save_backoffice_app_setting(text, jsonb) is 'Backoffice: Parâmetros — salva um parâmetro do app (app_settings), com quem mudou. Só chave da app_setting_rules, no tipo e nos limites dela: chave desconhecida, unknown_setting; valor fora, invalid_value. Vale na hora. Só admin.';
 
 
 -- =============================================================================

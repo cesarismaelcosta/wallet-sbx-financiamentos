@@ -110,10 +110,11 @@ Edge Functions principais:
 ## 4. Configuração: tudo em `orchestrator_configs`
 
 - **Exceção: parâmetros do app que não são de rota ficam em `app_settings`** (uma linha por parâmetro: `key`, `value` em
-  `jsonb`, `description` e as colunas de controle). Sem acesso direto: cada assunto lê pela própria função do banco, e a tela
-  do assunto salva por uma RPC só de admin que valida o valor (tipo, mínimo e máximo) e grava `updated_by`. O valor padrão de
-  cada parâmetro fica no `supabase/seed.sql`, e a função que lê usa o mesmo padrão se a linha faltar. Primeiro parâmetro:
-  `ip_geo_cache.validity_hours` (validade do cache de IPs, de 1 a 72 horas, tela Cache de IPs).
+  `jsonb`, `description` e as colunas de controle). Sem acesso direto: cada assunto lê pela própria função do banco. **Mudar é
+  só na tela Parâmetros** (Configuração › Parâmetros, `/backoffice/settings`, só admin), pela `save_backoffice_app_setting`, que
+  aceita só as chaves da `app_setting_rules` (chave, assunto, nome, tipo, mínimo, máximo e padrão) e grava `updated_by`. A tela
+  do assunto só mostra o valor. Parâmetro novo: linha nova na `app_setting_rules` e no `supabase/seed.sql`; a função que lê usa
+  o mesmo padrão se a linha faltar. Primeiro parâmetro: `ip_geo_cache.validity_hours` (validade do cache de IPs, de 1 a 72 horas).
 - **Regras e limites ficam em `rules`** (valores mínimos/máximos, prazos, percentuais, tipos bloqueados,
   UFs aceitas, ano mínimo…). Telas e servidor leem do `rules`; **nada fixo no código** além de padrões
   de segurança (defaults) documentados no próprio arquivo.
@@ -351,7 +352,7 @@ Regras:
   | `login_history`, `login_history_details` | Só por função, na `log-access`: `get_pending_login_locations`, `save_login_location` |
   | `screening_*`, `profession_types`, `simulation_events` | Só pelas funções de cada assunto |
   | `edge_rate_limits`, `edge_rate_limit_blocks` | Só por função, com a chave secreta: `check_rate_limit`, `count_rate_limit_blocks` |
-  | `ip_geo_cache`, `app_settings` | Só por função: `get_ip_geo_cache`, `save_ip_geo_cache` (`_shared/infrastructure.ts`); a tela Cache de IPs, por `get_backoffice_ip_geo_cache`, `save_backoffice_ip_geo_cache_config` e `delete_backoffice_ip_geo_cache` |
+  | `ip_geo_cache`, `app_settings` | Só por função: `get_ip_geo_cache`, `save_ip_geo_cache` (`_shared/infrastructure.ts`); a tela Cache de IPs, por `get_backoffice_ip_geo_cache` e `delete_backoffice_ip_geo_cache`; a tela Parâmetros, por `get_backoffice_app_settings` e `save_backoffice_app_setting` |
 
   Nenhuma tabela fica aberta para a chave secreta nem para o `authenticated`. Os filtros das telas do backoffice vêm de
   `get_backoffice_filter_options` (`src/lib/backoffice-filter-options.ts`).
