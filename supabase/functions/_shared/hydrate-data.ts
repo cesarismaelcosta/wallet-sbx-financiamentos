@@ -473,9 +473,8 @@ export async function fetchOfferUpstream(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
 
-    // Lote aberto de evento público ou, na falta dele, aberto de evento privado
-    // (`_shared/upstream-offer.ts`). Se a rota aceita evento privado é decidido na
-    // resolução da rota (`isPrivateEventBlocked`).
+    // Lote aberto ou, na falta dele, com statusId 1, de qualquer evento (`_shared/upstream-offer.ts`). A regra da rota
+    // para evento privado vale só na lista de ofertas (`offer-query.ts`); na simulação, o lote achado segue.
     // Lote cru da Superbid, lido campo a campo abaixo
     let offer: UpstreamOfferDetail | null;
     try {

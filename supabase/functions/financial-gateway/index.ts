@@ -31,6 +31,7 @@
  *    corpo bruto — evita persistir PII/valores injetados pelo cliente.
  *
  * Histórico:
+ * - 01/01/2027: lote de evento privado não é mais barrado na simulação; a opção da rota (`rules.allow_private_events`) só filtra a lista de ofertas (`offer-query.ts`).
  * - 31/12/2026: a rota é lida pela função do banco `get_journey_routes` (`_shared/orchestrator-configs.ts`), e não mais com a chave secreta (v226).
  * - 31/12/2026: `validateSimulationIntegrity` lê o banco pela conexão direta e não recebe mais o cliente do Supabase (v223).
  * - 31/12/2026: oferta que não veio porque a sbX falhou é gravada com a origem `sbx` (v216). A resposta ao cliente não muda.
@@ -57,7 +58,7 @@ import { debugLog, logError } from "../_shared/logger.ts";
 
 // 🔥 NOVA ARQUITETURA: Fonte Única da Verdade Server-Side
 import { hydrateVisitContext, pickThin } from "../_shared/hydrate-data.ts";
-import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
+import { resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { sql } from "../_shared/db.ts";
 import { lookupErrorText, lookupReason } from "../_shared/lookup-failures.ts";
 import type { SimulationPayload } from "../_shared/types.ts";
@@ -173,11 +174,6 @@ serve(withSecurity('financial-gateway', async (req: Request, secCtx?: RequestCon
         categoryId: ctx.trustedOffer?.category_id ?? null,
         entityType: ctx.trustedEntity.entity_type,
       });
-
-      // Lote de evento privado em rota que não aceita (rules.allow_private_events = false)
-      if (isPrivateEventBlocked(config.rules, ctx.trustedEvent?.is_private_event)) {
-        throw new Error("OFFER_NOT_AVAILABLE");
-      }
 
       // Precedência: config do banco > sugestão do cliente. Cliente não escolhe parceiro.
       const trustedPartnerId = config.partner_id ?? thin.partner_id ?? null;

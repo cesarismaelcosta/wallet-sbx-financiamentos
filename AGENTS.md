@@ -311,7 +311,8 @@ lista única: proibido criar outra, afrouxar ou tirar os cabeçalhos para uma te
 - **Regra:** se o lote aparece na lista (veio na consulta da Superbid, `statusId` 1), ele aparece para o cliente na
   Superbid e a simulação segue, pela Wallet e pela Superbid (`/gate`): aberto, com o leilão terminado ou vendido. Só o lote
   que a Superbid não devolve mais para (`OFFER_NOT_FOUND`, `hydrate-data.ts`). Arrematado por outra pessoa continua barrado
-  (`FORBIDDEN_OFFER_ACCESS`, `gateKeeper.ts`). A busca do lote pelo id é `findUpstreamOffer` (`_shared/upstream-offer.ts`).
+  (`FORBIDDEN_OFFER_ACCESS`, `gateKeeper.ts`). Evento privado: a opção da rota `rules.allow_private_events = false` só tira
+  esses lotes da lista de ofertas (`offer-query.ts`); não barra simulação. `OFFER_NOT_AVAILABLE` não é mais gerado. A busca do lote pelo id é `findUpstreamOffer` (`_shared/upstream-offer.ts`).
 - **Selos (um só por card: Vendido > Encerrado > Fora da faixa):** **Vendido** (`sold`) e **Encerrado** (leilão ou tomada
   de preço com a data de fim no passado, `isOfferClosed`) são só o selo: o botão de simular continua. **Encerrado** também
   quando o botão recebe `OFFER_NOT_FOUND`: aí foto em cinza, preço riscado e sem botão. **Fora da faixa:** valor fora do

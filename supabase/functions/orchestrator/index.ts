@@ -32,6 +32,7 @@
  *    visita nova com o cadastro da última visita dela (`_shared/own-entity.ts`). Sem cadastro, segue o erro de sempre (login).
  *
  * Histórico:
+ * - 01/01/2027: lote de evento privado não é mais barrado na simulação; a opção da rota (`rules.allow_private_events`) só filtra a lista de ofertas (`offer-query.ts`).
  * - 31/12/2026: a rota é lida pela função do banco `get_journey_routes` (`_shared/orchestrator-configs.ts`), e não mais com a chave secreta (v226).
  * - 31/12/2026: `own-entity.ts` agora fica em `_shared/` (v221). Nada muda no funcionamento.
  * - 31/12/2026: a falha da sbX ao devolver a oferta é gravada em simulation_events (`_shared/lookup-failures.ts`). A resposta não
@@ -55,7 +56,7 @@ import { recordLookupFailure } from "../_shared/lookup-failures.ts";
 import { withSecurity, type RequestContext } from "../_shared/server.ts";
 import { validateOfferAccess } from "../_shared/gateKeeper.ts";
 import { hydrateVisitContext, pickThin, type HydratedContext, type HydrationMode } from "../_shared/hydrate-data.ts";
-import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
+import { resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { persistVisitData, syncHydratedOffer } from "./persist-data.ts";
 import { findOwnEntity } from "../_shared/own-entity.ts";
 import { UNAVAILABLE_MESSAGE } from "../_shared/customer-error.ts";
@@ -132,7 +133,7 @@ function toUiError(err: unknown, fallbacks: { origin: string; auth: string }, me
 
   const raw = String((err as Error | null | undefined)?.message || "");
 
-  // OFFER_NOT_AVAILABLE (lote vendido ou fora da API, `gateKeeper`/hidratação): mesma mensagem
+  // OFFER_NOT_FOUND: lote não achado na Superbid (hidratação). OFFER_NOT_AVAILABLE não é mais gerado (01/01/2027): lido só por compatibilidade
   if (raw.includes("OFFER_NOT_FOUND") || raw.includes("OFFER_NOT_AVAILABLE")) {
     message = "Esta oferta não está mais disponível ou não foi encontrada.";
     code = raw.includes("OFFER_NOT_AVAILABLE") ? "OFFER_NOT_AVAILABLE" : "OFFER_NOT_FOUND";
@@ -340,11 +341,6 @@ serve(
             throw new Error(
               "[resolveOrchestratorConfig]: Configuracoes nao localizadas para o perfil e contexto informados.",
             );
-          }
-
-          // Lote de evento privado em rota que não aceita (rules.allow_private_events = false)
-          if (!isHomeRoute && isPrivateEventBlocked(config.rules, ctx.trustedEvent?.is_private_event)) {
-            throw new Error("OFFER_NOT_AVAILABLE");
           }
 
           const offerValue = ctx.trustedOffer?.offer_value ? parseFloat(String(ctx.trustedOffer.offer_value)) : null;
@@ -569,11 +565,6 @@ serve(
 
             if (!resolved.page_url) {
               throw new Error("Nenhuma configuracao de destino ativa encontrada para esta acao.");
-            }
-
-            // Lote de evento privado em rota que não aceita (rules.allow_private_events = false)
-            if (isPrivateEventBlocked(resolved.rules, ctx.trustedEvent?.is_private_event)) {
-              throw new Error("OFFER_NOT_AVAILABLE");
             }
 
             // Injeta configurações de compliance e roteamento profundo do parceiro

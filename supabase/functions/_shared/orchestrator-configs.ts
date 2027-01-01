@@ -66,6 +66,7 @@
  * grant execute on function public.get_journey_routes(bigint, bigint, bigint, bigint, bigint, text) to db_edge_worker;
  *
  * Histórico:
+ * - 01/01/2027: sai `isPrivateEventBlocked`: a opção `rules.allow_private_events` só filtra a lista de ofertas (`offer-query.ts`), não barra simulação.
  * - 31/12/2026: rotas lidas pela RPC `get_journey_routes`, com a conexão direta, e não mais na tabela com a chave secreta; quem chama não
  *   passa mais o cliente do Supabase. A escolha da rota não muda (v226).
  * - 29/12/2026: bibliotecas externas vêm de `_shared/deps/`, onde a versão é escrita uma vez só (v195).
@@ -139,16 +140,6 @@ export async function getJourneyRoutes(ids: JourneyRouteIds, profile: "PF" | "PJ
       ${ids.EVENT ?? null}::bigint, ${ids.SELLER ?? null}::bigint, ${ids.PRODUCT ?? null}::bigint,
       ${ids.SUBCATEGORY ?? null}::bigint, ${ids.CATEGORY ?? null}::bigint, ${profile}) AS result`) as unknown as { result: OrchestratorConfigRow[] | null }[];
   return row?.result ?? [];
-}
-
-/**
- * O lote é de evento privado e a rota não aceita (`rules.allow_private_events === false`).
- * Sem a chave na rota, aceita (padrão `true`). `isPrivateEvent` vem do lote hidratado
- * (`event.is_private_event`, de `_shared/upstream-offer.ts`). Quem chama recusa como
- * oferta indisponível.
- */
-export function isPrivateEventBlocked(rules: JourneyRules | null | undefined, isPrivateEvent: unknown): boolean {
-  return isPrivateEvent === true && rules?.allow_private_events === false;
 }
 
 /**

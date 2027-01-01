@@ -19,6 +19,7 @@
  *    cliente, preservando o histórico exato do requirimento HTTP.
  *
  * Histórico:
+ * - 01/01/2027: lote de evento privado não é mais barrado na simulação; a opção da rota (`rules.allow_private_events`) só filtra a lista de ofertas (`offer-query.ts`).
  * - 31/12/2026: a rota é lida pela função do banco `get_journey_routes` (`_shared/orchestrator-configs.ts`), e não mais com a chave secreta (v226).
  * - 31/12/2026: `validateSimulationIntegrity` lê o banco pela conexão direta e não recebe mais o cliente do Supabase (v223).
  * - 31/12/2026: `applyFandiPending` e `applyFlowcrediPending` vêm de `_shared` (v216). Nada muda no funcionamento.
@@ -54,7 +55,7 @@ import {
 } from "../_shared/types.ts";
 import { STATUS } from "../_shared/types.ts";
 
-import { isPrivateEventBlocked, resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
+import { resolveOrchestratorConfigs } from "../_shared/orchestrator-configs.ts";
 import { processSimulationFandi } from "./fandi-service.ts";
 import { processSimulationCreditCard } from "./credit-card-service.ts";
 import { processFlowcrediMortgage } from "./flowcredi-mortgage-service.ts";
@@ -175,14 +176,6 @@ export async function processSimulation(
     entityType: entity.entity_type ?? "F",
   });
 
-  // Lote de evento privado em rota que não aceita (rules.allow_private_events = false):
-  // mesma resposta de oferta indisponível do bloco de integridade acima.
-  if (isPrivateEventBlocked(resolvedConfig.rules, event.is_private_event)) {
-    throw Object.assign(new Error("Esta oferta não está mais disponível ou não foi encontrada."), {
-      errorCode: "OFFER_NOT_FOUND",
-      fallback_url: getSafeRedirectUrl(payload.interaction_context?.origin_url),
-    });
-  }
 
   // Mescla inteligente: mantém o que veio do client/upstream ou aplica o resolvido pelo servidor
   payload.page_configs = (payload.page_configs && Object.keys(payload.page_configs).length > 0) 

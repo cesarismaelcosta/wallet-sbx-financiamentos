@@ -4,15 +4,16 @@
  * @path src/test/jornada-regras.test.ts
  *
  * Cobre `_shared/gateKeeper.ts` (`validateOfferAccess`, `validateSimulationIntegrity`) e
- * `_shared/orchestrator-configs.ts` (`resolveOrchestratorConfigs`, `isPrivateEventBlocked`). O banco é simulado
+ * `_shared/orchestrator-configs.ts` (`resolveOrchestratorConfigs`). O banco é simulado
  * por uma conexão direta falsa, que devolve as linhas do teste e guarda o que foi pedido.
  *
  * Histórico:
- * - 01/01/2027: lote vendido também abre a simulação.
+ * - 01/01/2027: lote vendido também abre a simulação; evento privado só filtra a lista de ofertas.
  * - 31/12/2026: a rota vem da função do banco `get_journey_routes`, pela conexão direta (v226).
  * - 31/12/2026: a visita e a simulação são lidas pela conexão direta; banco fora e visita sem dono recusam (v223).
  * - 25/12/2026: criado (estratégia de testes, camada de regras de negócio).
  */
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Visitas e simulações do banco de mentira, erro a devolver e as consultas feitas pela conexão direta. */
@@ -176,7 +177,6 @@ describe("resolveOrchestratorConfigs: qual rota vale", () => {
   const load = async () =>
     (await import(/* @vite-ignore */ `${SHARED}/orchestrator-configs.ts`)) as {
       resolveOrchestratorConfigs: (a: Args) => Promise<Resolved>;
-      isPrivateEventBlocked: (rules: Record<string, unknown> | null, isPrivate: unknown) => boolean;
     };
   /** Linha ativa de orchestrator_configs para o eixo e o id dados. */
   const row = (id: number, config_type: string, lookup_id: number) => ({
@@ -232,11 +232,12 @@ describe("resolveOrchestratorConfigs: qual rota vale", () => {
     }
   });
 
-  it("evento privado: bloqueado só quando a rota diz allow_private_events = false", async () => {
-    const { isPrivateEventBlocked } = await load();
-    expect(isPrivateEventBlocked({ allow_private_events: false }, true)).toBe(true);
-    expect(isPrivateEventBlocked({}, true)).toBe(false);
-    expect(isPrivateEventBlocked({ allow_private_events: false }, false)).toBe(false);
-    expect(isPrivateEventBlocked(null, true)).toBe(false);
+  it("evento privado: a opção da rota só filtra a lista de ofertas; a simulação não barra", async () => {
+    const read = (f: string) => readFileSync(`supabase/functions/${f}`, "utf8");
+    for (const f of ["orchestrator/index.ts", "financial-gateway/index.ts", "financial-gateway/simulation-handler.ts", "_shared/orchestrator-configs.ts"]) {
+      expect(read(f)).not.toContain("isPrivateEventBlocked(");
+    }
+    expect(read("_shared/offer-query.ts")).toContain("allow_private_events === false");
+    expect(read("_shared/offer-query.ts")).toContain('params.append("searchType", "opened")');
   });
 });

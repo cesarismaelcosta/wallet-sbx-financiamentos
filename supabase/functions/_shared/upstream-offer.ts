@@ -12,8 +12,8 @@
  *   Aceita o lote de qualquer evento com `statusId = 1`, o mesmo recorte da lista de ofertas (`offer-query.ts`): se o lote
  *   aparece na lista, a simulação segue, como na página do lote na Superbid, também vendido (o card mostra o selo). Qualquer outro
  *   resultado = lote não encontrado (null, OFFER_NOT_FOUND).
- * - Se a rota aceita lote de evento privado é decidido depois, com a regra da rota
- *   (`rules.allow_private_events`, ver `isPrivateEventBlocked` em `orchestrator-configs.ts`).
+ * - A regra da rota para lote de evento privado (`rules.allow_private_events`) vale só para a lista de ofertas
+ *   (`offer-query.ts`): na simulação, o lote achado segue.
  *
  * Erro HTTP da Superbid: lança `UpstreamOfferHttpError` (quem chama decide a mensagem).
  *
