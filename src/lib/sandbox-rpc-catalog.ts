@@ -663,12 +663,12 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     name: "get_backoffice_visit_origins",
     group: "Backoffice",
     subject: "Simulações e consultas",
-    objective: "Origens — visitas por origem (UTM) no mês de referência, com tabela e gráfico.",
+    objective: "Relatórios › Origem — visitas ao site por país, UF e município no mês de referência, com gráficos diários e tabelas de 6 meses. Qualquer perfil do backoffice, como os outros relatórios; só totais.",
     args: "p_reference_month date",
     returns: "jsonb",
     executors: ["authenticated"],
     securityDefiner: true,
-    usedBy: ["src/routes/backoffice.origin.lazy.tsx"],
+    usedBy: ["src/features/reports/OriginReport.tsx"],
   },
   {
     name: "get_dashboard_contact_count",
@@ -1658,7 +1658,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "TABLE(role text, allowed_partners jsonb, allowed_products jsonb)",
     executors: ["authenticated"],
     securityDefiner: true,
-    usedBy: ["src/features/reports/FunnelReport.tsx", "src/features/reports/PublicationsReport.tsx", "src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.audit.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/routes/backoffice.origin.lazy.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.professions.lazy.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "src/routes/backoffice.users.lazy.tsx"],
+    usedBy: ["src/features/reports/FunnelReport.tsx", "src/features/reports/PublicationsReport.tsx", "src/routes/backoffice.alerts.lazy.tsx", "src/routes/backoffice.audit.lazy.tsx", "src/routes/backoffice.categories.lazy.tsx", "src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.domains.lazy.tsx", "src/routes/backoffice.financial-institutions.lazy.tsx", "src/routes/backoffice.index.lazy.tsx", "src/features/reports/OriginReport.tsx", "src/routes/backoffice.products.lazy.tsx", "src/routes/backoffice.professions.lazy.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.results.lazy.tsx", "src/routes/backoffice.routes.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx", "src/routes/backoffice.users.lazy.tsx"],
   },
   {
     name: "document_fingerprint",
@@ -1746,7 +1746,7 @@ export const RPC_CATALOG: RpcCatalogEntry[] = [
     returns: "void",
     executors: ["service_role"],
     securityDefiner: true,
-    usedBy: ["src/routes/backoffice.consults.lazy.tsx", "src/routes/backoffice.origin.lazy.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx"],
+    usedBy: ["src/routes/backoffice.consults.lazy.tsx", "src/features/reports/OriginReport.tsx", "src/routes/backoffice.rate-limit.lazy.tsx", "src/routes/backoffice.simulations.lazy.tsx"],
   },
   {
     name: "mask_document",

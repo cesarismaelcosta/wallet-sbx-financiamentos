@@ -1,9 +1,9 @@
 /**
  * ============================================================================
- * @fileoverview Wallet SBX Financiamentos — Origem das visitas (Backoffice)
- * @module Backoffice/Origin
- * @route /backoffice/origin
- * @path src/routes/backoffice.origin.lazy.tsx
+ * @fileoverview Wallet SBX Financiamentos — Relatório Origem (origem das visitas)
+ * @module Backoffice/Reports
+ * @route /backoffice/reports (cartão Origem)
+ * @path src/features/reports/OriginReport.tsx
  *
  * @description
  * Mostra de onde vêm as visitas ao site (tabela `visits`, anônimas e logadas), por País,
@@ -37,7 +37,8 @@
  * Migration: 20261217210000_baseline.sql (incorporou a 20261223120000)
  *
  * O que faz, na ordem:
- *   a) confere quem chama (current_backoffice_actor); quem não é admin recebe null;
+ *   a) confere quem chama (current_backoffice_actor): qualquer perfil do backoffice, como os outros relatórios; fora
+ *      do backoffice, null;
  *   b) ajusta o mês pedido para ficar entre a primeira visita e o mês atual;
  *   c) define o período dos gráficos (regra 2), no horário de São Paulo;
  *   d) troca "N/A", vazio e IP local por null (a tela escreve "Não identificado");
@@ -63,7 +64,9 @@
  *   v_rows JSONB;
  * BEGIN
  *   SELECT * INTO v_actor FROM public.current_backoffice_actor();
- *   IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+ *   -- Regra dos relatórios: qualquer perfil do backoffice. Só totais por país, UF e município, sem IP nem dado pessoal, e as
+ *   -- visitas não têm parceiro nem produto: o viewer vê o mesmo que o admin.
+ *   IF v_actor.role IS NULL THEN
  *     RETURN NULL;
  *   END IF;
  *
@@ -132,39 +135,42 @@
  * END;
  * $function$;
  *
- * REVOKE ALL ON FUNCTION public.get_backoffice_visit_origins(date) FROM PUBLIC, anon;
+ * REVOKE ALL ON FUNCTION public.get_backoffice_visit_origins(date) FROM PUBLIC, anon, service_role;
  * GRANT EXECUTE ON FUNCTION public.get_backoffice_visit_origins(date) TO authenticated;
+ * COMMENT ON FUNCTION public.get_backoffice_visit_origins(date) IS 'Backoffice: Relatórios › Origem — visitas ao site por país, UF e município no mês de referência, com gráficos diários e tabelas de 6 meses. Qualquer perfil do backoffice, como os outros relatórios; só totais.';
  *
  * Versões da RPC:
+ * - 2 (01/01/2027): qualquer perfil do backoffice, como os outros relatórios (antes, só admin).
  * - 1 (23/12/2026): criação.
  *
- * Ao mudar a RPC: migration nova, SQL e versão atualizados aqui.
+ * Ao mudar a RPC: SQL no baseline e aqui, e versão atualizada.
  *
  * Histórico da tela:
+ * - 01/01/2027: sai do menu Segurança (era a tela /backoffice/origin) e vira o relatório Origem, no padrão dos outros
+ *   relatórios (ReportFrame): volta para Relatórios, filtro do mês no alto, Excel (abas País, UF e Município, com as
+ *   tabelas dos 6 meses como estão na tela) e PDF. Qualquer perfil do backoffice vê.
  * - 25/12/2026: comentários nas funções que não tinham (v107). Nada muda na tela.
  * - 23/12/2026: criada. Títulos de bloco, legenda e filtro do celular no padrão do Dashboard.
  * ============================================================================
  */
 
-import { createLazyFileRoute } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { CalendarDays, ChevronDown, Filter, Loader2, Table, type LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { ReportFrame } from "@/features/reports/report-ui";
 import type { OriginSeries } from "@/features/financial-hub/components/shared/renderes/ChartsOrigin";
 
 // Gráficos fora do pacote inicial, como no Dashboard.
 const ChartsOriginModule = lazy(
   () => import("@/features/financial-hub/components/shared/renderes/ChartsOrigin"),
 );
-
-export const Route = createLazyFileRoute("/backoffice/origin")({ component: OriginPage });
 
 // ============================================================================
 // TIPOS
@@ -519,18 +525,18 @@ function ChartsSkeleton() {
 // TELA
 // ============================================================================
 /**
- * Tela Origem: gráficos e tabela das visitas por País, UF e Município.
+ * Relatório Origem: gráficos e tabela das visitas por País, UF e Município.
  * Faz uma busca por mês de referência (RPC get_backoffice_visit_origins). Trocar País ou UF só refaz a conta com os dados
  * já carregados; gráficos e tabela têm escolhas separadas, e trocar o País limpa a UF.
  */
-function OriginPage() {
+export function OriginReport({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<OriginData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   /** null = mês atual (quem sabe qual é o mês atual é o banco). */
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
-  const [mobileFilterOpen, setMobileFilterOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [chartCountry, setChartCountry] = useState<string | null>(null);
   const [chartState, setChartState] = useState<string | null>(null);
   const [tableCountry, setTableCountry] = useState<string | null>(null);
@@ -604,145 +610,142 @@ function OriginPage() {
     />
   );
 
+  /** Monta e baixa o Excel com os dados já carregados, como nos outros relatórios: as três tabelas dos 6 meses. */
+  async function handleExport() {
+    if (!data) return;
+    setExporting(true);
+    try {
+      const XLSX = await import("xlsx");
+      const book = XLSX.utils.book_new();
+      const header = tableMonths.map(formatMonth);
+      /** Acrescenta uma aba: origem, um número por mês e o total. */
+      const add = (name: string, label: string, groups: OriginGroup[]) =>
+        XLSX.utils.book_append_sheet(
+          book,
+          XLSX.utils.aoa_to_sheet([
+            [label, ...header, "Total"],
+            ...groups.map((g) => [g.name, ...g.monthCounts, sumMonths(g)]),
+          ]),
+          name,
+        );
+      add("País", "País", table.countries);
+      add("UF", `UF (${table.country ?? "—"})`, table.states);
+      add("Município", `Município (${table.state ?? "—"})`, table.cities);
+      XLSX.writeFile(book, `Origem_${data.reference_month.slice(0, 7)}.xlsx`);
+    } catch {
+      toast.error("Não foi possível exportar o relatório.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   return (
-    <div className="p-6 space-y-10">
-      <div className="space-y-6">
-        <div>
-          <h1 className="page-header-title">Origem</h1>
-          <p className="text-sm text-muted-foreground">
-            De onde vêm as visitas ao site, por país, UF e município.
-          </p>
-        </div>
-
-        <div className="border border-border p-4 bg-muted/50 shadow-xs">
-          <div className="lg:hidden w-full">
-            <Button
-              variant="outline"
-              onClick={() => setMobileFilterOpen(true)}
-              className="w-full h-11 rounded-none gap-2 justify-start bg-card border-border text-foreground shadow-xs text-xs hover:bg-primary hover:text-primary-foreground hover:border-primary"
-            >
-              <GradientIcon icon={Filter} size={16} /> Filtros
-            </Button>
-          </div>
-          <div className="hidden lg:block">{renderMonthFilter("w-[240px]")}</div>
-        </div>
-
+    <ReportFrame
+      title="Origem"
+      description="De onde vêm as visitas ao site, por país, UF e município."
+      onBack={onBack}
+      onExport={handleExport}
+      exporting={exporting}
+      ready={Boolean(data)}
+      loading={loading}
+      filters={renderMonthFilter("w-full xl:w-[240px]")}
+    >
+      <div className="space-y-10">
         {error && (
           <div className="rounded-none border border-foreground bg-foreground/5 p-3 text-sm text-foreground font-medium">
             {error}
           </div>
         )}
-      </div>
 
-      {/* BLOCO 1: GRÁFICOS DIÁRIOS */}
-      <div className="space-y-6">
-        <SectionHeader
-          icon={CalendarDays}
-          title="1. Visitas por dia"
-          description="Origens que somam 70% das visitas do período; o resto fica em Outros."
-        />
-        <Suspense fallback={<ChartsSkeleton />}>
-          <ChartsOriginModule
-            loading={loading}
-            periodLabel={periodLabel}
-            days={chartDays.map((day) => `${day.slice(8)}/${day.slice(5, 7)}`)}
-            charts={[
-              { title: "País", series: toChartSeries(chart.countries, chartDays) },
-              {
-                title: "UF",
-                series: toChartSeries(chart.states, chartDays),
-                filter: (
-                  <OriginFilter
-                    label="País"
-                    value={chart.country}
-                    options={chart.countryOptions}
-                    onChange={chooseChartCountry}
-                  />
-                ),
-              },
-              {
-                title: "Município",
-                series: toChartSeries(chart.cities, chartDays),
-                filter: (
-                  <OriginFilter
-                    label="UF"
-                    value={chart.state}
-                    options={chart.stateOptions}
-                    onChange={setChartState}
-                  />
-                ),
-              },
-            ]}
+        {/* BLOCO 1: GRÁFICOS DIÁRIOS */}
+        <div className="space-y-6">
+          <SectionHeader
+            icon={CalendarDays}
+            title="1. Visitas por dia"
+            description="Origens que somam 70% das visitas do período; o resto fica em Outros."
           />
-        </Suspense>
-      </div>
-
-      {/* BLOCO 2: TABELAS MENSAIS */}
-      <div className="space-y-6 pt-6">
-        <SectionHeader
-          icon={Table}
-          title="2. Visitas por mês"
-          description="Todas as origens, nos 6 meses até o mês de referência."
-        />
-        <OriginTable
-          title="País"
-          columnLabel="País"
-          months={tableMonths}
-          groups={table.countries}
-          loading={loading}
-        />
-        <OriginTable
-          title="UF"
-          columnLabel="UF"
-          months={tableMonths}
-          groups={table.states}
-          loading={loading}
-          filter={
-            <OriginFilter
-              label="País"
-              value={table.country}
-              options={table.countryOptions}
-              onChange={chooseTableCountry}
+          <Suspense fallback={<ChartsSkeleton />}>
+            <ChartsOriginModule
+              loading={loading}
+              periodLabel={periodLabel}
+              days={chartDays.map((day) => `${day.slice(8)}/${day.slice(5, 7)}`)}
+              charts={[
+                { title: "País", series: toChartSeries(chart.countries, chartDays) },
+                {
+                  title: "UF",
+                  series: toChartSeries(chart.states, chartDays),
+                  filter: (
+                    <OriginFilter
+                      label="País"
+                      value={chart.country}
+                      options={chart.countryOptions}
+                      onChange={chooseChartCountry}
+                    />
+                  ),
+                },
+                {
+                  title: "Município",
+                  series: toChartSeries(chart.cities, chartDays),
+                  filter: (
+                    <OriginFilter
+                      label="UF"
+                      value={chart.state}
+                      options={chart.stateOptions}
+                      onChange={setChartState}
+                    />
+                  ),
+                },
+              ]}
             />
-          }
-        />
-        <OriginTable
-          title="Município"
-          columnLabel="Município"
-          months={tableMonths}
-          groups={table.cities}
-          loading={loading}
-          filter={
-            <OriginFilter
-              label="UF"
-              value={table.state}
-              options={table.stateOptions}
-              onChange={setTableState}
-            />
-          }
-        />
-      </div>
+          </Suspense>
+        </div>
 
-      {/* FILTRO NO CELULAR, no mesmo painel do Dashboard */}
-      <Sheet open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
-        <SheetContent
-          side="bottom"
-          className="rounded-none max-h-[85vh] overflow-y-auto p-6 bg-card z-50 border-t border-border"
-        >
-          <SheetHeader className="mb-4 text-left">
-            <SheetTitle className="text-lg font-bold text-foreground">Filtros</SheetTitle>
-          </SheetHeader>
-          <div className="flex flex-col gap-4 w-full">
-            {renderMonthFilter("w-full h-11")}
-            <Button
-              onClick={() => setMobileFilterOpen(false)}
-              className="cta-gradient border-0 w-full h-11 rounded-none text-white font-semibold mt-2 cursor-pointer"
-            >
-              Aplicar Filtros
-            </Button>
-          </div>
-        </SheetContent>
-      </Sheet>
-    </div>
+        {/* BLOCO 2: TABELAS MENSAIS */}
+        <div className="space-y-6 pt-6">
+          <SectionHeader
+            icon={Table}
+            title="2. Visitas por mês"
+            description="Todas as origens, nos 6 meses até o mês de referência."
+          />
+          <OriginTable
+            title="País"
+            columnLabel="País"
+            months={tableMonths}
+            groups={table.countries}
+            loading={loading}
+          />
+          <OriginTable
+            title="UF"
+            columnLabel="UF"
+            months={tableMonths}
+            groups={table.states}
+            loading={loading}
+            filter={
+              <OriginFilter
+                label="País"
+                value={table.country}
+                options={table.countryOptions}
+                onChange={chooseTableCountry}
+              />
+            }
+          />
+          <OriginTable
+            title="Município"
+            columnLabel="Município"
+            months={tableMonths}
+            groups={table.cities}
+            loading={loading}
+            filter={
+              <OriginFilter
+                label="UF"
+                value={table.state}
+                options={table.stateOptions}
+                onChange={setTableState}
+              />
+            }
+          />
+        </div>
+      </div>
+    </ReportFrame>
   );
 }

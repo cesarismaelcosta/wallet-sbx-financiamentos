@@ -675,6 +675,15 @@ Hoje: Fandi e FlowCredi. O passo a passo fica na Ajuda do Sandbox, aba "Webhooks
   por `get_backoffice_simulation_events`, no escopo do detalhe da simulação; o `raw_payload` só para admin. Consulta que não
   virou simulação não tem passos. Nomes em português em `src/features/reports/event-names.ts`, os mesmos do relatório Falhas.
 
+### Relatórios do backoffice (obrigatório) [01/01/2027]
+
+- **Onde:** Operação › Relatórios, um cartão por relatório, em ordem alfabética (Falhas, Funil, Notificações, Origem,
+  Publicações). Cada um em `src/features/reports/<Nome>Report.tsx`, dentro do `ReportFrame` (`report-ui.tsx`): "‹ Relatórios",
+  Excel e PDF no alto e filtros no mesmo lugar. Relatório novo não vira tela própria no menu.
+- **Quem vê:** qualquer perfil do backoffice. Quando o dado tem parceiro ou produto, o viewer vê só os liberados para ele
+  (como o Funil). A Origem não tem parceiro nem produto e só traz totais, então todos veem o mesmo.
+- **Gráficos:** barras empilhadas com a ponta de cima arredondada (`BarStack radius={[4, 4, 0, 0]}`).
+
 ## 11. Screening (pré-seleção de lotes)
 
 - Módulo `/screening` (`src/routes/screening*.tsx`, `src/features/screening/`): mesmo login do

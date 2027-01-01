@@ -5,8 +5,8 @@
  *
  * Cada cartão abre o relatório na própria tela: Falhas (src/features/reports/FailuresReport.tsx),
  * Funil (src/features/reports/FunnelReport.tsx),
- * Notificações (src/features/reports/NotificationsReport.tsx) e Publicações (src/features/reports/PublicationsReport.tsx).
- * Só entra cartão de relatório que existe.
+ * Notificações (src/features/reports/NotificationsReport.tsx), Origem (src/features/reports/OriginReport.tsx) e Publicações
+ * (src/features/reports/PublicationsReport.tsx), em ordem alfabética. Só entra cartão de relatório que existe.
  *
  * =========================================================================
  * 🤖 PADRÃO GEMINI PRO ARQUITETURA: ZERO-RADIUS & NEUTRAL PURITY
@@ -22,9 +22,11 @@
  * =========================================================================
  *
  * [BANCO] Nenhuma RPC é chamada aqui. O SQL de cada relatório está no comentário do arquivo dele: FailuresReport.tsx, FunnelReport.tsx,
- * NotificationsReport.tsx e PublicationsReport.tsx.
+ * NotificationsReport.tsx, OriginReport.tsx e PublicationsReport.tsx.
  *
  * Histórico:
+ * - 01/01/2027: cartão Origem (ícone de localização das ofertas), entre Notificações e Publicações; antes era a tela Origem do
+ *   menu Segurança.
  * - 31/12/2026: cartão Falhas, o primeiro (v217).
  * - 30/12/2026: cartão Notificações, entre Funil e Publicações (v202).
  * - 25/12/2026: caminho do arquivo no cabeçalho (v114). Nada muda no funcionamento.
@@ -35,11 +37,12 @@
 
 import { useState } from "react";
 import { createLazyFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Filter, Mail, Tags, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowRight, Filter, Mail, MapPin, Tags, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FailuresReport } from "@/features/reports/FailuresReport";
 import { FunnelReport } from "@/features/reports/FunnelReport";
 import { NotificationsReport } from "@/features/reports/NotificationsReport";
+import { OriginReport } from "@/features/reports/OriginReport";
 import { PublicationsReport } from "@/features/reports/PublicationsReport";
 import { GradientIcon } from "@/design-system/sbx-design-system-9f1c03/components/ui/gradient-icon";
 
@@ -47,11 +50,12 @@ export const Route = createLazyFileRoute("/backoffice/reports")({
   component: RelatoriosPage,
 });
 
-type Report = "failures" | "funnel" | "notifications" | "publications";
+type Report = "failures" | "funnel" | "notifications" | "origin" | "publications";
 const REPORTS: { key: Report; icon: LucideIcon; title: string; text: string }[] = [
   { key: "failures", icon: TriangleAlert, title: "Falhas", text: "O que deu errado e por quê, por área do sistema." },
   { key: "funnel", icon: Filter, title: "Funil", text: "Da visita ao resultado, por grupo de produto." },
   { key: "notifications", icon: Mail, title: "Notificações", text: "E-mails enviados e com erro, por tipo." },
+  { key: "origin", icon: MapPin, title: "Origem", text: "De onde vêm as visitas ao site, por país, UF e município." },
   { key: "publications", icon: Tags, title: "Publicações", text: "Ofertas e eventos com financiamento no ar e com simulação." },
 ];
 
@@ -60,6 +64,7 @@ function RelatoriosPage() {
   if (open === "failures") return <FailuresReport onBack={() => setOpen(null)} />;
   if (open === "funnel") return <FunnelReport onBack={() => setOpen(null)} />;
   if (open === "notifications") return <NotificationsReport onBack={() => setOpen(null)} />;
+  if (open === "origin") return <OriginReport onBack={() => setOpen(null)} />;
   if (open === "publications") return <PublicationsReport onBack={() => setOpen(null)} />;
 
   return (

@@ -15,6 +15,7 @@
  * a tela abre (lazy), para o Recharts ficar fora do pacote inicial.
  *
  * Histórico:
+ * - 01/01/2027: ponta de cima da pilha arredondada (`BarStack radius={[4, 4, 0, 0]}`), no padrão dos gráficos dos relatórios.
  * - 25/12/2026: comentários nas funções que não tinham (v106). Nada muda na tela.
  * - 23/12/2026: criado junto com a tela /backoffice/origin. Ordem das cores ajustada para o tema
  *   escuro.
@@ -22,7 +23,7 @@
 
 import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
-import { Bar, CartesianGrid, ComposedChart, LabelList, Line, XAxis, YAxis } from "recharts";
+import { Bar, BarStack, CartesianGrid, ComposedChart, LabelList, Line, XAxis, YAxis } from "recharts";
 import {
   ChartContainer,
   ChartLegend,
@@ -174,16 +175,17 @@ export default function OriginCharts({
                     itemSorter={null}
                     content={<ChartLegendContent className="flex-wrap gap-y-1" />}
                   />
-                  {stacks.map((stack) => (
-                    <Bar
-                      key={stack.key}
-                      dataKey={stack.key}
-                      stackId="visits"
-                      fill={stack.color}
-                      radius={[0, 0, 0, 0]}
-                      isAnimationActive={false}
-                    />
-                  ))}
+                  {/* Pilha com a ponta de cima arredondada, como nos gráficos dos relatórios (`report-ui.tsx`) */}
+                  <BarStack radius={[4, 4, 0, 0]}>
+                    {stacks.map((stack) => (
+                      <Bar
+                        key={stack.key}
+                        dataKey={stack.key}
+                        fill={stack.color}
+                        isAnimationActive={false}
+                      />
+                    ))}
+                  </BarStack>
                   {/* Linha invisível: só para escrever o total em cima da barra e no detalhe do dia. */}
                   <Line
                     dataKey="total"

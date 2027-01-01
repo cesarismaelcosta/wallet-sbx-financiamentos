@@ -20,8 +20,8 @@
  *    sem foto — mesmo padrão do site e do Screening.
  * 6. Menu do celular (gaveta): título e descrição escondidos (`sr-only`), lidos só por leitores
  *    de tela; sem eles o Radix avisa no console que a gaveta não tem título.
- * 7. Menu Origem (/backoffice/origin), no grupo Segurança (só admin): origem das visitas ao site
- *    por país, UF e município. [23/12/2026]
+ * 7. Origem das visitas ao site: saiu do menu Segurança e virou o relatório Origem, em Relatórios
+ *    (src/features/reports/OriginReport.tsx). [01/01/2027]
  * 8. Menu Rate limit (/backoffice/rate-limit), no grupo Segurança (só admin): chamadas barradas
  *    por limite nas Edge Functions. [23/12/2026]
  * 9. Menu Cache de IPs (/backoffice/ip-cache), no grupo Segurança (só admin): IPs guardados no cache
@@ -70,6 +70,7 @@
  * comment on function public.get_screening_session() is 'Screening: sessão do módulo /backoffice/screening. Exige login do backoffice, ativo em screening_users e ativo em backoffice_users.';
  *
  * Histórico:
+ * - 01/01/2027: Origem sai do grupo Segurança do menu: virou o relatório Origem, em Relatórios.
  * - 01/01/2027: Cache de IPs no grupo Segurança do menu, na ordem alfabética (entre Auditoria e Origem).
  * - 31/12/2026: SQL completo, neste cabeçalho, das funções do banco que o arquivo chama (v228). Nada muda no funcionamento.
  * - 30/12/2026: Alertas passa do grupo Configuração para o Segurança, em primeiro; menos espaço entre os grupos (v211).
@@ -103,7 +104,6 @@ import {
   ScanSearch,
   UserCog,
   MailCheck,
-  MapPin,
   Gauge,
   MapPinned,
   Landmark,
@@ -160,7 +160,6 @@ const SEGURANCA_NAV = [
   { to: "/backoffice/alerts", label: "Alertas", icon: TriangleAlert },
   { to: "/backoffice/audit", label: "Auditoria", icon: ShieldCheck },
   { to: "/backoffice/ip-cache", label: "Cache de IPs", icon: MapPinned },
-  { to: "/backoffice/origin", label: "Origem", icon: MapPin },
   { to: "/backoffice/rate-limit", label: "Rate limit", icon: Gauge },
   { to: "/backoffice/users", label: "Usuários", icon: Users },
 ];

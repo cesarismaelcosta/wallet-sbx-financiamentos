@@ -87,6 +87,8 @@
 -- ip_geo_cache (unlogged), as duas sem acesso direto, nem pela chave secreta; duas funções só para o db_edge_worker (get_ip_geo_cache e
 -- save_ip_geo_cache) e três da tela Cache de IPs (get_backoffice_ip_geo_cache, save_backoffice_ip_geo_cache_config e
 -- delete_backoffice_ip_geo_cache). log_access_event aceita /backoffice/ip-cache. O job ip_geo_cache_cleanup fica em supabase/crons.sql.
+-- 01/01/2027: get_backoffice_visit_origins (Relatórios › Origem) passa a aceitar qualquer perfil do backoffice, como os
+-- outros relatórios; antes só admin.
 -- 01/01/2027: get_backoffice_ip_geo_cache devolve também a última execução da tarefa ip_geo_cache_cleanup (last_cleanup_job).
 -- 01/01/2027: painel Passos da tela Simulações: get_backoffice_simulation_events, só leitura de simulation_events, no escopo do detalhe
 -- da simulação; o conteúdo do passo só para admin.
@@ -3324,7 +3326,9 @@ DECLARE
   v_rows JSONB;
 BEGIN
   SELECT * INTO v_actor FROM public.current_backoffice_actor();
-  IF v_actor.role IS NULL OR v_actor.role != 'admin' THEN
+  -- Regra dos relatórios: qualquer perfil do backoffice. Só totais por país, UF e município, sem IP nem dado pessoal, e as
+  -- visitas não têm parceiro nem produto: o viewer vê o mesmo que o admin.
+  IF v_actor.role IS NULL THEN
     RETURN NULL;
   END IF;
 
@@ -3397,7 +3401,7 @@ $$;
 ALTER FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") IS 'Backoffice: Origens — visitas por origem (UTM) no mês de referência, com tabela e gráfico.';
+COMMENT ON FUNCTION "public"."get_backoffice_visit_origins"("p_reference_month" "date") IS 'Backoffice: Relatórios › Origem — visitas ao site por país, UF e município no mês de referência, com gráficos diários e tabelas de 6 meses. Qualquer perfil do backoffice, como os outros relatórios; só totais.';
 
 
 CREATE OR REPLACE FUNCTION public.get_customer_simulations(p_entity_id text, p_products integer[], p_tab text, p_page integer, p_page_size integer)
