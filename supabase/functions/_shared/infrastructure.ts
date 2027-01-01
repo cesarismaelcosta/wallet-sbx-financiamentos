@@ -27,8 +27,10 @@
  *    do serviço: espera de no máximo 2 s e pausa de 60 s depois de uma falha. Cada consulta real ao
  *    serviço escreve uma linha no log ("[sbX Infrastructure] Consulta ao ipgeolocation.io"), sem o IP,
  *    para contar quantas saem por dia.
- *    A conexão com o banco (`./db.ts`) é carregada só na primeira consulta: quem não tem banco (testes,
- *    função sem `DB_POOLER_URL`) segue direto para o serviço.
+ *    O cache tem uma conexão só dele com o banco (no máximo 1, mesmo `DB_POOLER_URL` do `./db.ts`), aberta só na
+ *    primeira consulta: assim não espera na fila das 2 conexões da Edge Function. Cada leitura escreve no log quanto
+ *    levou ("Cache de IPs respondeu em N ms."). Quem não tem banco (testes, função sem `DB_POOLER_URL`) segue direto
+ *    para o serviço.
  *    De 2026-11-29 a 2026-12-17 ficou desligada (o serviço anterior não permitia uso comercial).
  * 4. Nas Edge Functions o `cf-ipcountry` NÃO chega (diagnóstico de 2026-12-16 no orchestrator de
  *    homologação: só `cf-connecting-ip`, `cf-ray`, `cf-visitor`, `cf-worker`, `cf-ew-via` e
@@ -104,6 +106,8 @@
  * comment on function public.save_ip_geo_cache(text, text, text, text) is 'Sistema: grava no cache de IPs (ip_geo_cache) a localização que o ipgeolocation.io devolveu, ou atualiza a do mesmo IP. Só com país de duas letras; IP inválido é ignorado. Só db_edge_worker.';
  *
  * Histórico:
+ * - 01/01/2027: conexão própria do cache de IPs (no máximo 1), fora da fila das 2 conexões da Edge Function, e linha de log com
+ *   o tempo de cada leitura. A espera de 1 s não bastava: a consulta leva 8 ms no banco, mas esperava vaga na fila.
  * - 01/01/2027: espera do cache de IPs de 300 ms para 1 s, que cobre a primeira conexão de cada Edge Function com o banco, e
  *   linha de log quando o cache não responde a tempo.
  * - 01/01/2027: cache de IPs no banco (`ip_geo_cache`), entre a memória e o ipgeolocation.io, e linha de log em cada consulta
@@ -310,13 +314,24 @@ function rememberGeo(ip: string, value: GeoValue, now: number) {
 }
 
 /**
- * Cache de IPs do banco. A conexão (`./db.ts`) só é carregada aqui, na primeira vez: sem ela (sem `DB_POOLER_URL`, testes),
- * fica `null` e as consultas seguem direto para o serviço.
+ * Cache de IPs do banco, com conexão própria (no máximo 1), aberta aqui na primeira vez: sem banco (sem `DB_POOLER_URL`,
+ * testes), fica `null` e as consultas seguem direto para o serviço.
  */
 async function loadGeoCacheStore(): Promise<GeoCacheStore | null> {
   if (geoCacheStore !== undefined) return geoCacheStore;
   try {
-    const { sql } = await import("./db.ts");
+    // Conexão só do cache de IPs, com no máximo 1: não espera na fila das 2 conexões da Edge Function (`./db.ts`), que a
+    // visita e a simulação ocupam em paralelo. Mesmo usuário (db_edge_worker) e mesmo endereço.
+    const { default: postgres } = await import("./deps/postgres.ts");
+    const dbUrl = Deno.env.get("DB_POOLER_URL");
+    if (!dbUrl) throw new Error("sem DB_POOLER_URL");
+    const sql = postgres(dbUrl, {
+      prepare: false, // obrigatório no Supavisor (modo transação), igual ao db.ts
+      ssl: "require",
+      max: 1, // uma conexão só para o cache
+      idle_timeout: 10, // fecha depois de 10 s parada, igual ao db.ts
+      connect_timeout: 2, // desiste de abrir depois de 2 s
+    });
     geoCacheStore = {
       read: async (ip) => {
         const [row] = (await sql`select public.get_ip_geo_cache(${ip}) as geo`) as unknown as { geo: GeoValue | null }[];
@@ -350,6 +365,12 @@ async function readGeoCache(ip: string): Promise<GeoValue | null> {
   try {
     const store = await loadGeoCacheStore();
     if (!store) return null;
+    // Quanto a leitura levou de verdade, mesmo se passar da espera: mostra se 1 s basta. Sem o IP.
+    const started = Date.now();
+    const reading = store.read(ip);
+    reading
+      .then(() => console.log(`[sbX Infrastructure] Cache de IPs respondeu em ${Date.now() - started} ms.`))
+      .catch(() => {});
     const timeout = new Promise<null>((resolve) => {
       timer = setTimeout(() => {
         // Sem o IP: só para contar quantas vezes o cache foi ignorado por demora
@@ -357,7 +378,7 @@ async function readGeoCache(ip: string): Promise<GeoValue | null> {
         resolve(null);
       }, GEO_DB_TIMEOUT_MS);
     });
-    return parseStoredGeo(await Promise.race([store.read(ip), timeout]));
+    return parseStoredGeo(await Promise.race([reading, timeout]));
   } catch {
     console.warn("[sbX Infrastructure] Cache de IPs indisponível na leitura.");
     return null;

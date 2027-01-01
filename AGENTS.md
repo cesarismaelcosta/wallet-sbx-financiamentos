@@ -471,7 +471,9 @@ Regras:
   do backoffice juntos; o job `ip_geo_cache_cleanup` (de hora em hora) apaga os vencidos, e a tela Cache de IPs
   (/backoffice/ip-cache, só admin) mostra, muda a validade e limpa. Cada consulta real ao serviço escreve
   "[sbX Infrastructure] Consulta ao ipgeolocation.io." no log, sem o IP. A conexão com o banco é carregada só na primeira
-  consulta (`import("./db.ts")`): sem banco, segue direto para o serviço. Consulta nova de geo passa sempre pela
+  consulta, numa conexão só do cache (no máximo 1, mesmo `DB_POOLER_URL`), fora da fila das 2 conexões do `_shared/db.ts`;
+  cada leitura escreve "Cache de IPs respondeu em N ms." no log. Sem banco, segue direto para o serviço. Não aumentar o `max` do
+  `_shared/db.ts` para resolver fila: o limite real é o pool do Supavisor. Consulta nova de geo passa sempre pela
   `resolveGeoFallback`, nunca direto no serviço.
 - **Funções do banco documentadas no código** (obrigatório): toda função, trigger ou tabela do banco
   usada pelo código tem o SQL no comentário de cabeçalho do arquivo que a usa (ex.:

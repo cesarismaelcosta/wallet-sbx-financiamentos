@@ -75,6 +75,7 @@
  *   Imagens dos bancos C6, CarBank, Porto Bank e Kuna (abas Imagens e Ambiente novo) e teste logos-dos-bancos.
  *   E-mail da FlowCredi só no envio da solicitação e WhatsApp só para quem enviou, com o protocolo (abas FlowCredi e Simulações
  *   do cliente; testes flowcredi-email-envio, flowcredi-whatsapp-email e flowcredi-whatsapp-passos).
+ * - 01/01/2027: conexão própria do cache de IPs e linha de log com o tempo de cada leitura.
  * - 01/01/2027: espera do cache de IPs de 1 s, com linha no log quando ele não responde a tempo.
  * - 01/01/2027: cache de IPs: cartão IP Geolocation, localização das visitas, aba Crons (job ip_geo_cache_cleanup), tabelas sem acesso
  *   direto, tela Cache de IPs, roteiro de ambiente novo e secret IP_GEOLOCATION_API_KEY.
@@ -1575,7 +1576,7 @@ function SandboxHelpPage() {
                     a: <><Code>GET</Code>, sempre do <b>servidor</b> (Edge Function). Vai só o IP. Antes de consultar, a <Code>resolveGeoFallback</Code> procura o IP, nesta ordem:</>,
                     bullets: [
                       <><b>1. Memória da própria Edge Function:</b> 1 hora, até 500 IPs.</>,
-                      <><b>2. Cache de IPs no banco</b> (<Code>ip_geo_cache</Code>, pela <Code>get_ip_geo_cache</Code>): vale para o site e o backoffice juntos, pelas horas do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (padrão 24, de 1 a 72). Espera no máximo 1 s, que cobre a primeira conexão de cada Edge Function com o banco; sem resposta, escreve "[sbX Infrastructure] Cache de IPs sem resposta em 1 s." no log e segue para o serviço.</>,
+                      <><b>2. Cache de IPs no banco</b> (<Code>ip_geo_cache</Code>, pela <Code>get_ip_geo_cache</Code>): vale para o site e o backoffice juntos, pelas horas do parâmetro <Code>ip_geo_cache.validity_hours</Code> da <Code>app_settings</Code> (padrão 24, de 1 a 72). Usa uma conexão só dele com o banco (no máximo 1), fora da fila das 2 conexões da Edge Function; cada leitura escreve "Cache de IPs respondeu em N ms." no log. Espera no máximo 1 s; sem resposta, escreve "[sbX Infrastructure] Cache de IPs sem resposta em 1 s." no log e segue para o serviço.</>,
                       <><b>3. ipgeolocation.io:</b> só se não achou antes. A resposta boa (país de duas letras) vai para o cache, pela <Code>save_ip_geo_cache</Code>, em segundo plano.</>,
                       <>Cada consulta real ao serviço escreve no log da Edge Function a linha "[sbX Infrastructure] Consulta ao ipgeolocation.io.", sem o IP: é por ela que se conta o gasto do dia.</>,
                       <>O serviço refaz a base de localização uma vez por dia: consultar o mesmo IP de novo no mesmo dia dá a mesma resposta.</>,

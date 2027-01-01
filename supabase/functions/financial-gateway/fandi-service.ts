@@ -30,6 +30,9 @@
  * - Checkout de teste:   https://checkout.fandi.com.br/test-drive
  * 
  * Histórico:
+ * - 01/01/2027: as quatro chamadas à Fandi (sessão, contexto, simulação e envio) leem a resposta por `readFandiJson`: página HTML
+ *   (ex.: 503 com a Fandi fora do ar) grava "Fandi respondeu HTTP 503, sem JSON." no evento, com o código, no lugar de
+ *   "Unexpected token '<'". O contexto não grava mais a página inteira na mensagem. A mensagem do cliente não muda.
  * - 31/12/2026: cada chamada à Fandi vira um evento em simulation_events (sessão, simulação e envio da proposta). O erro do envio,
  *   que antes se perdia quando a chamada não se completava, fica gravado (v215). O que a Fandi recebe não muda.
  * - 30/12/2026: links da documentação da Fandi de volta ao cabeçalho (v203). Nada muda no funcionamento.
@@ -83,6 +86,21 @@ function generateCpfFromSellerId(sellerId: string | number): string {
 
 /** Categoria da falha numa chamada à Fandi: sem resposta no tempo é `timeout`; o resto é erro do parceiro. */
 const fandiReason = (error: unknown) => (eventReason(error) === "timeout" ? "timeout" : "partner_error");
+
+/**
+ * Lê a resposta da Fandi como JSON, em qualquer status (a Fandi manda a recusa de negócio em JSON, também com erro).
+ * Corpo que não é JSON (ex.: a página HTML de um 503, com a Fandi fora do ar): erro "Fandi respondeu HTTP <status>, sem JSON.",
+ * com o código em `status`, sem o corpo da página. Corpo vazio: `null`.
+ */
+async function readFandiJson(response: Response): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
+  const text = await response.text();
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw Object.assign(new Error(`Fandi respondeu HTTP ${response.status}, sem JSON.`), { status: response.status });
+  }
+}
 
 
 /**
@@ -202,7 +220,7 @@ export async function processSimulationFandi(
     // texto genérico que devolvemos pro cliente. Loga ANTES do .json() poder falhar.
     debugLog(`[Fandi GUID] HTTP ${guidResponse.status}`, { url: GUID_URL, bodyGuid });
     guidStatus = guidResponse.status;
-    guidResult = await guidResponse.json();
+    guidResult = await readFandiJson(guidResponse);
     debugLog("[Fandi GUID] Resposta bruta recebida.", guidResult);
   } catch (error: unknown) {
     debugLog("Erro de comunicação com Fandi (GUID).", bodyGuid);
@@ -211,8 +229,8 @@ export async function processSimulationFandi(
   }
 
   // Tratamento específico de Regras de Negócio na geração do GUID
-  if (!guidResult.retorno) {
-    const apiMessage = guidResult.message || "Falha ao gerar GUID.";
+  if (!guidResult?.retorno) {
+    const apiMessage = guidResult?.message || `Falha ao gerar GUID (HTTP ${guidStatus}).`;
     // ✨ [OBSERVABILIDADE]: captura o payload completo que enviamos e a resposta
     // completa que o Fandi devolveu, pra próxima falha vir com o motivo real.
     debugLog("[Fandi GUID] Rejeitado pelo Fandi (retorno falsy).", { bodyGuid, guidResult });
@@ -234,9 +252,11 @@ export async function processSimulationFandi(
       headers: { 'Content-Type': 'application/json', 'fandi-tipo-servico': 'checkout', 'apikey': guid }
     });
     contextStatus = contextResponse.status;
-    const responseText = await contextResponse.text();
-    if (!contextResponse.ok) throw new Error(`FANDI_HTTP_${contextResponse.status}: ${responseText}`);
-    contextData = JSON.parse(responseText);
+    contextData = await readFandiJson(contextResponse);
+    // Erro com JSON: guarda a mensagem da Fandi, nunca a página inteira
+    if (!contextResponse.ok) {
+      throw Object.assign(new Error(`Fandi respondeu HTTP ${contextResponse.status}${contextData?.message ? `: ${contextData.message}` : "."}`), { status: contextResponse.status });
+    }
   } catch (error: unknown) {
     events.failure("fandi", "partner_session", error, { call: "context", http_status: contextStatus }, fandiReason(error));
     return buildErrorResponse(8, "Erro de conexão ao recuperar contexto Fandi.", simulation, { etapa: "contexto", http_status: contextStatus, erro: error });
@@ -301,7 +321,7 @@ export async function processSimulationFandi(
           body: JSON.stringify(bodySimulacao)
       });
       simStatus = simResponse.status;
-      simResult = await simResponse.json();
+      simResult = await readFandiJson(simResponse);
   } catch (error: unknown) {
       events.failure("fandi", "simulation_result", error, { http_status: simStatus }, fandiReason(error));
       return buildErrorResponse(8, "Erro de rede na simulação", simulation, { etapa: "simulacao", http_status: simStatus, enviado: bodySimulacao, erro: error });
@@ -431,17 +451,17 @@ export async function processSimulationFandi(
           body: JSON.stringify(bodyInclusao)
       });
 
-      incResult = await incResponse.json();
+      incResult = await readFandiJson(incResponse);
 
       if (incResponse.ok) {
           externalOperationId = incResult.retorno;
           events.success("fandi", "proposal_sent", { http_status: incResponse.status, response: incResult });
       } else {
-          events.failure("fandi", "proposal_sent", incResult?.message || `HTTP ${incResponse.status}`, { http_status: incResponse.status, response: incResult }, "partner_error");
+          events.failure("fandi", "proposal_sent", incResult?.message || `Fandi respondeu HTTP ${incResponse.status}.`, { http_status: incResponse.status, response: incResult }, "partner_error");
           // Fallback Técnico: Se Inclusão falhou, a simulação não é considerada concretizada.
           if (dadosSimulacao.status_id === STATUS.PRE_APROVADO) {
               dadosSimulacao.status_id = STATUS.FALHA;
-              dadosSimulacao.mensagem = incResult.message || "Erro no registro da proposta (Inclusão).";
+              dadosSimulacao.mensagem = incResult?.message || "Erro no registro da proposta (Inclusão).";
           }
       }
   } catch (error: unknown) {

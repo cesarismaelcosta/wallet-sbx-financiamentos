@@ -11,6 +11,8 @@
  * Sem rede; pessoas, documentos e chaves inventados.
  *
  * Histórico:
+ * - 01/01/2027: Fandi com página HTML (503 na sessão, 502 na simulação) e erro com JSON no contexto: o evento guarda o código HTTP,
+ *   sem a página e sem o erro do JSON.
  * - 31/12/2026: a simulação do aviso da Fandi é lida pela conexão direta (v223). Os testes não mudam.
  * - 31/12/2026: produto e tela em cada evento (v216).
  * - 31/12/2026: criação (v215).
@@ -214,11 +216,14 @@ describe("etapas da simulação", () => {
   /** Uma condição do resultado. */
   const consult = (over: Data = {}) => ({ is_selected: true, status_id: 4, ...over });
   /** Respostas da Fandi, na ordem das chamadas: sessão, contexto, simulação e envio. */
-  const fandi = (...replies: (Data | Error)[]) => vi.stubGlobal("fetch", vi.fn(async () => {
+  const fandi = (...replies: (Data | Error | Response)[]) => vi.stubGlobal("fetch", vi.fn(async () => {
     const reply = replies.shift();
     if (!reply || reply instanceof Error) throw reply ?? new Error("chamada a mais");
+    if (reply instanceof Response) return reply;
     return new Response(JSON.stringify(reply), { status: 200 });
   }));
+  /** Página HTML de erro, como a Fandi devolve fora do ar. */
+  const htmlPage = (status: number) => new Response("<!DOCTYPE html><html><body>Service Unavailable</body></html>", { status, headers: { "content-type": "text/html" } });
   const SESSION = [{ retorno: "guid" }, { retorno: { urlFandi: "https://fandi.invalid", tokenAcesso: "token" } }];
 
   it("cartão: pedido, resposta e gravação, com a visita e a simulação", async () => {
@@ -256,6 +261,32 @@ describe("etapas da simulação", () => {
     await simulate(2);
     await eventually(() => expect(steps()).toEqual(["wallet simulation_requested success", "fandi partner_session failed partner_error", "wallet simulation_saved success"]));
     expect(events()[1].error_message).toContain("connection reset");
+  });
+
+  it("Fandi fora do ar na sessão (503 com página HTML): o evento guarda o código, e não o erro do JSON nem a página", async () => {
+    fandi(htmlPage(503));
+    await simulate(2);
+    await eventually(() => expect(steps()).toEqual(["wallet simulation_requested success", "fandi partner_session failed partner_error", "wallet simulation_saved success"]));
+    expect(events()[1].error_message).toBe("Fandi respondeu HTTP 503, sem JSON.");
+    expect(events()[1].raw_payload).toMatchObject({ call: "guid", http_status: 503 });
+    expect(JSON.stringify(events()[1])).not.toMatch(/DOCTYPE|Unexpected token/);
+  });
+
+  it("Fandi com erro no contexto: a mensagem leva o código e a mensagem da Fandi, sem a página", async () => {
+    fandi(SESSION[0], new Response(JSON.stringify({ message: "Chave inválida" }), { status: 401 }));
+    await simulate(2);
+    await eventually(() => expect(steps()).toContain("fandi partner_session failed partner_error"));
+    const failure = events().find((e) => e.event === "partner_session" && e.status === "failed");
+    expect(failure?.error_message).toBe("Fandi respondeu HTTP 401: Chave inválida");
+    expect(failure?.raw_payload).toMatchObject({ call: "context", http_status: 401 });
+  });
+
+  it("Fandi com página HTML na simulação: falha da simulação com o código", async () => {
+    fandi(...SESSION, htmlPage(502));
+    await simulate(2);
+    await eventually(() => expect(steps()).toContain("fandi simulation_result failed partner_error"));
+    const failure = events().find((e) => e.event === "simulation_result");
+    expect(failure?.error_message).toBe("Fandi respondeu HTTP 502, sem JSON.");
   });
 
   it("FlowCredi sem ofertas: a etapa deu certo", async () => {
