@@ -307,6 +307,12 @@ lista única: proibido criar outra, afrouxar ou tirar os cabeçalhos para uma te
   passa e o que é bloqueado no ambiente aberto. Mudou a lista, rode depois de publicar.
 - O mapa de todas as proteções e seus arquivos fica na Ajuda do Sandbox, aba Segurança. Proteção nova entra lá.
 
+### Selos do card da lista de ofertas (`CardOfferV.tsx`) [01/01/2027]
+- **Vendido:** a Superbid marcou o lote como vendido. **Encerrado:** leilão ou tomada de preço com a data de fim no passado
+  (a lista da Superbid ainda traz alguns), ou a Superbid recusou a simulação com `OFFER_NOT_AVAILABLE`/`OFFER_NOT_FOUND`
+  (`isOfferClosed`). **Fora da faixa:** valor fora do financiável do produto. Nos três: sem botão de simular (espaço
+  mantido), e no Vendido e no Encerrado a foto fica em cinza. O painel do lote (`OfferPreviewSheet.tsx`) segue a mesma regra.
+
 ### Páginas sem login
 - Só a home (`/produtos`), a lista de ofertas (`/produtos/ofertas`) e `/sbxpay` abrem sem login
   (`isPublicPath` em `produtos.lazy.tsx`). As jornadas exigem login. Página nova sem login: plano antes.

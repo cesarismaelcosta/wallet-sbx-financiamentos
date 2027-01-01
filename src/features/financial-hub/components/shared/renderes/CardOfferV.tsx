@@ -30,6 +30,8 @@
  * [PAINEL DO LOTE]: com `onOpenDetail`, a linha "Lote # · Oferta" (`OfferLotLink`, com setinha) e o título abrem o painel lateral.
  *
  * Histórico:
+ * - 01/01/2027: selo "Encerrado" (leilão ou tomada de preço com a data de fim no passado, ou `closed` quando o botão recebe
+ *   OFFER_NOT_AVAILABLE/OFFER_NOT_FOUND): foto em cinza e sem botão, como o "Vendido". Antes caía em "Não foi possível simular agora".
  * - 29/12/2026: a seta do botão de simular anda só com o mouse no botão (`group/cta`), não no card inteiro; o cadeado anda igual (v194).
  * - 29/12/2026: a linha "Lote # · Oferta" também abre o painel lateral, com setinha (v192).
  * - 25/12/2026: caminho do arquivo corrigido no cabeçalho (v114). Nada muda no funcionamento.
@@ -106,6 +108,21 @@ interface CardOfferVProps {
   requiresLogin?: boolean;
   /** Abre o painel lateral com o detalhe da oferta (clique na linha do lote ou no título). Sem ela, o card fica como antes. */
   onOpenDetail?: (item: CardOfferItem, idx: number) => void;
+  /** A Superbid disse que o lote não está mais disponível (OFFER_NOT_AVAILABLE ao simular): selo "Encerrado". */
+  closed?: boolean;
+}
+
+/**
+ * Lote encerrado sem venda: leilão ou tomada de preço com a data de fim já passada (a lista da Superbid ainda traz alguns),
+ * ou `closed` (a Superbid recusou a simulação). Vendido tem o selo dele e não entra aqui.
+ */
+export function isOfferClosed(offer: CardOfferData, event: CardEventData, closed = false, now = Date.now()): boolean {
+  if (offer.offer_status?.sold ?? offer.offer_status_sold) return false;
+  if (closed) return true;
+  const category = getOfferCategory(offer, event, formatEventDate(event.event_end_date));
+  if (category !== "leilao_tradicional" && category !== "tomada_de_preco") return false;
+  const end = event.event_end_date ? new Date(event.event_end_date).getTime() : NaN;
+  return !isNaN(end) && end < now;
 }
 
 export const getSuperbidUrl = (offerData: CardOfferData | undefined) => {
@@ -219,7 +236,7 @@ const PHOTO_UNAVAILABLE = (
   </div>
 );
 
-function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, onOpenDetail }: CardOfferVProps) {
+function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError: hasSimulationError, onErrorTimeout, onSimulate, valueRange, requiresLogin, onOpenDetail, closed = false }: CardOfferVProps) {
   const offerData: CardOfferData = item.offer || {};
   const eventData: CardEventData = item.event || {};
   const sellerData = item.seller || {};
@@ -295,8 +312,10 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
   const isSold = Boolean(offerData.offer_status?.sold ?? offerData.offer_status_sold);
   // Valor fora da faixa financiável do produto: selo "Fora da faixa" e sem botão (mesmo espaço do vendido)
   const offerValue = Number(offerData.offer_value ?? 0);
+  // Encerrado sem venda: selo "Encerrado", foto em cinza e sem botão (mesmo espaço do vendido)
+  const isClosed = isOfferClosed(offerData, eventData, closed);
   const isOutOfRange =
-    !isSold && !!valueRange && offerValue > 0 &&
+    !isSold && !isClosed && !!valueRange && offerValue > 0 &&
     ((!!valueRange.min && offerValue < valueRange.min) || (!!valueRange.max && offerValue > valueRange.max));
 
   return (
@@ -313,7 +332,7 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
             photos={sortedPhotos}
             alt={offerDesc}
             noUpscale
-            imgClassName={`object-cover ${isSold ? "grayscale opacity-70" : ""}`}
+            imgClassName={`object-cover ${isSold || isClosed ? "grayscale opacity-70" : ""}`}
             emptyContent={PHOTO_UNAVAILABLE}
             errorContent={PHOTO_UNAVAILABLE}
             prevIcon={<ArrowLeft size={16} strokeWidth={1.5} />}
@@ -324,6 +343,12 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
           {isSold && (
             <span className="absolute top-2 right-2 bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
               Vendido
+            </span>
+          )}
+
+          {isClosed && (
+            <span className="absolute top-2 right-2 bg-[#2246A7] text-white font-mono text-[9px] font-light uppercase tracking-[0.18em] px-2 py-1 rounded-none z-10">
+              Encerrado
             </span>
           )}
 
@@ -411,7 +436,7 @@ function CardOfferVComponent({ item, idx, isCartao, loading, disabled, hasError:
       {/* CALL TO ACTION (CTA)                                             */}
       {/* ================================================================ */}
       <div className="p-4 pt-0">
-        {isSold || isOutOfRange ? (
+        {isSold || isClosed || isOutOfRange ? (
           <div className="h-11" aria-hidden="true" />
         ) : hasSimulationError ? (
           <div className="relative w-full h-11 overflow-hidden rounded-none border border-neutral-200 dark:border-neutral-700 shadow-xs bg-white dark:bg-neutral-900">

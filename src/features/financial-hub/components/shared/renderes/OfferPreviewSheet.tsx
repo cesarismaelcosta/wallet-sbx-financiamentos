@@ -18,6 +18,7 @@
  * diz isso (`simulatedValueLabel`); na lista de ofertas, os rótulos são os do card de ofertas.
  *
  * Histórico:
+ * - 01/01/2027: selo "Encerrado" e sem botão de simular, com a mesma regra do card (`isOfferClosed`).
  * - 29/12/2026: o cadeado anda como a seta com o mouse no botão; setas na mesma velocidade dos outros botões (v194).
  * - 29/12/2026: comentário: abre também pela linha "Lote # · Oferta" (v192).
  * - 28/12/2026: rótulo do valor simulado, por modalidade, quando aberto por Minhas simulações (`simulated`).
@@ -34,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
   formatEventDate,
+  isOfferClosed,
   getOfferCategory,
   getSuperbidUrl,
   ModalityTag,
@@ -59,7 +61,7 @@ const blockTitleClass =
  * @param item Oferta aberta (null = fechado).
  * @param idx Posição do card na lista (para o `onSimulate` e o carregando do botão).
  */
-export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasError, onSimulate, onClose, valueRange, requiresLogin, currentValueNote, simulated = false }: {
+export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasError, onSimulate, onClose, valueRange, requiresLogin, currentValueNote, simulated = false, closed = false }: {
   item: CardOfferItem | null;
   idx: number;
   isCartao: boolean;
@@ -70,6 +72,8 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
   onClose: () => void;
   valueRange?: { min?: number; max?: number };
   requiresLogin?: boolean;
+  /** A Superbid recusou a simulação (OFFER_NOT_AVAILABLE): selo "Encerrado", como no card. */
+  closed?: boolean;
   /** Aviso opcional do valor atual do lote (tela Simulações); não é usado pela lista de ofertas. */
   currentValueNote?: ReactNode;
   /** Aberto por Minhas simulações: o valor é o do dia da simulação, e o rótulo diz isso. */
@@ -102,8 +106,9 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
 
   const isSold = Boolean(offerData.offer_status?.sold ?? offerData.offer_status_sold);
   const offerValue = Number(offerData.offer_value ?? 0);
+  const isClosed = isOfferClosed(offerData, eventData, closed);
   const isOutOfRange =
-    !isSold && !!valueRange && offerValue > 0 &&
+    !isSold && !isClosed && !!valueRange && offerValue > 0 &&
     ((!!valueRange.min && offerValue < valueRange.min) || (!!valueRange.max && offerValue > valueRange.max));
 
   const city = offerData.location?.city || "";
@@ -146,7 +151,7 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
             <PhotoCarousel
               photos={photos}
               alt={offerData.offer_description || ""}
-              imgClassName={`object-contain ${isSold ? "grayscale opacity-70" : ""}`}
+              imgClassName={`object-contain ${isSold || isClosed ? "grayscale opacity-70" : ""}`}
               emptyContent={<div className="flex h-full items-center justify-center text-[11px] font-bold uppercase tracking-wider text-neutral-500">Foto indisponível</div>}
               errorContent={<div className="flex h-full items-center justify-center text-[11px] font-bold uppercase tracking-wider text-neutral-500">Foto indisponível</div>}
               prevIcon={<ArrowLeft size={18} strokeWidth={1.5} />}
@@ -156,6 +161,9 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
             />
             {isSold && (
               <span className="absolute right-2 top-2 rounded-none bg-[#2246A7] px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">Vendido</span>
+            )}
+            {isClosed && (
+              <span className="absolute right-2 top-2 rounded-none bg-[#2246A7] px-2 py-1 font-mono text-[9px] font-light uppercase tracking-[0.18em] text-white">Encerrado</span>
             )}
           </div>
 
@@ -215,7 +223,7 @@ export function OfferPreviewSheet({ item, idx, isCartao, loading, disabled, hasE
             <Button variant="outline" onClick={onClose} className="group h-11 gap-2 rounded-none text-[13px]">
               <ArrowLeft size={15} strokeWidth={1.5} className="transition-transform duration-300 group-hover:-translate-x-1" /> Voltar
             </Button>
-            {!isSold && !isOutOfRange && item && (
+            {!isSold && !isClosed && !isOutOfRange && item && (
               <Button
                 onClick={() => onSimulate(item, idx)}
                 disabled={loading || disabled}

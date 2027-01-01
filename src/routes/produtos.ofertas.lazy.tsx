@@ -44,6 +44,8 @@
  *    (`signinUrlWithoutExpiredNotice`).
  *
  * Histórico:
+ * - 01/01/2027: simular lote que a Superbid diz indisponível (OFFER_NOT_AVAILABLE/OFFER_NOT_FOUND) mostra o selo "Encerrado"
+ *   no card e no painel, sem botão, no lugar de "Não foi possível simular agora".
  * - 01/01/2027: utm_source passa a ser a rota da página em que o cliente estava (antes, offer_list).
  * - 29/12/2026: o alerta de falha na lista leva a visita, a página, o código do erro, os filtros e o número da página (v190).
  *   Nada muda na tela.
@@ -248,6 +250,8 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
   // de preenchimento passivo (5s) nesse índice até o usuário tentar de novo
   // ou o tempo esgotar (onErrorTimeout limpa este estado).
   const [errorIndex, setErrorIndex] = useState<number | null>(null);
+  // Lotes que a Superbid disse que não estão mais disponíveis ao simular: selo "Encerrado" no card e no painel
+  const [closedOffers, setClosedOffers] = useState<Set<string>>(() => new Set());
   // Painel lateral com o detalhe da oferta (clique no título do card)
   const [detail, setDetail] = useState<{ item: CardOfferItem; idx: number } | null>(null);
   const openDetail = useCallback((item: CardOfferItem, idx: number) => setDetail({ item, idx }), []);
@@ -561,6 +565,12 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
         return;
       }
       setSimulatingIndex(null);
+      // Lote encerrado na Superbid: selo "Encerrado" e sem botão, no lugar de "Não foi possível simular agora"
+      if (error?.code === "OFFER_NOT_AVAILABLE" || error?.code === "OFFER_NOT_FOUND") {
+        const offerId = String((offerItem?.offer || offerItem)?.offer_id ?? "");
+        if (offerId) setClosedOffers((prev) => new Set(prev).add(offerId));
+        return;
+      }
       setErrorIndex(idx);
     }
   }, [currentFlow.product_id, flowKey, navigate, sessionToken]);
@@ -885,6 +895,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
                 valueRange={valueRange}
                 requiresLogin={!sessionToken}
                 onOpenDetail={openDetail}
+                closed={closedOffers.has(String(item?.offer?.offer_id ?? ""))}
               />
             ))}
           </div>
@@ -901,6 +912,7 @@ export function OfferDetailsProdutos({ flowKey }: { flowKey?: string }) {
           onClose={() => setDetail(null)}
           valueRange={valueRange}
           requiresLogin={!sessionToken}
+          closed={closedOffers.has(String(detail?.item?.offer?.offer_id ?? ""))}
         />
 
         {/* PAGINAÇÃO DESKTOP / SCROLL MOBILE */}
