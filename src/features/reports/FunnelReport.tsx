@@ -262,6 +262,8 @@
  * grant execute on function public.get_backoffice_report_funnel(date, text, text) to authenticated;
  *
  * Histórico:
+ * - 01/01/2027: gráfico Origem do acesso no pé dos três quadros, com a mesma altura: a linha que o separa acompanha o quadro
+ *   mais alto.
  * - 01/01/2027: em cada quadro de grupo, embaixo do funil, o gráfico "Origem do acesso (UTM source)" das consultas do mês,
  *   no formato do Dashboard, somando os produtos marcados. A RPC devolve `sources` (consultas por produto e UTM da visita).
  * - 31/12/2026: linha Total nos gráficos Consultas e Consultas Cartão (v218).
@@ -502,21 +504,24 @@ function ProductToggle({ label, products, selected, onChange }: {
 /** Cores das barras do gráfico de origem, as mesmas do Dashboard (tokens do tema). */
 const SOURCE_COLORS = ["hsl(var(--chart-1))", "hsl(var(--chart-2))", "hsl(var(--chart-3))"];
 const SOURCE_CONFIG = { consults: { label: "Consultas" } } satisfies ChartConfig;
+/** Altura do gráfico de origem: a mesma nos três quadros, pela maior quantidade de UTMs entre eles. */
+const sourceHeight = (bars: number) => Math.max(120, bars * 44);
 
 /**
  * Origem do acesso (UTM source) das consultas do grupo, no formato do Dashboard: uma barra deitada por UTM, da maior para a
  * menor, com o número na ponta. Soma os produtos marcados no quadro.
  */
-function SourceChart({ rows, month }: { rows: { source: string; consults: number }[]; month: string }) {
+function SourceChart({ rows, month, bars }: { rows: { source: string; consults: number }[]; month: string; bars: number }) {
   const totals = new Map<string, number>();
   for (const r of rows) totals.set(r.source, (totals.get(r.source) ?? 0) + r.consults);
   const data = [...totals].map(([name, consults]) => ({ name, consults })).sort((a, b) => b.consults - a.consults || a.name.localeCompare(b.name, "pt-BR"));
   return (
-    <div className="mt-5 border-t border-border pt-4">
+    // mt-auto: fica no pé do quadro; com a mesma altura nos três, a linha de cima acompanha o quadro mais alto
+    <div className="mt-auto border-t border-border pt-4">
       <h3 className="text-[11px] font-bold uppercase tracking-wider text-card-foreground">Origem do acesso (UTM source)</h3>
       <p className="mt-1 text-xs font-medium text-muted-foreground">Consultas · {month}</p>
-      {data.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">Nenhuma consulta no mês.</p> : (
-        <ChartContainer config={SOURCE_CONFIG} className="mt-3 w-full" style={{ height: Math.max(120, data.length * 44) }}>
+      {data.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground" style={{ height: sourceHeight(bars) }}>Nenhuma consulta no mês.</p> : (
+        <ChartContainer config={SOURCE_CONFIG} className="mt-3 w-full" style={{ height: sourceHeight(bars) }}>
           <BarChart data={data} layout="vertical" margin={{ top: 0, right: 40, left: 0, bottom: 0 }}>
             <CartesianGrid horizontal={false} strokeDasharray="3 3" stroke="hsl(var(--border))" />
             <XAxis type="number" hide />
@@ -533,7 +538,9 @@ function SourceChart({ rows, month }: { rows: { source: string; consults: number
   );
 }
 
-function GroupPanel({ group, products: list, month, sources }: { group: Group; products: Product[]; month: string; sources: ReportData["sources"] }) {
+function GroupPanel({ group, products: list, month, sources, sourceBars }: {
+  group: Group; products: Product[]; month: string; sources: ReportData["sources"]; sourceBars: number;
+}) {
   const all = group.showAll ? list : list.filter((p) => p.consults > 0);
   const { products, select } = useProducts(all);
   const consults = sum(products, "consults");
@@ -546,7 +553,7 @@ function GroupPanel({ group, products: list, month, sources }: { group: Group; p
     sent: cancelled > 0 ? [["Canceladas", number(cancelled)]] : [],
   };
   return (
-    <section className="min-w-0 border border-border bg-card p-5">
+    <section className="flex min-w-0 flex-col border border-border bg-card p-5">
       <h2 className="text-base font-semibold text-foreground">{group.label} · {month}</h2>
       <ProductToggle label={group.label} products={all} selected={products} onChange={select} />
       {consults === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">Nenhuma consulta no mês.</p> : (
@@ -567,7 +574,8 @@ function GroupPanel({ group, products: list, month, sources }: { group: Group; p
           )}
           {group.key === "vehicles" && <p className="mt-2 text-xs text-muted-foreground">A mesma consulta pode ter mais de um retorno.</p>}
           {products.some((p) => p.id === CAR_EQUITY) && <p className="mt-2 text-xs text-muted-foreground">Car Equity pode ir da consulta direto para a proposta, sem simular.</p>}
-          <SourceChart rows={sources.filter((r) => products.some((p) => p.id === r.product_id))} month={month} />
+          <div className="mb-5" />
+          <SourceChart rows={sources.filter((r) => products.some((p) => p.id === r.product_id))} month={month} bars={sourceBars} />
         </>
       )}
     </section>
@@ -698,6 +706,10 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
   const range = report?.period === "month" ? `até 24 meses, terminando em ${refMonth}` : report?.period === "week" ? `até 30 semanas, terminando em ${refMonth}` : refMonth;
   const originLabel = report?.origin === "all" ? "" : ` · ${ORIGINS.find((o) => o.key === report?.origin)?.label ?? ""}`;
 
+  /** Maior quantidade de UTMs entre os grupos no mês: dá a mesma altura ao gráfico de origem dos três quadros. */
+  const sourceBars = Math.max(1, ...GROUPS.map((g) => new Set((data?.sources ?? [])
+    .filter((r) => productsOf(g.key).some((p) => p.id === r.product_id)).map((r) => r.source)).size));
+
   /** Monta e baixa o Excel com os dados já carregados: não busca de novo no banco. */
   async function handleExport() {
     if (!report || !data) return;
@@ -763,7 +775,7 @@ export function FunnelReport({ onBack }: { onBack: () => void }) {
             />
           </section>
           <div className="grid gap-4 lg:grid-cols-3">
-            {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={productsOf(g.key)} month={refMonth} sources={data.sources ?? []} />)}
+            {GROUPS.map((g) => <GroupPanel key={g.key} group={g} products={productsOf(g.key)} month={refMonth} sources={data.sources ?? []} sourceBars={sourceBars} />)}
           </div>
           <ChartPanel
             title={`Consultas${chartLabel} · ${range}${originLabel}`} hint="Cada consulta conta uma vez, mesmo com várias simulações."
